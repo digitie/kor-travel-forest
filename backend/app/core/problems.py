@@ -3,7 +3,7 @@
 오류 본문은 지금처럼 `type/title/status/detail/instance` problem+json이고 한국어 `detail` 문장도 그대로다.
 여기에 가산 확장 멤버 `code`(UPPER_SNAKE 문자열)와 HTTP `Retry-After: <정수 초>` 헤더를 더한다. `code`가 없는
 응답은 지금까지와 정확히 같은 뜻이다 — 소비자(kor-travel-map)는 `code`가 없거나 모르는 값이면 기존 동작으로
-돌아간다. 계약 전문은 `docs/map-service-exports-handoff.md`의 "503 사유 code와 Retry-After" 절이다.
+돌아간다. 계약 전문은 `docs/architecture/service-exports.md`의 "503 응답" 절이다.
 """
 
 from __future__ import annotations

@@ -203,7 +203,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # 공용 `ProblemException`(앱 `CodedHTTPException`·`secret_key_missing_problem()` 등)의 `code`를 싣는다.
         code = exc.code if isinstance(exc, ProblemException) else None
         if code is not None:
-            # 503 사유가 응답 detail에만 있고 로그에는 status만 남던 문제(감사 T23-10).
+            # 503 사유가 응답 detail에만 있고 로그에는 status만 남던 문제.
             logger.warning("problem response status=%s code=%s path=%s detail=%s",
                            exc.status_code, code, request.url.path, exc.detail)
         return JSONResponse(

@@ -26,7 +26,7 @@ code-server worker 0). 멈추고 되돌리는 일은 배포 담당이 이 스크
 `--code-server`는 필수이고, snapshot에 적힌 code-server와 다르면 모든 명령이 거절한다.
 snapshot·pause-long·pause는 다른 배포 도구(`apply-when-ready`·`rollout.py`·`codex-*` unit)가 돌면 거절한다.
 종료 코드: 0 성공, 1 check 미통과, 2 오류(snapshot 뒤 instigator drift 포함 — 원인을 본 뒤 restore), 3 drain 상한 초과.
-2단계 순서(pause-long → drain-long → pause → drain)는 긴 run(수십 분~2시간)을 기다리는 동안 5분 주기 수집을
+2단계 순서(pause-long → drain-long → pause → drain)는 긴 run을 기다리는 동안 짧은 주기 수집을
 멈추지 않는다. 모두 멈추는 시간은 2단계 drain(짧은 run 종료) + 교체 + restore뿐이다.
 """
 

@@ -13,13 +13,14 @@
 ## 2. 계층과 책임
 
 ```text
-관리 화면·공개 유가 웹 (Next.js) → backend API (FastAPI) → services → SQLAlchemy → PostgreSQL
+관리 화면 (Next.js) → backend API (FastAPI) → services → SQLAlchemy → PostgreSQL
                                              └─ Dagster code-server: 정기 수집
 ```
 
 - `backend/app/schemas.py`: API 계약
-- `backend/app/services/*_collection.py`: 원천별 수집
-- `backend/app/services/*_statistics.py`: 통계
+- `backend/app/services/source_features.py`: 데이터셋 등록과 수집 흐름
+- `backend/app/services/{recreation_forests,mountain_courses,trail_points}.py`: 데이터셋별 받기와 고르기
+- `backend/app/service_exports.py`: Map용 내부 내보내기
 - `backend/app/services/backup_restore.py`: 백업/복원
 - `backend/app/dagster/definitions.py`: 수집 일정
 - `packages/kor-travel-forest-admin/frontend/lib/`: 화면의 API 호출과 데이터 변환
@@ -28,7 +29,7 @@
 
 - DB event time은 `TIMESTAMPTZ`/SQLAlchemy timezone-aware datetime을 사용한다.
 - API는 UTC ISO-8601로 응답하고 UI만 `Asia/Seoul`로 표시한다.
-- 수집 스냅샷은 `(source, identity_key, observed_at)` 같은 고유키로 중복을 막는다.
+- 항목은 `(source, source_entity_id)`로 구분한다. 식별자와 제공자·데이터셋 이름은 Map과 같아야 한다([숲·산 원천 수집](docs/architecture/forest-sources.md)).
 
 ## 4. 구현·검증 금지 목록
 
@@ -40,10 +41,10 @@
 6. 모바일에서 `overflow-x: hidden`을 쓰지 않는다. 필요한 영역만 `overflow-x: auto`,
    루트는 `overflow-x: clip`으로 둔다.
 7. Hallmark 토큰 밖의 임의 색상·폰트·spacing을 CSS에 추가하지 않는다.
-8. 인증 없는 백업 UI는 내부망 전제임을 문서·운영 설정에 남긴다.
+8. 관리 경로와 백업은 관리자 토큰 없이 열지 않는다([ADR-012](docs/adr/012-admin-token-for-backup-and-admin-routes.md)).
 9. `python-krforest-api` 등 형제 provider 라이브러리가 이미 있는 기능을 backend 안에
    wrapper/adapter로 다시 만들지 않는다. 부족한 기능은 해당 라이브러리를 직접 고친다
-   ([ADR-006](docs/adr/006-kasi-provider-library.md)).
+   ([ADR-006](docs/adr/006-provider-library-boundary.md)).
 
 ## 5. 검증 게이트
 

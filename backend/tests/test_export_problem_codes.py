@@ -1,7 +1,6 @@
-"""`/v1/service/exports/*` 503의 가산 `code`·`Retry-After` 계약과 DB 일시 오류 분류(ADR-013 개정 2026-11-24).
+"""`/v1/service/exports/*` 503의 가산 `code`·`Retry-After` 계약과 DB 일시 오류 분류(ADR-013).
 
-감사 G1-F3·MC-01·T23-01·T23-10·RT-12·T1-07·RT-02·RT-04·WLH-09·G1-F4(a). 계약 전문은
-`docs/map-service-exports-handoff.md`의 "503 사유 code와 Retry-After" 절이다.
+계약 전문은 `docs/architecture/service-exports.md`의 "503 응답" 절이다.
 """
 
 # ruff: noqa: F811

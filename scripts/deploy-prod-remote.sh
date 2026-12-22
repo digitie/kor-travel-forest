@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Manager registry가 forest 소유 호스트임을 확인한 뒤 실행하는 deploy 단계다. 공용 DB 대상은 아래 DSN 검사가 고정한다(한 번짜리 cutover
-# receipt 게이트는 cutover가 끝나 ADR-011에서 걷어냈다). 로컬 Git checkout은 필요하지 않으며,
+# Manager registry가 forest 소유 호스트임을 확인한 뒤 실행하는 deploy 단계다. 공용 DB 대상은 아래 DSN 검사가 고정한다. 로컬 Git checkout은
+# 필요하지 않으며,
 # deploy-prod.sh가 staging한 candidate artifact 또는 cutover 직후의 staged artifact를 쓴다.
 if [[ "$#" != 2 || "$1" != "--host" || -z "$2" ]]; then
   echo "Usage: $0 --host <IPv4 address>" >&2
@@ -427,8 +427,8 @@ if database_at_release_head; then
 fi
 
 # 공용 daemon은 다른 테넌트도 돌리므로 멈추지 않는다. 대신 이 location의 진행 중 run이 0이 될 때까지
-# 기다린 직후 교체한다. 그 사이 schedule이 새 run을 띄우면(5분 주기 수집) 교체가 그 run을 끊는다 —
-# 공용 instance의 run monitoring이 실패로 닫고 다음 tick이 다시 수집한다. 큐에만 있던 run은 code-server가
+# 기다린 직후 교체한다. 그 사이 schedule이 새 run을 띄우면 교체가 그 run을 끊는다 —
+# 공용 instance의 run monitoring이 실패로 닫고 다음 실행이 다시 수집한다. 큐에만 있던 run은 code-server가
 # 돌아오면 공용 run queue가 다시 꺼낸다(`run_queue.max_user_code_failure_retries`).
 # BEGIN replacement gate
 if [[ "${DEPLOY_MODE}" == "deploy-prebuilt" ]]; then

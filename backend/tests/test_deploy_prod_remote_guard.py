@@ -1,7 +1,6 @@
 """`scripts/deploy-prod-remote.sh`의 배포 식별자 계약을 진짜 스크립트로 본다.
 
-- 승인된 앱 디렉터리·Compose project·실행 위치가 아니면 docker를 부르기 전에 멈춘다. ADR-010의 임시
-  개명 guard는 cutover 정리와 함께 지웠다(ADR-011).
+- 승인된 앱 디렉터리·Compose project·실행 위치가 아니면 docker를 부르기 전에 멈춘다.
 - `DAGSTER_POSTGRES_URL`은 운영 env 그대로의 `postgresql+psycopg2://`도 받는다.
 - 백엔드 계열 이미지는 release마다 `kor-travel-forest-backend:rel-<sha12>`를 셸 env로 받는다.
 - 공용 Dagster 제어 평면(Manager ADR-54) 합류 뒤의 배포: 공용 daemon을 멈추지 않고 이 location의 run·worker가
@@ -349,11 +348,14 @@ def test_rollback_eligibility_is_recorded_before_replacement_and_cleared_after_l
     assert 'if [[ "${SCHEMA_AT_RELEASE_HEAD_BEFORE_REPLACEMENT}" == true ]]; then\n  CODE_SERVER_ROLLBACK_ELIGIBLE=true' in text
 
 
-def test_shared_dagster_runbook_uses_the_override_aware_release_entry() -> None:
-    text = (_SCRIPTS.parent / "docs/architecture/shared-db-dagster.md").read_text(encoding="utf-8")
-    assert "DEPLOY_MODE=deploy ./scripts/deploy-prod.sh --host <n150 IPv4>" in text
-    assert "forest.override.yml" in text
-    assert "docker compose -f docker-compose.yml -f docker-compose.shared.yml up -d --build" not in text
+def test_runbooks_point_core_replacement_to_the_manager_command() -> None:
+    # 상태 볼륨이 붙은 코드 서버는 배포 스크립트가 거절한다. 문서가 막힌 경로를 안내하지 않게 한다.
+    for name in ("docs/architecture/shared-db-dagster.md", "docs/runbooks/deployment.md"):
+        text = (_SCRIPTS.parent / name).read_text(encoding="utf-8")
+        assert "ktdctl service-release apply-core-candidate forest" in text, name
+        assert "DEPLOY_MODE=deploy ./scripts/deploy-prod.sh" not in text, name
+        assert "docker compose -f docker-compose.yml -f docker-compose.shared.yml up -d --build" not in text, name
+    assert "forest.override.yml" in (_SCRIPTS.parent / "docs/architecture/shared-db-dagster.md").read_text(encoding="utf-8")
 
 
 def test_runs_query_is_valid_json_scoped_to_the_location() -> None:

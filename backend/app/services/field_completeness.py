@@ -4,7 +4,7 @@
 약 6주 동안 실제로 있었다). 행 수 검사(0건·급감)는 필드 단위 결측을 보지 못한다.
 
 이 모듈은 수집이 **이번 배치로 저장한 행**(`last_seen_at == 수집 시각`)에서 "채워져 있어야 할" 필드마다 non-null 비율을 재고
-직전 성공 실행의 기준선과 비교한다. 판정 규칙(세부·임계치: `docs/architecture/collection.md` "필드 채움률 품질 게이트"):
+직전 성공 실행의 기준선과 비교한다. 판정 규칙(세부·임계치: `docs/architecture/collection.md` "필드 채움률 검사"):
 
 - ``all_null`` — 비어 있지 않은 배치에서 선언 필드가 100% null. 이력 없이도(첫 실행) degraded이고 재기준선으로 풀리지 않는다.
 - ``collapsed`` — 기준선이 :data:`POPULATED_RATIO` 이상이던 필드가 :data:`COLLAPSED_RATIO` 이하로 떨어졌다.

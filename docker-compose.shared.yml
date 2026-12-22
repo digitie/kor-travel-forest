@@ -1,4 +1,4 @@
-# kor-travel-docker-manager가 운영하는 운영 호스트(n150, ADR-014)의 host-network 공용 PostgreSQL을
+# kor-travel-docker-manager가 운영하는 운영 호스트(n150, ADR-021)의 host-network 공용 PostgreSQL을
 # 소비하는 운영 overlay. 운영 런타임도 Weather 정본과 동일하게 host-network를 쓰며,
 # 공용 DB는 컨테이너별 bridge gateway가 아니라 `127.0.0.1:11000`으로 접근한다.
 # 로컬의 기존 `docker-compose.yml` + `docker-compose.db.yml` 흐름은 빠른 개발·legacy

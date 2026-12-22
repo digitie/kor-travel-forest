@@ -1196,7 +1196,7 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
 
 ### 공휴일 수집을 `python-kasi-api`로 전환
 
-- [ADR-006](adr/006-kasi-provider-library.md) 참고. 사용자
+- [ADR-006](adr/006-provider-library-boundary.md) 참고. 사용자
   요청으로 한국천문연구원(KASI) 특일 정보(`15012690`) 조회를 krairport(T-030, ADR-004)와
   동일한 provider 라이브러리 패턴으로 형제 라이브러리 `python-kasi-api`(`kasi`)로
   옮겼다. `KasiHolidayClient`가 `AsyncKasiClient.holidays()`를 호출하고, 반환된 각

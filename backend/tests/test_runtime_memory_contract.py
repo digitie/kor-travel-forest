@@ -4,7 +4,7 @@ Docker 29 + runc systemd cgroup driver는 `memswap_limit == mem_limit`을 "swap 
 생성 시 cgroup swap은 0이지만 systemd unit의 `MemorySwapMax`는 infinity로 남아, systemd가 unit
 속성을 다시 적용하면(daemon-reload 등) swap이 무제한이 된다. `mem + 1m`이면 runc가 명시적
 `MemorySwapMax=1M`을 unit에 써서 재적용 뒤에도 swap이 1MiB로 묶인다
-(docker-manager `docs/memswap-systemd.md`, ADR-014 결정 11).
+(docker-manager `docs/memswap-systemd.md`).
 """
 import re
 from pathlib import Path

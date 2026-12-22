@@ -1,7 +1,4 @@
-"""공용 DB 배포가 application/Dagster metadata 양쪽 DB 이름에 묶이는지 고정한다.
-
-한 번짜리 `cutover-shared-db-server14.sh`와 그 계약 테스트는 실행을 마쳐 지웠다(ADR-011).
-"""
+"""공용 DB 배포가 application/Dagster metadata 양쪽 DB 이름에 묶이는지 고정한다."""
 
 from pathlib import Path
 
@@ -26,12 +23,12 @@ def test_deploy_binds_both_shared_database_names() -> None:
     script = (_ROOT / "scripts" / "deploy-prod.sh").read_text(encoding="utf-8")
     remote_script = (_ROOT / "scripts" / "deploy-prod-remote.sh").read_text(encoding="utf-8")
 
-    # 한 번짜리 cutover receipt 게이트는 지웠다(ADR-011). 공용 DB 대상은 DSN 정규식이 고정한다.
+    # 공용 DB 대상은 DSN 정규식이 고정한다.
     assert "CUTOVER_RECEIPT" not in remote_script
     assert "CUTOVER_RECEIPT" not in script
     assert "@127\\.0\\.0\\.1:11000/kor_travel_forest$" in remote_script
     assert "@127\\.0\\.0\\.1:11000/kor_travel_forest_dagster$" in remote_script
-    # 운영 env와 .env.prod.example의 Dagster DSN은 `postgresql+psycopg2://`다(ADR-010).
+    # 운영 env와 .env.prod.example의 Dagster DSN은 `postgresql+psycopg2://`다.
     assert "^postgresql(\\+psycopg2)?://[^@]+@127\\.0\\.0\\.1:11000/kor_travel_forest_dagster$" in remote_script
     assert "DEPLOY_STAGE_ONLY" in script
     assert '--exclude=".env.prod.legacy"' in script

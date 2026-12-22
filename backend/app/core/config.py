@@ -101,7 +101,7 @@ class Settings(BaseSettings):
     #: Dagster 브리지(leader 하나가 공용 webserver에서 이 코드 위치의 run·step을 원장으로). 기본은 꺼짐 — 운영 compose가
     #: 켠다(개발·시험이 같은 장비의 공용 Dagster를 읽어 시험 DB 원장에 실제 run을 쓰지 않게).
     ops_bridge_enabled: bool = False
-    #: 공용 Dagster webserver GraphQL(인증 없는 loopback). 관리 BFF의 `FOREST_DAGSTER_INTERNAL_URL`과 같은 곳.
+    #: 공용 Dagster webserver GraphQL(인증 없는 loopback).
     ops_dagster_graphql_url: str = "http://127.0.0.1:11002/graphql"
     #: 공용 instance에서 읽을 코드 위치(관리 UI `lib/dagster-scope.ts`의 `DAGSTER_LOCATION_NAME`과 같다).
     ops_dagster_location: str = "kor-travel-forest"

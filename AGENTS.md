@@ -165,15 +165,15 @@ journal·resume가 220 KiB에 근접하면 `docs/archive/` 분리 규약(kor-tra
 
 이 문서는 `kor-travel-forest` 저장소에서
 작업하는 사람과 에이전트가 공통으로 따라야 할 기준을 정리한다. 이 저장소의 목적은 숲·산
-데이터를 주기적으로 수집해 PostgreSQL에 저장하고, 외부 OpenAPI와 Map·PinVi용 내부 export로
+데이터를 주기적으로 수집해 PostgreSQL에 저장하고, OpenAPI와 Map용 내부 export로
 제공하는 것이다.
 
 ## 프로젝트 목표
 
-- 숲·산 데이터(자연휴양림, 숲길 코스·지점 등)를 수집해 저장하고, 저장한 데이터로 조회를 제공한다. 유가(오피넷)도 산림 공개 화면이 생길 때까지 수집한다.
-- Map과 PinVi에 내부 export 계약을 안정적으로 제공해야 한다.
-- 관리 화면과 공개 유가 웹의 핵심 기능이 모바일과 PC에서 동일하게 동작해야 한다.
-- 유가를 뺀 교통 데이터(항공편·공항, 주차, 전기차 충전소, 철도, 버스, 여객선·항만, 고속도로, 휴게소)와 공휴일은 이 저장소의 범위가 아니다.
+- 숲·산 데이터(자연휴양림, 숲길 코스·지점 등)를 수집해 저장하고, 저장한 데이터로 조회를 제공한다.
+- Map에 내부 export 계약을 안정적으로 제공해야 한다.
+- 관리 화면의 핵심 기능이 모바일과 PC에서 동일하게 동작해야 한다.
+- 교통 데이터와 유가, 공휴일은 이 저장소의 범위가 아니다. `kor-travel-transport`가 맡는다.
 
 ## AI 작업 문서와 진입 순서
 
@@ -221,7 +221,7 @@ GitHub 운영은 `docs/runbooks/branch-protection.md`, `docs/runbooks/cross-repo
 - 이 저장소와 형제 관계인 `python-krforest-api`(`F:\dev\python-krforest-api`)처럼
   이미 검증된 provider 라이브러리가 있으면, 같은 기능을 backend 안에 다시 구현하지 않는다.
   이 저장소(`kor-travel-forest`) 안에 provider adapter/wrapper를 새로 만들지 않는다.
-  ([ADR-006](docs/adr/006-kasi-provider-library.md))
+  ([ADR-006](docs/adr/006-provider-library-boundary.md))
 - 형제 라이브러리는 `F:\dev\<repo>` 로컬 체크아웃을 먼저 조회한다. GitHub fetch는 로컬에
   없을 때만 fallback으로 쓴다.
 - provider 응답 필드 의미·파싱 규칙 같은 데이터 정합성의 1차 책임은 해당 provider
@@ -236,13 +236,12 @@ GitHub 운영은 `docs/runbooks/branch-protection.md`, `docs/runbooks/cross-repo
 - 운영 환경은 Docker Compose를 기준으로 설계한다.
 - 기능 변경 시 문서와 테스트를 함께 갱신한다.
 - 운영 중 발견한 예외사항, 외부 API 접근 상태, 타임존 기준, 수집 제한 규칙은 문서로 남긴다.
-- 수집 원본 데이터와 통계 결과를 분리한다.
+- 원본 행과 정리한 값을 따로 저장한다.
 
 ## 백엔드 작업 원칙
 
 - API 스키마는 `backend/app/schemas.py`에 명시적으로 정의한다.
-- 통계 로직은 `backend/app/services/*_statistics.py`에 둔다.
-- 수집/파싱/통계 책임을 한 파일에 섞지 않는다.
+- 원천 응답의 해석은 provider 라이브러리에 두고, 백엔드는 고르기와 저장만 한다.
 - 새로운 분석 기능을 추가할 때는 최소 1개 이상의 단위 테스트와 API 테스트를 추가한다.
 
 ## 프론트엔드 작업 원칙

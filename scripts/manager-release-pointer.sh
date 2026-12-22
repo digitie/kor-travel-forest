@@ -2,6 +2,8 @@
 # Manager current release 표식(kor-travel-docker-manager ADR-60, docs/service-current-release.md).
 # 배포 스크립트가 source한다. 표식은 root CLI만 쓴다 — 이 저장소는 파일을 직접 만들지 않는다.
 #  - 교체 전: 실행 중 이미지가 current와 같아야 한다(drift·표식 없음·CLI 없음이면 멈춘다).
+#    `--ui-password-gated`는 이 커밋의 관리 웹 배포가 비밀번호 관문(`ktdctl ui-password gate forest`)을 부른다는 표시다.
+#    없으면 Manager가 exit 2로 막는다.
 #  - health 뒤: 실제 실행 이미지를 새 current로 발행한다(adopt --replace-current).
 # .release-sha/.staged-release-sha/.forest-admin-release-sha는 준비·소스 표식으로 그대로 둔다(ADR-60 D6).
 
@@ -20,7 +22,7 @@ require_release_pointer_in_sync() {
     echo "Refusing production deployment: passwordless sudo is required to read the Manager current release." >&2
     return 2
   fi
-  report="$(release_pointer_cli verify forest --json 2>&1)" || status=$?
+  report="$(release_pointer_cli verify forest --ui-password-gated --json 2>&1)" || status=$?
   [[ "${status}" == 0 ]] && return 0
   printf '%s\n' "${report}" >&2
   if [[ "${status}" == 1 ]]; then

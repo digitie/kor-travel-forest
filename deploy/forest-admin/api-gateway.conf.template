@@ -86,7 +86,7 @@ server {
         proxy_max_temp_file_size 0;
         # 64MiB gateway에서 export 버퍼 합을 6×2MiB=12MiB 이하로 묶는다.
         # Map은 dataset 페이지를 순차 조회하므로 평소 동시 수는 이보다 작다. 넘으면 503 + Retry-After와
-        # export 503 사유 code EXPORT_BUSY(docs/map-service-exports-handoff.md)로 같은 요청의 짧은 재시도를 알린다.
+        # export 503 사유 code EXPORT_BUSY(docs/architecture/service-exports.md)로 같은 요청의 짧은 재시도를 알린다.
         limit_conn forest_export 6;
         limit_conn_status 503;
         error_page 503 = @forest_export_busy;

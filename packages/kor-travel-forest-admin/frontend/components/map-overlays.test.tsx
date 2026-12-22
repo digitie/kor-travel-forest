@@ -156,11 +156,11 @@ describe("마커와 팝업 접근성", () => {
   it("선택 상태를 마커 요소의 aria-pressed로 알리고, 포인터를 통과시키며, 누른 마커 요소를 넘긴다", () => {
     const onClick = vi.fn();
     render(<>
-      <MapMarkerButton lngLat={[127, 37]} ariaLabel="철도역 서울역 상세 보기" interactionId="rail_station:1" className="forest-map-marker rail_station" pressed passThrough zIndex={4} onClick={onClick}><span /></MapMarkerButton>
+      <MapMarkerButton lngLat={[127, 37]} ariaLabel="자연휴양림 가리산 상세 보기" interactionId="rail_station:1" className="forest-map-marker rail_station" pressed passThrough zIndex={4} onClick={onClick}><span /></MapMarkerButton>
       <MapMarkerButton lngLat={[127.1, 37]} ariaLabel="묶음" interactionId="cluster:1" className="map-cluster" isCluster onClick={onClick}><span /></MapMarkerButton>
     </>);
     emit("load");
-    const selected = document.querySelector<HTMLElement>("[aria-label='철도역 서울역 상세 보기']")!;
+    const selected = document.querySelector<HTMLElement>("[aria-label='자연휴양림 가리산 상세 보기']")!;
     expect(selected.classList.contains("maplibregl-marker")).toBe(true);
     expect(selected.getAttribute("role")).toBe("button");
     expect(selected.getAttribute("aria-pressed")).toBe("true");
@@ -222,7 +222,7 @@ describe("공용 지도 마커 규격", () => {
 
   it("장소 배지·글리프 크기를 공용 규격으로 그리고 선택 표시를 남긴다", () => {
     act(() => root.render(<>
-      <MarkerBadge markerIcon="parking" markerColor="P-04" />
+      <MarkerBadge markerIcon="park" markerColor="P-04" />
       <MarkerBadge markerIcon="park" markerColor="P-08" selected />
     </>));
     const badges = [...host.querySelectorAll<HTMLElement>("[data-marker-icon]")];
