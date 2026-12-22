@@ -70,6 +70,8 @@ npm run test:e2e            # 빌드한 파일을 연다. API와 지도 타일�
 
 `lib/contract.test.ts`가 화면의 타입과 확대 단계를 `docs/openapi.json`, 백엔드 코드와 맞춰 본다. nginx는 `python3 scripts/gateway-probe.py`로 확인한다.
 
+반복해서 보는 시험은 가짜 타일로 한다. VWorld의 실제 타일은 마지막 확인에만 부른다.
+
 ## gateway
 
 ```bash

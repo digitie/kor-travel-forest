@@ -22,9 +22,15 @@
 ## Map과 PinVi
 
 - [ ] **FOREST-PINVI-DIRECT / P2 / Forest·PinVi** — 장소 조회 API와 번호 이어받기는 만들었다. PinVi가 상세, 지도, 검색 순서로 바꾼다([설계](design/2026-12-22-forest-public-map.md#4-pinvi가-직접-읽기)).
-- [ ] **FOREST-PUBLIC-MAP / P2 / Forest·Manager** — 숲·산 공개 지도를 띄운다. 코드는 만들었다. 첫 배포와 수집이 끝난 뒤 [런북](runbooks/deployment.md#공개-지도)대로
-  공개 도메인용 지도 키와 앞단 프록시의 주소 전달을 확인하고 켠다.
-- [ ] **FOREST-PUBLIC-ROUTES / P3 / Forest** — 산림청 등산로를 공개 지도에 넣을지 정한다. 국립공원 안의 비공식 길일 수 있는 265개를 어떻게 할지 함께 정한다.
+- [ ] **FOREST-PUBLIC-MAP / P2 / Forest·Manager** — 숲·산 공개 지도를 띄운다. 코드는 만들었다. 첫 배포와 수집이 끝나고 아래 셋이 갖춰지면
+  [런북](runbooks/deployment.md#공개-지도)대로 켠다.
+  - [ ] 공개 도메인으로 제한한 VWorld 브라우저 키를 소유자가 발급한다.
+  - [ ] 앞단 프록시가 `X-Forwarded-For`에 접속한 사람의 주소를 적는지 확인한다.
+  - [ ] 위의 `FOREST-MANAGER-NAMES`를 끝낸다.
+- [ ] **FOREST-PUBLIC-ROUTES / P3 / Forest** — 산림청 등산로 14,255개를 공개 지도에 넣을지 소유자가 정한다. 그때까지 넣지 않는다
+  ([넣을 때 할 일](design/2026-12-22-forest-public-map.md#산림청-등산로를-넣을-때)).
+- [ ] **FOREST-COMMON-UX-PALETTE / P3 / Common·Forest** — `consumer_adoption.py`에 색 파일을 지정하는 옵션을 더한다. common #308과 #310이 병합된 뒤에 한다. 그 뒤
+  `common-adoption.yml`이 `ux_lint.py`를 직접 부르는 단계를 지운다.
 - [ ] **FOREST-COMMON-MAP-PARTS / P3 / Common·Forest** — 공개 지도의 부품 가운데 [후보](design/2026-12-22-forest-public-map.md#공용으로-올릴-후보)를 common에 올릴지 정한다.
 - [ ] **FOREST-MAP-REMOVAL / P3 / Map** — [조건](design/2026-12-22-forest-public-map.md#5-map에서-지워도-되는-조건)을 모두 확인한 뒤 Map에서 숲·산 항목과 그 문서를 지운다.
 
