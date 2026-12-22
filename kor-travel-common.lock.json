@@ -1,0 +1,48 @@
+{
+  "schema": "kor-travel-common.consumer-manifest.v1",
+  "repo": "kor-travel-transport",
+  "app": "frontend",
+  "tokens": {
+    "version": "1.7.3",
+    "override": null
+  },
+  "ui": {
+    "version": "1.7.3"
+  },
+  "python": {
+    "version": "1.10.0"
+  },
+  "lockfiles": [
+    {
+      "kind": "npm",
+      "path": "frontend/package-lock.json",
+      "scope": "root"
+    },
+    {
+      "kind": "npm",
+      "path": "packages/kor-travel-forest-admin/frontend/package-lock.json",
+      "scope": "root"
+    },
+    {
+      "kind": "npm",
+      "path": "packages/kor-travel-fuel-mcp-ui/package-lock.json",
+      "scope": "root"
+    },
+    {
+      "kind": "uv",
+      "path": "backend/uv.lock",
+      "scope": "backend"
+    }
+  ],
+  "contrast": {
+    "baseline": null,
+    "dark": false
+  },
+  "ux_gate": {
+    "baseline": null
+  },
+  "openapi": {
+    "exceptions": []
+  },
+  "exceptions": []
+}

@@ -1,0 +1,287 @@
+# 긴 일괄 조회 경로가 64바이트 해시 버킷을 넘는다.
+map_hash_bucket_size 128;
+
+# 이 파일은 공식 nginx 이미지의 http 문맥(conf.d)에 들어간다. 소요 시간 access log 형식이다.
+# 요청 줄($request)·query($args) 대신 클라이언트가 보낸 경로(디코드 전, query 제외)만 남겨 export
+# cursor·query 값을 로그에 싣지 않는다. 경로 안의 공개 식별자(station_key, 주차장 id 등)는 남는다.
+# nginx 1.21.1+는 요청 줄의 공백을 거절하므로 디코드 전 경로에는 공백이 없다(필드 위치가 고정된다).
+# rt=gateway 전체, uct=upstream 연결, uht=upstream 첫 응답 header, urt=upstream 응답 끝까지(초).
+# 읽는 법: docs/runbooks/request-timing-logs.md
+map $request_uri $forest_log_path {
+    default "-";
+    ~^([^?]*) $1;
+}
+log_format forest_timing '$time_iso8601 $remote_addr "$request_method $forest_log_path" $status $body_bytes_sent '
+                            'rt=$request_time uct=$upstream_connect_time uht=$upstream_header_time '
+                            'urt=$upstream_response_time ust=$upstream_status';
+
+# 공개 장소 조회 한 번의 개수 상한. 관리 지도 최대 900(forest-map.tsx)과 공개 유가 300을 넘지 않는다.
+# 관리 UI 목록 검색(최대 5000)은 관리 BFF가 backend 12302를 직접 부르므로 이 listener를 지나지 않는다.
+# $arg_limit은 첫 값(이름 대소문자 무시, 디코드 없음)이고 Starlette는 마지막 값을 쓰므로, 판정한 값을
+# upstream query 끝에 다시 붙여 backend가 실제로 쓰는 값을 고정한다(반복·인코딩 이름 우회 차단).
+# 생략=900(backend 기본 1000이 상한을 넘으므로), 1~900=그대로, 900 초과 정수=900으로 낮춤,
+# 그 밖(0·부호·앞자리 0·인코딩·문자)=422 problem+json(backend의 같은 종류 검증 오류와 같은 상태·형식).
+map $arg_limit $forest_places_limit {
+    default "";
+    "" 900;
+    ~^([1-9][0-9]?|[1-8][0-9][0-9]|900)$ $arg_limit;
+    ~^[1-9][0-9]*$ 900;
+}
+
+# export 동시 처리 상한(아래 limit_conn). 주소별이 아니라 listener 전체를 한 key로 센다. 몫은 둘이다.
+# - forest_export: Map 일괄 페이지(T1·T2/T3)와 가격 이력(T4, Map 프록시) — Map 순차 paging용.
+# - forest_export_detail: 상세 시트 경로(공항 출도착·주차, 역 시간표, 주유소 가격 분포). PinVi 서버가 시트마다 두 번
+#   부르고 출도착은 제공기관 대기로 최대 약 20초 slot을 잡으므로, Map paging 몫을 굶기지 않게 따로 센다.
+map $server_port $forest_export_slot {
+    default export;
+}
+limit_conn_zone $forest_export_slot zone=forest_export:1m;
+limit_conn_zone $forest_export_slot zone=forest_export_detail:1m;
+# 공개 장기 유가 추이 동시 처리 상한. 직접 호출자(HAProxy·NAT 공유)를 주소별로 나누지 않고 listener 전체 한 key로 센다
+# (export map과 따로 둔다 — 한쪽 key를 바꿔도 다른 상한이 바뀌지 않는다).
+# 관리 UI는 관리 BFF가 backend 12302를 직접 부르므로 이 listener를 지나지 않는다. backend 공개 줄 상한(6)은 이 상한(2)과
+# 12307(4)의 합이라 넘는 요청은 gateway가 먼저 거절한다.
+map $server_port $forest_fuel_history_slot {
+    default history;
+}
+limit_conn_zone $forest_fuel_history_slot zone=forest_fuel_history:1m;
+# export 거절 응답의 instance. JSON에 그대로 넣어도 안전한 문자로만 된 경로만 쓴다.
+map $uri $forest_export_instance {
+    default "/v1/service/exports/";
+    ~^/v1/service/exports/[A-Za-z0-9._:/-]+$ $uri;
+}
+
+# 본문을 받는 읽기는 근처 일괄 조회 두 개뿐이다.
+map "$request_method:$uri" $forest_state_allowed {
+    default 0;
+    ~^GET:/v1/service/forest/ 1;
+    POST:/v1/service/forest/fuel-stations/near-batch 1;
+    POST:/v1/service/forest/highway-incidents/near-batch 1;
+}
+
+map $http_upgrade $forest_ops_connection {
+    default upgrade;
+    '' close;
+}
+
+server {
+    listen 0.0.0.0:${FOREST_PUBLIC_API_PORT};
+    server_name _;
+    # http 문맥 기본 형식(main, query 포함)을 대체한다. 공식 이미지는 stdout을 docker 로그로 모은다.
+    access_log /dev/stdout forest_timing;
+
+    location = /health {
+        # Docker healthcheck(45초)가 반복 호출한다. 상태는 healthcheck로 보고 access log는 남기지 않는다.
+        access_log off;
+        proxy_pass http://127.0.0.1:12302;
+        proxy_http_version 1.1;
+        # 내부 계측(app·sql·pool·cpu)은 익명 호출자에게 보내지 않는다. export만 그대로 둔다.
+        proxy_hide_header Server-Timing;
+        # backend TrustedHostMiddleware에는 public forest hostname을 추가하지
+        # 않는다. 내부 loopback host로 고정해 기존 backend 설정을 보존한다.
+        proxy_set_header Host 127.0.0.1;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 30s;
+    }
+
+    # 공개 장소 조회는 limit 상한을 고정한다(위 map). 정확 일치 location이 아래 정규식의
+    # features/places보다 먼저 선택된다. 다른 query·kind/kinds·bbox·zoom은 그대로 전달한다.
+    # 실제 적용 값은 backend가 200 응답 header X-Limit-Applied로 알린다(gateway는 통과만 시킨다).
+    location = /v1/forest/features/places {
+        limit_except GET { deny all; }
+        default_type application/problem+json;
+        # ADR-005 problem+json 다섯 항목. backend가 같은 종류의 query 검증 오류에 쓰는 422와 맞춘다.
+        if ($forest_places_limit = "") {
+            return 422 '{"type":"about:blank","title":"Unprocessable Entity","status":422,"detail":"limit은 1 이상 900 이하의 정수여야 합니다(공개 gateway 상한 900).","instance":"/v1/forest/features/places"}';
+        }
+        proxy_pass http://127.0.0.1:12302/v1/forest/features/places?$args&limit=$forest_places_limit;
+        proxy_http_version 1.1;
+        proxy_hide_header Server-Timing;
+        proxy_set_header Host 127.0.0.1;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        # 공개 listener 표지(클라이언트 값을 덮어쓴다). backend 장소 지도는 이 요청을 공개 몫으로 센다.
+        proxy_set_header X-Forest-Listener public;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 30s;
+    }
+
+    # 공개 forest API는 저장 장소 조회와 제한된 항구 실시간 시간표를 포함한 읽기 endpoint만 제공한다.
+    # 기본 backend의 주차·관리·백업/복원 경로를 이 listener로 전달하지 않는다.
+    location ~ ^/v1/forest/(collector-status|providers|statistics|parking-lots|parking-lots/[1-9][0-9]*|highways/traffic|highways/incidents|fuel/(stations|statistics|regions)|fuel/stations/[1-9][0-9]*/price-history|features/places|bus/(terminals|timetable)|rail/(timetables|departures|stations)|rail/stations/[1-9][0-9]*/timetable|ports/timetables|ports/[^/]+/timetable)$ {
+        limit_except GET { deny all; }
+        proxy_pass http://127.0.0.1:12302;
+        proxy_http_version 1.1;
+        proxy_hide_header Server-Timing;
+        proxy_set_header Host 127.0.0.1;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        # 공개 listener 표지(클라이언트 값을 덮어쓴다). backend 장소 지도는 이 요청을 공개 몫으로 센다.
+        proxy_set_header X-Forest-Listener public;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 30s;
+    }
+
+    # 공개 장기 유가 추이. 응답(최대 약 0.46MB 비압축)이 기본 버퍼를 넘어 proxy_temp 파일로 내려가지 않게 요청당 최대
+    # 256KiB 메모리 버퍼로 받고 임시 파일은 쓰지 않는다. 동시 2건을 넘으면 429 + Retry-After 2 problem+json이다
+    # (12307 공개 유가 gateway와 같은 거절 형식). 그 밖의 header·timeout은 위 공개 읽기 location과 같다.
+    location = /v1/forest/fuel/statistics/history {
+        limit_except GET { deny all; }
+        proxy_pass http://127.0.0.1:12302;
+        proxy_http_version 1.1;
+        proxy_hide_header Server-Timing;
+        proxy_set_header Host 127.0.0.1;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forest-Listener public;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 30s;
+        proxy_buffers 8 32k;
+        proxy_max_temp_file_size 0;
+        send_timeout 10s;
+        # 부분 완화: 응답을 커널에 다 넘기면 상한 자리는 풀리고, 읽지 않는 연결의 남은 본문은 커널 송신 버퍼에 남는다(이 상한이
+        # 묶지 않는다). keepalive를 짧게 둬 다음 요청 대기를 줄이고, send_timeout으로 끊는 연결은 RST로 버퍼를 바로 놓는다.
+        keepalive_timeout 5s;
+        reset_timedout_connection on;
+        limit_conn forest_fuel_history 2;
+        limit_conn_status 429;
+        limit_conn_log_level warn;
+        error_page 429 = @forest_fuel_history_busy;
+    }
+
+    # limit_conn 거절만 받는다(backend 429는 그대로 전달된다).
+    location @forest_fuel_history_busy {
+        default_type application/problem+json;
+        add_header Retry-After 2 always;
+        return 429 '{"type":"about:blank","title":"Too Many Requests","status":429,"detail":"유가 추이 조회가 혼잡합니다. 잠시 후 다시 시도하세요.","instance":"/v1/forest/fuel/statistics/history"}';
+    }
+
+    # 일반철도 전체 역 안내의 최초 페이지 검산·저장만 충분히 기다린다. 쓰기는 허용하지 않는다.
+    location ~ ^/v1/forest/rail/general/(catalog|stations|timetable|guide)$ {
+        limit_except GET { deny all; }
+        proxy_pass http://127.0.0.1:12302;
+        proxy_http_version 1.1;
+        proxy_hide_header Server-Timing;
+        proxy_set_header Host 127.0.0.1;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 60s;
+    }
+
+    # 운영 소비자 전용 export. 검증된 IP/CIDR만 허용하고 빈 설정은 모두 거절한다.
+    location ^~ /v1/service/exports/ {
+        include /etc/nginx/forest-export-allow.conf;
+        limit_except GET { deny all; }
+        proxy_pass http://127.0.0.1:12302;
+        proxy_http_version 1.1;
+        proxy_set_header Host 127.0.0.1;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # loopback backend의 peer 허용 조건을 클라이언트 XFF로 우회하지 못한다.
+        proxy_set_header X-Forwarded-For "";
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 120s;
+        # T1 페이지(주유소 500행 약 1.2MB 비압축)는 기본 버퍼(8×4k)를 넘어 컨테이너 쓰기 계층의
+        # proxy_temp 파일로 내려간다. 요청당 최대 2MiB 메모리 버퍼로 받아 backend 연결을 빨리 돌려준다.
+        # (backend는 gzip을 받는 요청에 T1을 gzip으로 보내므로 Map 페이지는 이보다 작다. 크기는 평문 기준이다.)
+        # 그보다 큰 본문(대형 참조 snapshot)은 임시 파일 없이 소비자가 읽는 속도로 흘리며, 그동안
+        # backend 연결과 요청을 잡고 있다(소비자가 send_timeout 60초 동안 읽지 않으면 끊긴다).
+        proxy_buffers 64 32k;
+        proxy_max_temp_file_size 0;
+        # 64MiB gateway(공개 API·MCP와 공유)에서 export 버퍼 합을 6×2MiB=12MiB 이하로 묶는다.
+        # Map은 dataset 페이지를 순차 조회하므로 평소 동시 수는 이보다 작다. 넘으면 503 + Retry-After와
+        # export 503 사유 code EXPORT_BUSY(docs/map-service-exports-handoff.md)로 같은 요청의 짧은 재시도를 알린다.
+        limit_conn forest_export 6;
+        limit_conn_status 503;
+        error_page 503 = @forest_export_busy;
+
+        # 상세 시트 경로는 별도 몫(forest_export_detail)이다. 정규식은 디코드된 $uri에 맞춘다(역 키의 `|`·한글·`/`).
+        # 중첩 location은 proxy 설정을 물려받지 않으므로 다시 적는다. 접근 허용(allow/deny)은 같은 파일을 다시 넣는다.
+        location ~ ^/v1/service/exports/(airports/[^/]+/(flights|parking)|rail-stations/.+/timetable|fuel-stations/[^/]+/price-distribution)$ {
+            include /etc/nginx/forest-export-allow.conf;
+            limit_except GET { deny all; }
+            proxy_pass http://127.0.0.1:12302;
+            proxy_http_version 1.1;
+            proxy_set_header Host 127.0.0.1;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header X-Forwarded-For "";
+            proxy_connect_timeout 5s;
+            # backend handler 상한(25초)보다 길게 둬 code 있는 503이 소비자에게 닿게 한다.
+            proxy_read_timeout 60s;
+            # 상세 본문은 작다(주차·시간표 수십 KB, 인천 출도착 하루 gzip 수십~수백 KB). 요청당 512KiB로 묶는다.
+            proxy_buffers 32 16k;
+            proxy_max_temp_file_size 0;
+            limit_conn forest_export_detail 8;
+            limit_conn_status 503;
+            error_page 503 = @forest_export_busy;
+        }
+    }
+
+    # limit_conn 거절만 받는다(proxy_intercept_errors가 꺼져 있어 backend 503은 그대로 전달된다).
+    location @forest_export_busy {
+        default_type application/problem+json;
+        add_header Retry-After 10 always;
+        return 503 '{"type":"about:blank","title":"Service Unavailable","status":503,"detail":"export 동시 요청 상한을 넘었습니다. Retry-After 뒤 다시 요청하세요.","instance":"$forest_export_instance","code":"EXPORT_BUSY"}';
+    }
+
+    # Pinvi 서버의 직접 교통 조회에 기존 export 접근 경계와 상세 동시 상한을 적용한다.
+    location ^~ /v1/service/forest/ {
+        include /etc/nginx/forest-export-allow.conf;
+        limit_except GET POST { deny all; }
+        if ($forest_state_allowed = 0) { return 405; }
+        client_max_body_size 16k;
+        client_body_buffer_size 16k;
+        proxy_pass http://127.0.0.1:12302;
+        proxy_http_version 1.1;
+        proxy_set_header Host 127.0.0.1;
+        proxy_set_header X-Forwarded-For "";
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 30s;
+        proxy_max_temp_file_size 0;
+        limit_conn forest_export_detail 8;
+        limit_conn_status 503;
+        error_page 503 = @forest_export_busy;
+    }
+
+    # 같은 API의 MCP. 별도 소비자 CIDR로 raw export의 허용 범위를 넓히지 않는다.
+    location = /mcp {
+        include /etc/nginx/forest-mcp-allow.conf;
+        limit_except GET POST { deny all; }
+        proxy_pass http://127.0.0.1:12302;
+        proxy_http_version 1.1;
+        proxy_set_header Host 127.0.0.1;
+        proxy_set_header Connection "";
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For "";
+        proxy_hide_header Server-Timing;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_request_buffering off;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 60s;
+    }
+
+    # 브라우저는 Origin과 1회용 ticket으로 이 정확한 WS 경로에만 접속한다.
+    location = /v1/ops/live {
+        if ($request_method != GET) { return 405; }
+        if ($http_upgrade !~* "^websocket$") { return 404; }
+        proxy_pass http://127.0.0.1:12302;
+        proxy_http_version 1.1;
+        proxy_set_header Host 127.0.0.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $forest_ops_connection;
+        proxy_set_header X-Forest-Admin-Token "";
+        proxy_set_header X-Forest-Admin-Actor "";
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_hide_header Server-Timing;
+        proxy_buffering off;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 75s;
+        proxy_send_timeout 75s;
+    }
+
+    location / { return 404; }
+}

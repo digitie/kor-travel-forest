@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
+# kor-travel-forest: docs/task-ledger.toml 로 복사한다. task ID는 `T-…`가 아니라 굵게(`**ID**`)나
+# backtick(`` `ID` ``)으로 쓴 대문자·하이픈 이름이다(forest `PARKING-…`, weather `W-KMA-…`).
+# 표시 없는 맨 이름(`H1-REPIN:`)은 ID로 읽지 않는다 — `UTF-8` 같은 낱말을 ID로 오인하지 않게.
+version = 1
+
+[ids]
+task = '(?<=[*`])[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+'
+
+[ledger]
+active = "docs/tasks.md"
+done = "docs/tasks-done.md"

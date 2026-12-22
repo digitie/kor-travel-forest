@@ -1,0 +1,70 @@
+name: kor-travel-forest
+
+# 기본 `kor-travel-forest` project의 host-network UI/gateway 서비스다. backend,
+# Dagster webserver를 재기동하거나 포트를 변경하지 않고 loopback upstream만 읽는다.
+#
+# Dagster는 공용 제어 평면(kor-travel-docker-manager ADR-54)이다. UI는 공용 webserver
+# (`127.0.0.1:11002`)에 이 location(`kor-travel-forest`)으로 좁힌 이름 붙은 query만 보낸다
+# (`lib/dagster-scope.ts`). 외부 Dagster UI는 공용 gateway(`dagster.digitie.mywire.org`)다 — 이 스택의
+# 옛 `forest-dagster-gateway`(12302, forest-dagster.digitie.mywire.org)는 없어졌다(redirect 없음).
+services:
+  forest-api-gateway:
+    # 상주 peak와 worker 여유를 둔 초기 한도; 실제 Opinet 수용은 별도 기록한다.
+    mem_limit: 64m
+    memswap_limit: 65m
+    # common 권장안 nginx 안정 줄 + index digest. scripts/gateway-probe.py의 NGINX_IMAGE와 같은 값이어야 한다.
+    image: nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      FOREST_PUBLIC_API_PORT: "${FOREST_PUBLIC_API_PORT:-12301}"
+      FOREST_EXPORT_CONSUMER_CIDR: "${FOREST_EXPORT_CONSUMER_CIDR:-}"
+      FOREST_MCP_CONSUMER_CIDR: "${FOREST_MCP_CONSUMER_CIDR:-}"
+    volumes:
+      - ./deploy/forest-admin/api-gateway.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./deploy/forest-admin/19-export-allowlist.sh:/docker-entrypoint.d/19-export-allowlist.sh:ro
+    healthcheck:
+      test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:${FOREST_PUBLIC_API_PORT:-12301}/health"]
+      interval: 45s
+      timeout: 5s
+      retries: 5
+
+  forest-admin-web:
+    # 상주 peak와 worker 여유를 둔 초기 한도; 실제 Opinet 수용은 별도 기록한다.
+    mem_limit: 512m
+    memswap_limit: 513m
+    build:
+      context: .
+      dockerfile: packages/kor-travel-forest-admin/frontend/Dockerfile
+      args:
+        FOREST_ADMIN_RELEASE_SHA: "${FOREST_ADMIN_RELEASE_SHA:-unknown}"
+        NEXT_PUBLIC_FOREST_DAGSTER_URL: "${NEXT_PUBLIC_FOREST_DAGSTER_URL:-https://dagster.digitie.mywire.org}"
+        NEXT_PUBLIC_VWORLD_API_KEY: "${NEXT_PUBLIC_VWORLD_API_KEY:?set the VWorld browser key}"
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      FOREST_API_INTERNAL_URL: "${FOREST_API_INTERNAL_URL:-http://127.0.0.1:12302}"
+      # 공용 Dagster webserver의 loopback(인증 없음). 옛 전용 webserver(14004)는 legacy-dagster로 내려갔다.
+      FOREST_DAGSTER_INTERNAL_URL: "${FOREST_DAGSTER_INTERNAL_URL:-http://127.0.0.1:11002}"
+      FOREST_UI_USER: "${FOREST_UI_USER:-admin}"
+      FOREST_UI_PASSWORD: "${FOREST_UI_PASSWORD:?set the forest admin password}"
+      FOREST_UI_SESSION_SECRET: "${FOREST_UI_SESSION_SECRET:?set a 32+ character forest admin session secret}"
+      FOREST_ADMIN_WRITE_TOKEN: "${FOREST_ADMIN_WRITE_TOKEN:-}"
+      # 관리 세션 역할(쉼표 구분: viewer·operator·admin, 위계 admin ⊇ operator ⊇ viewer). 기본 admin = 예전 단일 관리자.
+      FOREST_ADMIN_SESSION_ROLES: "${FOREST_ADMIN_SESSION_ROLES:-admin}"
+      KT_OPS_LIVE_TICKET_SECRET: "${KT_OPS_LIVE_TICKET_SECRET:-}"
+      KT_OPS_LIVE_ALLOWED_ORIGINS: "${KT_OPS_LIVE_ALLOWED_ORIGINS:-}"
+      FOREST_OPS_LIVE_URL: "${FOREST_OPS_LIVE_URL:-}"
+      FOREST_UI_PUBLIC_ORIGIN: "${FOREST_UI_PUBLIC_ORIGIN:?set the public forest admin origin}"
+      FOREST_UI_TRUST_PROXY: "${FOREST_UI_TRUST_PROXY:-false}"
+      FOREST_PUBLIC_WEB_PORT: "${FOREST_PUBLIC_WEB_PORT:-12305}"
+    command: ["sh", "-c", "npm run start -- --hostname 0.0.0.0 --port ${FOREST_PUBLIC_WEB_PORT:-12305}"]
+    depends_on:
+      forest-api-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:${FOREST_PUBLIC_WEB_PORT:-12305}/login"]
+      interval: 45s
+      timeout: 5s
+      retries: 5
+      start_period: 20s

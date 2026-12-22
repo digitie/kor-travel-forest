@@ -1,0 +1,207 @@
+/* parking-radar 공개 앱 전역 스타일. 형태·글자 크기·shadcn 별칭은 forest 관리자
+ * (packages/kor-travel-forest-admin/frontend/app/globals.css)와 같게 둔다. 색 값은 ./tokens.css만 가진다. */
+@import "@kor-travel/tokens/font.css";
+@import "tailwindcss";
+@import "@kor-travel/tokens/theme.css";
+@import "@kor-travel/tokens/radix.css";
+@import "@kor-travel/ui/map-controls.css";
+@import "./tokens.css";
+@import "../parking.css";
+@import "./parking-public.css";
+@import "tw-animate-css";
+@source "../../node_modules/@kor-travel/ui/dist";
+
+/* dark: 클래스 토글 없음 — 이 앱은 prefers-color-scheme만 사용한다(next-themes 미도입).
+ * radix.css의 .dark 변형을 이 앱의 OS 테마 조건에 맞춘다. */
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+:root {
+  color-scheme: light;
+  /* parking.css(관리자와 공유)가 읽는 이름. 관리자는 `.parking-admin`에서 같은 이름을 같은 값으로 둔다. */
+  --bg: var(--surface-page);
+  --surface: var(--card);
+  --surface-strong: var(--card);
+  --ink: var(--text-primary);
+  --line: var(--surface-muted);
+  --accent-strong: var(--brand);
+  --accent-soft: var(--surface-subtle);
+  --button-bg: var(--brand);
+  --button-ink: var(--brand-foreground);
+  --teal: var(--success);
+  --red: var(--destructive);
+  --yellow: var(--warning);
+  --shadow: none;
+  --radius: var(--radius-control);
+  --input-bg: var(--card);
+  --input-border: var(--control-line);
+  --grid-line: var(--surface-muted);
+  --sticky-bg: var(--surface-subtle);
+  --sticky-shadow: var(--surface-page);
+  --font-ui: var(--font-sans);
+
+  /* shadcn 별칭 → 관리자 어휘(관리자 globals.css :root와 같은 대응) */
+  --background: var(--surface-page);
+  --foreground: var(--text-primary);
+  --card-foreground: var(--text-primary);
+  --popover: var(--card);
+  --popover-foreground: var(--text-primary);
+  --primary: var(--brand);
+  --primary-foreground: var(--brand-foreground);
+  --secondary: var(--surface-subtle);
+  --secondary-foreground: var(--text-primary);
+  --muted: var(--surface-subtle);
+  --muted-foreground: var(--text-secondary);
+  --accent: var(--brand-tint);
+  --accent-foreground: var(--brand);
+  --border: var(--surface-muted);
+  --input: var(--control-line);
+  --ring: var(--focus);
+  --destructive-foreground: var(--brand-foreground);
+  --chart-1: var(--brand);
+  --chart-2: var(--text-secondary);
+  --chart-3: var(--control-line);
+  --chart-4: var(--text-tertiary);
+  --chart-5: var(--text-primary);
+
+  /* 공용 @kor-travel/ui 컴포넌트(kt-map-filter 등)를 같은 색에 연결한다(관리자와 같은 대응). */
+  --kt-surface-page: var(--surface-page);
+  --kt-surface-subtle: var(--surface-subtle);
+  --kt-surface-muted: var(--surface-muted);
+  --kt-surface-card: var(--card);
+  --kt-text-primary: var(--text-primary);
+  --kt-text-secondary: var(--text-secondary);
+  --kt-text-tertiary: var(--text-tertiary);
+  --kt-text-strong: var(--text-primary);
+  --kt-icon: var(--text-tertiary);
+  --kt-border: var(--surface-muted);
+  --kt-control-line: var(--control-line);
+  --kt-radius-control: var(--radius-control);
+  --kt-radius-panel: var(--radius-panel);
+  --kt-brand: var(--brand);
+  --kt-brand-hover: var(--brand-hover);
+  --kt-brand-tint: var(--brand-tint);
+  --kt-brand-foreground: var(--brand-foreground);
+  --kt-focus: var(--focus);
+  --kt-success: var(--success);
+  --kt-success-tint: var(--success-tint);
+  --kt-warning: var(--warning);
+  --kt-warning-tint: var(--warning-tint);
+  --kt-info: var(--brand);
+  --kt-info-tint: var(--brand-tint);
+  --kt-destructive: var(--destructive);
+  --kt-destructive-tint: var(--destructive-tint);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  max-width: 100%;
+  overflow-x: clip;
+  background: var(--bg);
+}
+
+body {
+  max-width: 100%;
+  overflow-x: clip;
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+@theme inline {
+  --font-heading: var(--font-sans);
+  --font-sans: var(--font-sans);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --color-brand: var(--brand);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-surface-page: var(--surface-page);
+  --color-surface-subtle: var(--surface-subtle);
+
+  /* 반경은 두 개뿐이다(관리자 design.md §Spacing과 같은 대응). */
+  --radius-xs: var(--radius-control);
+  --radius-sm: var(--radius-control);
+  --radius-md: var(--radius-control);
+  --radius-lg: var(--radius-panel);
+  --radius-xl: var(--radius-panel);
+  --radius-2xl: var(--radius-panel);
+  --radius-3xl: var(--radius-panel);
+  --radius-4xl: var(--radius-panel);
+
+  /* 관리자와 같은 7단 글자 크기 — 12 / 13.5 / 15 / 17 / 20 / 24 / 30 px */
+  --text-2xs: 0.75rem;
+  --text-2xs--line-height: 1.5;
+  --text-xs: 0.84375rem;
+  --text-xs--line-height: 1.5;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.5;
+  --text-base: 0.9375rem;
+  --text-base--line-height: 1.5;
+  --text-md: 1.0625rem;
+  --text-md--line-height: 1.4;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.3;
+  --text-xl: 1.5rem;
+  --text-xl--line-height: 1.25;
+  --text-2xl: 1.875rem;
+  --text-2xl--line-height: 1.2;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-sm text-foreground antialiased;
+  }
+  html {
+    @apply font-sans;
+  }
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+}
+
+body { font-family: "Pretendard Variable", Pretendard, sans-serif; }

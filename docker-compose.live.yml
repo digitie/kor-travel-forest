@@ -1,0 +1,83 @@
+# Short-lived local/live validation override. It uses PostgreSQL like the main
+# stack. Run Docker only in WSL/local or on 192.168.1.14; never on 192.168.1.13.
+name: kor-travel-forest-live
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-kor_travel_forest_live}"
+      POSTGRES_USER: "${POSTGRES_USER:-kor_travel_forest}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-kor_travel_forest}"
+    ports:
+      - "${POSTGRES_LIVE_HOST_PORT:-55432}:5432"
+    volumes:
+      - kor_travel_forest_postgres_live_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: "${DATABASE_URL:-postgresql+asyncpg://kor_travel_forest:kor_travel_forest@postgres:5432/kor_travel_forest_live}"
+      RELEASE_SHA: "${RELEASE_SHA:-unknown}"
+      RUN_DB_MIGRATIONS: "${RUN_DB_MIGRATIONS:-true}"
+      ENABLE_SCHEDULER: "${ENABLE_SCHEDULER:-true}"
+      ENABLE_MANUAL_COLLECT: "${ENABLE_MANUAL_COLLECT:-false}"
+      SEED_SAMPLE_DATA: "${SEED_SAMPLE_DATA:-false}"
+      USE_SAMPLE_CLIENT_WHEN_NO_KEY: "${USE_SAMPLE_CLIENT_WHEN_NO_KEY:-false}"
+      # 관리자 설정 provider 키 암호문을 푸는 key(common AC-16). 없으면 키 저장 503, 저장된 키는 env로 대신하지 않고 비운다.
+      FOREST_CREDENTIAL_ENCRYPTION_KEY: "${KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY:-${FOREST_CREDENTIAL_ENCRYPTION_KEY:-}}"
+      ENABLE_INCHEON_COLLECTION: "${ENABLE_INCHEON_COLLECTION:-true}"
+      ENABLE_INCHEON_FEE_COLLECTION: "${ENABLE_INCHEON_FEE_COLLECTION:-false}"
+      ENABLE_FEE_COLLECTION: "${ENABLE_FEE_COLLECTION:-false}"
+      COLLECT_INTERVAL_SECONDS: "${COLLECT_INTERVAL_SECONDS:-15}"
+      MANUAL_COLLECT_MIN_INTERVAL_SECONDS: "${MANUAL_COLLECT_MIN_INTERVAL_SECONDS:-15}"
+      UPSTREAM_RATE_LIMIT_BACKOFF_SECONDS: "${UPSTREAM_RATE_LIMIT_BACKOFF_SECONDS:-3600}"
+      API_TIMEOUT_SECONDS: "${API_TIMEOUT_SECONDS:-15}"
+      HOLIDAY_CACHE_SECONDS: "${HOLIDAY_CACHE_SECONDS:-86400}"
+      FLIGHT_STATUS_CACHE_SECONDS: "${FLIGHT_STATUS_CACHE_SECONDS:-300}"
+      AIRPORT_CODES_CSV: "${AIRPORT_CODES_CSV:-GMP,PUS,CJU,ICN}"
+      CORS_ORIGINS_CSV: "${CORS_ORIGINS_CSV:-http://localhost:3010}"
+      TRUSTED_HOSTS_CSV: "${TRUSTED_HOSTS_CSV:-localhost,127.0.0.1,testserver,backend}"
+      ENABLE_API_DOCS: "${ENABLE_API_DOCS:-true}"
+      APP_TIMEZONE: "${APP_TIMEZONE:-Asia/Seoul}"
+      DATA_GO_KR_SERVICE_KEY: "${DATA_GO_KR_SERVICE_KEY:-}"
+      KEX_EX_API_KEY: "${KEX_EX_API_KEY:-}"
+      FOREST_COLLECTION_ENABLED: "${FOREST_COLLECTION_ENABLED:-false}"
+      FOREST_COLLECT_INTERVAL_SECONDS: "${FOREST_COLLECT_INTERVAL_SECONDS:-300}"
+      FOREST_QUOTA_BACKOFF_SECONDS: "${FOREST_QUOTA_BACKOFF_SECONDS:-3600}"
+      FOREST_TRAFFIC_STATISTICS_REPAIR_HORIZON_HOURS: "${FOREST_TRAFFIC_STATISTICS_REPAIR_HORIZON_HOURS:-168}"
+      HIGHWAY_TRAFFIC_RETENTION_DAYS: "${HIGHWAY_TRAFFIC_RETENTION_DAYS:-35}"
+      HIGHWAY_INCIDENT_RETENTION_DAYS: "${HIGHWAY_INCIDENT_RETENTION_DAYS:-100}"
+      HIGHWAY_PARTITION_PREMAKE_DAYS: "${HIGHWAY_PARTITION_PREMAKE_DAYS:-7}"
+      FOREST_ROUTE_NOS_CSV: "${FOREST_ROUTE_NOS_CSV:-}"
+      FOREST_CONZONE_IDS_CSV: "${FOREST_CONZONE_IDS_CSV:-}"
+      OPINET_BROWSER_ENABLED: "${OPINET_BROWSER_ENABLED:-true}"
+      OPINET_QUERY_LEVEL: "${OPINET_QUERY_LEVEL:-sigungu}"
+      OPINET_BROWSER_CHANNEL: "${OPINET_BROWSER_CHANNEL:-}"
+      OPINET_BROWSER_TIMEOUT_MS: "${OPINET_BROWSER_TIMEOUT_MS:-60000}"
+      BACKUP_DIR: "/app/backups"
+      BACKUP_STORAGE_LIMIT_BYTES: "${BACKUP_STORAGE_LIMIT_BYTES:-8589934592}"
+    volumes:
+      - ./backups:/app/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${BACKEND_LIVE_PORT:-8010}:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+volumes:
+  kor_travel_forest_postgres_live_data:
