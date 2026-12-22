@@ -1,15 +1,15 @@
-# 베이스: common 권장안(docs/standards/container-base-images.md §3·§4) node:26.13.1-trixie-slim + multi-arch index digest
+# 베이스: common 권장안(docs/standards/container-base-images.md §3·§4) node:26.15.1-trixie-slim + multi-arch index digest
 # (linux/amd64·linux/arm64 포함, 2026-12-19 확인). 옛 alpine(musl)에서 옮겼다 — native 모듈은 glibc(-gnu) 판을 쓴다.
 # 의존성 설치와 Next.js 빌드는 builder CPU에서 한다. 최종 이미지에 들어가는 것은 JavaScript뿐이라 타깃 CPU에서 다시 설치하지 않는다.
 # native 모듈이 섞이면 scripts/verify-web-runtime.cjs가 거절한다.
-FROM --platform=$BUILDPLATFORM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS dependencies
+FROM --platform=$BUILDPLATFORM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS dependencies
 WORKDIR /app
 COPY packages/kor-travel-forest-admin/frontend/package.json \
      packages/kor-travel-forest-admin/frontend/package-lock.json ./
 COPY packages/kor-travel-forest-admin/frontend/vendor ./vendor
 COPY packages/kor-travel-forest-admin/frontend/.npmrc ./.npmrc
 RUN --mount=type=cache,id=kor-travel-web-npm-v2,target=/root/.npm,sharing=locked \
-    npm install --global npm@12.0.1 \
+    npm install --global npm@12.2.3 \
     && npm ci --engine-strict --prefer-offline --no-audit --no-fund
 
 FROM dependencies AS builder
@@ -23,7 +23,7 @@ RUN npm run check:dependencies
 RUN --mount=type=cache,id=kor-travel-forest-admin-next-v2-${BUILDARCH},target=/app/.next/cache,sharing=locked \
     npm run build
 
-FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS runner
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS runner
 # Compose healthcheck가 점검마다 Node를 띄우지 않고 curl을 exec 형식으로 부른다(H1, 이미지 +5.4MB).
 # Debian 저장소 판은 베이스 digest가 고정한 trixie를 따른다. 설치는 정적 스크립트로 한다(Common Node guard).
 COPY deploy/healthcheck-curl/install.sh /tmp/install-healthcheck-curl.sh

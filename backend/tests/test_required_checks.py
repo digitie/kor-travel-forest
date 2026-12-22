@@ -106,7 +106,7 @@ def test_admin_check_runs_every_stage():
     job = load("ci.yml")["jobs"]["forest-admin"]
     assert commands(job)[1:] == [
         "node --test ../../../scripts/verify-web-runtime.test.cjs",
-        "npm install --global npm@12.0.1\nnpm ci --engine-strict",
+        "npm install --global npm@12.2.3\nnpm ci --engine-strict",
         "npm run check:dependencies", "npm run doctor", "npm run lint", "npm run type-check", "npm run test", "npm run build",
     ]
     assert not [step for step in job["steps"] if "if" in step]
