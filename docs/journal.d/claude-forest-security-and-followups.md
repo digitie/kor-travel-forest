@@ -3,6 +3,7 @@
 - Next.js를 16.5.3, 공용 UI·토큰·토스트를 1.8.0, 공용 정책 기준을 common `6604e314`로 맞췄다. cross-spawn, filelock, sharp, semver도 보안 수정 버전이다.
   Common Python은 이미 1.10.0이라 그대로다. `minimatch`는 common의 eslint 기준을 먼저 올려야 해서 남겼다. 개발 도구에서만 쓴다.
 - 공용 등록부에 forest가 들어가 빌려 쓰던 transport 이름과 메뉴 색을 forest 것으로 바꿨다. 관리 화면에는 어두운 테마가 없다.
+- 공용 UI 1.8.0은 루트 레이아웃에 `BackDismissRoot`가 있어야 뒤로 가기로 로그 상세를 닫는다. 없으면 Next 라우터가 먼저 처리해 닫히지 않는다.
 - Dependabot `ignore`의 major 제외를 `update-types`로 바꿔 보안 수정 PR을 막지 않게 했다. Next.js의 `AGENTS.md` 자동 기록과 자동 업그레이드 안내는 껐다.
 - 숲길 지점: 앞쪽 저장 페이지만 만료되면 다시 저장할 때 충돌하던 것을 고쳤다. 한 자료만 실패하면 끝까지 받은 다른 자료를 다시 받지 않는다. 두 자료를 모두
   받은 뒤에 저장 페이지를 지운다. 두 자료를 한 번씩 끝까지 받아 `crtrDt`가 자료 안에서 모두 같은 것을 확인했다(28,204건과 3,723건).
