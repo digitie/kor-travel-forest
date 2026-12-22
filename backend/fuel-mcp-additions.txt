@@ -1,7 +1,7 @@
 # backend/uv.lock의 신규 record만 추출. 기존 provider/의존성 재설치용이 아니다.
 attrs==26.1.0
 cffi==2.1.1 ; platform_python_implementation != 'PyPy'
-cryptography==50.0.2
+cryptography==51.0.1
 httpcore2==2.16.0 ; sys_platform != 'emscripten'
 httpx2==2.16.0
 httpx2-jsfetch==1.0 ; sys_platform == 'emscripten'
