@@ -78,13 +78,35 @@ Dagster 화면은 공용 `https://dagster.digitie.mywire.org`다. forest 전용 
 
 이미지는 개발 PC의 WSL에서 amd64로 빌드한다. 운영 서버에서 빌드하지 않는다. 관리 화면과 백엔드 두 개다.
 
+`--repo`로 넘기는 저장소는 다음을 모두 만족해야 한다. 하나라도 다르면 스크립트가 빌드하지 않고 멈춘다.
+
+- `HEAD`가 배포할 커밋이다(`git checkout --detach "$SHA"`).
+- 작업 폴더가 깨끗하다. 새 파일도 없어야 하므로 새로 clone한 폴더를 쓰는 편이 낫다.
+- `origin`이 `https://github.com/digitie/kor-travel-forest.git`이다. SSH 주소나 로컬 경로면 `git remote set-url`로 바꾼다.
+
 ```bash
-python3 scripts/build-images.py --repo <저장소> --revision <커밋 40자> --expected-tree <tree 40자> \
-  --role backend --role forest-admin-web --architecture amd64 --output docker \
-  --output-dir <새 폴더> --public-inputs <공개 값 JSON>
+SHA=<배포할 커밋 40자>
+OUT=<저장소 밖의 새 폴더>
+python3 scripts/build-images.py --repo "$PWD" --revision "$SHA" --expected-tree "$(git rev-parse "$SHA^{tree}")" \
+  --role backend --role forest-admin-web --architecture amd64 --output docker --output-dir "$OUT" --public-inputs "$INPUTS"
 ```
 
-빌드한 이미지는 파일로 내보내 속도를 제한해 옮긴다. 옵션과 결과 파일은 [이미지 빌드](../design/2026-11-13-normal-image-build.md)에 있다.
+`INPUTS`는 저장소 밖에 권한 600으로 만든 JSON 파일이다. `NEXT_PUBLIC_VWORLD_API_KEY`와 `NEXT_PUBLIC_FOREST_DAGSTER_URL` 두 이름에 문자열 값을 적는다. 값은
+화면과 명령 기록에 남기지 않는다.
+
+마지막 줄에 이미지 ID 두 개가 나온다. 받은 파일이 깨지지 않았는지 해시로 확인하고, 불러온 뒤의 ID가 이 값과 같은지 본다.
+
+```bash
+docker save <백엔드 태그> <관리 화면 태그> | zstd -3 > forest-images.tar.zst    # 태그는 docker image ls kor-travel-forest-build
+sha256sum forest-images.tar.zst
+rsync --bwlimit=10M forest-images.tar.zst <n150>:<받을 폴더>/                    # 다른 서비스가 느려지지 않게 속도를 제한한다
+zstd -dc forest-images.tar.zst | docker load                                    # n150에서 실행한다
+```
+
+2026-12-22에 개발 PC에서 재 보니 빌드는 두 개에 약 4분(패키지 캐시가 있을 때), 압축한 파일은 약 270MB였다. 10MB/s로 옮기면 약 30초다.
+
+gateway는 nginx 공식 이미지를 그대로 쓴다. 기동 명령이 `--pull never`라, n150에 `docker-compose.forest-admin.yml`에 적힌 digest의 이미지가 없으면 먼저 받는다.
+옵션과 결과 파일은 [이미지 빌드](../design/2026-11-13-normal-image-build.md)에 있다.
 
 ## 첫 배포
 
@@ -96,7 +118,8 @@ python3 scripts/build-images.py --repo <저장소> --revision <커밋 40자> --e
 2. 앱 폴더에 소스와 `.env.prod`를 두고 이미지를 불러온다. 컨테이너를 띄우기 전에 아래 [쓰기 폴더](#쓰기-폴더)를 준비한다.
 3. `migrate`, `backend`, `dagster-code-server`를 띄운다.
 4. 관리자 비밀번호 저장소를 준비하고 켠다([관리자 비밀번호](../admin-password-rotation.md)). 그 뒤 관리 화면과 gateway를 띄운다.
-5. forest가 등록된 Manager를 설치하고 공용 Dagster를 수렴시킨다. 이때부터 공용 Dagster 화면에 `kor-travel-forest`가 보인다.
+5. 네 컨테이너(`backend`, `dagster-code-server`, `forest-api-gateway`, `forest-admin-web`)가 모두 `healthy`인지 `docker ps`로 확인한다. `ktdctl status`는
+   백엔드만 보므로 이 확인에 쓰지 않는다. 그 뒤 forest가 등록된 Manager를 설치하고 공용 Dagster를 수렴시킨다. 이때부터 공용 Dagster 화면에 `kor-travel-forest`가 보인다.
 6. 도는 이미지를 release 표식으로 등록한다. 이 뒤부터 배포 스크립트를 쓴다.
 7. **배포한 날, 다른 PR보다 먼저** 배포한 `0001_initial`을 [배포 기록](#스키마)에 적은 PR을 병합한다. 그때부터 CI가 이 파일의 수정을 막는다.
    이 PR이 들어갈 때까지 `backend/alembic`을 바꾸는 PR은 받지 않는다. 그 사이에는 이미 배포한 파일을 고쳐도 CI가 통과한다.

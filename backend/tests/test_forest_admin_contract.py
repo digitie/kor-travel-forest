@@ -121,6 +121,26 @@ def test_admin_password_store_is_always_on() -> None:
             assert "FOREST_UI_PASSWORD" not in path.read_text(encoding="utf-8"), filename
 
 
+def test_admin_image_holds_only_what_the_server_needs() -> None:
+    """npm 설치와 빌드 도구는 최종 이미지에 넣지 않는다. Manager가 부르는 비밀번호 모듈은 남긴다."""
+    import yaml
+
+    frontend = ROOT / "packages/kor-travel-forest-admin/frontend"
+    dockerfile = (frontend / "Dockerfile").read_text(encoding="utf-8")
+    runner = dockerfile.rsplit(" AS runner", 1)[1]
+    assert "npm" not in runner
+    copied = [line.split()[-2] for line in runner.splitlines() if line.startswith("COPY --from=")]
+    assert copied == ["/app/.next/standalone", "/app/.next/static", "/app/public"]
+    assert 'CMD ["node", "server.js"]' in runner
+    web = yaml.safe_load((ROOT / "docker-compose.forest-admin.yml").read_text(encoding="utf-8"))["services"]["forest-admin-web"]
+    # 기동 명령은 이미지의 것 하나다. 포트만 환경 변수로 받는다.
+    assert "command" not in web
+    assert web["environment"]["PORT"] == "${FOREST_PUBLIC_WEB_PORT:-12405}"
+    config = (frontend / "next.config.ts").read_text(encoding="utf-8")
+    for name in ("package.json", "dist/admin-password.js", "dist/admin-password-rotation.js"):
+        assert f'"./node_modules/@kor-travel/ui/{name}"' in config
+
+
 def test_forest_admin_builder_receives_public_dagster_origin() -> None:
     import yaml
 

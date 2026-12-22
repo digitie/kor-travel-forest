@@ -1,3 +1,13 @@
+# Common UI 1.8.1
+
+- 제작 커밋 2713a975164042cc7a0e388b90298305951dff92
+- Common 카탈로그·CI 정책 #312 124cf2b68d60969329fafa3fa20aacffb6b4f0f7
+- kor-travel-toast-1.8.1.tgz SHA-256 925b2903d4ebf018f5d93629a4b34dd7a02b242890a748d5f7404e8237f8fd76
+- kor-travel-tokens-1.8.1.tgz SHA-256 808c9f28fc0f5cc65f87ade0407915ce9187e1a92c83ef33c71a3be444cdf7a1
+- kor-travel-ui-1.8.1.tgz SHA-256 57e6d6343bf2ad0b28a4809a54303ae2d9bc266f34d464e9d0c1b7ed7d72ac0f
+
+## 이전 기록
+
 # Common UI 1.8.0
 
 - 제작 커밋 b6324e05ef3952411dbb45790d539516583fbc42

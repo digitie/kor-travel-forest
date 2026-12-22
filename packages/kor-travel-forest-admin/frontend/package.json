@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1 --port 12405",
     "build": "next build",
-    "start": "next start --hostname 127.0.0.1 --port 12405",
+    "postbuild": "node scripts/record-worker-hash.mjs",
+    "start": "node scripts/start-standalone.mjs",
     "type-check": "next typegen && tsc --noEmit",
     "lint": "eslint . --max-warnings=0",
     "test": "vitest run",
@@ -19,9 +20,9 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@kor-travel/toast": "file:vendor/kor-travel-toast-1.8.0.tgz",
-    "@kor-travel/tokens": "file:vendor/kor-travel-tokens-1.8.0.tgz",
-    "@kor-travel/ui": "file:vendor/kor-travel-ui-1.8.0.tgz",
+    "@kor-travel/toast": "file:vendor/kor-travel-toast-1.8.1.tgz",
+    "@kor-travel/tokens": "file:vendor/kor-travel-tokens-1.8.1.tgz",
+    "@kor-travel/ui": "file:vendor/kor-travel-ui-1.8.1.tgz",
     "@radix-ui/react-focus-scope": "file:vendor/radix-ui-react-focus-scope-1.3.1+kortravel.fix.2.tgz",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",

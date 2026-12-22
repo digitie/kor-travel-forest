@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { loginPassword, requireLoginPassword } from "./login-password";
 
-const password = process.env.E2E_FOREST_UI_PASSWORD;
+const password = loginPassword;
 const now = () => new Date().toISOString();
 
 async function login(page: Page) {
@@ -13,7 +14,7 @@ async function login(page: Page) {
 }
 
 for (const width of [320, 375, 414, 768, 1440]) test(`운영 홈과 주요 메뉴 ${width}px`, async ({ page }) => {
-  test.setTimeout(90_000); test.skip(!password, "로그인 암호 필요");
+  test.setTimeout(90_000); requireLoginPassword();
   await page.setViewportSize({ width, height: 1000 });
   await login(page);
   await expect(page.getByRole("heading", { level: 1, name: "숲·산 - 운영 홈", exact: true })).toBeVisible();

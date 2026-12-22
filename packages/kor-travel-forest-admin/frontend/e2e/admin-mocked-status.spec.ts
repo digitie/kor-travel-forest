@@ -1,8 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { loginPassword, requireLoginPassword } from "./login-password";
 
-// forest-admin.spec.ts(배포 수용)에서 옮긴 응답 모의 화면 회귀. 운영 origin이 아니라 loopback `next start`에서 돈다
+// forest-admin.spec.ts(배포 수용)에서 옮긴 응답 모의 화면 회귀. 운영 origin이 아니라 loopback `server.js`에서 돈다
 // (playwright.config.ts). 운영 데이터로 확인하는 경로는 forest-admin.spec.ts에 남긴다.
-const password = process.env.E2E_FOREST_UI_PASSWORD;
+const password = loginPassword;
 
 async function login(page: Page) {
   await page.goto("/login");
@@ -12,7 +13,7 @@ async function login(page: Page) {
   await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
 }
 
-test.beforeEach(() => { test.skip(!password, "E2E_FOREST_UI_PASSWORD가 필요합니다."); });
+test.beforeEach(requireLoginPassword);
 
 test("축소 거부를 수집 화면에서 저장하지 않은 실패로 알린다", async ({ page }) => {
   await page.route("**/api/forest/forest/providers", (route) => route.fulfill({ json: {

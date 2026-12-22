@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""backend CI 보조 도구 — 변경 경로 판정, pytest shard 계획, shard 합집합 검증.
+"""CI 보조 도구 — 변경 경로 판정, pytest shard 계획, shard 합집합 검증.
 
 표준 라이브러리만 쓴다(`changes`·`verify`는 uv 환경 없이 runner의 python3로 돈다).
 
 - `changes`: PR이 backend 결과에 영향을 줄 수 있는 경로를 하나라도 바꿨는지 판정한다.
   판정은 보수적이다. 아래 SKIP 영역(프런트엔드·문서·agent 문서) 밖의 경로는 모두 backend 영향으로 보고,
   SKIP 영역 안이어도 backend 시험이 읽는 파일(KEEP)은 영향으로 본다.
+- `e2e-changes`: PR이 관리 화면 시험(isolated-e2e)을 돌려야 하는 경로를 바꿨는지 판정한다.
 - `plan`: `pytest --collect-only -q` 결과를 파일 단위로 묶어 저장된 파일별 소요 시간으로 N개 shard에
   결정적으로 나눈다(LPT). 같은 입력이면 모든 shard가 같은 계획을 얻는다.
 - `verify`: 각 shard가 실제 실행한 node id의 합집합이 전체 수집 목록과 정확히 같은지(누락·중복 없음),
@@ -48,6 +49,30 @@ ADMIN_SKIP_SUFFIXES = frozenset({
     ".css", ".scss", ".md", ".mdx", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico", ".woff", ".woff2",
 })
 
+# 관리 화면 시험과 이미지 확인이 보는 경로(fnmatch, `*`는 `/`도 지난다). Ops 전환 시험이 백엔드를 실제로 띄우므로 기동에 쓰는 파일의 일부를 넣는다.
+# forest-admin-isolated-e2e.yml의 push 경로와 같아야 한다.
+E2E_PATTERNS = (
+    ADMIN_FRONTEND + "*",
+    "backend/app/main.py",
+    "backend/app/models.py",
+    "backend/app/core/*",
+    "backend/app/db/*",
+    "backend/alembic/*",
+    "backend/alembic.ini",
+    "backend/pyproject.toml",
+    "backend/uv.lock",
+    "deploy/healthcheck-curl/*",
+    "scripts/verify-web-runtime.cjs",
+    ".dockerignore",
+    ".github/workflows/forest-admin-isolated-e2e.yml",
+    "scripts/ci/backend_ci.py",
+)
+
+
+def is_e2e_affecting(path: str) -> bool:
+    """관리 화면 시험을 돌려야 하는 경로면 True."""
+    return any(fnmatch.fnmatchcase(path, pattern) for pattern in E2E_PATTERNS)
+
 
 def is_backend_affecting(path: str) -> bool:
     """저장소 루트 기준 POSIX 경로가 backend 시험 결과에 영향을 줄 수 있으면 True."""
@@ -75,6 +100,7 @@ def _write_output(name: str, value: str) -> None:
 
 
 def cmd_changes(args: argparse.Namespace) -> int:
+    name, affects = args.output, args.affects
     try:
         raw = subprocess.run(
             ["git", "diff", "--name-only", "--no-renames", "-z", args.base, args.head],
@@ -82,18 +108,18 @@ def cmd_changes(args: argparse.Namespace) -> int:
         ).stdout
     except subprocess.CalledProcessError as exc:
         # 비교 기준을 못 읽으면 건너뛰지 않는다(fail-closed).
-        print(f"git diff 실패 — backend를 실행한다: {exc.stderr.decode(errors='replace')}", file=sys.stderr)
-        _write_output("backend", "true")
+        print(f"git diff 실패 — {name}를 실행한다: {exc.stderr.decode(errors='replace')}", file=sys.stderr)
+        _write_output(name, "true")
         return 0
     paths = sorted(p for p in raw.decode("utf-8").split("\0") if p)
-    affecting = [p for p in paths if is_backend_affecting(p)]
-    print(f"변경 파일 {len(paths)}개, backend 영향 {len(affecting)}개")
+    affecting = [p for p in paths if affects(p)]
+    print(f"변경 파일 {len(paths)}개, {name} 영향 {len(affecting)}개")
     for path in affecting[:50]:
-        print(f"  backend 영향: {path}")
+        print(f"  {name} 영향: {path}")
     if len(affecting) > 50:
         print(f"  … 외 {len(affecting) - 50}개")
     # 빈 diff는 판정 근거가 없으므로 실행한다.
-    _write_output("backend", "true" if affecting or not paths else "false")
+    _write_output(name, "true" if affecting or not paths else "false")
     return 0
 
 
@@ -202,10 +228,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    changes = sub.add_parser("changes")
-    changes.add_argument("--base", required=True)
-    changes.add_argument("--head", required=True)
-    changes.set_defaults(func=cmd_changes)
+    for command, output, affects in (
+        ("changes", "backend", is_backend_affecting), ("e2e-changes", "e2e", is_e2e_affecting),
+    ):
+        changes = sub.add_parser(command)
+        changes.add_argument("--base", required=True)
+        changes.add_argument("--head", required=True)
+        changes.set_defaults(func=cmd_changes, output=output, affects=affects)
     plan = sub.add_parser("plan")
     plan.add_argument("--collected", required=True)
     plan.add_argument("--durations", required=True)

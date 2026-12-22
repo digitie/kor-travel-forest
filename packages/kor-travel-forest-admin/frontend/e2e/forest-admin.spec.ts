@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
+import { loginPassword, requireLoginPassword } from "./login-password";
 import { expect, test } from "@playwright/test";
 
 const username = process.env.E2E_FOREST_UI_USER ?? "admin";
-const password = process.env.E2E_FOREST_UI_PASSWORD;
+const password = loginPassword;
 const expectedReleaseSha = process.env.E2E_FOREST_RELEASE_SHA;
 const webBase = process.env.E2E_BASE_URL ?? "https://forest.digitie.mywire.org";
 const apiBase = process.env.E2E_FOREST_API_BASE_URL ?? "https://forest-api.digitie.mywire.org";
@@ -44,7 +45,7 @@ async function expectJsonArray(request: APIRequestContext, url: string, arrayKey
   expect(Array.isArray(body[arrayKey])).toBe(true);
 }
 
-test.beforeEach(() => { test.skip(!password, "E2E_FOREST_UI_PASSWORD가 필요합니다."); });
+test.beforeEach(requireLoginPassword);
 
 test("잘못된 자격증명은 세션을 만들지 않고 로그인 화면에 오류를 남긴다", async ({ page, request }) => {
   await page.goto("/");
