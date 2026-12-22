@@ -2,7 +2,7 @@
 # 베이스 이미지는 common 권장안(docs/standards/container-base-images.md §3·§4)을 따른다 — tag에 배포판을 적고
 # multi-arch index digest(linux/amd64·linux/arm64 포함, 2026-12-19 `docker buildx imagetools inspect`로 확인)를 병기한다.
 # node:26.13.1-trixie-slim(Debian 13) · python:3.12-slim-trixie(Python 3.12, Debian 13). 갱신 절차는 권장안 §4.3.
-FROM --platform=$BUILDPLATFORM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS forest-mcp-ui
+FROM --platform=$BUILDPLATFORM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS forest-mcp-ui
 WORKDIR /ui/packages/kor-travel-forest-mcp-ui
 COPY packages/kor-travel-forest-mcp-ui/package.json packages/kor-travel-forest-mcp-ui/package-lock.json packages/kor-travel-forest-mcp-ui/.npmrc ./
 # 배포 입력 검사는 정적 COPY만 허용한다. 패키지 갱신 시 MCP UI 잠금 파일과 함께 아래 파일명을 바꾼다.
