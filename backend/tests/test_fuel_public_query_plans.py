@@ -112,7 +112,7 @@ def _rescanned_station_scans(plan: dict) -> list[str]:
 
 
 def _pkey_skip_scans(plan: dict) -> list[str]:
-    """세대 point를 세대 조건 없이 기본키로 훑는 곳. 기본키는 (source, generated_at, product_code, station_key)다(0060) —
+    """세대 point를 세대 조건 없이 기본키로 훑는 곳. 기본키는 (source, generated_at, product_code, station_key)다 —
     세대 조건이 Index Cond에 없으면 지난 세대까지 훑는 skip scan이다(예전 주유소 키가 앞이던 기본키에서 운영 9.2초)."""
     return [f"{node['Node Type']} {node.get('Index Name')} {node.get('Index Cond')}" for node in _nodes(plan)
             if node.get("Index Name") == "fuel_statistics_points_pkey" and "generated_at" not in str(node.get("Index Cond", ""))]

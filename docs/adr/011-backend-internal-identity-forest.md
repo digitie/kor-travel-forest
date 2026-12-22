@@ -49,7 +49,8 @@ ADR-008·010으로 저장소·패키지·DB·role·Compose project·컨테이너
    `/v1/airports`, `AirportSummary`, `airport_code`, `AIRPORT_CODES_CSV`, `airport_collection_job`과
    trigger `dagster_airport`, `kind=airport`, `krairport`, "공항 선택" 같은 화면 문구.
 5. 이미 적용된 alembic 파일(`0001_initial.py` docstring 포함)은 고치지 않는다. 배포 migration gate가
-   파일 내용을 본다.
+   파일 내용을 본다. (사실 갱신 2026-12-22: forest는 배포 전에 이력을 새 `0001_initial` 하나로 합쳤다. 이 규칙은 첫 운영 배포
+   뒤부터 다시 적용한다 — [스키마 버전](../architecture/data-model.md#스키마-버전).)
 6. 과거 기록(ADR-004·007·008·010 본문, journal, tasks-done, 당시 runbook 기록)은 고치지 않는다.
 
 ### 근거

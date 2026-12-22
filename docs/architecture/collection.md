@@ -479,7 +479,7 @@ code-server를 다시 띄운다. 그 필드는 재기만 하고 판정하지 않
 - 붕괴 거부가 이어지면 지도는 직전 집합을 계속 보이지만, Map용 export는 마지막 성공이 3일을 넘으면 503(Map stale)이 된다 — 의도한 동작이다.
 - 휴게소 먹거리 축소 가드(`ShrunkRestAreaFoodCollectionError`, 코드 90%·메뉴 80%)도 같은 "첫 거부 36시간" 시계와 `error_code`를 쓴다.
 
-**어디에 남나**: `collection_runs.field_completeness`(JSON/JSONB, migration `0052_run_field_completeness`)에 원천별로
+**어디에 남나**: `collection_runs.field_completeness`(JSON/JSONB)에 원천별로
 `status`(`ok`·`degraded`)·`checked_at`·필드별 `populated`/`total`/`ratio`·`degraded[]`(`field`·`rule`·`ratio`·`baseline`)·
 `baseline`·`streaks`·`rebaselined`·`acknowledged`·`baseline_run_id`. 수집 결과에는 `field_completeness_status`·
 `field_completeness_degraded`(`필드:규칙` 목록)가 붙는다.

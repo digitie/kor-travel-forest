@@ -225,7 +225,7 @@ def test_provider_status_does_not_confuse_enabled_or_shared_job_with_success(cli
     assert rows["krex_traffic_flow"]["status"] == "success"
     assert rows["krex_traffic_flow"]["job_status"] == "partial_success"
     assert rows["krex_traffic_incident"]["status"] == "failed"
-    # 최신 유가는 원본과 같은 트랜잭션에서 갱신돼 별도 읽기 모델 상태 행이 없다(0022).
+    # 최신 유가는 원본과 같은 트랜잭션에서 갱신돼 별도 읽기 모델 상태 행이 없다.
     assert "fuel_latest_prices" not in rows
     assert "test-key" not in response.text
     assert "secret-provider-key" not in response.text

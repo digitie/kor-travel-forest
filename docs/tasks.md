@@ -30,15 +30,9 @@ transport에서 복사해 온 것이며 FOREST-TRANSPORT-REMOVAL에서 정리한
   돌발 최근 행 문장(`unnest … JOIN LATERAL … highway_incident_snapshots`) 평균이 수 ms·읽기 블록 ≈0(이전 20~34초), 교통 이력 쌍 문장(`observed_at = $2 AND identity_key = ANY ($3::VARCHAR[])`,
   드물게 `JOIN unnest(…)`) 평균·계획 시간(이전 0.56~1.08초, 6번째 실행 일반 계획 생성 약 2.6초). 당일 분할 통계가 지금 시각을 몰라 묶음 문장이
   `(observed_at, route_no, direction)` 인덱스를 고른다(버퍼 253) — 유일 키보다 나쁘면 당일 분할 analyze 주기를 본다, forest DB 시간 비중. [journal](journal.md) 2026-12-12.
-- [ ] **INCIDENT-IDENTITY-SERIESNM / P1 / Forest·Map** — [#383 병합](https://github.com/digitie/kor-travel-transport/pull/383).
-  사건 identity·상태 이력과 이관, 시험·문서 및 Map 계약을 확인했다. 계보는 Console 원장 #380 0064 → 브리지 #381 0065 → 돌발 0066이다.
-  병합된 소스의 CI·리뷰·복원본 이관을 확인한다. 운영 적용과 배포 뒤 활성 집합 검증은
-  [0066 런북](runbooks/deployment.md#돌발-사건-이력-재구성-pr-383)을 따른다.
 - [ ] **INCIDENT-RESPONSE-TRUNCATION-VERIFY / P1 / Forest·Map** — [#387](https://github.com/digitie/kor-travel-transport/pull/387)
   배포 후 3~7일간 [승인·보류·실패를 구분](incident-response-truncation-handoff.md)해 급감 뒤 재등장 사례를 점검한다.
   활성 export 503 빈도와 Map의 해소 후 재등장 건수를 배포 전과 비교한다.
-- [ ] **DB-WRITE-DIET-0059 / P1 / 배포 담당** — 0059 배포(유가 수집 밖 시간, 짧은 quiesce). 배포 뒤 1주: `fuel_latest_prices` HOT 비율 ≥ 90%,
-  유가 수집 WAL·시간, `raw_api_responses` 대상 조회 평균(36 ms → 1 ms 미만 예상). [journal](journal.md) 2026-12-11.
 - [ ] **DB-PERF-FOLLOWUP-20261211 / P2 / Forest** — 0059 조사에서 남긴 것:
   역주소 대상 bbox 4.1초(kor-travel-common 소유). 공개 유가 통계 CASE 조인·`fuel_statistics_points` 인덱스 팽창·행 단위 INSERT·
   기준정보 sha256 지문은 0060·0061(`claude/fuel-stats-perf`, #369), 주차 21일 원본 재계산은 0062에서 고쳤다 — 배포·운영 확인 남음. [journal](journal.md) 2026-12-11.
@@ -199,9 +193,6 @@ transport에서 복사해 온 것이며 FOREST-TRANSPORT-REMOVAL에서 정리한
   `deploy-prod-remote.sh`는 공용 `.env`에서 **이 한 줄만** `sudo -n`으로 읽어 셸 env로 전달(공용 `.env` 전체를 `--env-file`로 넘기면 `KT_OPS_*` 5개가
   새로 들어가고 3개 이름이 겹친다 — 금지). 남음: odroid 값 이전·bringup.sh 같은 변경(배포 담당), 릴리스 N+1에서 옛 줄과 대체 구문 제거.
   [계획](plans/credential-key-naming-alignment.md).
-- [ ] **T-DOWNGRADE-GUARDS-20261113 / P2 / maintainer** — **어떤 downgrade/DB rollback보다 먼저.** fuel 0037(#188 보호, 실행 검증 미완)·
-  0038/0039/0041/0042의 destructive downgrade 빈 상태 검사와 DDL 사이 race. RC 격리 확인 + 배타 잠금 + 실제 두 세션 경합 시험 전에는
-  downgrade/DB rollback 금지. [스키마 인계 계약](design/2026-10-27-prebuilt-deploy-handoff.md).
 - [ ] **ADMIN-EXPANDED-ANCHOR-20261123 / P2** — 관리 지도 명시 확장 중 시간표·비교 anchor(`/rail`·`/rail/metro`·`/bus/express`·`/ferry`) 대상이
   고정 작업면 뒤에 깔린다(`html{overflow:hidden}`, #220 뒤). e2e `map-workspace.spec.ts` 4건 실패. anchor가 확장을 접을지 정한 뒤 고친다.
   관리자 e2e 정비도 여기서 함께 본다.

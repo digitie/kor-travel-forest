@@ -370,7 +370,7 @@ def product_grades_statement(generated_at, sido_value: str, sigungu_value: str, 
 
     조인은 정수 열(`fuel_station_id = fuel_stations.id`)이라 계획기가 주유소 쪽 시군구 조건(지역 인덱스, 수백 곳)과
     세대·유종 point(세대·유종 인덱스)를 한 번씩 읽어 묶는다. 예전에는 point 키를 시군구 주유소 키 하위 질의로도 좁혔는데,
-    CASE 조인과 겹쳐 두 주유소 입력을 곱으로 묶고 쌍마다 point를 찾았다(운영 37.8초, 0060).
+    CASE 조인과 겹쳐 두 주유소 입력을 곱으로 묶고 쌍마다 point를 찾았다(운영 37.8초).
     """
     p, s = FuelStatisticsPoint, FuelStation
     return _published_points(generated_at, None, filters).with_only_columns(p.product_code, p.price).where(

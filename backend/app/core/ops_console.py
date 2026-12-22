@@ -3,7 +3,7 @@
 """공용 운영 콘솔(kor-travel-common ops console) 관측 기록 배선 — OPS-CONSOLE-ADOPT.
 
 정본: kor-travel-common `docs/architecture/ops-console.md` §9(요청 ID·저장 레코드·호출 로그)·§10(가림)·§11(보존),
-ADR-023. 표는 migration `0064_ops_console`(common DDL 생성기 출력을 얼린 것)이 만든다.
+ADR-023. 표는 migration `0001_initial`의 `OPS_CONSOLE`(common DDL 생성기 출력)이 만든다.
 
 - **요청 ID**: common `RequestIdMiddleware`를 Starlette `ServerErrorMiddleware` 바깥에 둔다(처리되지 않은 예외의 500에도
   `X-Request-ID`). 수신 `X-Request-ID`는 관리자 토큰이 맞는 요청(관리 BFF)만 믿는다 — 공개 gateway·브라우저가 고른 값으로
@@ -65,7 +65,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engin
 
 APP_NAME = "forest"
 SCHEMA = "ops_console"
-#: 원장·브리지 advisory 키의 앱 네임스페이스(int4). 0x4B545452 = 'KTTR'. migration 0064와 같은 값(시험이 대조).
+#: 원장·브리지 advisory 키의 앱 네임스페이스(int4). 0x4B545452 = 'KTTR'. `0001_initial.py`의 `OPS_CONSOLE`과 같은 값(시험이 대조).
 NAMESPACE_KEY = 0x4B545452
 LEDGER = LedgerConfig(namespace_key=NAMESPACE_KEY, schema=SCHEMA)
 
@@ -75,7 +75,7 @@ RETENTION: dict[str, tuple[str, timedelta]] = {
     "ops_request_log": ("at", timedelta(days=7)),
     "ops_call_log": ("started_at", timedelta(days=30)),
     "ops_action": ("created_at", timedelta(days=400)),
-    # Dagster 브리지 산출(migration 0065). 서명은 마지막 발생 뒤 180일 — 지우면 남은 발생·전달 행도 CASCADE로 함께 간다.
+    # Dagster 브리지 산출. 서명은 마지막 발생 뒤 180일 — 지우면 남은 발생·전달 행도 CASCADE로 함께 간다.
     # 서명을 맨 뒤에 둔다(그 전에 90일 지난 자식 행을 먼저 지워 CASCADE 묶음을 작게).
     "ops_run_summary": ("recorded_at", timedelta(days=90)),
     "ops_failure_occurrence": ("at", timedelta(days=90)),

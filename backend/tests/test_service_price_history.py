@@ -28,7 +28,7 @@ def history_client(test_settings):
             station = await session.scalar(select(FuelStation).where(
                 FuelStation.source_station_id == "A0000001",
             ))
-            # 0059부터 항목 원본은 주유소 행(마지막 원본)에만 있다. export에 새지 않아야 한다.
+            # 항목 원본은 주유소 행(마지막 원본)에만 있다. export에 새지 않아야 한다.
             station.raw_item_json = {"private_raw": "must-not-export"}
             for index in range(1, 6):
                 session.add(FuelPriceSnapshot(

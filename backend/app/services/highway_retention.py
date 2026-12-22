@@ -1,4 +1,4 @@
-"""고속도로 관측 이력 분할 유지와 보존 정리(0056).
+"""고속도로 관측 이력 분할 유지와 보존 정리.
 
 `highway_traffic_snapshots`는 PostgreSQL에서 `observed_at` UTC 하루 범위 분할 표다. 매일 한 번(`highway_retention_job`):
 
@@ -85,7 +85,7 @@ async def storable_range(connection: AsyncConnection) -> tuple[datetime | None, 
 
     분할 표면 지금 붙어 있는 분할이 덮는 범위다. 보존 정리가 지운 분할보다 오래된 관측(원천에서 오래 멈춘 센서)과 미리 만든 분할보다
     먼 미래 관측(원천 시각 오류)은 넣을 곳이 없어 INSERT가 실행 전체를 실패시킨다 — 수집은 이런 관측을 넣지 않고 세기만 한다
-    (원본은 응답 본문에 남는다). 분할 표가 아니면(SQLite·0056 전) 제한이 없다. 분할 사이 빈 구간은 만들지 않으므로 끝만 본다.
+    (원본은 응답 본문에 남는다). 분할 표가 아니면(SQLite) 제한이 없다. 분할 사이 빈 구간은 만들지 않으므로 끝만 본다.
     """
     if not await is_partitioned(connection):
         return None, None

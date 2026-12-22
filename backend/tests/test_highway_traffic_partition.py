@@ -1,4 +1,4 @@
-"""0056: 고속도로 관측 이력 하루 범위 분할·보존 정리(`app.services.highway_retention`, `highway_retention_job`)."""
+"""고속도로 관측 이력 하루 범위 분할·보존 정리(`app.services.highway_retention`, `highway_retention_job`)."""
 from __future__ import annotations
 
 import asyncio
@@ -254,7 +254,7 @@ def test_collection_updates_rows_by_the_natural_key_not_by_id(test_settings):
             sa.event.remove(engine.sync_engine, "before_cursor_execute", capture)
         assert second["status"] == "success"
         assert (second["traffic_changed_rows"], second["traffic_unchanged_rows"]) == (1, 1)
-        # 반복 관측은 쓰지 않는다(0058). 값 정정 한 행만 유일 키 조건으로 UPDATE한다.
+        # 반복 관측은 쓰지 않는다. 값 정정 한 행만 유일 키 조건으로 UPDATE한다.
         assert len(updates) == 1
         for statement in updates:
             where = statement.split("WHERE", 1)[1]
@@ -334,91 +334,3 @@ def test_retention_job_runs_daily_in_the_realtime_group_and_fails_when_the_parti
     assert outcome(7) == (True, None)
     assert outcome(7, complete=False) == (True, "partial")
     assert outcome(1)[0] is False
-
-
-def _migration(name: str = "0057_highway_partition_cutover"):
-    spec = importlib.util.spec_from_file_location(f"_m{name[:4]}", Path(__file__).parents[1] / "alembic" / "versions" / f"{name}.py")
-    migration = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(migration)
-    return migration
-
-
-def test_offline_bound_validates_without_a_statement_bound_and_waits_on_locks_briefly():
-    from test_hot_scan_indexes import _offline_sql
-
-    sql = " ;; ".join(_offline_sql("0055_highway_drop_raw_item", "0056_highway_partition_bound"))
-    bound = _migration("0056_highway_partition_bound")
-    add, validate = (sql.index(marker) for marker in ("NOT VALID'", "VALIDATE CONSTRAINT ck_highway_traffic_snapshots_legacy_bound"))
-    assert sql.index("COMMIT") < sql.index("SET statement_timeout = 0") < add < validate < sql.index("UPDATE alembic_version")
-    assert "set_config('lock_timeout', '5s', true)" in bound.ADD_BOUND and "lock_not_available" in bound.ADD_BOUND
-    assert "interval '4 days'" in bound.ADD_BOUND
-    assert "ATTACH" not in sql
-
-
-def test_offline_cutover_drops_foreign_keys_first_then_cuts_over_within_a_short_statement():
-    from test_hot_scan_indexes import _offline_sql
-
-    sql = " ;; ".join(_offline_sql("0056_highway_partition_bound", "0057_highway_partition_cutover"))
-    migration = _migration()
-    fks = sql.index("DROP CONSTRAINT IF EXISTS highway_traffic_snapshots_collection_run_id_fkey")
-    index = sql.index("DROP INDEX CONCURRENTLY IF EXISTS ix_highway_traffic_collection_run_id")
-    cutover = sql.index("ATTACH PARTITION")
-    assert fks < index < sql.index("SET statement_timeout = '30s'") < sql.index("SET lock_timeout = '5s'") < cutover
-    assert cutover < sql.index("UPDATE alembic_version")
-    # FK 삭제는 문장(transaction)마다 하나 — 첫 FK의 잠금을 둘째의 재시도 동안 쥐지 않는다.
-    assert len(migration.DROP_FOREIGN_KEYS) == 2
-    assert all("lock_not_available" in statement and statement.count("DROP CONSTRAINT") == 1
-               for statement in migration.DROP_FOREIGN_KEYS)
-    current = sql.index("DROP CONSTRAINT IF EXISTS highway_traffic_current_snapshot_id_fkey")
-    assert current < sql.index(" ;; ", current) < fks
-    # 전환 문장은 FK를 지우지 않고(앞 단계), 기존 표 인덱스 정의·FK 0을 확인한 뒤에만 이름을 바꾼다.
-    assert "DROP CONSTRAINT" not in migration.CUTOVER
-    assert migration.CUTOVER.index("정의가 기대와 다르다") < migration.CUTOVER.index("RENAME TO highway_traffic_snapshots_legacy")
-    assert migration.CUTOVER.index("FK가 남았다") < migration.CUTOVER.index("RENAME TO highway_traffic_snapshots_legacy")
-    assert "NOT VALID" in migration.MERGE_BACK and "CREATE INDEX ix_highway_traffic_collection_run_id" not in migration.MERGE_BACK
-    assert "%" not in migration.REBOUND + migration.CUTOVER + migration.MERGE_BACK
-
-
-def test_postgres_downgrade_merges_every_partition_back_and_upgrade_reattaches(client):
-    """실제 PostgreSQL: downgrade는 하루 분할의 행까지 일반 표 하나로 모으고 FK를 되살린다. 같은 SQL로 다시 올리면 분할 표다."""
-    engine = client.app.state.engine
-    _require_postgres(engine)
-    migration = _migration()
-
-    async def run():
-        connection = await engine.connect()
-        connection = await connection.execution_options(isolation_level="AUTOCOMMIT")
-        try:
-            await connection.exec_driver_sql("SET lock_timeout = '10s'")
-            first_day = [p for p in await retention.list_partitions(connection) if p.name != retention.LEGACY][0]
-            await connection.execute(sa.insert(HighwayTrafficSnapshot), [
-                {"source": "s", "identity_key": "old", "observed_at": datetime(2026, 1, 1, tzinfo=UTC),
-                 "collected_at": datetime(2026, 1, 1, tzinfo=UTC)},
-                {"source": "s", "identity_key": "new", "observed_at": first_day.lower + timedelta(hours=1),
-                 "collected_at": first_day.lower}])
-            await connection.exec_driver_sql(migration.MERGE_BACK)
-            assert not await retention.is_partitioned(connection)
-            assert set((await connection.scalars(select(HighwayTrafficSnapshot.identity_key))).all()) >= {"old", "new"}
-            assert await connection.scalar(sa.text(
-                "SELECT count(*) FROM pg_constraint WHERE contype = 'f' AND (conrelid = 'highway_traffic_snapshots'::regclass "
-                "OR confrelid = 'highway_traffic_snapshots'::regclass)")) == 2
-            assert await connection.scalar(sa.text(
-                r"SELECT count(*) FROM pg_class WHERE relname ~ '^highway_traffic_snapshots_(legacy|p\d{8})$'")) == 0
-            await connection.exec_driver_sql("DROP INDEX IF EXISTS ix_highway_traffic_collection_run_id")
-            bound = _migration("0056_highway_partition_bound")
-            await connection.exec_driver_sql(bound.ADD_BOUND)
-            await connection.exec_driver_sql(bound.VALIDATE_BOUND)
-            # downgrade가 되살린 FK가 남아 있으면 전환은 이름을 바꾸기 전에 멈춘다.
-            with pytest.raises(sa.exc.DBAPIError, match="FK"):
-                await connection.exec_driver_sql(migration.CUTOVER)
-            assert not await retention.is_partitioned(connection)
-            for statement in (*migration.DROP_FOREIGN_KEYS, migration.CUTOVER):
-                await connection.exec_driver_sql(statement)
-            assert await retention.is_partitioned(connection)
-            partitions = await retention.list_partitions(connection)
-            assert partitions[0].name == retention.LEGACY and partitions[0].upper > first_day.lower
-            assert len(partitions) == 1 + migration.PREMAKE_DAYS
-            assert set((await connection.scalars(select(HighwayTrafficSnapshot.identity_key))).all()) >= {"old", "new"}
-        finally:
-            await connection.close()
-    asyncio.run(run())

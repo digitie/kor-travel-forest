@@ -3,7 +3,7 @@
 `GET /v1/service/exports/bus-terminals`에 기존 service 인증·peer 검사를 그대로 사용한다.
 현재 core 참조의 소유 범위는 TAGO express/intercity 각각이다. 두 source 모두 새 완결
 성공이 있어야 초도 snapshot을 만든다. 전역 CollectionRun 성공을 다른 source의 신선도로
-대체하지 않는다. `forest_map_current_enabled` 기본OFF 유지, migration0032이며 backfill 없음.
+대체하지 않는다. `forest_map_current_enabled` 기본OFF 유지, backfill 없음.
 
 source별 총건수·page순서·page크기·각page 실제행수·고유코드를 provider public typed page
 API에서 확인한다. SDK의 `OpenApiPage.total_count`가 없으면fail-closed한다.

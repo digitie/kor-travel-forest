@@ -1,8 +1,7 @@
-"""`fuel_statistics_points.fuel_station_id`는 DB가 계산하는 열이다(0060). 쓰는 쪽이 넣지 않아도 오피넷 point에만 찬다."""
+"""`fuel_statistics_points.fuel_station_id`는 DB가 계산하는 열이다. 쓰는 쪽이 넣지 않아도 오피넷 point에만 찬다."""
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -13,11 +12,8 @@ from app.services.fuel_statistics import HIGHWAY, OPINET
 
 
 def test_migration_and_model_share_the_generated_expression():
-    path = Path(__file__).parents[1] / "alembic/versions/0060_fuel_points_station_id.py"
-    spec = importlib.util.spec_from_file_location("fuel_points_station_id", path)
-    migration = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(migration)
-    assert migration.STATION_ID_SQL == FUEL_POINT_STATION_ID_SQL
+    source = (Path(__file__).parents[1] / "alembic/versions/0001_initial.py").read_text(encoding="utf-8")
+    assert f"GENERATED ALWAYS AS ( {' '.join(FUEL_POINT_STATION_ID_SQL.split())} ) STORED" in " ".join(source.split())
 
 
 def test_generated_station_id_is_only_for_numeric_opinet_keys(client):

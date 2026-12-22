@@ -1,3 +1,11 @@
+## 2026-12-22 — Alembic 이력을 `0001_initial` 하나로 합치며 취소
+
+transport의 0002~0075 단계가 이 저장소에 없으므로 그 단계의 배포나 되돌림을 확인할 일이 없다. 원 작업은 kor-travel-transport 백로그에 있다.
+
+- [x] **INCIDENT-IDENTITY-SERIESNM** — 취소. 돌발 0066 이관이 없다. 새 사건 식별자는 처음부터 `highway_incidents`에 쌓인다.
+- [x] **DB-WRITE-DIET-0059** — 취소. 0059 배포가 없다. 같은 인덱스·fillfactor는 `0001_initial`이 만들고 `tests/test_initial_schema.py`가 본다.
+- [x] **T-DOWNGRADE-GUARDS-20261113** — 취소. 0037~0042의 downgrade가 없다. 남은 `downgrade base`는 빈 DB로 되돌릴 때만 쓰고 운영은 백업으로 되돌린다.
+
 ## 2026-12-22 — 주차·전기차 기능 제거로 취소
 
 이 저장소에서 기능을 지웠으므로 더 진행하지 않는다. 원 작업은 kor-travel-transport 백로그에 그대로 있다.

@@ -10,7 +10,7 @@ ADDRESS_REFRESH_TIMEOUT_SECONDS(기본 5).
 RestAreaReference다. 좌표 없는 원천 행은 역지오코딩 대상이 아니며 기존 정방향 좌표
 수집이 먼저 필요하다. 관리자 location_source와 원천 주소·좌표는 보존한다.
 Admin 상태 API는 GET /v1/forest/admin/address-refresh다.
-소비자 migration은 0025_reverse_addresses다.
+표는 `0001_initial`이 만든다.
 
 Admin의 Dagster 운영 화면에서 전체 주소 수동 갱신을 누른다. 서버에서 고정한
 address_refresh_job에 force=true를 예약하며, 큐 등록과 완료를 구별한다.

@@ -7,13 +7,13 @@ from sqlalchemy import text
 
 from app.services import fuel_map_validation
 
-# 문장 trigger(0045)가 revision 카운터를 올리는 입력 표.
+# 문장 trigger가 revision 카운터를 올리는 입력 표.
 TABLES = (
     "fuel_stations", "fuel_latest_prices", "fuel_refresh_prices", "rail_station_references", "ferry_ports",
     "bus_terminal_references", "rest_area_references",
     "highway_incident_snapshots", "highway_incidents",
 )
-# 수집 상태 표는 trigger 대신 같은 snapshot 안의 내용 digest로 본다(0048). 모든 수집기가 claim·성공·실패마다 쓰는 표라
+# 수집 상태 표는 trigger 대신 같은 snapshot 안의 내용 digest로 본다. 모든 수집기가 claim·성공·실패마다 쓰는 표라
 # 카운터 행 하나를 갱신하는 trigger가 서로 다른 수집기의 상태 쓰기를 commit까지 줄 세웠다(운영 lock_timeout 38건).
 # 수십 행이라 digest 계산은 싸고, 같은 REPEATABLE READ snapshot에서 읽으므로 payload와 어긋나지 않는다.
 STATE_TABLE = "forest_collection_states"

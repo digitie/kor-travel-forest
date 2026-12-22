@@ -157,7 +157,7 @@ def test_frozen_migration_tracks_all_fingerprint_source_columns_and_provider():
         KricStationCode,
     )
     from kortravelcommon.address_providers import VworldKakaoAddressResolver
-    path = Path(__file__).parents[1] / "alembic/versions/0043_reference_input_revisions.py"
+    path = Path(__file__).parents[1] / "alembic/versions/0001_initial.py"
     spec = importlib.util.spec_from_file_location("revision_contract", path)
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
@@ -171,7 +171,7 @@ def test_frozen_migration_tracks_all_fingerprint_source_columns_and_provider():
             watched |= {"latitude", "longitude"}
         assert table == model.__tablename__
         assert watched == {column.name for column in model.__table__.columns if column.name != "raw_item_json"}
-    # 주소·매핑 registry: 해시하는 열(공유 memo 0061이 카운터만으로 재사용하는 근거)이 모두 trigger 투영 안에 있다.
+    # 주소·매핑 registry: 해시하는 열(공유 memo가 카운터만으로 재사용하는 근거)이 모두 trigger 투영 안에 있다.
     from app.services.reference_export_revision import ADDRESS_FIELDS, REGISTRY_FIELDS
     for kind in ("bus_terminal", "ferry_port", "rail_station"):
         table, fields, _manual = migration._COMPONENTS["address_" + kind]

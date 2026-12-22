@@ -40,7 +40,7 @@ def native_history(test_settings, monkeypatch):
             await _seed_fuel_station(session, seen_at=NOW)
             station = await session.scalar(select(FuelStation).where(FuelStation.source_station_id == "A0000001"))
             station.brand_code, station.brand_name = "SKE", "SK에너지"
-            # 0059부터 항목 원본은 주유소 행(마지막 원본)에만 있다. 응답에 새지 않아야 한다.
+            # 항목 원본은 주유소 행(마지막 원본)에만 있다. 응답에 새지 않아야 한다.
             station.raw_item_json = {"secret_raw": "never-public"}
             start = NOW - timedelta(days=7)
             for product, price, observed in (

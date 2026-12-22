@@ -1,8 +1,8 @@
-"""서로 다른 수집기의 상태 쓰기가 서로를 기다리지 않는다 (COLLECTION-STATE-LOCK-20261124, 0048).
+"""서로 다른 수집기의 상태 쓰기가 서로를 기다리지 않는다 (COLLECTION-STATE-LOCK-20261124).
 
-0045의 문장 trigger는 `forest_collection_states` 쓰기마다 `reference_export_input_revisions`의 한 행을 commit까지
+예전에는 문장 trigger가 `forest_collection_states` 쓰기마다 `reference_export_input_revisions`의 한 행을 commit까지
 잠가, 고속도로·유가처럼 상태를 쓴 뒤 저장을 이어 가는 transaction이 있는 동안 다른 수집기(공항 quota·휴게소 유가 claim)의
-상태 UPDATE가 세션 `lock_timeout`(5초)으로 실패했다(운영 odroid 14일 38건). 0048은 이 표를 trigger에서 빼고 장소 캐시는
+상태 UPDATE가 세션 `lock_timeout`(5초)으로 실패했다(운영 odroid 14일 38건). 지금은 이 표에 trigger가 없고 장소 캐시는
 같은 snapshot의 내용 digest로 상태 변화를 본다.
 """
 
@@ -54,7 +54,7 @@ def test_other_collectors_state_write_does_not_wait_for_an_open_state_transactio
                 triggers = await check.scalar(text(
                     "SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.forest_collection_states'::regclass "
                     "AND tgname LIKE 'kt_places_revision_%'"))
-                # 옛 이미지가 배포 중 503을 내지 않게 component 행은 남긴다(아무도 올리지 않는다).
+                # 상태 표는 revision을 쓰지 않으므로 카운터 행도 없다(0001이 넣지 않는다).
                 component = await check.scalar(text(
                     "SELECT count(*) FROM reference_export_input_revisions "
                     "WHERE component = 'places.forest_collection_states'"))
@@ -67,7 +67,7 @@ def test_other_collectors_state_write_does_not_wait_for_an_open_state_transactio
         return triggers, component, others
 
     triggers, component, others = asyncio.run(run())
-    assert (triggers, component) == (0, 1)
+    assert (triggers, component) == (0, 0)
     # 장소 캐시 입력 표마다 네 문장 trigger가 모두 있어야 한다.
     assert set(others) == {
         (table, f"kt_places_revision_{action}")

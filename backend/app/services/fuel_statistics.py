@@ -303,9 +303,8 @@ async def publish_fuel_statistics(session: AsyncSession, source: str, collected_
     ))
     for offset in range(0, len(history_rows), 500):
         await session.execute(insert(FuelStatisticsHistory), history_rows[offset:offset + 500])
-    # 직전 공개 날짜와 전날을 일별 행(정본)에 다시 맞춘다. 0049 배포 중 옛 이미지가 migration 뒤에 공개한 날(일별 행만
-    # 바뀐다)을 남기지 않는다 — 옛 이미지가 자정을 넘겨 두 날을 공개해도 새 이미지의 첫 공개가 둘 다 본다. 이미 같으면
-    # 키만 비교하고(JSON을 읽지 않는다) 아무 행도 쓰지 않는다.
+    # 직전 공개 날짜와 전날을 일별 행(정본)에 다시 맞춘다. 일별 행만 바뀐 날이 자정을 넘겨 이틀이어도
+    # 다음 첫 공개가 둘 다 본다. 이미 같으면 키만 비교하고(JSON을 읽지 않는다) 아무 행도 쓰지 않는다.
     for previous in sorted({day - timedelta(days=1), *([state.day] if state is not None and state.day < day else [])}):
         await _sync_history_day(session, source, previous)
     if state is None:

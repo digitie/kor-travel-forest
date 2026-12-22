@@ -29,10 +29,10 @@
 읽는 길이 30일 페이지뿐이었고, 그 행의 `metrics_json`은 가격순 10곳까지 담아(시군구 230곳·유종 4~5개면 하루 약 1MB) 몇 달·몇 년을
 그대로 읽기에 무거웠다.
 
-- **저장**: `fuel_statistics_history`(0049)는 일별 행과 같은 키에 평균·최저·최고·주유소 수·세대 시각·이름만 typed 열로 둔다.
+- **저장**: `fuel_statistics_history`는 일별 행과 같은 키에 평균·최저·최고·주유소 수·세대 시각·이름만 typed 열로 둔다.
   `publish_fuel_statistics`가 일별 행·지역 요약·공개 state와 **같은 transaction**에서 그날 행을 지우고 다시 넣는다(같은 날 재수집은
-  그날 마지막 성공본으로 교체, 지난 날짜는 영구 보존). 공개마다 직전 공개 날짜와 전날을 일별 행(정본)에 다시 맞춘다 — 0049 배포 중
-  옛 이미지가 migration 뒤에 공개한 날(자정을 넘겨 두 날이어도)은 일별 행만 바뀌기 때문이다. 같으면 키만 비교하고 JSON을 읽거나 쓰지 않는다.
+  그날 마지막 성공본으로 교체, 지난 날짜는 영구 보존). 공개마다 직전 공개 날짜와 전날을 일별 행(정본)에 다시 맞춘다.
+  같으면 키만 비교하고 JSON을 읽거나 쓰지 않는다.
   그날 행 교체용 인덱스 `ix_fuel_statistics_history_day (source, day)`를 함께 둔다. 한 해 약 58만 행·약 180MB(행+기본키,
   하루 약 1,600행 기준; 일별 표는 같은 기간 약 0.7GB)다.
 - **저장할 수 없는 가격(2026-11-27)**: 통계 point·추이 가격 열은 `NUMERIC(10,2)`(1억 미만)이고 휴게소 원천 가격 열은 INTEGER다.
@@ -41,8 +41,6 @@
   `rest_area_fuel_prices_out_of_range`), 통계 공개도 같은 상한을 한 번 더 걸러 경고(`fuel_statistics_price_out_of_range`)를 남긴다
   (이미 저장된 옛 값 대비). 그래서 places·export도 그 값을 미제공으로 보인다. 상한 아래의 이상값 판정은 원천 정정 몫이다. 오피넷 가격은
   원천 표부터 `NUMERIC(10,2)`라 해당하지 않는다.
-- **기존 자료**: 0049가 기존 일별 행의 `metrics_json`에서 31일 창씩 옮긴다. 형 검사를 CASE 안에 두어(PostgreSQL은 AND 순서를 보장하지
-  않는다) 평균·주유소 수가 숫자가 아니거나 0 이하, 값이 `NUMERIC(10,2)` 범위(1억) 밖인 행은 옮기지 않고, 최저·최고가 없던 옛 행은 null로 둔다.
 - **회당(하루 안) 지역 요약은 노출하지 않는다**: `fuel_region_summaries`는 성공 세대마다 시도·시군구 값을 영구 보존하지만 이력 API를
   두지 않았다. 오피넷 공개는 하루 3회(8시간 cron)뿐이라 하루 안 변화가 장기 추이에서 거의 보이지 않고, 같은 날 여러 세대를 섞으면
   "그날 마지막 정상 수집"이라는 일별 정의가 깨진다. 고속도로는 같은 표에 행이 없다. 필요해지면 그 표를 읽는 별도 API로 더한다.
@@ -103,7 +101,7 @@ Searches 461·공유 버퍼 3,494(B027), 921·8,421(ALL), 응답 없는 유종�
 조사를 이어 간다.
 시도(16범주)·고속도로는 같은 계획이라도 찾기 횟수가 적다. 기록이 쌓일수록 기본키 앞부분이 길어져 계속 나빠지는 구조다.
 
-**수정(0050)**: `ix_fuel_statistics_daily_current (source, scope, day, product_code)`. 같은 문장(응답 바이트까지 동일, 회귀
+**수정**: `ix_fuel_statistics_daily_current (source, scope, day, product_code)`. 같은 문장(응답 바이트까지 동일, 회귀
 `tests/test_fuel_statistics.py`)이 공개일 항목만 한 번 찾는다. 같은 400일 데이터에서 Index Searches 1, 공유 버퍼 361(B027)·916(ALL)·14(없는
 유종), 계획 비용 2,042→21(없는 유종). 로컬 x86 서비스 시간은 sigungu B027 42.9→36.4ms, ALL 86.6→70.4ms(대부분 응답 조립). 회귀
 `tests/test_fuel_statistics_history.py::test_postgres_page_reads_only_the_published_day_for_many_categories`가 PostgreSQL 계획에 이
@@ -184,13 +182,13 @@ Searches 461·공유 버퍼 3,494(B027), 921·8,421(ALL), 응답 없는 유종�
   THEN station_key::integer END`로 정수화해 `fuel_stations.id`와 조인. 추정이 틀려도 안쪽이 기본키 조회라 비용이 point 수에
   비례한다. CASE가 원천을 먼저 보므로 고속도로 point(문자 키)는 정수 변환을 시도하지 않는다(오피넷 키는 `str(id)`로만 저장).
   운영 낡은 통계 그대로의 EXPLAIN ANALYZE(2026-11-23, 상수 세대·정수 조인): 필터 켠 화면 안 시군구 0.90초(예전 평균 4.4초·504),
-  분포 전국 가격 0.54초. 같은 운영에서 세대를 InitPlan으로 넘기면 추정은 맞지만(4,505 vs 실제 5,532) 0047 없이는 기본키 skip scan
-  (9.2초)과 차가운 fuel_stations Seq Scan(0.79초)을 골랐다 — 그래서 InitPlan과 0047을 함께 둔다.
+  분포 전국 가격 0.54초. 같은 운영에서 세대를 InitPlan으로 넘기면 추정은 맞지만(4,505 vs 실제 5,532) 유종까지 담은 세대 인덱스 없이는 기본키 skip scan
+  (9.2초)과 차가운 fuel_stations Seq Scan(0.79초)을 골랐다 — 그래서 InitPlan과 세대·유종 순서의 키를 함께 둔다.
 - `fixed_generation`: 한 응답이 읽는 세대 시각을 상수 대신 값이 보이지 않는 InitPlan 매개변수로 넘긴다. 계획기는
   "세대 하나 = 전체 / 세대 수"로 추정하고 세대마다 행 수가 거의 같아 실제와 맞는다(통계 신선도와 무관). 읽는 세대는 상수와 똑같이
   고정된다. 공개 시 ANALYZE는 넣지 않았다(적대 리뷰: 공개 트랜잭션 안 ANALYZE는 SHARE UPDATE EXCLUSIVE를 commit까지 쥐어 수집기
   `lock_timeout=5s`와 부딪칠 수 있고 ARM에서 비싸다).
-- 인덱스 0047 `ix_fuel_statistics_points_generation_product (source, generated_at, product_code)`(CREATE INDEX CONCURRENTLY):
+- 세대·유종 순서의 읽기(지금은 기본키 `(source, generated_at, product_code, station_key)`가 받친다):
   추정이 맞으면 계획기가 유종 조건 때문에 PostgreSQL 18 skip scan으로 기본키(source, station_key, product_code, generated_at)를
   골랐다. 운영 EXPLAIN ANALYZE에서 전국 B027 가격 읽기가 9.2초였다(기존 세대 인덱스에는 유종이 없다). 범위 통계 후보 CTE의
   운영 최대 104초(pg_stat_statements)도 같은 부류로 본다.
@@ -279,8 +277,8 @@ SQLAlchemy 컴파일·asyncpg prepare까지 더해 첫 배치가 예산을 다 �
 **수정**: 후보 선택과 삭제를 한 문장(`DELETE … WHERE (키) IN (SELECT … ORDER BY generated_at LIMIT 5000 FOR UPDATE SKIP LOCKED)`)으로.
 운영 EXPLAIN: 계획 88 ms(예전 3,217 ms), 세대 색인 순서 읽기 + 기본키 중첩 루프, 후보 5,000행 읽기 0.27초. 매개변수는 행 수와 무관하게
 원천·한도 몇 개다. 배치마다 commit하므로 잠금은 짧고, 공개 세대·준비 중 세대(공개 시각 이후)는 후보가 아니어서 수집 쓰기와 행이 겹치지
-않는다. 수집 한 번의 정리 예산은 60초(배치 사이에서만 확인, 한 배치는 수집 엔진 `statement_timeout` 60초보다 훨씬 짧다). 0047 인덱스는
-정리에 필요 없다(기존 `(source, generated_at)` 색인이 순서를 준다).
+않는다. 수집 한 번의 정리 예산은 60초(배치 사이에서만 확인, 한 배치는 수집 엔진 `statement_timeout` 60초보다 훨씬 짧다). 기본키
+앞부분 `(source, generated_at)`이 순서를 준다.
 
 **따라잡기**: 자동 정리만으로도 수집 몇 번 안에 줄어든다. 즉시 줄이려면 backend 컨테이너에서
 `python scripts/prune-fuel-statistics.py --source opinet_browser --budget-seconds 1800`(배치·commit 동일, 수집과 동시 실행 가능, 전후 세대·행

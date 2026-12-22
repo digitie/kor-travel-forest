@@ -5,7 +5,8 @@
 - 사용자 요청과 `AGENTS.md`를 최우선으로 따른다.
 - 기존 동작·API·테스트를 먼저 확인하고, 변경 범위를 작게 유지한다.
 - 운영 데이터와 비밀값을 커밋하지 않는다.
-- PostgreSQL 스키마 변경은 Alembic migration, 테스트, 데이터 모델 문서를 함께 바꾼다.
+- PostgreSQL 스키마 변경은 Alembic migration, 테스트, 데이터 모델 문서를 함께 바꾼다. 첫 운영 배포 전에는 `0001_initial.py`를 고치고,
+  배포 뒤에는 0001을 고치지 않고 0002부터 더한다([스키마 버전](docs/architecture/data-model.md#스키마-버전)).
 - UI 변경은 모바일/데스크톱 상태와 loading/empty/error/focus 상태를 테스트한다.
 - n150 작업은 `docs/runbooks/deployment.md` 현재 절차와 ADR-021을 따른다.
 

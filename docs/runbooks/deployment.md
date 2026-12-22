@@ -515,10 +515,22 @@ docker compose -f docker-compose.live.yml --project-name kor-travel-forest-live 
 
 - 검증용 스택을 켠 채 방치하면 운영과 같은 인증키 쿼터를 같이 소모한다.
 
+## Alembic 버전
+
+- 첫 배포는 빈 `kor_travel_forest` DB에 `0001_initial` 하나를 적용한다. 전부 한 transaction이라 실패하면 아무것도 남지 않는다.
+- 첫 배포가 끝나면 `0001_initial.py`는 더 고치지 않는다. 이후 변경은 0002부터 새 파일로 한다([스키마 버전](../architecture/data-model.md#스키마-버전)).
+- `alembic downgrade base`는 모든 자료를 지운다. 운영에서는 쓰지 않고 백업으로 되돌린다.
+
+## trigger를 거치지 않고 입력을 고친 뒤
+
+`session_replication_role = replica`이거나 trigger를 끈 채 철도·버스·여객선 기준정보, 주소, KRIC 연결을 고치거나 데이터만 복원했다면
+입력 revision이 올라가지 않는다. `TRUNCATE reference_export_revision_memos`로 공유 memo를 비우고 backend를 다시 시작한다. 다음 계산이
+다시 채운다.
+
 ## 공개 유가 웹의 주유소 가격 업데이트
 
 - 같은 출처의 Fuel 웹에서 주유소 한 곳 또는 지도 범위 안 1–9곳의 가격을 갱신한다. 서버가 대상 주유소를 확인하고, 저장된 오피넷 시군구와 탭별로 공개 브라우저 화면을 조회한다. 공급자 시각이 있는 대상 ID의 가격을 사용한다.
-- 코어 DB에 `0046_fuel_manual_refresh`를 적용한다. 개별 확인 가격은 별도 행에 저장하고 지도의 현재가에 반영한다. 일괄 통계와 기존 수집 이력은 수집 세대 기준으로 유지한다.
+- 개별 확인 가격은 별도 행에 저장하고 지도의 현재가에 반영한다. 일괄 통계와 기존 수집 이력은 수집 세대 기준으로 유지한다.
 - 백엔드 비공개 환경에 0보다 큰 일일 주유소 갱신 상한 `FUEL_REFRESH_DAILY_LIMIT`과 전용 `FUEL_REFRESH_INTERNAL_TOKEN`을 넣는다. Fuel 웹에도 동일한 전용 토큰을 사용하며 `FUEL_REFRESH_INTERNAL_URL`은 백엔드의 내부 주소, `FUEL_REFRESH_PUBLIC_ORIGIN`은 Fuel 웹의 HTTPS 출처로 설정한다.
 - 수동 갱신의 백엔드 처리 시간은 최대 75초이며 Fuel 웹은 내부 정리 시간을 포함해 최대 90초를 기다린다. 15초가 지나면 Fuel 웹이 JSON 앞 공백을 보내기 시작하며, 10초 간격으로 반복해 공개 프록시의 유휴 제한을 넘겨도 연결을 유지한다.
 - Fuel 웹이 기존 읽기 전용 게이트웨이와 별개로 내부 갱신 경로에 접근할 수 있는지 확인한다. 내부 토큰은 서버 사이에서만 사용한다.

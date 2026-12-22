@@ -15,7 +15,7 @@ lock 5초와 async action 제한(run 시작부터 잰 실행 상한 − 60초, `
 API 엔진은 서버 `statement_timeout` 120초만 둔다(클라이언트 timeout 없음). 근거와 값은
 `backend/app/db/session.py` 상수 주석이 정본이다.
 
-`0024` migration 뒤 worker는 `CollectionRun`을 외부 호출 전에 commit하여 소유권을 남긴다.
+worker는 `CollectionRun`을 외부 호출 전에 commit하여 소유권을 남긴다.
 소유 session은 ORM flush와 bulk SQL commit에서 기존 running/owner를 잠그고 heartbeat를
 갱신한다. 회수된 worker의 늦은 게시·완료 덮어쓰기는 rollback된다. 부분 저장본은 유지한다.
 rollback으로 ORM 상태가 만료되어도 소유권 fence를 유지한다. 권한 상실은 같은 op의

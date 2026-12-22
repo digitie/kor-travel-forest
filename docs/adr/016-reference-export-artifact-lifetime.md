@@ -51,15 +51,15 @@
 모든 본문을 한 번 다시 만든다.
 → 세부: [기준정보 본문 코드 지문](../architecture/performance.md#기준정보-본문-코드-지문2026-11-25)
 
-### 사실 갱신(2026-12-11, 결정 불변) — 입력 revision 공유 memo(0061)
+### 사실 갱신(2026-12-11, 결정 불변) — 입력 revision 공유 memo
 
 입력 revision 값은 그대로 source·주소·매핑 행의 해시다("입력 해시를 timestamp로 대체하지 않는다" 유지). 바뀐 것은 계산을 건너뛰는
-범위다: 프로세스 memo와 같은 키(입력별 transactional `(component, epoch, revision)`·본문 코드 지문·종류·head)에 0043 trigger·함수
+범위다: 프로세스 memo와 같은 키(입력별 transactional `(component, epoch, revision)`·본문 코드 지문·종류·head)에 revision trigger·함수
 정의의 xmin을 더해 `reference_export_revision_memos`에 결과를 둔다. 5분 수집 job의 준비 op가 run마다 새 프로세스라 바뀌지 않은
 철도·버스·여객선 입력을 매번 전부 해시하던 비용(운영 철도 777 ms × 4,419회)을 없앤다.
 
-- 신뢰 조건: 해당 종류의 0043 trigger가 모두 켜져 있고(`tgenabled='O'`, 정해진 함수) `session_replication_role = origin`일 때만 읽고
+- 신뢰 조건: 해당 종류의 revision trigger가 모두 켜져 있고(`tgenabled='O'`, 정해진 함수) `session_replication_role = origin`일 때만 읽고
   쓴다(장소 지도 memo와 같은 확인). 해시하는 열이 모두 trigger 투영 안에 있는지 시험이 확인한다.
 - 남는 위험: 이미 끝난 trigger 우회 쓰기(replica 모드·꺼진 trigger·데이터만 넣는 복원)는 카운터를 바꾸지 않아 프로세스 재시작으로도
-  풀리지 않는다(예전 프로세스 memo는 재시작이 지웠다). 그런 작업 뒤에는 표를 비운다 — [배포 런북](../runbooks/deployment.md#deploy-0059-0061).
+  풀리지 않는다(예전 프로세스 memo는 재시작이 지웠다). 그런 작업 뒤에는 표를 비운다 — [배포 런북](../runbooks/deployment.md#trigger를-거치지-않고-입력을-고친-뒤).
 - 쓰기는 호출자 RR transaction 안 savepoint에서 best-effort다(`lock_timeout` 50 ms, 55P03·40001이면 savepoint만 되돌린다).

@@ -12,7 +12,6 @@ from incident_fixtures import seed_incident_history
 
 from app import main
 from app.core.time_utils import now_utc
-from app.db.session import ALEMBIC_HEAD
 from app.models import (
     BusTerminalReference, FerryPort, FuelLatestPrice, FuelStation,
     HighwayIncident, HighwayIncidentSnapshot, RailStationReference,
@@ -20,7 +19,6 @@ from app.models import (
 )
 from app.services import fuel_map_validation as validation, place_map_cache
 from app.services.forest_collection import OPINET_SOURCE, FUEL_STALE_AFTER
-from migration_steps import _engine, reversible_database_url  # noqa: F401
 from test_place_map_validation import _seed_places_and_prices
 
 MODELS = (FuelStation, FuelLatestPrice, RailStationReference, FerryPort,
@@ -456,69 +454,6 @@ def test_independent_writer_finishes_while_fuel_transaction_is_open(cached, reco
             finally:
                 await second.rollback()
                 await first.rollback()
-    asyncio.run(verify())
-
-
-def migration_step(connection, target):
-    from pathlib import Path
-    from alembic.config import Config
-    from alembic.runtime.environment import EnvironmentContext
-    from alembic.script import ScriptDirectory
-    config = Config()
-    config.set_main_option("script_location", str(Path(__file__).parents[1] / "alembic"))
-    script = ScriptDirectory.from_config(config)
-    assert script.get_current_head() == ALEMBIC_HEAD
-    planner = script._downgrade_revs if target.startswith("0044") else script._upgrade_revs
-    with EnvironmentContext(config, script, fn=lambda revision, _: planner(target, revision)) as context:
-        context.configure(connection=connection, transactional_ddl=True, version_table_schema="public")
-        context.run_migrations()
-
-
-@pytest.mark.parametrize("lock_failure", [False, True])
-def test_actual_migration_up_down_and_lock_failure_rollback(reversible_database_url, record_property, lock_failure):
-    import time
-    from sqlalchemy.exc import DBAPIError
-
-    async def verify():
-        engine = _engine(reversible_database_url)
-        async with engine.connect() as conn:
-            async with conn.begin():
-                old = (await conn.execute(text("SELECT component,epoch,revision FROM reference_export_input_revisions "
-                                               "WHERE component NOT LIKE 'places.%' ORDER BY component"))).all()
-                epochs = (await conn.execute(text("SELECT epoch FROM reference_export_input_revisions "
-                                                  "WHERE component LIKE 'places.%' ORDER BY component"))).scalars().all()
-                started = time.perf_counter()
-                await conn.run_sync(lambda sync: migration_step(sync, "0044_places_read_indexes"))
-                record_property("downgrade_ms", (time.perf_counter() - started) * 1000)
-                assert await conn.scalar(text("SHOW lock_timeout")) == "2s"
-            if lock_failure:
-                async with engine.connect() as blocker:
-                    txn = await blocker.begin()
-                    try:
-                        await blocker.execute(text("LOCK public.forest_collection_states IN ACCESS EXCLUSIVE MODE"))
-                        with pytest.raises(DBAPIError) as exc:
-                            async with conn.begin():
-                                await conn.run_sync(lambda sync: migration_step(sync, "0045_places_input_revision"))
-                        assert getattr(exc.value.orig, "sqlstate", None) == "55P03"
-                    finally:
-                        await txn.rollback()
-                async with conn.begin():
-                    assert await conn.scalar(text("SELECT version_num FROM alembic_version")) == "0044_places_read_indexes"
-                    assert await conn.scalar(text("SELECT count(*) FROM reference_export_input_revisions "
-                                                  "WHERE component LIKE 'places.%'")) == 0
-                    assert await conn.scalar(text("SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'kt_places_revision_%'")) == 0
-            async with conn.begin():
-                started = time.perf_counter()
-                await conn.run_sync(lambda sync: migration_step(sync, "0045_places_input_revision"))
-                record_property("upgrade_ms", (time.perf_counter() - started) * 1000)
-                assert await conn.scalar(text("SELECT version_num FROM alembic_version")) == "0045_places_input_revision"
-                after = (await conn.execute(text("SELECT component,epoch,revision FROM reference_export_input_revisions "
-                                                 "WHERE component NOT LIKE 'places.%' ORDER BY component"))).all()
-                assert old == after
-                new = (await conn.execute(text("SELECT epoch FROM reference_export_input_revisions "
-                                               "WHERE component LIKE 'places.%' ORDER BY component"))).scalars().all()
-                assert len(new) == 10 and new != epochs
-                assert await conn.scalar(text("SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'kt_places_revision_%'")) == 40
     asyncio.run(verify())
 
 

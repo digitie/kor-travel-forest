@@ -450,7 +450,7 @@ async def _assert_matches_direct(session_factory, partials, days: int, route_no:
     for index, (actual_part, expected_part, direct_part) in enumerate(zip(actual, expected, direct, strict=True)):
         assert expected_part, "시험 데이터가 이 창을 비우면 동등성이 의미 없다"
         _assert_same(actual_part, expected_part, exact=index != 0)
-        # 교통 평균 속도는 float 합이라 행을 읽는 순서에 따라 마지막 자리가 다르다. 관측 이력이 하루 분할 표가 된 뒤(0056)
+        # 교통 평균 속도는 float 합이라 행을 읽는 순서에 따라 마지막 자리가 다르다. 관측 이력이 하루 분할 표가 된 뒤
         # 원본 직접 집계와 시작 경계 집계가 분할을 읽는 순서가 계획마다 다르다.
         _assert_same(direct_part, expected_part, exact=index != 0)
 

@@ -1,6 +1,6 @@
 """고속도로 소통 저장 transaction 축소(WLH-06·WLH missed) 회귀 시험.
 
-- 값이 같은 반복 관측은 관측 이력에 쓰지 않고(0058, 예전에는 확인 시각·실행을 매 주기 다시 썼다) 통계 bucket도 다시
+- 값이 같은 반복 관측은 관측 이력에 쓰지 않고(예전에는 확인 시각·실행을 매 주기 다시 썼다) 통계 bucket도 다시
   만들지 않는다.
 - 이번 저장이 바꾼 bucket의 5분 통계는 원본·성공 상태와 같은 transaction에서 commit된다(원자성 유지).
 - 최근 두 시간 창 재대조는 원천 commit 뒤 별도 transaction이다. 실패해도 원본·current·성공 상태를 되돌리지 않고
@@ -94,7 +94,7 @@ def test_five_minute_bucket_matches_date_bin_boundaries() -> None:
 
 
 def test_repeated_identical_observation_is_not_rewritten(test_settings) -> None:
-    """KREX가 멈춘 구간의 같은 관측을 매 주기 돌려주면 관측 이력 행을 쓰지 않고(0058) bucket도 다시 만들지 않는다. 값이
+    """KREX가 멈춘 구간의 같은 관측을 매 주기 돌려주면 관측 이력 행을 쓰지 않고 bucket도 다시 만들지 않는다. 값이
     바뀐 정정은 예전처럼 값·수집 시각·실행을 갱신한다(KREX 정정 반영 계약)."""
 
     async def check(factory, engine):
@@ -141,7 +141,7 @@ def test_repeated_identical_observation_is_not_rewritten(test_settings) -> None:
             # 반복 관측(09:00·09:10·09:40)의 bucket은 다시 만들 대상이 아니다.
             assert report.affected_buckets == {times[2], times[3]}
 
-            # 반복 관측 세 행은 관측 이력에 쓰지 않는다(0058 — 예전에는 수집 시각·실행을 매 주기 다시 썼다).
+            # 반복 관측 세 행은 관측 이력에 쓰지 않는다(예전에는 수집 시각·실행을 매 주기 다시 썼다).
             # 값이 바뀐 정정 한 행만 값 열을 쓴다(유일 키 조건 executemany 한 번).
             assert len(updates) == 1 and updates[0][1] == 1 and "speed" in updates[0][0]
             assert all("raw_item_json" not in statement for statement, _count in updates)

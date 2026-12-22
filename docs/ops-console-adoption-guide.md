@@ -4,6 +4,9 @@
 > kor-travel-common [`docs/architecture/ops-console.md`](https://github.com/digitie/kor-travel-common/blob/main/docs/architecture/ops-console.md)
 > (§13.1 체크리스트 15항)와 ADR-022·023이다. forest 요약은 [forest-admin.md](architecture/forest-admin.md)의
 > "공용 운영 콘솔 채택" 절, 작업 항목은 [tasks.md](tasks.md) OPS-CONSOLE-ADOPT.
+>
+> 아래 0063~0070은 transport의 migration 번호다. forest에서는 이 표를 모두 `0001_initial`이 만들고, common 생성기 출력이 달라졌을 때
+> 할 일은 [스키마 버전](architecture/data-model.md#스키마-버전)을 따른다.
 
 ## 1. 현재 상태
 

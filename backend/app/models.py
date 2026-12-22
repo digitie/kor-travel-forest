@@ -46,14 +46,14 @@ JSON_TYPE = JSON().with_variant(JSONB, "postgresql")
 class CollectionRun(Base):
     __tablename__ = "collection_runs"
     __table_args__ = (
-        # 채움률 기준선·운영 상태가 trigger마다 "보고서가 있는 최근 실행"을 거꾸로 한 행만 읽는다(0052).
+        # 채움률 기준선·운영 상태가 trigger마다 "보고서가 있는 최근 실행"을 거꾸로 한 행만 읽는다.
         Index("ix_collection_runs_field_completeness", "trigger", "id",
               postgresql_where=text("field_completeness IS NOT NULL"),
               sqlite_where=text("field_completeness IS NOT NULL")),
-        # 실행 중 행(평소 0~2개)만 읽는다: Dagster 회수·유가 진행 중 확인·교통 상태 실행 중 목록(0053).
+        # 실행 중 행(평소 0~2개)만 읽는다: Dagster 회수·유가 진행 중 확인·교통 상태 실행 중 목록.
         # 질의는 `COLLECTION_RUN_RUNNING` literal을 쓴다 — 아래 상수 설명.
         Index("ix_collection_runs_status_id", "status", "id"),
-        # trigger별 마지막 시작(정체 경보·KRIC·일반철도·provider 상태)을 한 항목으로 읽는다(0053).
+        # trigger별 마지막 시작(정체 경보·KRIC·일반철도·provider 상태)을 한 항목으로 읽는다.
         Index("ix_collection_runs_trigger_started", "trigger", "started_at"),
     )
 
@@ -71,7 +71,7 @@ class CollectionRun(Base):
     field_completeness: Mapped[dict[str, Any] | None] = mapped_column(JSON_TYPE, nullable=True)
 
 
-#: `collection_runs.status = 'running'`의 오른쪽 값. 바인드 변수가 아니라 SQL literal로 낸다(0053).
+#: `collection_runs.status = 'running'`의 오른쪽 값. 바인드 변수가 아니라 SQL literal로 낸다.
 #: asyncpg prepared statement가 generic plan으로 바뀌면 `status = $n`의 선택도를 상태 종류 수로만 짐작해(약 1/6)
 #: `ix_collection_runs_status_id` 대신 기본키를 끝까지 훑는다(합성 1.8만 행: 372블록 대 3블록). literal이면 통계로 'running'이
 #: 드문 값임을 알아 어느 계획에서나 이 인덱스를 고른다.
@@ -82,7 +82,7 @@ class RawApiResponse(Base):
     __tablename__ = "raw_api_responses"
     __table_args__ = (
         # 대상별 마지막 영수증(`source`·`endpoint`의 가장 최근 `received_at`·`id`)을 찾는다. 장소 위치 보강은 실행마다 대상
-        # 수천 개를 한 건씩 확인한다(0059 — 예전에는 `source` 인덱스로 그 원천의 응답을 모두 정렬했다).
+        # 수천 개를 한 건씩 확인한다(예전에는 `source` 인덱스로 그 원천의 응답을 모두 정렬했다).
         Index("ix_raw_api_responses_source_endpoint_received", "source", "endpoint",
               text("received_at DESC"), text("id DESC")),
         # 원천별 하루 호출 수·최근 실패를 센다.
@@ -105,7 +105,7 @@ class RawApiResponse(Base):
 
 
 class HighwayTrafficSnapshot(Base):
-    """고속도로 소통 관측 이력. PostgreSQL에서는 `observed_at` 하루 범위 분할 표다(0056).
+    """고속도로 소통 관측 이력. PostgreSQL에서는 `observed_at` 하루 범위 분할 표다.
 
     분할 부모에는 기본키가 없고(분할 표의 기본키는 분할 열을 포함해야 한다) 시간 우선 유일 키가 행을 식별한다. 수집의 갱신은
     이 키로 한다(`id`로 갱신하면 분할마다 id 인덱스가 없어 순차 탐색이 된다). ORM 기본키 `id`는 SQLite 시험 schema와 매퍼용이다.
@@ -114,16 +114,16 @@ class HighwayTrafficSnapshot(Base):
 
     __tablename__ = "highway_traffic_snapshots"
     __table_args__ = (
-        # 시간 우선(0054): 한 수집이 같은 `observed_at`로 넣는 수천 행이 오른쪽 끝 leaf 몇 개에 모인다. identity 우선이면
+        # 시간 우선: 한 수집이 같은 `observed_at`로 넣는 수천 행이 오른쪽 끝 leaf 몇 개에 모인다. identity 우선이면
         # 행마다 다른 leaf를 고쳐 checkpoint 뒤 full-page image가 행 수만큼 생긴다. `observed_at` 단독 인덱스는 이 키와
-        # 아래 시간 우선 통계 인덱스가 대신해 0054에서 지웠다.
+        # 아래 시간 우선 통계 인덱스가 대신한다.
         UniqueConstraint(
             "source",
             "observed_at",
             "identity_key",
             name="uq_highway_traffic_snapshot",
         ),
-        # `(route_no, observed_at)`·`(conzone_id, observed_at)` 인덱스는 0053에서 지웠다: 운영 사용 0회이고 노선 조건 질의는
+        # `(route_no, observed_at)`·`(conzone_id, observed_at)` 인덱스는 두지 않는다: transport 운영에서 사용 0회였고 노선 조건 질의는
         # 아래 두 통계 인덱스가 맡는다. 시간이 첫 열이 아닌 인덱스는 5분 묶음 INSERT마다 leaf가 흩어져 WAL을 키운다.
         Index(
             "ix_highway_traffic_statistics_route_observed",
@@ -139,7 +139,7 @@ class HighwayTrafficSnapshot(Base):
             "direction",
             postgresql_include=["speed", "free_flow_speed"],
         ),
-        # `collection_run_id` FK·인덱스는 0056에서 지웠다(출처 표시만, `collection_runs` 행은 지우지 않는다).
+        # `collection_run_id` FK·인덱스는 두지 않는다(출처 표시만, `collection_runs` 행은 지우지 않는다).
         {"postgresql_partition_by": "RANGE (observed_at)"},
     )
 
@@ -157,8 +157,8 @@ class HighwayTrafficSnapshot(Base):
     speed: Mapped[float | None] = mapped_column(Float, nullable=True)
     free_flow_speed: Mapped[float | None] = mapped_column(Float, nullable=True)
     congestion_level: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    # 항목 원본(`raw_item_json`, 운영 행당 약 580바이트·행의 78%)은 0055에서 지웠다. 같은 원본이 실행마다
-    # `raw_api_responses.body_text`의 `items`에 압축돼 남는다 — 보존 정리 뒤(0056·0057)에는 35일만. 그보다 오래된 관측에는 원본이 없다.
+    # 항목 원본(`raw_item_json`, 운영 행당 약 580바이트·행의 78%)은 두지 않는다. 같은 원본이 실행마다
+    # `raw_api_responses.body_text`의 `items`에 압축돼 남는다 — 보존 정리 뒤에는 35일만. 그보다 오래된 관측에는 원본이 없다.
 
 
 class HighwayTrafficCurrentState(Base):
@@ -175,7 +175,7 @@ class HighwayTrafficCurrentState(Base):
 
 
 class HighwayTrafficCurrent(Base):
-    """source/scope별 지금 소통 집합 그 자체(`app.services.traffic_current`). 행에 세대 표지가 없다(0058).
+    """source/scope별 지금 소통 집합 그 자체(`app.services.traffic_current`). 행에 세대 표지가 없다.
 
     보조 인덱스가 없어(기본키만) 값 갱신은 HOT이 될 수 있다(`fillfactor` 70). 구성원·세대·확인 시각은 같은 transaction의
     `highway_traffic_current_states`가 가진다.
@@ -186,7 +186,7 @@ class HighwayTrafficCurrent(Base):
     source: Mapped[str] = mapped_column(String(40), primary_key=True)
     scope_key: Mapped[str] = mapped_column(String(64), primary_key=True)
     identity_key: Mapped[str] = mapped_column(String(240), primary_key=True)
-    #: 이 항목을 만든 관측 행의 id(출처 표시). 관측 이력은 분할 표라 FK가 없다(0056) — 보존 정리로 지워진 행을 가리킬 수 있다.
+    #: 이 항목을 만든 관측 행의 id(출처 표시). 관측 이력은 분할 표라 FK가 없다 — 보존 정리로 지워진 행을 가리킬 수 있다.
     snapshot_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     snapshot_order: Mapped[int] = mapped_column(Integer)
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -216,7 +216,7 @@ class HighwayTrafficFiveMinuteStatistic(Base):
             "direction_key",
             name="uq_highway_traffic_five_minute_statistics",
         ),
-        # 같은 열의 일반 인덱스(`ix_highway_traffic_five_minute_statistics_bucket_route`)는 0059에서 지웠다 — 유일 키 인덱스가 같다.
+        # 같은 열의 일반 인덱스(`ix_highway_traffic_five_minute_statistics_bucket_route`)는 두지 않는다 — 유일 키 인덱스가 같다.
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -254,12 +254,12 @@ class HighwayIncidentSnapshot(Base):
         ),
         Index("ix_highway_incidents_route_observed", "route_no", "observed_at"),
         Index("ix_highway_incidents_statistics_observed", "observed_at", "route_no"),
-        # 보존 정리가 마지막 확인이 오래된 지난 상태 행을 찾는다(0064). 활성 집합·지도는 `highway_incidents`에서 고른다.
+        # 보존 정리가 마지막 확인이 오래된 지난 상태 행을 찾는다. 활성 집합·지도는 `highway_incidents`에서 고른다.
         Index("ix_highway_incidents_collected_at", "collected_at"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    #: 처음 저장한 실행. 감사용 연결이라 FK를 두지 않는다(0059 — 행마다 `collection_runs` 확인, 실행 행은 지우지 않는다).
+    #: 처음 저장한 실행. 감사용 연결이라 FK를 두지 않는다(행마다 `collection_runs` 확인, 실행 행은 지우지 않는다).
     collection_run_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     source: Mapped[str] = mapped_column(String(40))
     identity_key: Mapped[str] = mapped_column(String(240))
@@ -284,11 +284,11 @@ class HighwayIncidentSnapshot(Base):
 
 
 class HighwayIncident(Base):
-    """돌발 사건 하나(identity)당 한 행 — 최신 상태 행과 처음·마지막 확인 시각(ADR-020, 0066).
+    """돌발 사건 하나(identity)당 한 행 — 최신 상태 행과 처음·마지막 확인 시각(ADR-020).
 
     수집마다 응답에 다시 나온 사건은 이 좁은 행의 `last_seen_at`만 갱신한다. 활성 집합(service export)·지도 24시간 창·
     통계는 이 표에서 사건을 고르고 `latest_snapshot_id`로 최신 상태 행을 붙인다. 보존 정리가 마지막 확인이 보존 기간보다
-    오래된 사건을 상태 행과 함께 지운다. 상태 행과 FK를 두지 않는다(0059와 같은 이유 — 행마다 확인 비용).
+    오래된 사건을 상태 행과 함께 지운다. 상태 행과 FK를 두지 않는다(같은 이유 — 행마다 확인 비용).
     """
 
     __tablename__ = "highway_incidents"
@@ -381,7 +381,7 @@ class FuelPriceSnapshot(Base):
             name="uq_fuel_price_snapshot",
         ),
         CheckConstraint("price IS NULL OR price >= 0", name="ck_fuel_price_nonnegative"),
-        # 주유소 가격 이력(service export). 유종·수집 시각 단독 인덱스와 실행 id 인덱스는 0059에서 지웠다(운영 사용 0~3회).
+        # 주유소 가격 이력(service export). 유종·수집 시각 단독 인덱스와 실행 id 인덱스는 두지 않는다(transport 운영 사용 0~3회).
         Index("ix_fuel_prices_station_observed", "fuel_station_id", "observed_at"),
         Index(
             "ix_fuel_prices_statistics_priced",
@@ -395,7 +395,7 @@ class FuelPriceSnapshot(Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    #: 처음 저장한 실행. 감사용 연결이라 FK를 두지 않는다(0059 — 행마다 `collection_runs` 확인, 실행 행은 지우지 않는다).
+    #: 처음 저장한 실행. 감사용 연결이라 FK를 두지 않는다(행마다 `collection_runs` 확인, 실행 행은 지우지 않는다).
     collection_run_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     fuel_station_id: Mapped[int] = mapped_column(ForeignKey("fuel_stations.id", ondelete="CASCADE"))
     source: Mapped[str] = mapped_column(String(40))
@@ -404,7 +404,7 @@ class FuelPriceSnapshot(Base):
     provider_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    # 항목 원본은 두지 않는다(0059). 예전에는 그 수집 시점의 주유소 원본 전체를 유종마다 다시 써 행의 92%(운영 평균 1,068바이트 중
+    # 항목 원본은 두지 않는다. 예전에는 그 수집 시점의 주유소 원본 전체를 유종마다 다시 써 행의 92%(운영 평균 1,068바이트 중
     # 985바이트)가 이 열이었고, 코드는 읽지 않았다. 지운 뒤에는 수집별 원본 이력이 없다 — `fuel_stations.raw_item_json`은 수집마다
     # 덮어써 마지막 원본만 남고, 오피넷 `raw_api_responses`에는 본문 대신 건수만 남는다.
 
@@ -412,12 +412,12 @@ class FuelPriceSnapshot(Base):
 class FuelLatestPrice(Base):
     """주유소·유종별 최신 유가. 원본 유가 행과 같은 트랜잭션에서 upsert한다.
 
-    0022 이전에는 전 이력을 다시 읽는 materialized view였다. 이력이 커지며 갱신과
+    예전에는 전 이력을 다시 읽는 materialized view였다. 이력이 커지며 갱신과
     대조 질의가 60초 statement timeout을 넘겨 영구 stale로 굳었다(2026-10-02 n150).
     """
 
     __tablename__ = "fuel_latest_prices"
-    # 수집마다 모든 행의 `collected_at`(세대 표지)·`snapshot_id`를 바꾼다. 보조 인덱스·FK가 없어(0059) 그 갱신은 HOT이 될 수 있고,
+    # 수집마다 모든 행의 `collected_at`(세대 표지)·`snapshot_id`를 바꾼다. 보조 인덱스·FK가 없어 그 갱신은 HOT이 될 수 있고,
     # 페이지 절반을 비워 둔다.
     __table_args__ = ({"postgresql_with": {"fillfactor": 50}},)
 
@@ -425,7 +425,7 @@ class FuelLatestPrice(Base):
         ForeignKey("fuel_stations.id", ondelete="CASCADE"), primary_key=True,
     )
     product_code: Mapped[str] = mapped_column(String(20), primary_key=True)
-    #: 이 최신 값을 쓴 `fuel_price_snapshots.id`. 원본 행은 지우지 않으므로 FK를 두지 않는다(0059).
+    #: 이 최신 값을 쓴 `fuel_price_snapshots.id`. 원본 행은 지우지 않으므로 FK를 두지 않는다.
     snapshot_id: Mapped[int] = mapped_column(Integer)
     price: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
     provider_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -480,7 +480,7 @@ class FuelStatisticsState(Base):
 
 
 #: `fuel_statistics_points.fuel_station_id` 계산식. PostgreSQL·SQLite가 같은 뜻으로 읽는 식만 쓴다(정규식 없음).
-#: 0060 migration이 같은 문자열을 쓴다.
+#: `0001_initial.py`가 같은 식을 쓴다.
 FUEL_POINT_STATION_ID_SQL = (
     "CASE WHEN source = 'opinet_browser' AND length(station_key) BETWEEN 1 AND 9 "
     "AND trim(station_key, '0123456789') = '' THEN CAST(station_key AS INTEGER) END"
@@ -495,7 +495,7 @@ class FuelStatisticsPoint(Base):
     # RETURNING 행을 매개변수와 맞추는 데 SQLite에서 시각 표현이 달라 실패했다.
     __mapper_args__ = {"eager_defaults": False}
     __table_args__ = (
-        # 공개 화면은 늘 "한 세대 + 유종"을 읽는다. 기본키를 세대·유종 순으로 두어(0060) 그 읽기·정리·세대 비교가 기본키
+        # 공개 화면은 늘 "한 세대 + 유종"을 읽는다. 기본키를 세대·유종 순으로 두어 그 읽기·정리·세대 비교가 기본키
         # 앞부분을 쓴다 — 예전 세대·세대+유종 인덱스 둘은 지웠다(인덱스 4개 → 2개, 게시 WAL −15%). 새 세대 행은 기본키 오른쪽에
         # 쌓이고 지난 세대를 지운 왼쪽 페이지는 VACUUM 뒤 재사용되므로 크기는 세대 약 3개 분량에서 멈춘다(로컬 16주기 측정).
         # 운영 205 MB는 정리가 밀렸던 54세대 시절의 흔적이다. 주유소 하나의 point 읽기는 (세대 × 유종) skip scan이다.
@@ -509,7 +509,7 @@ class FuelStatisticsPoint(Base):
     #: 오피넷 point의 `fuel_stations.id`(= int(station_key)). 고속도로 휴게소 point·숫자가 아닌 키는 NULL이다. DB가 계산해
     #: 저장하는 열(STORED generated)이라 쓰는 쪽은 넣지 않고, 채우기·빈 구간이 없다. 주유소 조인은 이 정수 열로 한다 — 예전
     #: `id = CASE WHEN source = ... THEN station_key::int END` 조인식은 계획기가 선택도를 몰라 주유소 쪽 두 입력을 곱으로 묶고
-    #: point를 쌍마다 찾았다(운영 37.8초, 0060). 열은 표의 실제 값이라 통계·등가 클래스가 생긴다. FK는 두지 않는다(파생 표).
+    #: point를 쌍마다 찾았다(운영 37.8초). 열은 표의 실제 값이라 통계·등가 클래스가 생긴다. FK는 두지 않는다(파생 표).
     fuel_station_id: Mapped[int | None] = mapped_column(Integer, Computed(FUEL_POINT_STATION_ID_SQL, persisted=True))
     name: Mapped[str] = mapped_column(String(200))
     address: Mapped[str | None] = mapped_column(String(300), nullable=True)
@@ -525,7 +525,7 @@ class FuelStatisticsDaily(Base):
     __tablename__ = "fuel_statistics_daily"
     __table_args__ = (
         # 통계 페이지의 "공개 세대 하루의 모든 범주" 읽기. 기본키는 scope_key가 day보다 앞서서, 시군구처럼 범주가 많은
-        # scope는 모든 날짜·유종의 색인 항목(과 그 죽은 행)을 훑었다(운영 시군구 2~3초, 0050).
+        # scope는 모든 날짜·유종의 색인 항목(과 그 죽은 행)을 훑었다(운영 시군구 2~3초).
         Index("ix_fuel_statistics_daily_current", "source", "scope", "day", "product_code"),
     )
     source: Mapped[str] = mapped_column(String(40), primary_key=True)
@@ -1059,7 +1059,8 @@ class ServiceExportSnapshot(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     item_count: Mapped[int] = mapped_column(Integer)
     content_digest: Mapped[str] = mapped_column(String(64))
-    artifact_id: Mapped[str | None] = mapped_column(ForeignKey("reference_export_artifacts.id", ondelete="RESTRICT"), nullable=True, index=True)
+    artifact_id: Mapped[str | None] = mapped_column(ForeignKey(
+        "reference_export_artifacts.id", ondelete="RESTRICT", name="fk_service_export_snapshot_artifact"), nullable=True, index=True)
 
 
 class ServiceExportSnapshotItem(Base):
@@ -1081,7 +1082,7 @@ class ReferenceExportInputRevision(Base):
 
 
 class ReferenceExportRevisionMemo(Base):
-    """입력 revision 계산 결과의 공유 memo(0061). 키는 프로세스 memo와 같다 — 입력별 transactional
+    """입력 revision 계산 결과의 공유 memo. 키는 프로세스 memo와 같다 — 입력별 transactional
     `(component, epoch, revision)`·본문 코드 지문·종류·head(세대·확인 시각·membership·proof).
 
     값(`revision`)은 여전히 실제 source·주소·매핑 행을 해시한 것이다. 이 표는 같은 키에서 그 해시를 다시 하지 않게 할

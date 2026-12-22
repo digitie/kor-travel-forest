@@ -131,7 +131,7 @@ async def update_traffic_current(
 ) -> bool:
     """호출자는 provider 완결 guard를 통과한 한 source 저장 transaction을 전달한다.
 
-    current 표는 그 source/scope의 **지금 집합 그 자체**다(행에 세대 표지가 없다, 0058). 같은 transaction에서 집합 상태
+    current 표는 그 source/scope의 **지금 집합 그 자체**다(행에 세대 표지가 없다). 같은 transaction에서 집합 상태
     (`highway_traffic_current_states`: 세대·확인 시각·구성원 수)와 함께 바뀌므로 읽는 쪽(REPEATABLE READ)은 늘 한 세대만 본다.
     쓰기는 바뀐 구성원만 한다:
 

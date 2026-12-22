@@ -276,7 +276,7 @@ async def _freeze_traffic(
     started = build_started()
     count = size = 0
     digest = hashlib.sha256()
-    # current 표는 그 scope의 지금 집합 그 자체다(행 세대 표지 없음, 0058). 같은 RR snapshot의 head와 함께 읽으므로 구성원 수가
+    # current 표는 그 scope의 지금 집합 그 자체다(행 세대 표지 없음). 같은 RR snapshot의 head와 함께 읽으므로 구성원 수가
     # 맞는다. 항목의 마지막 확인 시각은 넘겨 둔(`carried`) 구성원이 아니면 집합 확인 시각이다.
     columns = [
         case((HighwayTrafficCurrent.carried, HighwayTrafficCurrent.collected_at),

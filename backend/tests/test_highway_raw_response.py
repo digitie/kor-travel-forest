@@ -1,35 +1,17 @@
-"""0055: 고속도로 관측 행의 항목 원본(`raw_item_json`)을 지운다. 원본은 실행마다 `raw_api_responses` 응답 본문에 남는다."""
-import asyncio
+"""고속도로 관측 행에는 항목 원본(`raw_item_json`)을 두지 않는다. 원본은 실행마다 `raw_api_responses` 응답 본문에 남는다."""
 import json
 from datetime import timedelta
 
-import pytest
 import sqlalchemy as sa
 from app.core.time_utils import now_utc
 from app.models import HighwayTrafficSnapshot, RawApiResponse
 from app.services.forest_collection import TRAFFIC_SOURCE, ForestCollectionService
 from sqlalchemy import select
-from test_hot_scan_indexes import _offline_sql
 from test_traffic_current import _execute, _flow, replace
 from test_traffic_statistics_split import ScriptedTrafficProvider, _iso
 
-REVISION = "0055_highway_drop_raw_item"
-PREVIOUS = "0054_highway_uq_time_first"
-
-
 def test_model_has_no_item_raw_column():
     assert "raw_item_json" not in HighwayTrafficSnapshot.__table__.c
-
-
-def test_offline_upgrade_drops_the_column_with_short_lock_waits_and_retries():
-    statements = _offline_sql(PREVIOUS, REVISION)
-    drop = next(s for s in statements if "DROP COLUMN IF EXISTS raw_item_json" in s)
-    assert drop.startswith("DO $$") and "set_config('lock_timeout', '5s', true)" in drop
-    assert "EXCEPTION WHEN lock_not_available" in drop and "pg_sleep(5)" in drop and "attempt >= 24" in drop
-    # 표를 다시 쓰지 않는 카탈로그 변경이라 transaction 밖으로 나가지 않는다.
-    assert "COMMIT" not in statements[:statements.index(drop)]
-    back = " ".join(_offline_sql(REVISION, PREVIOUS, "downgrade"))
-    assert "ALTER TABLE highway_traffic_snapshots ADD COLUMN IF NOT EXISTS raw_item_json JSONB" in back
 
 
 def test_collection_keeps_every_item_raw_in_the_run_response_body(test_settings):
@@ -67,30 +49,3 @@ def test_collection_keeps_every_item_raw_in_the_run_response_body(test_settings)
                     "AND column_name = 'raw_item_json'")) == 0
 
     _execute(test_settings, check)
-
-
-def test_postgres_downgrade_restores_an_empty_column_and_upgrade_drops_it_again(client):
-    """실제 PostgreSQL: 단계 migration으로 되돌리면 빈 JSONB 열이 생기고, 다시 올리면 없어진다(둘 다 카탈로그 변경)."""
-    engine = client.app.state.engine
-    if engine.dialect.name != "postgresql":
-        pytest.skip("실제 PostgreSQL 카탈로그를 본다")
-    column = sa.text("SELECT data_type FROM information_schema.columns WHERE table_name = 'highway_traffic_snapshots' "
-                     "AND column_name = 'raw_item_json'")
-
-    async def run():
-        connection = await engine.connect()
-        connection = await connection.execution_options(isolation_level="AUTOCOMMIT")
-        try:
-            await connection.exec_driver_sql("SET lock_timeout = '10s'")
-            assert await connection.scalar(column) is None
-            for statement in _offline_sql(REVISION, PREVIOUS, "downgrade"):
-                if statement not in ("BEGIN", "COMMIT") and not statement.startswith("UPDATE alembic_version"):
-                    await connection.exec_driver_sql(statement)
-            assert await connection.scalar(column) == "jsonb"
-            for statement in _offline_sql(PREVIOUS, REVISION):
-                if statement not in ("BEGIN", "COMMIT") and not statement.startswith("UPDATE alembic_version"):
-                    await connection.exec_driver_sql(statement)
-            assert await connection.scalar(column) is None
-        finally:
-            await connection.close()
-    asyncio.run(run())

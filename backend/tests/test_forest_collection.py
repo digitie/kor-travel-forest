@@ -249,7 +249,7 @@ def test_forest_collection_stores_and_deduplicates_snapshots(tmp_path: Path) -> 
             assert snapshot is not None
             second_snapshot = (snapshot.collection_run_id, snapshot.collected_at)
             assert snapshot.speed == 71.0
-            # 항목 원본은 관측 행이 아니라 그 실행의 원본 응답 본문에 있다(0055).
+            # 항목 원본은 관측 행이 아니라 그 실행의 원본 응답 본문에 있다.
             body = await session.scalar(select(RawApiResponse.body_text).where(
                 RawApiResponse.collection_run_id == snapshot.collection_run_id, RawApiResponse.source == TRAFFIC_SOURCE))
             assert json.loads(body)["items"][0]["raw"] == {"routeNo": "001", "snapshot": "refreshed"}
@@ -911,7 +911,7 @@ def test_fuel_collection_upserts_latest_prices(client) -> None:
 
 
 def test_fuel_freshness_follows_the_opinet_collection_state(client) -> None:
-    """최신 유가는 원본과 함께 커밋되므로 stale은 수집 실패·정체만 뜻한다(0022)."""
+    """최신 유가는 원본과 함께 커밋되므로 stale은 수집 실패·정체만 뜻한다."""
     service = client.app.state.forest_collection_service
     service.provider = FakeForestProvider()
     empty = client.get("/v1/forest/fuel/stations").json()
@@ -1253,7 +1253,7 @@ def test_fuel_openapi_returns_only_the_latest_price_per_product(tmp_path: Path) 
                     ]
                 )
                 await session.flush()
-                # 읽기 모델은 수집기 저장 경로의 증분 upsert로만 갱신된다(0022).
+                # 읽기 모델은 수집기 저장 경로의 증분 upsert로만 갱신된다.
                 await upsert_latest_fuel_prices(session)
                 await session.commit()
 

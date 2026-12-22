@@ -173,7 +173,7 @@ async def fuel_read_model_freshness(
     """최신 유가가 오래됐는지와 그 근거인 오피넷 수집 상태를 돌려준다.
 
     `fuel_latest_prices`는 원본과 같은 트랜잭션에서 갱신되므로 원본과 어긋나지
-    않는다(0022). 남은 위험은 수집 자체가 멈추거나 실패하는 것뿐이라 그것만 본다.
+    않는다. 남은 위험은 수집 자체가 멈추거나 실패하는 것뿐이라 그것만 본다.
     저장된 가격이 하나도 없으면 오래된 가격도 없으므로 stale이 아니다.
     """
     state = await session.scalar(select(ForestCollectionState).where(
@@ -291,7 +291,7 @@ class HighwayPayload:
 #: `TrafficStoreReport.seconds`의 단계 이름. run 요약 키는 `traffic_<단계>_seconds`다.
 TRAFFIC_STORE_STEPS = (
     "raw_response",        # 응답 원본(`raw_api_responses`) 저장
-    "history",             # 관측 이력(`highway_traffic_snapshots`) INSERT·정정 UPDATE(반복 관측은 쓰지 않는다, 0058)
+    "history",             # 관측 이력(`highway_traffic_snapshots`) INSERT·정정 UPDATE(반복 관측은 쓰지 않는다)
     "current_upsert",      # `highway_traffic_current` 승격
     "touched_statistics",  # 원천 transaction 안: 이번 저장이 바꾼 bucket의 5분 통계(통계 잠금 대기 포함)
     "commit",              # 성공 표시 + 원천 commit
@@ -1003,8 +1003,8 @@ class ForestCollectionService:
                             report.begin("commit")
                         if items is not None:
                             # 성공 표시는 저장을 모두 끝낸 뒤 commit 직전에 한다(상태 행 잠금을 짧게 쥔다). 2026-11 운영의
-                            # 상태 쓰기 lock_timeout은 0045 문장 trigger가 모든 수집기의 상태 쓰기를 한 revision 행에 줄
-                            # 세운 탓이었고 0048이 상태 표에서 그 trigger를 뺐다.
+                            # 상태 쓰기 lock_timeout은 문장 trigger가 모든 수집기의 상태 쓰기를 한 revision 행에 줄
+                            # 세운 탓이었고 지금 상태 표에는 그 trigger가 없다.
                             await self._mark_source_success(
                                 session, source, now_utc(), keep_success_at=source == INCIDENT_SOURCE,
                                 scheduled_at=scheduled_at,
@@ -1667,7 +1667,7 @@ class ForestCollectionService:
         seen_keys: set[tuple[str, datetime]] = set()
         #: 새로 넣었거나 값 정정한 관측. current는 관측 시각이 같아도 이 구성원을 다시 읽는다.
         changed_keys: set[tuple[str, datetime]] = set()
-        # 관측 이력은 하루 범위 분할 표다(0056). 보존 정리가 지운 분할보다 오래되었거나 미리 만든 분할보다 먼 관측은 넣을 분할이
+        # 관측 이력은 하루 범위 분할 표다. 보존 정리가 지운 분할보다 오래되었거나 미리 만든 분할보다 먼 관측은 넣을 분할이
         # 없다 — 넣지 않고 세기만 한다(원본은 응답 본문에 남는다, `highway_retention.storable_range`).
         lower, upper = await storable_range(await session.connection())
         report.partition_horizon_short = upper is not None and upper < collected_at + PARTITION_HORIZON_MARGIN
@@ -1695,7 +1695,7 @@ class ForestCollectionService:
                 continue
             # SQLite는 저장된 UTC 시각의 tzinfo를 돌려주지 않는다. provider 입력의
             # KST 기본값과 구분해 UTC로 정규화해야 같은 관측을 새 행으로 오인하지 않는다.
-            # 행은 유일 키 `(source, observed_at, identity_key)`로 찾고 고친다. 분할 부모에는 id 인덱스가 없다(0056).
+            # 행은 유일 키 `(source, observed_at, identity_key)`로 찾고 고친다. 분할 부모에는 id 인덱스가 없다.
             existing_by_key = {
                 (row.identity_key, serialize_utc(row.observed_at)): row
                 for row in await fetch_snapshots_by_key(
@@ -1718,12 +1718,12 @@ class ForestCollectionService:
                     "free_flow_speed": item.free_flow_speed,
                     "congestion_level": _enum_value(item.congestion_level),
                 }
-                # 항목 원본은 이 실행의 `raw_api_responses` 응답 본문(`items`)에 이미 있다. 관측 행마다 다시 두지 않는다(0055).
+                # 항목 원본은 이 실행의 `raw_api_responses` 응답 본문(`items`)에 이미 있다. 관측 행마다 다시 두지 않는다.
                 existing = existing_by_key.get((identity_key, observed_at))
                 if existing is not None:
                     if all(getattr(existing, name) == value for name, value in values.items()):
                         # KREX는 멈춘 구간의 같은 관측을 매 주기 그대로 돌려준다. 값이 같으면 이력 행을 전혀 쓰지 않고
-                        # 세기만 한다(0058). 통계 입력도 그대로라 그 bucket은 다시 만들지 않는다. 원천이 저장하지 않는 필드만
+                        # 세기만 한다. 통계 입력도 그대로라 그 bucket은 다시 만들지 않는다. 원천이 저장하지 않는 필드만
                         # 바꾼 응답도 여기로 온다(원본은 응답 본문에 있다).
                         unchanged_keys.append((identity_key, observed_at))
                         continue
@@ -1762,7 +1762,7 @@ class ForestCollectionService:
                                for name in corrections[0] if name.startswith("value_")}),
                     corrections,
                 )
-            # 값이 같은 반복 관측은 관측 이력에 쓰지 않는다(0058). 예전에는 매 주기 그 행들의 `collection_run_id`·`collected_at`을
+            # 값이 같은 반복 관측은 관측 이력에 쓰지 않는다. 예전에는 매 주기 그 행들의 `collection_run_id`·`collected_at`을
             # 바꿨다 — 원천이 멈춘 주기마다 8천여 행 UPDATE(운영 행당 약 1.2 KB WAL, HOT 0.03%)였고 이를 읽는 곳이 없다. 이력 행의
             # `collected_at`은 그 관측을 처음 저장(또는 값 정정)한 시각, `collection_run_id`는 그 실행이다. 마지막 확인은 current
             # 집합 상태(`highway_traffic_current_states.confirmed_at`)가 가진다.
@@ -2027,7 +2027,7 @@ class ForestCollectionService:
           바꾸지 않으므로 같은 트랜잭션 안의 전후 개수 차이가 곧 삽입 수다.
 
         트랜잭션은 나누지 않는다. `fuel_latest_prices`와 수집 성공 상태가 원본과 같은 트랜잭션에서
-        확정돼야 읽는 쪽이 반쪽 스냅샷을 보지 않는다(0022). 문장 하나는 bind 파라미터 상한과
+        확정돼야 읽는 쪽이 반쪽 스냅샷을 보지 않는다. 문장 하나는 bind 파라미터 상한과
         수집 엔진의 문장당 `command_timeout`(60초) 안에 들도록 묶음 크기를 제한한다.
         """
         collected_at = serialize_utc(snapshot.collected_at, self.settings.app_timezone)
@@ -2108,7 +2108,7 @@ class ForestCollectionService:
                 price_table.c.product_code, price_table.c.price, price_table.c.provider_updated_at,
                 price_table.c.observed_at, price_table.c.collected_at,
                 # PostgreSQL: 이 문장이 새로 넣은 행은 xmax가 0이고 ON CONFLICT로 갱신한 행은 이 transaction id다. 예전처럼
-                # 실행 id로 전후 개수를 세지 않는다 — 그 조회 때문에만 있던 `collection_run_id` 인덱스를 0059에서 지웠다.
+                # 실행 id로 전후 개수를 세지 않는다 — 그 조회 때문에만 있던 `collection_run_id` 인덱스는 두지 않는다.
                 *((literal_column("xmax = 0").label("inserted"),) if postgresql else ()),
             )
             for chunk in _chunked(price_rows.values(), FUEL_PRICE_UPSERT_BATCH):
@@ -2528,7 +2528,7 @@ def _incident_identity(item: Incident) -> str:
     동안 바뀌는 상태다(예: 안개 구간 `다부터널(125K)-의성(157K)` → `…-남안동(179K)`). 이 계산은 라이브러리가 해석해 준
     `Incident` 필드만 조합한다(원천 키 해석은 python-krex-api 몫, ADR-006).
 
-    발생 일시나 노선이 없으면 옛 대체 키(발생 일시·노선·지점·문구의 sha256)를 쓴다. 0066 migration의 SQL 식과 같아야 한다.
+    발생 일시나 노선이 없으면 옛 대체 키(발생 일시·노선·지점·문구의 sha256)를 쓴다.
     """
     if item.occurred_date and item.occurred_time and item.route_no:
         return (f"acc:{item.occurred_date} {item.occurred_time}|{item.route_no}|{item.direction or ''}"

@@ -15,7 +15,6 @@ from app.services import export_current, export_references as refs
 from app.services.reference_artifacts import _store_items, collect_unused_artifact
 from app.services.reference_export_preparation import prepare_reference_exports
 from test_reference_export_reuse import _prepare, _get
-from migration_steps import _engine, _step, reversible_database_url  # noqa: F401
 from test_rail_export import seed
 from test_service_exports import _run, export_client  # noqa: F401
 
@@ -195,28 +194,3 @@ def test_same_input_first_readers_publish_one_body(export_client, monkeypatch):
         assert await s.scalar(select(func.count()).select_from(Artifact))==1
         assert await s.scalar(select(func.count()).select_from(Item))==2
     _run(c,check)
-
-
-def test_additive_migration_preserves_legacy_snapshot_and_refuses_destructive_downgrade(reversible_database_url):
-    import asyncio
-    from sqlalchemy import text
-    engine=_engine(reversible_database_url)
-    async def run():
-        try:
-            async with engine.begin() as connection:
-                await connection.run_sync(lambda c:_step(c,"downgrade","0041_public_parking_lots"))
-                await connection.execute(text("INSERT INTO service_export_snapshots (id,kind,scope_key,generation,source_collected_at,created_at,expires_at,item_count,content_digest) VALUES ('legacy-fixture','rail-stations-v1','scope','generation',now(),now(),now()+interval '20 minutes',1,:digest)"),{"digest":"a"*64})
-                await connection.execute(text("INSERT INTO service_export_snapshot_items (snapshot_id,ordinal,payload) VALUES ('legacy-fixture',1,'{\"name\":\"전주\"}'::jsonb)"))
-                before=(await connection.execute(text("SELECT id,generation,source_collected_at,item_count,content_digest FROM service_export_snapshots"))).all()
-            async with engine.begin() as connection:
-                await connection.run_sync(lambda c:_step(c,"upgrade","0042_reference_export_artifacts"))
-                assert (await connection.execute(text("SELECT id,generation,source_collected_at,item_count,content_digest FROM service_export_snapshots"))).all()==before
-                assert await connection.scalar(text("SELECT artifact_id IS NULL FROM service_export_snapshots"))
-                assert await connection.scalar(text("SELECT payload->>'name' FROM service_export_snapshot_items"))=="전주"
-                await connection.execute(text("INSERT INTO reference_export_artifacts VALUES ('artifact','rail-stations-v1','scope',:revision,now(),now(),1,2,:digest)"),{"revision":"b"*64,"digest":"c"*64})
-            with pytest.raises(RuntimeError,match="downgrade"):
-                async with engine.begin() as connection:
-                    await connection.run_sync(lambda c:_step(c,"downgrade","0041_public_parking_lots"))
-        finally:
-            await engine.dispose()
-    asyncio.run(run())

@@ -275,7 +275,7 @@ def test_authoritative_three_to_zero_keeps_old_snapshot_and_allows_retirement(ex
     _run(c, lambda s: _seed(s, c.app.state.settings))
     before = c.get(PATH, headers=HEADERS, params={"limit": 1}).json()
     async def confirmed_zero(s):
-        # 확인된 빈 집합은 같은 transaction에서 구성원을 지운다(0058 — current 표가 집합 그 자체).
+        # 확인된 빈 집합은 같은 transaction에서 구성원을 지운다(current 표가 집합 그 자체).
         await s.execute(delete(HighwayTrafficCurrent))
         await s.execute(update(HighwayTrafficCurrentState).values(generation="confirmed-empty", member_count=0))
     _run(c, confirmed_zero)

@@ -45,7 +45,7 @@ async def legacy_store_fuel_snapshot(
 ) -> tuple[int, int]:
     """e0545fbc까지의 `_store_fuel_snapshot` 원문(행 단위). 동등성 비교의 기준이다 — 고치지 않는다.
 
-    예외: 유가 행의 항목 원본(`raw_item_json`)은 0059에서 열째 지웠다. 그 두 줄만 뺐다."""
+    예외: 유가 행의 항목 원본(`raw_item_json`)은 열이 없다. 그 두 줄만 뺐다."""
     station_count = 0
     price_count = 0
     collected_at = serialize_utc(snapshot.collected_at, service.settings.app_timezone)

@@ -11,7 +11,6 @@ from fastapi.testclient import TestClient
 from app.core.config import Settings
 from app.db.session import ALEMBIC_HEAD
 from app.main import create_app
-from app.models import Base
 
 
 def build_settings(tmp_path: Path, **overrides) -> Settings:
@@ -63,26 +62,6 @@ def test_postgresql_schema_guard_tracks_alembic_head() -> None:
     config.set_main_option("script_location", str(backend_root / "alembic"))
 
     assert ScriptDirectory.from_config(config).get_current_head() == ALEMBIC_HEAD
-
-
-def test_alembic_history_keeps_the_deployed_rest_area_revision() -> None:
-    """운영 DB에 적용된 0011을 잃으면 다음 배포의 Alembic 시작 자체가 실패한다."""
-    backend_root = Path(__file__).resolve().parents[1]
-    config = Config(str(backend_root / "alembic.ini"))
-    config.set_main_option("script_location", str(backend_root / "alembic"))
-    script = ScriptDirectory.from_config(config)
-
-    deployed_revision = script.get_revision("0011_rest_area_references")
-    head_revision = script.get_revision(ALEMBIC_HEAD)
-
-    assert deployed_revision is not None
-    assert head_revision is not None
-    # 신규 migration이 여러 개 이어져도, 운영 DB의 0011이 현재 head의 조상으로
-    # 남아 있어야 upgrade가 가능한 계보가 된다.
-    assert deployed_revision.revision in {
-        revision.revision for revision in script.iterate_revisions(ALEMBIC_HEAD, "base")
-    }
-    assert "rest_area_references" in Base.metadata.tables
 
 
 def test_committed_openapi_schema_includes_bus_routes_and_runtime_errors() -> None:

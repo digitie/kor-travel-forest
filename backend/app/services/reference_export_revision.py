@@ -161,7 +161,7 @@ async def reference_payload_revision(session, heads, kind: str, code_fingerprint
     return result
 
 
-#: 해시하는 주소·매핑 registry 열. 0043 trigger 투영이 이 열을 모두 보는지 시험이 확인한다(카운터를 믿는 근거).
+#: 해시하는 주소·매핑 registry 열. trigger 투영이 이 열을 모두 보는지 시험이 확인한다(카운터를 믿는 근거).
 ADDRESS_FIELDS = ("provider_id", "target_key", "coordinate_key", "status", "payload", "resolved_at")
 REGISTRY_FIELDS = ("id", "catalog_sha256", "automatic_mappings_json", "manual_mappings_json")
 _TRIGGER_ACTIONS = ("insert", "delete", "update", "truncate")
@@ -182,10 +182,10 @@ SELECT current_setting('session_replication_role') AS replication,
 async def _shared_memo_key(session, components, input_versions, code_fingerprint, kind, head_key) -> str | None:
     """공유 memo 키. 입력 revision 카운터를 믿을 수 있을 때만 만든다(아니면 None — 공유 memo를 읽지도 쓰지도 않는다).
 
-    카운터는 0043 문장 trigger가 원본과 같은 transaction에서 올린다. trigger를 지나치는 쓰기(`session_replication_role`
+    카운터는 문장 trigger가 원본과 같은 transaction에서 올린다. trigger를 지나치는 쓰기(`session_replication_role`
     replica, 꺼진 trigger)는 카운터를 그대로 둔 채 값만 바꾸므로, 그런 상태에서는 공유 memo를 쓰지 않는다(장소 지도 memo
     `place_map_cache`와 같은 확인). 키에는 trigger·trigger 함수 정의의 xmin도 넣어, trigger를 다시 만들면 옛 키가 맞지 않는다.
-    이미 지나친 쓰기(복원·수동 수정)의 뒤처리는 표를 비우는 것이다(배포 런북 "0059·0060·0061 묶음 배포").
+    이미 지나친 쓰기(복원·수동 수정)의 뒤처리는 표를 비우는 것이다(배포 런북 "trigger를 거치지 않고 입력을 고친 뒤").
     """
     functions = [f"kt_reference_revision_{component}" for component in components]
     triggers = [f"{function}_{action}" for function in functions for action in _TRIGGER_ACTIONS]

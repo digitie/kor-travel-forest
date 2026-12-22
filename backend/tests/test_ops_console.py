@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
-"""공용 운영 콘솔 관측 기록(OPS-CONSOLE-ADOPT, `app/core/ops_console.py`·migration 0064).
+"""공용 운영 콘솔 관측 기록(OPS-CONSOLE-ADOPT, `app/core/ops_console.py`·migration `0001_initial`).
 
 PostgreSQL 통합 시험은 `TEST_DATABASE_URL` + `KOR_TRAVEL_FOREST_TEST_DATABASE=1`(CI backend job)에서만 돈다 — 스키마는
 CI가 `alembic upgrade head`로 만든다.
@@ -9,7 +9,6 @@ CI가 `alembic upgrade head`로 만든다.
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import importlib.util
 import logging
 import os
@@ -37,63 +36,24 @@ from app.core.config import Settings
 from app.main import create_app
 
 BACKEND = Path(__file__).resolve().parents[1]
-MIGRATION = BACKEND / "alembic/versions/0064_ops_console.py"
+MIGRATION = BACKEND / "alembic/versions/0001_initial.py"
 TOKEN = "a" * 40
 
 
-def _migration() -> Any:
-    spec = importlib.util.spec_from_file_location("ops_console_0064", MIGRATION)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+def test_initial_migration_matches_the_installed_common_generators() -> None:
+    """운영 콘솔 표는 설치된 common 생성기의 출력 그대로다. common을 올려 달라지면 첫 배포 전에는 0001을, 뒤에는 새 migration을 고친다."""
+    from kortravelcommon.ops.events import ledger_upgrade_sql
+    from kortravelcommon.ops.store import store_upgrade_sql
 
-
-def test_revision_0064_stays_frozen() -> None:
-    module = _migration()
-    digest = hashlib.sha256("\0".join(module.FROZEN_STATEMENTS).encode()).hexdigest()
-    assert digest == "9d970e91218e32872f67889525185db1df3a66004b7fd1986a13090800c6505f"
-    assert module.SCHEMA == ops_console.SCHEMA == "ops_console"
-    assert ops_console.LEDGER.namespace_key == 0x4B545452
-
-
-def test_revision_0067_stays_frozen() -> None:
-    path = BACKEND / "alembic/versions/0067_ops_console_store_patch.py"
-    spec = importlib.util.spec_from_file_location("ops_console_0067", path)
+    spec = importlib.util.spec_from_file_location("initial_migration", MIGRATION)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
-    assert module.down_revision == "0066_highway_incident_identity"
-    upgrade_digest = hashlib.sha256("\0".join(module.UPGRADE_SQL).encode()).hexdigest()
-    downgrade_digest = hashlib.sha256("\0".join(module.DOWNGRADE_SQL).encode()).hexdigest()
-    assert upgrade_digest == "edd7d17a08813ae1c44b3e870f09a8ea64d6c6b9ef1d3d7422d312bd67fd897f"
-    assert downgrade_digest == "766bad46a99a28afc7c1eae563e197e364ce47bef00ad1354dbe3e502e70610b"
-
-
-def test_revision_0070_freezes_common_170_store_patch() -> None:
-    """0070은 py-v1.7.0의 `store_patch_sql`을 그대로 얼린다(설치된 Common과 어긋나면 이관을 다시 만든다)."""
-    from kortravelcommon.ops.store import store_patch_sql
-
-    path = BACKEND / "alembic/versions/0070_ops_console_store_parity.py"
-    spec = importlib.util.spec_from_file_location("ops_console_0070", path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-
-    assert module.down_revision == "0069_admin_settings"
-    assert module.UPGRADE_SQL == tuple(store_patch_sql(ops_console.LEDGER))
-    # downgrade는 공용 `store_patch_downgrade_sql`(common #254)이다 — `op.execute(str)`가 bind로 읽을 표식이 없어야 한다.
-    from kortravelcommon.ops.store import store_patch_downgrade_sql
-
-    assert not hasattr(module, "DOWNGRADE_SQL")
-    for statement in (*module.UPGRADE_SQL, *store_patch_downgrade_sql(ops_console.LEDGER)):
-        assert not re.search(r"(?<![:\w]):[A-Za-z_]", statement), statement[:120]
-
-
-def test_frozen_statements_have_no_bind_markers() -> None:
-    """`op.execute(str)`는 SQLAlchemy `text()`라 `:name`을 bind로 읽는다. 얼린 문장에 그런 표식이 없어야 한다."""
-    for statement in _migration().FROZEN_STATEMENTS:
+    assert ops_console.SCHEMA == "ops_console" and ops_console.LEDGER.namespace_key == 0x4B545452
+    assert module.OPS_CONSOLE == (*ledger_upgrade_sql(ops_console.LEDGER), *store_upgrade_sql(ops_console.LEDGER))
+    # `op.execute(str)`는 SQLAlchemy `text()`라 `:name`을 bind로 읽는다. 문장에 그런 표식이 없어야 한다.
+    for statement in (*module.OPS_CONSOLE, *module.OPS_BRIDGE):
         assert not re.search(r"(?<![:\w]):[A-Za-z_]", statement), statement[:120]
 
 
@@ -691,4 +651,4 @@ def test_real_archive_must_match_running_schema(tmp_path: Path) -> None:
     )
     _require_restore_revision(archive, ALEMBIC_HEAD, 10)
     with pytest.raises(ValueError, match="DB 리비전"):
-        _require_restore_revision(archive, "0063_parking_series_from_slots", 10)
+        _require_restore_revision(archive, "0000_other", 10)

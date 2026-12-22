@@ -15,7 +15,7 @@
   ORM으로 읽었다. 고속도로 원본 약 1,241만 행은 기존 5분 집계를 사용해 현 조회
   지연의 주원인이 아니므로 무근거로 삭제하거나 재적재하지 않는다.
 
-## 최신 유가 테이블 (`0022_fuel_latest_prices_table`, 이전 `0018` MV)
+## 최신 유가 테이블
 
 - `fuel_price_snapshots`는 이력 원본으로 유지한다. `fuel_latest_prices`는 일반 테이블로,
   `(fuel_station_id, product_code)` PK별 `collected_at DESC, id DESC` 한 행(`snapshot_id`)을
@@ -25,7 +25,7 @@
 - 유가 수집이 원본 행을 쓴 **같은 트랜잭션**에서 그 배치(`collected_at`)의 행만 읽어
   upsert한다(`upsert_latest_fuel_prices`). 기존 행보다 `(collected_at, id)`가 작은 늦은
   배치는 덮어쓰지 않고, 제자리 재수집(가격 정정)은 반영한다. 원본과 최신 행이
-  어긋날 수 없으므로 MV 시절의 세대(`0019`)·체크포인트(`0020`)·원본 대조와 고속도로
+  어긋날 수 없으므로 MV 시절의 세대·체크포인트·원본 대조와 고속도로
   job의 재시도는 모두 없앴다. SQLite 테스트도 같은 테이블·같은 upsert를 쓴다.
 - **바꾼 이유(2026-10-02 n150).** 원본이 73만 행·987MB가 되자 MV `REFRESH ... CONCURRENTLY`와
   원본 대조 SQL이 모두 60초 statement timeout을 넘겼다(대조 SQL 단독 실측 61.2초). 매 5분
@@ -36,10 +36,6 @@
   없거나, 마지막 수집이 실패했거나, 마지막 성공이 24시간(정기 수집 약 3회)보다 오래되면
   참이다. `fuel_prices_last_refreshed_at`은 마지막 오피넷 수집 성공 시각이다.
   `/v1/forest/providers`의 별도 `fuel_latest_prices` 상태 행은 없어졌다.
-- `0022` upgrade는 MV를 지우고 테이블을 만든 뒤 전 이력에서 한 번 채운다(문장 상한 900초,
-  n150 약 60초 예상). 당시 `ix_fuel_prices_latest_lookup`(0018)이 이 backfill을 받쳤다. 그 인덱스는 0059에서 지웠다(운영 사용 0회,
-  347 MB) — 전 이력 재계산(`upsert_latest_fuel_prices(collected_at=None)`, 수동 backfill)은 이제 그만큼 느리다(로컬 188만 행 284 → 961 ms,
-  운영 542만 행이면 수 초~수십 초).
 - 조회는 원본 `raw_item_json`을 가져오지 않고, 가격 응답은 주유소 ID로 한 번만
   그룹화한다. 전용 로컬 PostgreSQL 12,000곳·12만 가격 이력 표본에서 유가 목록
   1,000곳 약 0.10초였다. 지도는 5,000개 주유소의 30여 ORM 필드와 25,000개
@@ -51,21 +47,16 @@
 - `highway_traffic_snapshots (route_no, observed_at, direction) INCLUDE (speed, free_flow_speed)` —
   노선 동일성·기간 범위로 좁혀진 고속도로 통계의 index-only 집계
 
-- `collection_runs (status, id)`·`(trigger, started_at)` — 실행 중 행·trigger별 마지막 시작(0053, 표 전체 순차 탐색 제거)
+- `collection_runs (status, id)`·`(trigger, started_at)` — 실행 중 행·trigger별 마지막 시작
 
 `highway_traffic_snapshots`처럼 5분마다 수천 행이 들어오는 표는 **첫 열이 시간이 아닌 인덱스**마다 묶음의 행이 서로 다른 leaf에 흩어져
-checkpoint 뒤 첫 수정마다 full-page image(8 KB)를 쓴다. 운영 16일 WAL 103 GB(행당 7.1 KB)의 대부분이 이것이다. 0053이 쓰지 않는 두 인덱스를
-지웠고(합성 4,000행 묶음: FPI 6.2~6.7천→4.2천, WAL 행당 10.8→7.5 KB, 230~258→125~169 ms), 남은 주 원인은 유일 키
-`(source, identity_key, observed_at)`다 — `(source, observed_at, identity_key)`로 바꾸면 같은 합성에서 행당 1.1 KB·FPI 십여 개(후속 제안,
-journal 2026-12-03 HOT-SCAN).
+checkpoint 뒤 첫 수정마다 full-page image(8 KB)를 쓴다. 그래서 유일 키를 `(source, observed_at, identity_key)`로 시간 우선에 두고
+시간이 첫 열이 아닌 인덱스는 통계용 하나만 둔다(합성 4,000행 묶음: 행당 WAL 10.8 → 1.1 KB).
 
 운영에서는 `EXPLAIN (ANALYZE, BUFFERS)`로 7일 시계열과 current query를 확인하고, 임의로 인덱스를 추가하지 말고 `docs/journal.md`에 근거를 기록한다.
 
-`0008_forest_route_stats`는 `CREATE INDEX CONCURRENTLY`를 사용한다. 배포가 DDL 수행 중
-중단되면 PostgreSQL은 같은 이름의 invalid index를 남길 수 있으며 `IF NOT EXISTS`는 그 index를
-수리하지 않고 생성을 건너뛴다. 다음 배포 전 운영자가 `pg_index.indisvalid`를 확인하고, invalid이면
-해당 index만 `DROP INDEX CONCURRENTLY`한 뒤 migration을 재실행한다. 이 절차는 정상 index를
-무단 삭제하거나 전체 schema를 되돌리지 않는다.
+운영 중인 표에 인덱스를 더할 때(0002부터)는 `CREATE INDEX CONCURRENTLY`를 쓴다. 중단되면 같은 이름의 invalid index가 남고
+`IF NOT EXISTS`는 그것을 고치지 않는다. `pg_index.indisvalid`를 확인해 invalid인 index만 `DROP INDEX CONCURRENTLY`한 뒤 다시 실행한다.
 
 ## 교통 통계의 집계 상한과 유가 정비
 
@@ -73,15 +64,10 @@ journal 2026-12-03 HOT-SCAN).
   같은 키 대기 시간도 포함한다. 초과 시 실제 쿼리를 취소·rollback하고 슬롯을 반환한 뒤
   504를 반환한다. 실패 결과는 캐시하지 않고 대기자가 남아 있는 lock은 유지한다.
   설정 상한은 25초로 제한해 관리 UI의 30초 upstream 제한보다 먼저 종료한다.
-- `0015_fuel_statistics_priced`는 가격 없는 행을 제외한 covering index를 concurrent로
-  생성한 뒤 기존 전체 가격 통계 index만 제거한다. 관측 원본·유일 키·응답 계산은 유지한다.
-  n150 7일 표본의 유효 행은 141,776개인데 이전 index는 NULL 가격 176,419개도 읽었다.
-  DDL 연결에 잠금 3초·문장 180초 제한을 직접 적용한다. asyncpg에는 `PGOPTIONS`가
-  적용되지 않는다. invalid index 실검증이 필요하므로 이 revision은 온라인 실행만
-  지원하며 `--sql`은 명시적인 오류로 중단한다.
+- 통계 index `ix_fuel_prices_statistics_priced`는 가격이 있는 행만 담는다. transport n150의 7일 표본에서 유효 행은 141,776개인데
+  부분 조건이 없던 index는 NULL 가격 176,419개도 읽었다.
 - 가격 테이블의 auto vacuum/analyze scale factor를 0.02로 조정한다. 전체 PostgreSQL
-  설정이나 다른 앱 테이블은 변경하지 않는다. 중단된 DDL의 invalid index는 자동으로
-  정상 취급하지 않으며 이름을 확인한 뒤 그 index만 정리하고 migration을 재실행한다.
+  설정이나 다른 앱 테이블은 변경하지 않는다.
 - 테이블 복원·대량 적재 뒤에는 `EXPLAIN (ANALYZE, BUFFERS)`와 `relallvisible`을 확인한다.
   일반 `VACUUM (ANALYZE, TRUNCATE FALSE, PARALLEL 0)`는 데이터를 삭제하거나 파일을
   재작성하지 않는다. 공유 서버에서는 lock/statement timeout·cost delay를 지정한다.
@@ -92,8 +78,6 @@ journal 2026-12-03 HOT-SCAN).
 
 1. 유가 2/7/10일 cold·warm 계획/응답 시간, heap fetch, 버린 NULL 가격 행 수를 구분한다.
 2. 실제 PostgreSQL `pg_sleep` 취소 뒤 같은 session의 후속 조회와 집계 슬롯 반환을 검사한다.
-3. concurrent index 생성 성공/valid를 확인한 뒤만 구 index를 제거한다. rollback은 새 runtime을
-   내리기 전에 `0014_kric_timetables`로 downgrade하고 이전 이미지를 재기동한다.
 
 ## 수용 기준
 
@@ -114,7 +98,7 @@ CPU는 프로세스 누적 CPU 차이이므로 동시 작업의 영향을 포함
 참조 304는 불변 content digest·handle·만료·페이지·상태로 payload 읽기 전에 판정한다.
 입력 지문은 head와실제입력별transactional `(component,epoch,revision)`이같을때만최대64개재사용한다.
 공용PG의다른DB/다른표commit은무효화하지않는다.자기transaction쓰기때는항상재계산하고저장하지않는다.
-0043의9component/36statement trigger가원본과함께증가하며무변경투영은제외한다.
+입력별 statement trigger가원본과함께증가하며무변경투영은제외한다.
 revision구성누락은503이고MVCC/TTLfallback은없다.자세한측정·미완운영수용은
 [보고서](../reports/2026-11-18-read-performance.md)를따른다.
 
@@ -433,13 +417,13 @@ ADR-016 결정 갱신. 입력 revision namespace의 배포 식별자가 `RELEASE
 ## 유가 통계 시군구 페이지와 장기 추이(2026-11-26)
 
 `/v1/forest/fuel/statistics?scope=sigungu`는 운영 공개 GET에서 1.7~3.4초였다(응답 없는 유종도 2.6~3.0초). 현재 범주 읽기가 기본키
-skip scan으로 230개 범주마다 색인을 다시 찾는 것이 원인이라고 추정한다(운영 EXPLAIN 미확인, 배포 뒤 확인). 0050 인덱스 `(source, scope, day, product_code)` 뒤 400일 합성 데이터에서 Index Searches
+skip scan으로 230개 범주마다 색인을 다시 찾는 것이 원인이라고 추정한다(운영 EXPLAIN 미확인, 배포 뒤 확인). 인덱스 `ix_fuel_statistics_daily_current (source, scope, day, product_code)` 뒤 400일 합성 데이터에서 Index Searches
 461→1, 공유 버퍼 3,494→361(B027). 장기 추이는 좁은 표 `fuel_statistics_history`만 읽는다(유종당 최대 400점, 로컬 16~29ms). 측정·원인·한계는
 [유가 통계](../fuel-statistics.md#통계-페이지-시군구-읽기-2026-11-26), 측정 스크립트 `backend/tests/benchmarks/fuel_statistics_page.py`.
 
 ### 한글 범주 키 정렬 collation(2026-11-28)
 
-0050 뒤에도 실제 유종(B027·D047·K015) 시군구는 0.9~1.8초(TTFB)였다. 운영 forest DB(PostgreSQL 18.6 aarch64, 기본 collation
+이 인덱스 뒤에도 실제 유종(B027·D047·K015) 시군구는 0.9~1.8초(TTFB)였다. 운영 forest DB(PostgreSQL 18.6 aarch64, 기본 collation
 libc `en_US.utf8`)의 읽기 전용 진단에서 인덱스 스캔은 캐시가 따뜻하면 1~25ms(첫 실행 180~400ms)인데, 한글 JSON 배열 `scope_key`
 230개를 정렬하는 노드(`DISTINCT`의 Sort→Unique, `min()`, 최종 `ORDER BY`)가 대부분이었다. 같은 세션에서 정렬 노드만 기본 collation
 0.56~1.96초, `COLLATE "C"`는 쿼리 전체 43ms였다. 같은 인덱스 스캔도 0.8~182ms로 흔들려 호스트 부하가 절대값을 부풀렸지만 15배 이상 차이는 같은 조건의 비교다.

@@ -211,8 +211,7 @@ forest 앱이 `/v1/service/exports/*`에서 내는 모든 503(T1·T2·T3·T4)은
 
 ## 배포 및 초기 승인
 
-API 이미지와 collector code 모두 새 코드를 사용해야 한다. migration0030~0033을 현재 head까지
-적용한다. `FOREST_MAP_CURRENT_ENABLED` 하나가 새 T2/T3 API와 collector 모두를 제어하며
+API 이미지와 collector code 모두 새 코드를 사용해야 한다. DB는 현재 head여야 한다. `FOREST_MAP_CURRENT_ENABLED` 하나가 새 T2/T3 API와 collector 모두를 제어하며
 source별 개별 flag가 아니다. 기본값은 false이고 API·CS 환경을 일치시켜야 한다. 운영
 overlay(`docker-compose.shared.yml`)에서는 API(`backend`)와 CS가 같은 `x-forest-scope-environment`
 앵커를 병합한다. 이 앵커는 플래그와 scope hash 입력(`AIRPORT_CODES_CSV`·`ENABLE_INCHEON_COLLECTION`·

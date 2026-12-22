@@ -97,7 +97,7 @@ def test_replay_correction_and_older_observation_keep_latest_without_new_history
             await session.refresh(current)
             state = await _state(session, service)
             assert current.snapshot_id == point_id and current.speed == 45.0
-            # current 표는 집합 그 자체다(행 세대 표지 없음, 0058). 세대는 집합 상태에만 있다.
+            # current 표는 집합 그 자체다(행 세대 표지 없음). 세대는 집합 상태에만 있다.
             assert state.generation != generation and state.member_count == 1
             await session.rollback()
             third = await _run(session)
@@ -133,7 +133,7 @@ def test_multiple_times_same_identity_and_confirmed_empty_membership(test_settin
             await session.commit()
             state = await _state(session, service)
             assert state.member_count == 0 and state.generation != previous
-            # 확인된 빈 집합: current 표에서 구성원이 빠진다(0058 — 행 세대 표지 대신 집합 그 자체).
+            # 확인된 빈 집합: current 표에서 구성원이 빠진다(행 세대 표지 대신 집합 그 자체).
             assert await session.scalar(select(HighwayTrafficCurrent)) is None
 
     _execute(test_settings, check)
@@ -374,7 +374,7 @@ def test_history_retention_preserves_typed_members_and_stable_tie_order(test_set
             )
             await session.commit()
             await session.refresh(current)
-            # 관측 이력은 분할 표라 FK가 없다(0056): 보존 정리로 지운 행의 id가 출처 표시로 남는다.
+            # 관측 이력은 분할 표라 FK가 없다: 보존 정리로 지운 행의 id가 출처 표시로 남는다.
             assert current.snapshot_id == old_id and current.snapshot_order == old_id
             assert current.speed == flow.speed
             state = await _state(session, service)
@@ -446,7 +446,7 @@ def test_isolated_rows_do_not_carry_stale_members(test_settings):
 
 
 def test_repeated_identical_set_writes_neither_history_nor_current_members(test_settings):
-    """원천이 멈춰 같은 집합을 되풀이하면(0058) 관측 이력·current 구성원 행에 아무것도 쓰지 않고 집합 상태(세대·확인 시각)만
+    """원천이 멈춰 같은 집합을 되풀이하면 관측 이력·current 구성원 행에 아무것도 쓰지 않고 집합 상태(세대·확인 시각)만
     바꾼다. 예전에는 이력 8천여 행의 확인 시각과 current 모든 행의 세대 표지(인덱스 열)를 매 주기 다시 썼다."""
     test_settings.forest_map_current_enabled = True
 

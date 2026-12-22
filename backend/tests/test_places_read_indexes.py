@@ -1,18 +1,12 @@
-"""실제 PG의 0044 upgrade/downgrade가 장소 결과와 원자적 rollback을 보존한다."""
+"""실제 PG에서 장소 읽기의 항목·개수·순서·경계가 참조 계산과 같고, 전체 읽기용 인덱스가 있다."""
 import asyncio
 import os
-import time
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
-from alembic.config import Config
-from alembic.runtime.environment import EnvironmentContext
-from alembic.script import ScriptDirectory
-from app.db.session import ALEMBIC_HEAD
 from app.models import Base, FuelStation, HighwayIncident, HighwayIncidentSnapshot
 from app.services.place_map_reads import place_queries, read_place_plans
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -20,9 +14,6 @@ from sqlalchemy.pool import NullPool
 
 from incident_fixtures import seed_incident_history
 
-OLD = "0043_reference_input_revisions"
-NEW = "0044_places_read_indexes"
-INDEXES = ("ix_fuel_stations_seen_id", "ix_highway_incidents_recent_cover")
 NOW = datetime(2026, 11, 18, 12, tzinfo=UTC)
 CASES = {
     "all": (False, None, None, None, 625),
@@ -35,19 +26,6 @@ CASES = {
     "limit1": (False, None, None, None, 1),
     "all_items": (False, None, None, None, 5000),
 }
-
-
-def _step(connection, schema, direction):
-    config = Config()
-    config.set_main_option("script_location", str(Path(__file__).parents[1] / "alembic"))
-    script = ScriptDirectory.from_config(config)
-    assert script.get_current_head() == ALEMBIC_HEAD and script.get_revision(NEW).revision == NEW and len(NEW) <= 32
-    target = NEW if direction == "upgrade" else OLD
-    planner = script._upgrade_revs if direction == "upgrade" else script._downgrade_revs
-    with EnvironmentContext(config, script, fn=lambda revision, _: planner(target, revision),
-                            destination_rev=target) as context:
-        context.configure(connection=connection, transactional_ddl=True, version_table_schema=schema)
-        context.run_migrations()
 
 
 def _rows():
@@ -88,7 +66,7 @@ def _rows():
 def pg():
     url = os.getenv("TEST_DATABASE_URL", "")
     if not url.startswith("postgresql"):
-        pytest.skip("전용 PostgreSQL에서 실제 migration/결과 동등성을 검증한다")
+        pytest.skip("전용 PostgreSQL에서 결과 동등성을 검증한다")
     assert os.getenv("KOR_TRAVEL_FOREST_TEST_DATABASE") == "1"
     schema = "places_indexes_" + uuid4().hex
     root = create_async_engine(url, poolclass=NullPool)
@@ -101,14 +79,9 @@ def pg():
             await c.execute(sa.schema.CreateSchema(schema))
         async with engine.begin() as c:
             assert await c.scalar(sa.text("SELECT current_schema()")) == schema
-            # 0043에 없던 0044 인덱스를 제외하고 현행 읽기에 필요한 사건 행도 준비한다.
-            # 돌발 covering index는 0066에서 제거되어 현행 모델에 이미 없다.
             await c.run_sync(lambda sync: Base.metadata.create_all(sync, tables=[
                 FuelStation.__table__, HighwayIncidentSnapshot.__table__, HighwayIncident.__table__,
             ], checkfirst=False))
-            await c.execute(sa.text(f'DROP INDEX "{schema}"."{INDEXES[0]}"'))
-            await c.execute(sa.text("CREATE TABLE alembic_version (version_num varchar(32) PRIMARY KEY)"))
-            await c.execute(sa.text("INSERT INTO alembic_version VALUES (:old)"), {"old": OLD})
             await c.execute(sa.insert(FuelStation), fuel)
             await seed_incident_history(c, incidents)
     async def cleanup():
@@ -123,23 +96,6 @@ def pg():
         yield SimpleNamespace(engine=engine, schema=schema, fuel=fuel, incidents=incidents)
     finally:
         asyncio.run(cleanup())
-
-
-async def _state(c, pg, expected):
-    assert await c.scalar(sa.text("SELECT version_num FROM alembic_version")) == expected
-    rows = (await c.execute(sa.text("""SELECT x.relname, pg_get_indexdef(i.indexrelid),
-        i.indisvalid, i.indisready FROM pg_index i JOIN pg_class x ON x.oid=i.indexrelid
-        JOIN pg_namespace n ON n.oid=x.relnamespace
-        WHERE n.nspname=:schema AND x.relname IN (:fuel,:incident)"""),
-        {"schema": pg.schema, "fuel": INDEXES[0], "incident": INDEXES[1]})).all()
-    if expected == OLD:
-        assert rows == []
-    else:
-        definitions = {name: definition for name, definition, valid, ready in rows if valid and ready}
-        assert set(definitions) == set(INDEXES)
-        assert definitions[INDEXES[0]].endswith("USING btree (last_seen_at DESC, id DESC)")
-        assert definitions[INDEXES[1]].endswith(
-            "USING btree (collected_at) INCLUDE (id, source, identity_key, observed_at)")
 
 
 def _matches(row, case, kind):
@@ -191,60 +147,20 @@ async def _read(c, pg, case):
 
 
 @pytest.mark.parametrize("name", CASES)
-def test_upgrade_downgrade_preserves_full_items_count_order_and_boundaries(pg, name, record_property):
+def test_reads_match_the_reference_items_count_order_and_boundaries(pg, name):
     async def run():
         async with pg.engine.connect() as c:
-            initial = (await c.scalar(sa.text("SHOW lock_timeout")),
-                       await c.scalar(sa.text("SHOW statement_timeout")))
-            await c.commit()
-            async with c.begin():
-                await _state(c, pg, OLD)
-                before = await _read(c, pg, CASES[name])
-                started = time.perf_counter()
-                await c.run_sync(lambda sync: _step(sync, pg.schema, "upgrade"))
-                record_property("upgrade_seconds", time.perf_counter() - started)
-                assert await c.scalar(sa.text("SHOW lock_timeout")) == "2s"
-                assert await c.scalar(sa.text("SHOW statement_timeout")) == "2min"
-                await _state(c, pg, NEW)
-                assert await _read(c, pg, CASES[name]) == before
-            assert (await c.scalar(sa.text("SHOW lock_timeout")),
-                    await c.scalar(sa.text("SHOW statement_timeout"))) == initial
-            await c.commit()
-            async with c.begin():
-                await _state(c, pg, NEW)  # upgrade와 version이 함께 commit되었다.
-                started = time.perf_counter()
-                await c.run_sync(lambda sync: _step(sync, pg.schema, "downgrade"))
-                record_property("downgrade_seconds", time.perf_counter() - started)
-                await _state(c, pg, OLD)
-                assert await _read(c, pg, CASES[name]) == before
-            async with c.begin():
-                await _state(c, pg, OLD)
+            assert await _read(c, pg, CASES[name])
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("direction", ["upgrade", "downgrade"])
-def test_second_index_lock_timeout_rolls_back_both_indexes_and_revision(pg, direction, record_property):
+def test_postgres_head_has_the_recent_station_index(client):
+    engine = client.app.state.engine
+    if engine.dialect.name != "postgresql":
+        pytest.skip("실제 PostgreSQL 인덱스를 본다")
+
     async def run():
-        if direction == "downgrade":
-            async with pg.engine.begin() as c:
-                await c.run_sync(lambda sync: _step(sync, pg.schema, "upgrade"))
-        expected = OLD if direction == "upgrade" else NEW
-        table = "highway_incident_snapshots" if direction == "upgrade" else "fuel_stations"
-        try:
-            async with pg.engine.connect() as writer:
-                await writer.execute(sa.text(f"UPDATE {table} SET id=id WHERE id=1"))
-                started = time.perf_counter()
-                with pytest.raises(sa.exc.DBAPIError) as failure:
-                    async with pg.engine.begin() as c:
-                        await c.run_sync(lambda sync: _step(sync, pg.schema, direction))
-                record_property("blocked_seconds", time.perf_counter() - started)
-                assert failure.value.orig.sqlstate == "55P03"
-                await writer.rollback()
-            async with pg.engine.begin() as c:
-                await _state(c, pg, expected)
-                assert await c.scalar(sa.text(f"SELECT id FROM {table} WHERE id=1")) == 1
-        finally:
-            if direction == "downgrade":
-                async with pg.engine.begin() as c:
-                    await c.run_sync(lambda sync: _step(sync, pg.schema, "downgrade"))
+        async with engine.connect() as c:
+            assert (await c.scalar(sa.text("SELECT pg_get_indexdef('public.ix_fuel_stations_seen_id'::regclass)"))).endswith(
+                "USING btree (last_seen_at DESC, id DESC)")
     asyncio.run(run())

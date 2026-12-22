@@ -221,7 +221,7 @@ async def _toggle(session, state):
 
 
 def test_shared_revision_memo_skips_rehash_in_a_new_process_and_follows_input_changes(export_client, monkeypatch):
-    """5분 준비 op는 run마다 새 프로세스다. 같은 입력이면 공유 memo(0061)로 행 해시를 다시 하지 않고, 입력이 바뀌면 다시 한다."""
+    """5분 준비 op는 run마다 새 프로세스다. 같은 입력이면 공유 memo로 행 해시를 다시 하지 않고, 입력이 바뀌면 다시 한다."""
     from app.services import reference_export_revision as rr
     c = export_client
     _prepare(c)
