@@ -22,7 +22,7 @@ permissions:
 # common-ref는 Common Python 1.10.0 정책 커밋(b9239dac)이다(프런트 정책 핀과 같다).
 jobs:
   fragments:
-    uses: digitie/kor-travel-common/.github/workflows/fragments-check.yml@b9239dac55388d343a9cc60bafeac1540fd4e40b
+    uses: digitie/kor-travel-common/.github/workflows/fragments-check.yml@420d7c7acd542ee3daa1339942b4504b5d25e170
     with:
       name: journal
       common-ref: b9239dac55388d343a9cc60bafeac1540fd4e40b
