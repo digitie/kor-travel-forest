@@ -44,7 +44,7 @@
 8. 관리 경로와 백업은 관리자 토큰 없이 열지 않는다([ADR-012](docs/adr/012-admin-token-for-backup-and-admin-routes.md)).
 9. `python-krforest-api` 등 형제 provider 라이브러리가 이미 있는 기능을 backend 안에
    wrapper/adapter로 다시 만들지 않는다. 부족한 기능은 해당 라이브러리를 직접 고친다
-   ([ADR-006](docs/adr/006-provider-library-boundary.md)).
+   ([ADR-022](docs/adr/022-provider-library-boundary.md)).
 
 ## 5. 검증 게이트
 

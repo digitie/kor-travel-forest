@@ -57,7 +57,13 @@ for service in dagster-code-server backend; do
     exit 2
   fi
   paths="$(paths_for "${service}")"
-  script="set -eu; for p in ${paths}; do [ -d \"\$p\" ] && [ ! -L \"\$p\" ] || { echo \"Missing or unsafe directory: \$p\" >&2; exit 1; };"
+  # 빈 볼륨에는 폴더가 없다. apply는 만들고 dry-run은 바꿀 항목 하나로 센다. 링크나 파일이면 거절한다.
+  missing="printf '%s 1\\n' \"\$p\"; continue"
+  if [[ "${mode}" == "apply" ]]; then
+    missing="install -d -m 755 -o ${RUNTIME_UID} -g ${RUNTIME_GID} \"\$p\""
+  fi
+  script="set -eu; for p in ${paths}; do if [ ! -e \"\$p\" ] && [ ! -L \"\$p\" ]; then ${missing}; fi;"
+  script+=" [ -d \"\$p\" ] && [ ! -L \"\$p\" ] || { echo \"Unsafe directory: \$p\" >&2; exit 1; };"
   if [[ "${mode}" == "apply" ]]; then
     script+=" find \"\$p\" -xdev ${not_owned} -exec chown -h ${RUNTIME_UID}:${RUNTIME_GID} {} +;"
   fi

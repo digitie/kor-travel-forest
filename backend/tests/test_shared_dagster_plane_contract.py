@@ -10,8 +10,7 @@
   `-p`는 literal이고 healthcheck가 같은 포트를 부른다, `--location-name`은 운영 UI(`lib/dagster-scope.ts`)와 같다,
   공용 instance URL을 받고 옛 metadata DSN은 받지 않는다, `$DAGSTER_HOME/dagster.yaml`을 공용 instance 정의로
   덮는다.
-- 옛 webserver·daemon(과 그것에 기대는 gateway), 옛 metadata DB의 migrate는 `profiles: [legacy-dagster]`다.
-  활성 서비스는 그것에 기대지 않고, 그 포트(14003·14004)를 부르지 않는다.
+- 전용 webserver·daemon·metadata DB의 migrate는 없다. 띄우면 같은 일정이 두 번 발화한다.
 
 모양은 **이름이 아니라 command에서** 찾는다(Manager 파생과 같은 규칙). 마지막 테스트들은 한 단계씩 되돌린
 compose가 그 단계를 이름으로 말하는지 본다(빨간 대조군).
@@ -36,7 +35,6 @@ ROOT = (
 _SHARED = ROOT / "docker-compose.shared.yml"
 _ADMIN_SCOPE = ROOT / "packages/kor-travel-forest-admin/frontend/lib/dagster-scope.ts"
 
-_LEGACY_PROFILE = "legacy-dagster"
 _LOCATION = "kor-travel-forest"
 _SHARED_URL = re.compile(
     r"^postgresql\+psycopg2://kor_travel_dagster_shared_app:\$\{KOR_TRAVEL_DAGSTER_SHARED_APP_PASSWORD:\?[^}]*\}"
@@ -85,11 +83,6 @@ def _flag(argv: list[str], *names: str) -> str | None:
         if word in names:
             return argv[index + 1]
     return None
-
-
-def _depends(service: dict[str, Any]) -> set[str]:
-    depends = service.get("depends_on") or {}
-    return set(depends) if isinstance(depends, dict | list) else set()
 
 
 def _split_top(text: str) -> list[str]:
@@ -158,35 +151,17 @@ def _violations(compose: dict[str, Any]) -> list[str]:
     if str(environment.get("DAGSTER_GRPC_PROXY_HEARTBEAT_TTL_SECONDS")) != "600":
         violations.append("(a) `DAGSTER_GRPC_PROXY_HEARTBEAT_TTL_SECONDS`가 공용 code-server의 600이 아니다")
     if "DAGSTER_POSTGRES_URL" in environment:
-        violations.append("(a) code-server가 옛 metadata DSN(`DAGSTER_POSTGRES_URL`)을 받는다")
+        violations.append("(a) code-server가 전용 metadata DSN(`DAGSTER_POSTGRES_URL`)을 받는다")
     home = environment.get("DAGSTER_HOME")
     mounts = [_split_top(str(volume)) for volume in code.get("volumes") or []]
     instance = [m for m in mounts if len(m) >= 2 and m[1] == f"{home}/dagster.yaml"]
     if len(instance) != 1 or _INSTANCE_SOURCE not in instance[0][0] or instance[0][2:] != ["ro"]:
         violations.append(f"(a) `{home}/dagster.yaml`을 공용 instance 정의(`{_INSTANCE_SOURCE}`)로 읽기 전용으로 덮지 않는다")
 
-    # (c) 옛 전용 Dagster
-    runners = {
-        name
-        for name, s in services.items()
-        if (_runs(s, "dagster-webserver") or _runs(s, "dagster-daemon")) and code_name in _depends(s)
-    }
-    legacy = runners | {name for name, s in services.items() if _depends(s) & runners}
-    legacy |= {name for name, s in services.items() if _runs(s, "dagster", "instance", "migrate")}
-    if not runners:
-        violations.append("(c) 옛 webserver·daemon을 모양으로 찾지 못했다(되돌리기와 Manager 파생이 찾는다)")
-    for name in sorted(legacy):
-        if services[name].get("profiles") != [_LEGACY_PROFILE]:
-            violations.append(f"(c) `{name}`: `profiles: [{_LEGACY_PROFILE}]`가 아니다({services[name].get('profiles')})")
-    legacy_ports = {_flag(_argv(services[name]), "-p", "--port") for name in runners} | {"14003"}
+    # (b) 전용 Dagster
     for name, service in services.items():
-        if service.get("profiles"):
-            continue
-        for dependency in sorted(_depends(service) & legacy):
-            violations.append(f"(c) 활성 `{name}`이 옛 `{dependency}`에 기댄다")
-        for variable, value in (service.get("environment") or {}).items():
-            if re.search(rf"(?:127\.0\.0\.1|localhost):({'|'.join(sorted(p for p in legacy_ports if p))})(?!\d)", str(value)):
-                violations.append(f"(b) 활성 `{name}`의 `{variable}`가 옛 Dagster 포트를 부른다")
+        if _runs(service, "dagster-webserver") or _runs(service, "dagster-daemon") or _runs(service, "dagster", "instance", "migrate"):
+            violations.append(f"(b) `{name}`: 전용 Dagster 프로세스를 두지 않는다. 공용 Dagster와 이중으로 발화한다")
     return violations
 
 
@@ -219,12 +194,10 @@ def _mutate(compose: dict[str, Any], step: str) -> None:
         code["environment"]["DAGSTER_POSTGRES_URL"] = "${DAGSTER_POSTGRES_URL:?x}"
     elif step == "mount":
         code["volumes"] = []
-    elif step == "profile":
-        services["dagster-daemon"].pop("profiles")
-    elif step == "migrate-profile":
-        services["dagster-migrate"].pop("profiles")
-    elif step == "depends":
-        code["depends_on"]["dagster-migrate"] = {"condition": "service_completed_successfully"}
+    elif step == "daemon":
+        services["other"] = {"command": ["dagster-daemon", "run"], "profiles": ["off"]}
+    elif step == "instance-migrate":
+        services["other"] = {"command": ["dagster", "instance", "migrate"]}
     elif step == "probe":
         code["healthcheck"]["test"][2] = "/tmp/other"
     elif step == "shell-probe":
@@ -235,8 +208,6 @@ def _mutate(compose: dict[str, Any], step: str) -> None:
         code["environment"].pop("DAGSTER_GRPC_PROXY_HEARTBEAT_TTL_SECONDS")
     elif step == "init":
         code.pop("init")
-    elif step == "old-port":
-        services["backend"]["environment"]["DAGSTER_URL"] = "http://127.0.0.1:14004"
     else:  # pragma: no cover - 표가 틀렸다
         raise AssertionError(step)
 
@@ -249,12 +220,10 @@ def _mutate(compose: dict[str, Any], step: str) -> None:
         ("port", "literal 포트"),
         ("location", "`--location-name`"),
         ("url", "공용 instance URL"),
-        ("old-dsn", "옛 metadata DSN"),
+        ("old-dsn", "전용 metadata DSN"),
         ("mount", "읽기 전용으로 덮지 않는다"),
-        ("profile", "`dagster-daemon`: `profiles: [legacy-dagster]`가 아니다"),
-        ("migrate-profile", "`dagster-migrate`: `profiles: [legacy-dagster]`가 아니다"),
-        ("depends", "활성 `dagster-code-server`이 옛 `dagster-migrate`에 기댄다"),
-        ("old-port", "옛 Dagster 포트를 부른다"),
+        ("daemon", "`other`: 전용 Dagster"),
+        ("instance-migrate", "`other`: 전용 Dagster"),
         ("probe", "공용 probe"),
         ("shell-probe", "공용 probe"),
         ("unwrapped", "공용 probe"),

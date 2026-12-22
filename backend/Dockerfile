@@ -104,7 +104,7 @@ COPY backend/entrypoint.sh /entrypoint.sh
 # 쓰기 없음, generation marker)을 nocopy로 붙인다. 빈 named volume은 처음 붙을 때 이 소유권을 받는다. 기존 운영 볼륨의
 # 옛 root 소유 파일은 scripts/align-runtime-volume-ownership.sh로 맞춘다. 앱 소스·venv는 root 소유 읽기 전용이다.
 RUN chmod +x /entrypoint.sh \
-    && mkdir -p /app/backups /opt/dagster/state/artifacts /opt/dagster/state/compute_logs \
+    && mkdir -p /app/backups /opt/dagster/state/artifacts /opt/dagster/state/compute_logs /app/dagster_home \
     && chown 10001:10001 /app/backups /opt/dagster/state/artifacts /opt/dagster/state/compute_logs /app/dagster_home
 
 ARG RELEASE_SHA=unknown

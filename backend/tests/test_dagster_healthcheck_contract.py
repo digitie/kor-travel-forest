@@ -6,7 +6,7 @@
 import하고 deadline이 없어, 끼인 code-server 앞에서는 probe가 끝나지 않는다.
 
 검사는 **이름 목록이 아니라 command에서 유도한다.** 저장소의 모든 compose 파일에서
-`dagster code-server start`(또는 옛 `dagster api grpc`)·`dagster-webserver`·`dagster-daemon run`을 실행하는 서비스를 찾으므로,
+`dagster code-server start`(또는 옛 `dagster api grpc`)를 실행하는 서비스를 찾으므로,
 새 Dagster 서비스도 같은 요구를 받는다. code-server probe의 판정은 문자열이 아니라 실제
 gRPC health 서버 앞에서 probe를 실행해 확인한다.
 """
@@ -35,16 +35,10 @@ ROOT = (
 
 #: code-server는 `dagster code-server start`(공용 plane, reload 가능) 또는 옛 `dagster api grpc`다.
 _CODE_SERVER_PROGRAMS = (("dagster", "code-server", "start"), ("dagster", "api", "grpc"))
-_WEBSERVER = ("dagster-webserver",)
-_DAEMON = ("dagster-daemon", "run")
 
 #: probe를 셸로 감싸면 timeout 때 셸만 죽고 그 아래 프로세스가 고아가 된다.
 _SHELLS = frozenset({"sh", "bash", "dash", "ash", "zsh", "ksh", "busybox"})
 
-#: dagster 자신이 "이만큼 낡으면 계속할 수 없다"로 쓰는 값(`DEFAULT_WORKSPACE_FRESHNESS_TOLERANCE`).
-_MAX_HEARTBEAT_TOLERANCE_SECONDS = 300
-#: `dagster-daemon liveness-check` 1회가 n150 부하 때 10초를 넘는다(2026-09-27 실측).
-_DAEMON_PROBE_MIN_TIMEOUT_SECONDS = 30.0
 #: compose가 `timeout`을 생략했을 때 쓰는 기본값.
 _COMPOSE_DEFAULT_TIMEOUT = "30s"
 
@@ -161,18 +155,13 @@ _HEARTBEAT_CODE_SERVERS = {
     if [str(w) for w in (s.get("command") or [])][: len(_HEARTBEAT_WRAPPER)] == _HEARTBEAT_WRAPPER
 }
 _PYTHON_PROBE_CODE_SERVERS = {k: s for k, s in _CODE_SERVERS.items() if k not in _HEARTBEAT_CODE_SERVERS}
-_WEBSERVERS = _services_running(_WEBSERVER)
-_DAEMONS = _services_running(_DAEMON)
-_DAGSTER_SERVICES = {**_CODE_SERVERS, **_WEBSERVERS, **_DAEMONS}
+_DAGSTER_SERVICES = _CODE_SERVERS
 
 
-@pytest.mark.parametrize(
-    ("kind", "found"),
-    [("code-server", _CODE_SERVERS), ("webserver", _WEBSERVERS), ("daemon", _DAEMONS)],
-)
-def test_compose_declares_each_dagster_role(kind: str, found: dict[str, Any]) -> None:
-    """유도의 전제. 하나도 못 찾으면 아래 검사가 아무것도 재지 않는다."""
-    assert found, f"Dagster {kind}를 실행하는 서비스를 command에서 찾지 못했다 — 파서가 낡았다."
+def test_the_code_server_is_the_only_dagster_service() -> None:
+    """유도의 전제. 하나도 못 찾으면 아래 검사가 아무것도 재지 않는다. webserver와 daemon은 공용 것을 쓴다."""
+    assert _CODE_SERVERS, "code-server를 실행하는 서비스를 command에서 찾지 못했다 — 파서가 낡았다."
+    assert not _services_running(("dagster-webserver",)) and not _services_running(("dagster-daemon", "run"))
 
 
 @pytest.mark.parametrize("key", sorted(_DAGSTER_SERVICES))
@@ -337,33 +326,3 @@ def test_code_server_probe_passes_only_while_dagster_api_is_serving(key: str) ->
     assert verdicts["SERVING"] == 0, (key, verdicts)
     failing = {name: code for name, code in verdicts.items() if name != "SERVING" and code == 0}
     assert not failing, f"`{key}` probe가 SERVING이 아닌데 통과한다: {verdicts}"
-
-
-@pytest.mark.parametrize("key", sorted(_WEBSERVERS))
-def test_webserver_probe_asks_whether_code_location_loaded(key: str) -> None:
-    """정적 페이지가 아니라 GraphQL 본문으로 code location 로드 여부를 판정한다."""
-    service = _WEBSERVERS[key]
-    text = " ".join(_probe(service))
-    assert "repositoriesOrError" in text and "RepositoryConnection" in text, (key, text)
-    assert f"127.0.0.1:{_port(service)}/graphql" in text, f"`{key}` probe 포트가 command와 다르다"
-
-
-@pytest.mark.parametrize("key", sorted(_DAEMONS))
-def test_daemon_probe_survives_load_with_a_bounded_tolerance(key: str) -> None:
-    """liveness-check는 부하 때 10초를 넘는다. heartbeat tolerance는 dagster 자신의 상한 안이다.
-
-    끼인 daemon이 unhealthy로 보이기까지는 heartbeat 주기 + tolerance + timeout(진행 중이던
-    probe) + retries × (interval + timeout)까지 걸린다. docker는 이전 probe가 끝난 뒤에야
-    interval을 다시 센다. 이 시간을 기다리는 소비자는 없으므로(docker는 unhealthy를 재시작하지
-    않는다) 상한으로 걸지 않는다.
-    """
-    service = _DAEMONS[key]
-    healthcheck = service.get("healthcheck") or {}
-    assert "liveness-check" in " ".join(_probe(service)), (key, healthcheck)
-    assert healthcheck.get("start_period"), (key, healthcheck)
-    raw = str((service.get("environment") or {}).get("DAGSTER_DAEMON_HEARTBEAT_TOLERANCE"))
-    tolerance = raw.split(":-", maxsplit=1)[1].rstrip("}") if ":-" in raw else raw
-    assert tolerance.isdecimal(), f"`{key}`가 DAGSTER_DAEMON_HEARTBEAT_TOLERANCE를 선언하지 않는다"
-    assert 1 <= int(tolerance) <= _MAX_HEARTBEAT_TOLERANCE_SECONDS, (key, tolerance)
-    timeout = _docker_timeout(service)
-    assert timeout >= _DAEMON_PROBE_MIN_TIMEOUT_SECONDS, f"`{key}` liveness timeout {timeout:g}초"

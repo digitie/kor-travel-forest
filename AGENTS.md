@@ -220,7 +220,7 @@ GitHub 운영은 `docs/runbooks/branch-protection.md`, `docs/runbooks/cross-repo
 - 이 저장소와 형제 관계인 `python-krforest-api`(`F:\dev\python-krforest-api`)처럼
   이미 검증된 provider 라이브러리가 있으면, 같은 기능을 backend 안에 다시 구현하지 않는다.
   이 저장소(`kor-travel-forest`) 안에 provider adapter/wrapper를 새로 만들지 않는다.
-  ([ADR-006](docs/adr/006-provider-library-boundary.md))
+  ([ADR-022](docs/adr/022-provider-library-boundary.md))
 - 형제 라이브러리는 `F:\dev\<repo>` 로컬 체크아웃을 먼저 조회한다. GitHub fetch는 로컬에
   없을 때만 fallback으로 쓴다.
 - provider 응답 필드 의미·파싱 규칙 같은 데이터 정합성의 1차 책임은 해당 provider

@@ -20,7 +20,7 @@ if [[ -n "${ALLOW_RELEASE_POINTER_DRIFT}" && "${ALLOW_RELEASE_POINTER_DRIFT}" !=
   echo "Refusing deployment: ALLOW_RELEASE_POINTER_DRIFT must be empty or forward-fix." >&2
   exit 2
 fi
-DEPLOY_MODE="${DEPLOY_MODE:-deploy}"
+DEPLOY_MODE="${DEPLOY_MODE:-deploy-prebuilt}"
 PREBUILT_ADMIN_WEB_IMAGE_ID="${PREBUILT_ADMIN_WEB_IMAGE_ID:-}"
 PREBUILT_GATEWAY_IMAGE_ID="${PREBUILT_GATEWAY_IMAGE_ID:-}"
 [[ "${DEPLOY_MODE}" == deploy || "${DEPLOY_MODE}" == deploy-prebuilt ]] || { echo "잘못된 관리자 배포 mode입니다." >&2; exit 2; }
@@ -106,7 +106,7 @@ scp "${archive}" "${REMOTE_USER}@${REMOTE_HOST}:${remote_archive}"
 ssh "${REMOTE_USER}@${REMOTE_HOST}" \
   "REMOTE_APP_DIR='${REMOTE_APP_DIR}' REMOTE_ENV_FILE='${REMOTE_ENV_FILE}' REMOTE_ARCHIVE='${remote_archive}' REMOTE_STAGE='${remote_stage}' CANDIDATE_SHA='${CANDIDATE_SHA}' DEPLOY_MODE='${DEPLOY_MODE}' PREBUILT_ADMIN_WEB_IMAGE_ID='${PREBUILT_ADMIN_WEB_IMAGE_ID}' PREBUILT_GATEWAY_IMAGE_ID='${PREBUILT_GATEWAY_IMAGE_ID}' ALLOW_RELEASE_POINTER_DRIFT='${ALLOW_RELEASE_POINTER_DRIFT}' bash -s" <<'REMOTE'
 set -euo pipefail
-admin_deploy_mode="${DEPLOY_MODE:-deploy}"
+admin_deploy_mode="${DEPLOY_MODE:-deploy-prebuilt}"
 prebuilt_admin_id="${PREBUILT_ADMIN_WEB_IMAGE_ID:-}"
 prebuilt_gateway_id="${PREBUILT_GATEWAY_IMAGE_ID:-}"
 readonly admin_deploy_mode prebuilt_admin_id prebuilt_gateway_id
@@ -137,25 +137,6 @@ require_release_pointer_in_sync || exit 2
 # 무효화해야 수동 remote 재시도에서 혼합 파일을 release로 오인하지 않는다.
 rm -f -- "${REMOTE_APP_DIR}/.staged-release-sha"
 rsync -a --exclude="${REMOTE_ENV_FILE}" --exclude=".env.server14" --exclude=".env.server14.legacy" --exclude=".env.server14.shared-dagster-cutover" --exclude=".env.prod.legacy" --exclude="backups/" "${stage}/" "${REMOTE_APP_DIR}/"
-# BEGIN retired-file prune
-# 과거 release에서만 있던 정확한 파일을 지운다. `--delete`로 checkout의 알려지지 않은 운영 파일을
-# 넓게 지우지 않는다. 각 파일은 이번 archive에 없을 때만, 일반 파일(심볼릭 링크 아님)일 때만 지운다.
-# - middleware.ts: Next.js 16은 `proxy.ts`와 이전 `middleware.ts`가 함께 있으면 build를 중단한다.
-# - vworld-map.tsx·vworld-map.test.tsx·vworld-style.ts: #70의 손으로 쓴 지도 셸. maplibre-vworld-react로 되돌린
-#   뒤에도 남으면 `next build`가 걷어낸 `supercluster` import를 type-check하다 실패한다.
-retired_files=(
-  "packages/kor-travel-forest-admin/frontend/middleware.ts"
-  "packages/kor-travel-forest-admin/frontend/components/vworld-map.tsx"
-  "packages/kor-travel-forest-admin/frontend/components/vworld-map.test.tsx"
-  "packages/kor-travel-forest-admin/frontend/lib/vworld-style.ts"
-)
-for retired in "${retired_files[@]}"; do
-  if [[ ! -e "${stage}/${retired}" && -f "${REMOTE_APP_DIR}/${retired}" && ! -L "${REMOTE_APP_DIR}/${retired}" ]]; then
-    rm -f -- "${REMOTE_APP_DIR}/${retired}"
-    echo "지난 release 파일 제거: ${retired}"
-  fi
-done
-# END retired-file prune
 cd "${REMOTE_APP_DIR}"
 
 # api-gateway는 설정 파일을 bind mount한다. image digest만으로는 파일 내용 변경을

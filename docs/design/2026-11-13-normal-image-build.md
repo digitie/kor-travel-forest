@@ -26,7 +26,7 @@ python3 scripts/build-images.py --repo <저장소> --revision <커밋 40자> --e
 | `backend`, `dagster-code-server`, `migrate` | `backend/Dockerfile`(같은 이미지) | 없음 |
 | `forest-admin-web` | `packages/kor-travel-forest-admin/frontend/Dockerfile` | `NEXT_PUBLIC_VWORLD_API_KEY`, `NEXT_PUBLIC_FOREST_DAGSTER_URL` |
 
-API gateway는 nginx 공식 이미지에 저장소의 설정 파일을 붙여 쓰므로 만들지 않는다. `dagster-gateway` 역할은 쓰지 않는 옛 이미지다.
+API gateway는 nginx 공식 이미지에 저장소의 설정 파일을 붙여 쓰므로 만들지 않는다.
 
 ## 확인하는 것
 

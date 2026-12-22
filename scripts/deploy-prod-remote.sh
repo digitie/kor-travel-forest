@@ -81,11 +81,6 @@ if [[ ! "${DATABASE_URL:-}" =~ ^postgresql\+asyncpg://[^@]+@127\.0\.0\.1:11000/k
   echo "Refusing production deployment: DATABASE_URL must target the Manager shared application DB." >&2
   exit 2
 fi
-if [[ ! "${DAGSTER_POSTGRES_URL:-}" =~ ^postgresql(\+psycopg2)?://[^@]+@127\.0\.0\.1:11000/kor_travel_forest_dagster$ ]]; then
-  echo "Refusing production deployment: DAGSTER_POSTGRES_URL must target the dedicated Manager metadata DB." >&2
-  exit 2
-fi
-
 # 공식 배포는 호스트별 Manager 정본만 소비한다. show는 준비/설치/서비스 변경을 하지 않는다.
 manager_instance_config() {
   python3 "${SCRIPT_DIR}/validate-deploy-host.py" --host "${REMOTE_HOST}" \

@@ -1,23 +1,14 @@
 # kor-travel-docker-manager가 운영하는 운영 호스트(n150, ADR-021)의 host-network 공용 PostgreSQL을
 # 소비하는 운영 overlay. 운영 런타임도 Weather 정본과 동일하게 host-network를 쓰며,
 # 공용 DB는 컨테이너별 bridge gateway가 아니라 `127.0.0.1:11000`으로 접근한다.
-# 로컬의 기존 `docker-compose.yml` + `docker-compose.db.yml` 흐름은 빠른 개발·legacy
-# data rollback 전용으로 남긴다. 운영에서는 이 파일을 base compose와 함께 사용한다.
+# 로컬의 기존 `docker-compose.yml` + `docker-compose.db.yml` 흐름은 로컬 개발
+# 전용이다. 운영에서는 이 파일을 base compose와 함께 사용한다.
 
 #
 # Dagster는 공용 제어 평면(kor-travel-docker-manager ADR-54)에 합류했다. 공용 daemon·webserver
 # (`127.0.0.1:11002`)·gateway(`dagster.digitie.mywire.org`)가 이 프로젝트의 code-server를 workspace
 # location `kor-travel-forest`로 싣는다. 이 파일에 남는 Dagster 프로세스는 code-server 하나다.
-# 옛 webserver·daemon·gateway와 옛 metadata DB의 migrate는 `profiles: [legacy-dagster]`에 남는다 — Manager 전환
-# 스크립트의 모양 파생(펜스할 옛 서비스)이 찾는다. 평소 `up`은 그것들을 띄우지 않는다. 되돌리기는 지원하지 않는다
-# (보장 없는 수동 best-effort). 자세히는 `docs/architecture/shared-db-dagster.md` §공용 Dagster 제어 평면.
-
-# 옛 프로젝트 전용 Dagster instance(`kor_travel_forest_dagster`) — legacy-dagster 서비스만 쓴다.
-x-dagster-control-environment: &dagster-control-environment
-  DAGSTER_HOME: /app/dagster_home
-  DAGSTER_POSTGRES_URL: "${DAGSTER_POSTGRES_URL:?set the dedicated Dagster metadata DSN}"
-  # Application schema DDL belongs only to the migrate one-shot service.
-  RUN_DB_MIGRATIONS: "false"
+# 전용 webserver·daemon·gateway는 없다. 자세히는 `docs/architecture/shared-db-dagster.md`.
 
 # 공용 Dagster instance. 값은 Manager compose의 `x-dagster-shared-control-env`와 같은 URL이다(role·DB 이름은
 # literal — env override로 한쪽만 바꾸면 다른 DB를 겨냥한다). 비밀번호는 Manager `.env`의
@@ -51,8 +42,16 @@ x-dagster-execution-environment: &dagster-execution-environment
   COLLECTION_FIELD_COMPLETENESS_REBASELINE_RUNS: "${COLLECTION_FIELD_COMPLETENESS_REBASELINE_RUNS:-3}"
   COLLECTION_FIELD_COMPLETENESS_ACKNOWLEDGED_CSV: "${COLLECTION_FIELD_COMPLETENESS_ACKNOWLEDGED_CSV:-}"
 
+# 컨테이너 로그가 디스크를 채우지 않게 한다. Manager compose와 같은 값이다.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
 services:
   backend:
+    logging: *default-logging
     # 상주 peak와 worker 여유를 둔 초기 한도.
     mem_limit: 512m
     memswap_limit: 513m
@@ -67,6 +66,8 @@ services:
       DATABASE_URL: "${DATABASE_URL:?set the application database DSN}"
       RUN_DB_MIGRATIONS: "false"
       ENABLE_SCHEDULER: "true"
+      # 운영에서는 API 문서 경로를 열지 않는다. 환경 파일로 켤 수 없다.
+      ENABLE_API_DOCS: "false"
       DATA_GO_KR_SERVICE_KEY: "${DATA_GO_KR_SERVICE_KEY:-}"
       FOREST_ADMIN_WRITE_TOKEN: "${FOREST_ADMIN_WRITE_TOKEN:-}"
       PROMETHEUS_METRICS_ENABLED: "${PROMETHEUS_METRICS_ENABLED:-false}"
@@ -103,18 +104,6 @@ services:
     healthcheck:
       test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:${PUBLIC_API_PORT:-12402}/health"]
 
-  # 옛 전용 Dagster instance의 run/event/schedule storage schema(application Alembic과 별개). 공용
-  # instance의 schema는 Manager의 storage migrate one-shot만 만든다. 옛 DB(30일 보존)용으로 legacy-dagster에 남는다.
-  dagster-migrate:
-    image: "${BACKEND_RUNTIME_IMAGE:-kor-travel-forest-backend:latest}"
-    profiles: [legacy-dagster]
-    restart: "no"
-    network_mode: host
-    command: ["dagster", "instance", "migrate"]
-    environment:
-      <<: *dagster-control-environment
-    extra_hosts: !reset []
-
   migrate:
     image: "${BACKEND_RUNTIME_IMAGE:-kor-travel-forest-backend:latest}"
     restart: "no"
@@ -137,11 +126,10 @@ services:
   #   id가 이 이름에서 나온다.
   # - gRPC는 127.0.0.1에서만 듣는다(인증이 없다). `-p`는 literal이다 — 공용 workspace가 이 값을 싣는다.
   # - `$DAGSTER_HOME/dagster.yaml`은 Manager의 공용 instance 정의(`config/dagster-shared/dagster.yaml`)를
-  #   읽기 전용으로 덮는다. run worker는 공용 daemon이 넘긴 instance ref로 돌지만, code-server 자신의
-  #   instance(`--inject-env-vars-from-instance`)도 같은 공용 instance여야 옛 DB에 닿지 않는다. 공용
-  #   instance의 로컬 쓰기(`/opt/dagster/state`)는 이 컨테이너 안에서 풀린다(root라 쓸 수 있다).
-  # - 옛 metadata DSN(`DAGSTER_POSTGRES_URL`)은 받지 않는다.
+  #   읽기 전용으로 붙인다. run worker와 code-server 자신(`--inject-env-vars-from-instance`)이 같은 공용 instance를
+  #   쓴다. 로컬 쓰기(`/opt/dagster/state`)는 상태 볼륨에 남고 uid 10001로 쓴다(forest.override.yml).
   dagster-code-server:
+    logging: *default-logging
     # 상주 peak와 worker 여유를 둔 초기 한도.
     mem_limit: 2560m
     memswap_limit: 2561m
@@ -188,81 +176,6 @@ services:
       # exec 형식·포트·heartbeat·init만 대조하고 시간 값은 대조하지 않는다.
       start_period: 600s
       start_interval: 5s
-
-  # ── 옛 전용 Dagster(legacy-dagster) ─────────────────────────────────────────────
-  # 공용 plane 합류로 내려갔다. 평소 `up`은 띄우지 않는다. Manager 전환 스크립트가 모양으로 찾아 펜스한다.
-  # 이 서비스들을 이 profile로 직접 띄우지 않는다 — 공용 daemon이 같은 schedule을 이미 쏜다(이중 발화).
-  dagster-webserver:
-    image: "${BACKEND_RUNTIME_IMAGE:-kor-travel-forest-backend:latest}"
-    profiles: [legacy-dagster]
-    restart: unless-stopped
-    network_mode: host
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-      dagster-migrate:
-        condition: service_completed_successfully
-      dagster-code-server:
-        condition: service_healthy
-    environment:
-      <<: *dagster-control-environment
-    extra_hosts: !reset []
-    command: ["dagster-webserver", "-h", "127.0.0.1", "-p", "14004", "-w", "/app/dagster_home/workspace.yaml"]
-    init: true
-    healthcheck:
-      # exec 형식 + `python -I`(작업 디렉터리·PYTHON* env가 probe의 import를 가리지 않게 한다).
-      test: ["CMD", "python", "-I", "-c", "import json, urllib.request as u; q=json.dumps({'query':'{repositoriesOrError{__typename}}'}).encode(); r=u.urlopen(u.Request('http://127.0.0.1:14004/graphql', data=q, headers={'Content-Type':'application/json'}), timeout=5); raise SystemExit(0 if json.load(r).get('data', {}).get('repositoriesOrError', {}).get('__typename') == 'RepositoryConnection' else 1)"]
-      interval: 45s
-      timeout: 5s
-      retries: 8
-      start_period: 30s
-
-  dagster-daemon:
-    image: "${BACKEND_RUNTIME_IMAGE:-kor-travel-forest-backend:latest}"
-    profiles: [legacy-dagster]
-    restart: unless-stopped
-    network_mode: host
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-      dagster-migrate:
-        condition: service_completed_successfully
-      dagster-code-server:
-        condition: service_healthy
-    environment:
-      <<: *dagster-control-environment
-      DAGSTER_DAEMON_HEARTBEAT_TOLERANCE: "300"
-    extra_hosts: !reset []
-    command: ["dagster-daemon", "run", "-w", "/app/dagster_home/workspace.yaml"]
-    init: true
-    healthcheck:
-      # dagster의 정식 판정. 매번 dagster를 import하고 metadata DB까지 왕복한다(n150 부하 때 10초 초과
-      # 실측) — timeout을 60초로 두고 주기를 늘려 probe가 부하를 키우지 않게 한다.
-      # 끼인 daemon이 unhealthy로 보이기까지 최악 30s(heartbeat 주기) + 300s(위 tolerance) +
-      # 60s(진행 중이던 probe) + 2 × (360s + 60s) = 1230s다. docker는 이전 probe가 끝난 뒤에야
-      # interval을 다시 센다. docker는 unhealthy를 재시작하지 않으므로 이 시간을 기다리는 쪽은 없다.
-      test: ["CMD", "dagster-daemon", "liveness-check"]
-      interval: 360s
-      timeout: 60s
-      retries: 2
-      start_period: 60s
-      start_interval: 15s
-
-  dagster-gateway:
-    build:
-      context: .
-      dockerfile: backend/Dockerfile.dagster-gateway
-    profiles: [legacy-dagster]
-    restart: unless-stopped
-    network_mode: host
-    depends_on:
-      dagster-webserver:
-        condition: service_healthy
-    environment:
-      DAGSTER_UI_USER: "${DAGSTER_UI_USER:-admin}"
-      DAGSTER_UI_PASSWORD: "${DAGSTER_UI_PASSWORD:?set the Dagster gateway password}"
-    networks: !reset []
-    ports: !reset []
 
 networks:
   kor-travel-forest-net:

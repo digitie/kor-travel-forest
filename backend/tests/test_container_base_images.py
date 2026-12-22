@@ -50,7 +50,6 @@ def _stages(path: Path) -> dict[str, str]:
     [
         ("backend/Dockerfile", {UV, PYTHON}),
         ("packages/kor-travel-forest-admin/frontend/Dockerfile", {NODE, "dependencies"}),
-        ("backend/Dockerfile.dagster-gateway", {NGINX}),
     ],
 )
 def test_every_external_base_is_the_recommended_tag_and_index_digest(dockerfile: str, expected: set[str]) -> None:
@@ -144,7 +143,7 @@ def test_align_script_fixes_only_writable_mounts_as_root_from_the_live_container
         assert '[ -w "$p" ] && [ -x "$p" ]' in check[-1]
         assert 'chown' not in check[-1]
         assert '|| continue' not in root[-1]
-        assert 'Missing or unsafe directory' in root[-1]
+        assert 'Unsafe directory' in root[-1]
     runs = runs[::2]
     assert [call[call.index("--volumes-from") + 1] for call in runs] == [
         "kor-travel-forest-dagster-code-server-1",
@@ -175,15 +174,35 @@ def test_align_script_refuses_an_image_that_does_not_run_as_10001(tmp_path: Path
     assert not [call for call in _calls(tmp_path) if call[0] == "run"]
 
 
-def test_align_refuses_missing_state_children(tmp_path: Path) -> None:
+def _align_state_script(tmp_path: Path, *args: str) -> str:
     env = _fake_docker(tmp_path, "10001:10001")
-    subprocess.run(["bash", str(ALIGN), "test"], env=env, capture_output=True, check=True)
-    script = next(call[-1] for call in _calls(tmp_path) if call[0] == "run")
+    subprocess.run(["bash", str(ALIGN), *args, "test"], env=env, capture_output=True, check=True)
+    script = next(call[-1] for call in _calls(tmp_path) if call[0] == "run").replace("/opt/dagster/state", "./state")
+    # 시험은 root가 아니므로 소유자를 바꾸는 부분만 뺀다.
+    return script.replace("-o 10001 -g 10001 ", "").replace("chown -h 10001:10001", "true")
+
+
+@pytest.mark.parametrize("apply", [False, True])
+def test_align_creates_missing_state_children_only_when_applied(tmp_path: Path, apply: bool) -> None:
+    script = _align_state_script(tmp_path, *(["--apply"] if apply else []))
     state = tmp_path / "state"
     state.mkdir()
-    marker = state / "generation"
-    marker.write_text("current")
-    script = script.replace("/opt/dagster/state", "./state")
-    result = subprocess.run(["sh", "-c", script], cwd=tmp_path, capture_output=True, text=True)
-    assert result.returncode != 0 and "artifacts" in result.stderr
-    assert list(state.iterdir()) == [marker] and marker.read_text() == "current"
+    (state / "generation").write_text("current")
+    result = subprocess.run(["sh", "-c", script], cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert (state / "generation").read_text() == "current"
+    created = {"artifacts", "compute_logs"} if apply else set()
+    assert {item.name for item in state.iterdir()} == {"generation", *created}
+    if not apply:
+        assert result.stdout.splitlines() == ["./state/artifacts 1", "./state/compute_logs 1"]
+
+
+@pytest.mark.parametrize("target", ["elsewhere", "missing"])
+def test_align_refuses_linked_state_children(tmp_path: Path, target: str) -> None:
+    script = _align_state_script(tmp_path, "--apply")
+    (tmp_path / "state").mkdir()
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "state/artifacts").symlink_to(tmp_path / target)
+    result = subprocess.run(["sh", "-c", script], cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert result.returncode != 0 and "Unsafe directory: ./state/artifacts" in result.stderr
+    assert not (tmp_path / "missing").exists()

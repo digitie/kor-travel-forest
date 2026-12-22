@@ -38,6 +38,7 @@ Dagster 화면은 공용 `https://dagster.digitie.mywire.org`다. forest 전용 
 | `kor-travel-forest-dagster-state` | 실행 로그와 상태. 지우면 과거 로그가 사라진다 | Manager |
 | `kor-travel-forest_kor-travel-forest-ui-auth` | 바꾼 관리자 비밀번호. 지우면 로그인이 막힌다 | Manager의 `ui-password prepare` |
 | `/home/digitie/apps/kor-travel-forest` | 배포한 소스와 `.env.prod`(0600) | 손으로 한 번 |
+| 그 아래 `backups` | 백엔드가 쓰는 백업 파일(10001:10001, 0750) | 손으로 한 번 |
 | `/home/digitie/apps/.kor-travel-forest-build` | 배포 임시 파일과 잠금(0700) | 손으로 한 번 |
 
 ### 환경 변수
@@ -48,7 +49,6 @@ Dagster 화면은 공용 `https://dagster.digitie.mywire.org`다. forest 전용 
 |---|---|
 | `DATABASE_URL` | 공용 PostgreSQL의 `kor_travel_forest` DB와 전용 역할 |
 | `KOR_TRAVEL_DAGSTER_SHARED_APP_PASSWORD` | Manager의 같은 이름 값과 같게 |
-| `DAGSTER_POSTGRES_URL`, `DAGSTER_UI_PASSWORD` | 원본 저장소의 옛 전용 Dagster 자리. compose가 값을 요구하지만 쓰는 서비스는 뜨지 않는다 |
 | `FOREST_UI_PASSWORD` | 첫 비밀번호의 PBKDF2 해시. 작은따옴표로 감싼다 |
 | `FOREST_UI_SESSION_SECRET` | 32자 이상 무작위 값 |
 | `FOREST_UI_PUBLIC_ORIGIN` | 관리 화면의 공개 주소 |
@@ -62,7 +62,7 @@ Dagster 화면은 공용 `https://dagster.digitie.mywire.org`다. forest 전용 
 | `FOREST_ADMIN_WRITE_TOKEN` | 관리 화면의 조회와 실행이 모두 막힌다 |
 | `FOREST_UI_TRUST_PROXY=true` | 로그인 시도를 주소별이 아니라 전체를 합쳐 제한한다 |
 | `KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY` | 화면에서 제공자 키를 저장하지 못한다(503) |
-| `FOREST_SERVICE_EXPORT_TOKEN`, `FOREST_EXPORT_CONSUMER_CIDR` | Map이 내보내기를 읽지 못한다 |
+| `FOREST_SERVICE_EXPORT_TOKEN` | Map이 내보내기를 읽지 못한다. Map은 같은 서버의 `127.0.0.1:12402`로 이 토큰을 보내 읽는다. gateway로는 읽지 않으므로 `FOREST_EXPORT_CONSUMER_CIDR`은 비워 둔다 |
 | `KT_OPS_LIVE_TICKET_SECRET`, `KT_OPS_LIVE_ALLOWED_ORIGINS`, `FOREST_OPS_LIVE_URL` | 실시간 로그가 열리지 않는다 |
 | `OPS_TELEMETRY_ENABLED=true` | 운영 콘솔에 호출 기록이 쌓이지 않는다 |
 
@@ -85,13 +85,31 @@ python3 scripts/build-images.py --repo <저장소> --revision <커밋 40자> --e
 [forest 등록 문서](https://github.com/digitie/kor-travel-docker-manager/blob/main/docs/forest-onboarding.md) 4절이다. 요약하면 다음과 같다.
 
 1. Manager에 forest의 DB 비밀번호와 주소를 넣고 DB, 역할, 상태 볼륨을 만든다.
-2. 앱 폴더에 소스와 `.env.prod`를 두고 이미지를 불러온다.
+2. 앱 폴더에 소스와 `.env.prod`를 두고 이미지를 불러온다. 컨테이너를 띄우기 전에 아래 [쓰기 폴더](#쓰기-폴더)를 준비한다.
 3. `migrate`, `backend`, `dagster-code-server`를 띄운다.
 4. 관리자 비밀번호 저장소를 준비하고 켠다([관리자 비밀번호](../admin-password-rotation.md)). 그 뒤 관리 화면과 gateway를 띄운다.
 5. forest가 등록된 Manager를 설치하고 공용 Dagster를 수렴시킨다. 이때부터 공용 Dagster 화면에 `kor-travel-forest`가 보인다.
 6. 도는 이미지를 release 표식으로 등록한다. 이 뒤부터 배포 스크립트를 쓴다.
 
-수집 일정 세 개는 정지 상태로 올라온다. Map이 forest의 자료로 바꾼 뒤에 켠다. 첫 배포 때는 관리 화면에서 작업을 하나씩 한 번 실행해 본다.
+수집 일정 세 개와 재실행 센서 `forest_collection_rerun`은 정지 상태로 올라온다. Map이 forest의 자료로 바꾼 뒤에 켠다. 첫 일정을 켤 때 재실행 센서도
+켠다. 첫 배포 때는 관리 화면에서 작업을 하나씩 한 번 실행해 본다. 상태 볼륨에 실행 기록이 하나도 없으면 다음 배포 명령이 거절되므로 이 단계를 빼지 않는다.
+
+### 쓰기 폴더
+
+컨테이너는 uid 10001로 돈다. Docker가 만든 볼륨과 폴더는 root 소유라, 준비하지 않으면 수집 실행이 모두 실패하고 백업을 만들지 못한다. 볼륨을 만든 직후,
+컨테이너를 띄우기 전에 운영 서버에서 한 번 실행한다. 다시 실행해도 된다.
+
+```bash
+STATE="$(docker volume inspect -f '{{.Mountpoint}}' kor-travel-forest-dagster-state)"
+sudo install -d -m 755 -o 0 -g 0 "$STATE"
+sudo install -d -m 755 -o 10001 -g 10001 "$STATE/artifacts" "$STATE/compute_logs"
+sudo install -d -m 750 -o 10001 -g 10001 /home/digitie/apps/kor-travel-forest/backups
+```
+
+같은 볼륨에 세대 표식 `.ktdm-state-generation`도 만든다. 없으면 두 번째 배포와 되돌리기가 거절된다. 형식과 명령은 Manager의
+[forest 등록 문서](https://github.com/digitie/kor-travel-docker-manager/blob/main/docs/forest-onboarding.md) 4절에 있다. 볼륨 루트와 표식은 root 소유로 둔다.
+
+이미 도는 컨테이너의 소유권은 `scripts/align-runtime-volume-ownership.sh <백엔드 이미지>`로 확인하고 `--apply`로 고친다. 없는 폴더도 만든다.
 
 ## 이후 배포
 
@@ -111,17 +129,27 @@ ktdctl service-release apply-core-candidate forest --source-sha <커밋> --sourc
   --receipt <상태 기록> --sha256 <해시> --build-receipt <빌드 기록> --build-sha256 <해시> --dry-run
 ```
 
+스키마를 바꾸는 배포(`backend/alembic/versions`에 새 파일이 있는 배포)는 이 명령보다 먼저 새 이미지로 `migrate`를 한 번 돌린다. 일정을 멈추고 도는 수집이
+끝난 뒤에 한다. 하지 않으면 명령이 멈춘다. 셸을 준비하는 방법은 Manager의 [forest 등록 문서](https://github.com/digitie/kor-travel-docker-manager/blob/main/docs/forest-onboarding.md) 4.1절에 있다. 아래 `core`는
+그 문서가 정한 compose 호출이다.
+
+```bash
+core run --rm --no-deps migrate
+```
+
+새 스키마에서도 옛 코드가 잠시 도는 상태가 된다. 열을 지우거나 이름을 바꾸는 변경은 두 번의 배포로 나눈다.
+
 `scripts/deploy-prod.sh`에는 `DEPLOY_MODE=deploy`도 있지만 forest에서는 쓸 수 없다. 코드 서버에 상태 볼륨이 붙어 있으면 이 모드는 컨테이너를 바꾸기 전에
 멈추고 위 명령을 안내한다. forest는 처음부터 상태 볼륨을 붙인다.
 
 **3. 관리 화면과 gateway를 바꾼다.** 불러온 이미지의 ID를 넘긴다.
 
 ```bash
-DEPLOY_MODE=deploy-prebuilt PREBUILT_ADMIN_WEB_IMAGE_ID=sha256:<관리 화면> PREBUILT_GATEWAY_IMAGE_ID=sha256:<nginx> \
+PREBUILT_ADMIN_WEB_IMAGE_ID=sha256:<관리 화면> PREBUILT_GATEWAY_IMAGE_ID=sha256:<nginx> \
   ./scripts/deploy-forest-admin-prod.sh --host <n150 IPv4>
 ```
 
-`DEPLOY_MODE`를 빼면 운영 서버에서 이미지를 빌드한다. 쓰지 않는다.
+ID가 없으면 멈춘다. 운영 서버에서 빌드하는 `DEPLOY_MODE=deploy`는 직접 적을 때만 돈다. 쓰지 않는다.
 
 스크립트는 컨테이너를 바꾸기 전에 아래를 확인하고 하나라도 다르면 멈춘다.
 
@@ -149,7 +177,8 @@ q drain --snapshot <파일>          # 도는 실행이 끝날 때까지 기다�
 q restore --snapshot <파일>        # 적어 둔 상태로 되돌린다
 ```
 
-- 새 버전의 일정과 센서 목록이 운영과 같아야 한다. 데이터셋을 더하거나 뺀 배포는 Manager의 확인에서 거절되므로 따로 계획한다.
+- 새 버전의 일정과 센서 목록이 운영과 같아야 한다. 이름은 `backend/tests/test_dagster_definitions.py`가 고정한다. 데이터셋을 더하거나 뺀 배포, 그리고
+  `FOREST_DAGSTER_NATIVE_RECOVERY_REPOSITORY_ORIGIN_ID`를 처음 넣거나 지우는 배포는 목록이 바뀌어 Manager의 확인에서 거절된다. 따로 계획한다.
 - `--expect-stopped`는 정지한 것이 맞다고 확인한 일정이나 센서마다 하나씩 붙인다. 붙이지 않은 정지 항목이 있으면 멈춘다.
 - 종료 코드 2는 상태가 예상과 다르다는 뜻이고 3은 시간 안에 끝나지 않았다는 뜻이다. 어느 쪽이든 실행을 강제로 끝내지 않고 원인을 본다.
 - 오래 걸리는 일정만 먼저 멈추는 `pause-long`, `drain-long`이 있지만, 지금 일정은 모두 한 달에 한 번이라 쓸 일이 없다.
@@ -196,17 +225,24 @@ q restore --snapshot <파일>        # 적어 둔 상태로 되돌린다
 
 ## DB 접속 예산
 
-공용 PostgreSQL은 여러 앱이 함께 쓴다. forest가 여는 접속은 최대 18개다.
+공용 PostgreSQL은 여러 앱이 함께 쓴다. forest가 상시 여는 접속은 최대 15개다.
 
 | 쓰는 곳 | 최대 |
 |---|---:|
 | 백엔드 업무 API | 5 |
 | 백엔드 운영 콘솔 | 4 |
 | 백엔드 운영 콘솔의 단독 실행 잠금 | 1 |
-| 수집 실행 하나에 3, 동시에 두 개까지 | 6 |
+| 수집 실행 하나에 3, 동시에 하나까지 | 3 |
 | 회수 센서 | 2 |
 
-수집이 없을 때는 최대 12개다. pool 크기를 바꾸면 이 표와 Manager의 접속 예산 문서를 함께 고친다. 공용 Dagster가 forest의 실행을 기록하는 접속은 Manager
+아래는 사람이 실행할 때만 잠깐 더 쓴다. 겹치지 않게 한다.
+
+| 쓰는 곳 | 최대 |
+|---|---:|
+| 배포할 때의 `migrate` | 1 |
+| 백업 또는 복원(한 번에 하나) | 1 |
+
+수집이 없을 때는 최대 12개다. 동시 실행 수는 Manager의 공용 Dagster 설정이 정한다. pool 크기를 바꾸면 이 표와 Manager의 접속 예산 문서를 함께 고친다. 공용 Dagster가 forest의 실행을 기록하는 접속은 Manager
 쪽에서 센다.
 
 ## Dagster 실행 로그 지우기
@@ -240,7 +276,7 @@ DB까지 함께 버리는 실험은 `docker compose -f docker-compose.live.yml u
 
 ## 보안 기준
 
-- `ENABLE_API_DOCS=false`. 바깥에는 gateway의 허용 목록만 열린다.
+- API 문서 경로는 운영 compose가 꺼 둔다. 환경 파일로 켤 수 없다. 바깥에는 gateway의 허용 목록만 열린다.
 - 관리 경로는 관리자 토큰과 역할을 확인한다. `FOREST_ADMIN_ROLES_REQUIRED=true`를 유지한다.
 - `/metrics`는 바깥에 열지 않는다. 지표를 켜려면 전용 토큰을 Manager와 맞춘다.
 - 비밀값을 명령 인자, 로그, 문서, PR에 남기지 않는다.

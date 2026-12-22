@@ -1,7 +1,6 @@
 """`scripts/deploy-prod-remote.sh`의 배포 식별자 계약을 진짜 스크립트로 본다.
 
 - 승인된 앱 디렉터리·Compose project·실행 위치가 아니면 docker를 부르기 전에 멈춘다.
-- `DAGSTER_POSTGRES_URL`은 운영 env 그대로의 `postgresql+psycopg2://`도 받는다.
 - 백엔드 계열 이미지는 release마다 `kor-travel-forest-backend:rel-<sha12>`를 셸 env로 받는다.
 - 공용 Dagster 제어 평면(Manager ADR-54) 합류 뒤의 배포: 공용 daemon을 멈추지 않고 이 location의 run·worker가
   0일 때 교체하며, 합류 전(공용 plane이 location을 모르거나 옛 daemon이 돌 때)에는 거부한다.
@@ -82,35 +81,6 @@ def test_deploy_refuses_an_unapproved_directory_and_project(tmp_path: Path, env:
     assert result.returncode == 2
     assert message in result.stderr
     assert calls == []  # 문자열 검사에서 멈춘다.
-
-
-def _dagster_dsn_regex() -> str:
-    text = _REMOTE.read_text(encoding="utf-8")
-    match = re.search(r'"\$\{DAGSTER_POSTGRES_URL:-\}" =~ (\S+) \]\]', text)
-    assert match, "DAGSTER_POSTGRES_URL 검사 줄을 찾지 못했다"
-    return match.group(1)
-
-
-@pytest.mark.parametrize(
-    ("dsn", "accepted"),
-    [
-        ("postgresql+psycopg2://dagster:pw@127.0.0.1:11000/kor_travel_forest_dagster", True),
-        ("postgresql://dagster:pw@127.0.0.1:11000/kor_travel_forest_dagster", True),
-        ("postgresql+asyncpg://dagster:pw@127.0.0.1:11000/kor_travel_forest_dagster", False),
-        ("postgresql+psycopg://dagster:pw@127.0.0.1:11000/kor_travel_forest_dagster", False),
-        ("postgresql+psycopg2://dagster:pw@127.0.0.2:11000/kor_travel_forest_dagster", False),
-        ("postgresql+psycopg2://dagster:pw@192.0.2.13:11000/kor_travel_forest_dagster", False),
-        ("postgresql+psycopg2://dagster:pw@127.0.0.1:11000/kor_travel_forest", False),
-    ],
-)
-def test_dagster_dsn_check_accepts_the_psycopg2_scheme_only_for_the_metadata_db(dsn: str, accepted: bool) -> None:
-    result = subprocess.run(
-        ["bash", "-c", '[[ $1 =~ $2 ]]', "_", dsn, _dagster_dsn_regex()],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert (result.returncode == 0) is accepted
 
 
 def test_release_image_is_pinned_per_release_through_the_shell_env() -> None:
@@ -591,43 +561,23 @@ def test_remote_stage_guard_refuses_interrupted_or_superseded_sync(tmp_path: Pat
     assert verify().returncode == 2
 
 
-def _retired_file_prune_block() -> str:
+def test_admin_deploy_defaults_to_prebuilt_images(tmp_path: Path) -> None:
+    """mode를 빼도 운영 서버에서 빌드하지 않는다. 이미지 ID가 없으면 원격에 닿기 전에 멈춘다."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in {"git": f"echo {_SHA}", "ssh": 'echo ssh >> "$CALLS"', "scp": 'echo scp >> "$CALLS"'}.items():
+        (bin_dir / name).write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        (bin_dir / name).chmod(0o755)
+    calls = tmp_path / "calls"
+    result = subprocess.run(
+        ["bash", str(_SCRIPTS / "deploy-forest-admin-prod.sh"), "--host", "192.0.2.7"], cwd=tmp_path, check=False,
+        env={"PATH": f"{bin_dir}:{Path(sys.executable).parent}:/usr/bin:/bin", "CALLS": str(calls)}, capture_output=True, text=True)
+    assert result.returncode == 2 and "사전 빌드 image ID" in result.stderr, result.stderr
+    assert not calls.exists()
     admin = (_SCRIPTS / "deploy-forest-admin-prod.sh").read_text(encoding="utf-8")
-    start = admin.index("# BEGIN retired-file prune")
-    end = admin.index("# END retired-file prune")
-    # 동기화 뒤·build 전에 돌고, 관리자 동기화 자체는 `--delete`를 쓰지 않는다(공유 checkout의 운영 파일 보호).
-    assert admin.index("rsync -a --exclude=") < start < admin.index("up -d --build --force-recreate", start)
-    assert "--delete" not in admin[admin.index("rsync -a --exclude="):start]
-    return admin[start:end]
-
-
-def test_admin_deploy_prunes_only_listed_retired_files_absent_from_the_release(tmp_path: Path) -> None:
-    frontend = "packages/kor-travel-forest-admin/frontend"
-    retired = [f"{frontend}/middleware.ts", f"{frontend}/components/vworld-map.tsx",
-               f"{frontend}/components/vworld-map.test.tsx", f"{frontend}/lib/vworld-style.ts"]
-    stage, app = tmp_path / "stage", tmp_path / "app"
-    for relative in [*retired, f"{frontend}/components/map-overlays.tsx", f"{frontend}/notes-from-operator.md"]:
-        (app / relative).parent.mkdir(parents=True, exist_ok=True)
-        (app / relative).write_text("x", encoding="utf-8")
-    # 이번 release가 다시 싣는 파일은 지우지 않는다.
-    (stage / retired[3]).parent.mkdir(parents=True)
-    (stage / retired[3]).write_text("x", encoding="utf-8")
-    # 심볼릭 링크는 따라가 지우지 않는다.
-    target = tmp_path / "outside.ts"
-    target.write_text("keep", encoding="utf-8")
-    (app / retired[1]).unlink()
-    (app / retired[1]).symlink_to(target)
-
-    result = subprocess.run(["bash", "-c", "set -euo pipefail\n" + _retired_file_prune_block()],
-                            check=False, env={**os.environ, "stage": str(stage), "REMOTE_APP_DIR": str(app)}, capture_output=True, text=True)
-
-    assert result.returncode == 0, result.stderr
-    assert not (app / retired[0]).exists()
-    assert not (app / retired[2]).exists()
-    assert (app / retired[1]).is_symlink() and target.read_text(encoding="utf-8") == "keep"
-    assert (app / retired[3]).exists()
-    assert (app / frontend / "components/map-overlays.tsx").exists()
-    assert (app / frontend / "notes-from-operator.md").exists()
+    assert 'admin_deploy_mode="${DEPLOY_MODE:-deploy-prebuilt}"' in admin
+    # 관리자 동기화는 `--delete`를 쓰지 않는다(공유 checkout의 운영 파일 보호).
+    assert "rsync -a --exclude=" in admin and "--delete" not in admin
 
 
 def _seconds(block: str, key: str) -> int:
@@ -644,7 +594,7 @@ def test_code_server_health_wait_matches_the_compose_healthcheck() -> None:
         pytest.skip("compose 파일이 없는 이미지 안 실행")
     text = compose.read_text(encoding="utf-8")
     start = text.index("\n  dagster-code-server:\n")
-    block = text[start:text.index("\n  dagster-webserver:\n", start)]
+    block = text[start:text.index("\nnetworks:\n", start)]
     expected = sum(_seconds(block, key) for key in ("start_period", "interval", "timeout"))
     definition = _function(_REMOTE.read_text(encoding="utf-8"), "wait_code_server_health")
     match = re.search(r"start_wait_seconds=(\d+)", definition)

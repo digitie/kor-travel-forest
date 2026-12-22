@@ -7,8 +7,16 @@ name: kor-travel-forest
 # (`127.0.0.1:11002`)에 이 location(`kor-travel-forest`)으로 좁힌 이름 붙은 query만 보낸다
 # (`lib/dagster-scope.ts`). 외부 Dagster UI는 공용 gateway(`dagster.digitie.mywire.org`)다 —
 # 이 host는 Manager 공용 gateway(11001)로 이어진다. forest 전용 Dagster gateway는 없다.
+# 컨테이너 로그가 디스크를 채우지 않게 한다. Manager compose와 같은 값이다.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
 services:
   forest-api-gateway:
+    logging: *default-logging
     # 상주 peak와 worker 여유를 둔 초기 한도.
     mem_limit: 64m
     memswap_limit: 65m
@@ -29,6 +37,7 @@ services:
       retries: 5
 
   forest-admin-web:
+    logging: *default-logging
     # 상주 peak와 worker 여유를 둔 초기 한도.
     mem_limit: 512m
     memswap_limit: 513m

@@ -37,7 +37,7 @@ ADMIN_ALLOWLIST = ROOT / "deploy/forest-admin/19-export-allowlist.sh"
 ADMIN_COMPOSE = ROOT / "docker-compose.forest-admin.yml"
 UPSTREAM_PORT = 12402
 TEMP_FILE_WARNING = "buffered to a temporary file"
-# compose·backend/Dockerfile.dagster-gateway가 쓰는 것과 같은 tag@digest다(common 권장안 nginx 안정 줄,
+# compose가 쓰는 것과 같은 tag@digest다(common 권장안 nginx 안정 줄,
 # multi-arch index digest). compose만 바꾸면 아래 첫 check가 실패한다.
 NGINX_TAG = "nginx:1.30-alpine"
 NGINX_IMAGE = NGINX_TAG + "@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce"

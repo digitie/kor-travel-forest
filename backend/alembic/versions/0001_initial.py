@@ -11,7 +11,6 @@ transport에서 물려받은 76단계(0001~0075)를 그 단계들이 만들던 �
 Revision ID: 0001_initial
 Revises: 없음
 """
-import sqlalchemy as sa
 from alembic import op
 
 revision = "0001_initial"

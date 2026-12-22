@@ -73,6 +73,23 @@ def test_tracked_override_matches_base_probe_and_uses_port_12406() -> None:
     assert command == base_service["command"][len(wrapper):]  # 기본 compose도 같은 포트로 듣는다.
 
 
+def test_every_resident_service_caps_its_container_log() -> None:
+    services = {
+        name: service
+        for filename in ("docker-compose.shared.yml", "docker-compose.forest-admin.yml")
+        for name, service in _load(ROOT / filename)["services"].items()
+        if service.get("restart") != "no"
+    }
+    assert set(services) == {"backend", "dagster-code-server", "forest-api-gateway", "forest-admin-web"}
+    expected = {"driver": "json-file", "options": {"max-size": "50m", "max-file": "5"}}
+    assert {name: service.get("logging") for name, service in services.items()} == dict.fromkeys(services, expected)
+
+
+def test_production_never_serves_the_api_documents() -> None:
+    backend = _load(ROOT / "docker-compose.shared.yml")["services"]["backend"]
+    assert backend["environment"]["ENABLE_API_DOCS"] == "false"
+
+
 def test_production_deployment_stages_and_renders_the_override_before_build() -> None:
     stage = (SCRIPTS / "deploy-prod.sh").read_text(encoding="utf-8")
     remote = (SCRIPTS / "deploy-prod-remote.sh").read_text(encoding="utf-8")

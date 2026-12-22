@@ -167,7 +167,7 @@ API 두 경로는 404이며, `/admin/dagster` 북마크는 `/ops?view=dagster`�
 | `backend` / code-server·worker | `OPS_TELEMETRY_ENABLED=true`로 API 운영 조회와 worker 관측을 연다. `backend`의 `OPS_DAGSTER_GRAPHQL_URL`은 공용 loopback GraphQL(기본 `http://127.0.0.1:11002/graphql`)로 잡는다. Forest location은 `kor-travel-forest`다. `OPS_BRIDGE_ENABLED=true`는 API의 실패 서명 및 브리지 이벤트 수집을 켠다. Telegram은 Bot·Chat 설정이 있을 때만 사용한다. |
 | 관리 `forest-admin-web` | `FOREST_API_INTERNAL_URL`은 Forest API loopback(기본 `http://127.0.0.1:12402`). `FOREST_ADMIN_WRITE_TOKEN`은 backend와 일치시킨다. 관리 HTTPS origin(`FOREST_UI_PUBLIC_ORIGIN`), 관리 사용자·비밀번호, 32자 이상의 `FOREST_UI_SESSION_SECRET`을 둔다. `FOREST_DAGSTER_INTERNAL_URL`은 전용 주소 갱신 BFF에 여전히 필요하다. 외부 Dagster 링크는 빌드 인자 `NEXT_PUBLIC_FOREST_DAGSTER_URL`을 쓴다. |
 | Live를 제공하는 `backend`, `forest-admin-web`, `forest-api-gateway` | `KT_OPS_APP=forest`는 API에 둔다. API와 BFF는 동일한 `KT_OPS_LIVE_ALLOWED_ORIGINS` 및 32바이트 이상 전용 `KT_OPS_LIVE_TICKET_SECRET`을 쓴다. 서명 비밀과 관리자 토큰은 서로 다른 값이다. BFF의 `FOREST_OPS_LIVE_URL`은 API origin의 `wss://…/v1/ops/live`다. 이 URL만 비우고 API의 live 설정을 유지하면 브라우저는 HTTP polling을 사용한다. 공개 gateway에는 이 정확한 WS 경로만 열고 HAProxy tunnel timeout을 확인한다. |
-| 공용 Dagster plane | 기존 Manager 공용 webserver·daemon과 Forest `dagster-code-server`를 선택한다. `legacy-dagster` profile을 켜면 같은 스케줄이 이중 발화할 수 있다. |
+| 공용 Dagster plane | 기존 Manager 공용 webserver·daemon과 Forest `dagster-code-server`를 선택한다. 전용 webserver·daemon을 따로 띄우지 않는다. 같은 일정이 두 번 발화한다. |
 
 승인된 릴리스에는 관리 UI와 backend를 같은 전환 창에 배치한다. API가 준비된 뒤 관리 홈의 최근/진행 중 실행,
 수집 실패 펼치기, 주소 갱신 상태 조회, Ops 재접속·polling을 확인한다. 관리 API를 공개 gateway에서 읽을 수

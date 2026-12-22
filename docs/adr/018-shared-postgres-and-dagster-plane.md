@@ -11,7 +11,7 @@
   2. 수집은 백엔드가 아니라 Dagster가 실행한다. 이 저장소는 코드 서버(location `kor-travel-forest`) 하나만 띄운다. 일정, 대기열, 화면, 실행 이력은
      Manager의 공용 Dagster가 맡는다.
   3. 코드 서버의 Dagster 버전은 공용 Dagster와 같게 고정하고 배포할 때 대조한다.
-  4. 전용 Dagster로 되돌리는 길은 지원하지 않는다. compose의 `legacy-dagster` profile은 원본에서 온 잔재이며 띄우지 않는다.
+  4. 전용 Dagster로 되돌리는 길은 지원하지 않는다.
   → 세부: [공용 DB와 Dagster](../architecture/shared-db-dagster.md)
 - **근거**: 긴 수집을 웹 프로세스에서 떼어 내면 배포와 재시작이 수집을 끊지 않는다. 백업과 버전 관리를 한 곳에서 한다.
 - **결과 (긍정)**: 수집 이력과 실패가 공용 화면과 관리 화면에 같이 보인다.

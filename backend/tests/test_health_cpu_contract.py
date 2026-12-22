@@ -31,13 +31,11 @@ def _services(filename: str) -> dict:
         ("docker-compose.yml", "backend", ("30s", "5s", 10, "20s", None)),
         ("docker-compose.db.yml", "postgres", ("15s", "5s", 20, "10s", None)),
         ("docker-compose.shared.yml", "dagster-code-server", ("90s", "10s", 5, "600s", "5s")),
-        ("docker-compose.shared.yml", "dagster-webserver", ("45s", "5s", 8, "30s", None)),
-        ("docker-compose.shared.yml", "dagster-daemon", ("360s", "60s", 2, "60s", "15s")),
         ("docker-compose.forest-admin.yml", "forest-api-gateway", ("45s", "5s", 5, None, None)),
         ("docker-compose.forest-admin.yml", "forest-admin-web", ("45s", "5s", 5, "20s", None)),
     ],
 )
-def test_production_and_legacy_health_intervals_only_triple(filename, name, expected):
+def test_health_intervals(filename, name, expected):
     hc = _services(filename)[name]["healthcheck"]
     assert tuple(hc.get(k) for k in ("interval", "timeout", "retries", "start_period", "start_interval")) == expected
 

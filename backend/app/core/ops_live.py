@@ -21,7 +21,7 @@
 - **topic**: 실제로 내는 것만 — `log.tail`(PR① `OpsLogHandler`), 브리지가 켜졌으면 `dagster.run`·`dagster.step`·
   `dagster.run_log`(휘발)·`failure.signature`.
 - **원장 교체 감시**: 원장이 바뀌면 Common tailer와 hub가 `bye{1012, ledger_reset}`을 보낸다.
-- **engine**: hub·ticket claim·재전송·tailer·브리지 쓰기가 함께 쓰는 작은 전용 pool(3+2). 업무 pool과 따로다.
+- **engine**: 기록 저장·hub·ticket claim·재전송·tailer·브리지 쓰기·운영 조회가 함께 쓰는 작은 전용 pool(`OPS_POOL_SIZE`+`OPS_MAX_OVERFLOW`, 2+2). 업무 pool과 따로다.
 """
 
 from __future__ import annotations

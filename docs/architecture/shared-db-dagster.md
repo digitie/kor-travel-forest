@@ -55,8 +55,3 @@ forest의 자료는 공용 PostgreSQL에 있고 수집은 공용 Dagster가 실�
 `docker compose up`을 직접 쓰지 않는다. `forest.override.yml`의 상태 볼륨을 빠뜨릴 수 있다. 코드 서버와 백엔드는 Manager의
 `ktdctl service-release apply-core-candidate forest`로 바꾼다. 배포 스크립트는 상태 볼륨이 붙은 코드 서버를 바꾸지 않고 멈춘다. 첫 배포는 순서가 다르다.
 둘 다 [배포 런북](../runbooks/deployment.md)에 있다.
-
-## `legacy-dagster` profile
-
-`docker-compose.shared.yml`에는 원본 서비스에서 온 전용 Dagster 서비스 네 개가 `legacy-dagster` profile로 남아 있다. 띄우지 않는다. 띄우면 같은
-일정이 두 번 발화한다. compose가 값을 요구하므로 `.env.prod`에 `DAGSTER_POSTGRES_URL`과 `DAGSTER_UI_PASSWORD`의 자리만 채운다.

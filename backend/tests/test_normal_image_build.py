@@ -81,7 +81,6 @@ def source(tmp_path):
         ".env.prod.example": "public root example",
         "backend/Dockerfile": "FROM scratch\nCOPY backend /app\n",
         "backend/app.txt": "backend",
-        "backend/Dockerfile.dagster-gateway": "FROM scratch\nCOPY backend/app.txt /app/app.txt\n",
         "packages/kor-travel-forest-admin/frontend/Dockerfile": "FROM scratch\nCOPY packages/kor-travel-forest-admin/frontend /app\n",
         "packages/kor-travel-forest-admin/frontend/app.txt": "admin",
         "packages/kor-travel-forest-admin/frontend/.env.example": "public example",
@@ -449,9 +448,6 @@ def test_owned_dockerfile_coverage_and_role_profiles(builder):
     else:
         paths = {
             "backend/Dockerfile": Path("/app/Dockerfile"),
-            "backend/Dockerfile.dagster-gateway": Path(
-                "/app/Dockerfile.dagster-gateway"
-            ),
             "packages/kor-travel-forest-admin/frontend/Dockerfile": Path(
                 "/app/compose-contract/packages/kor-travel-forest-admin/frontend/Dockerfile"
             ),
@@ -670,21 +666,6 @@ def test_archive_explicitly_uses_canonical_lf_despite_local_git_setting(
     assert (
         output / "source/.dockerignore"
     ).read_bytes() == b"**/.env.*\n!.env.prod.example\n"
-
-
-def test_legacy_gateway_receipt_cannot_claim_current_api_gateway_build(
-    builder, source, tmp_path, monkeypatch
-):
-    a = args(builder, source, tmp_path)
-    a.role = ["dagster-gateway"]
-    FakeDocker(builder, monkeypatch)
-    receipt = builder.build(a, {})
-    assert (
-        receipt["artifacts"]["dagster-gateway"]["roleProfile"]
-        == "legacy-disabled-owned-artifact"
-    )
-    assert "forest-api-gateway" not in receipt["images"]
-    assert receipt["actualApplyAllowed"] is False and receipt["deployReady"] is False
 
 
 @pytest.mark.parametrize("term_times_out", [False, True])

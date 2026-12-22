@@ -36,7 +36,7 @@ FOREST_UI_PASSWORD='pbkdf2_sha256$600000$...$...'
 
 **2. 볼륨과 저장소를 만든다.** kor-travel-docker-manager의
 [docs/ui-password.md](https://github.com/digitie/kor-travel-docker-manager/blob/main/docs/ui-password.md)를 따른다
-(`ktdctl ui-password prepare forest --confirm`, `enable forest --confirm`). 해시 만들기도 이 명령이 한다.
+(`ktdctl ui-password prepare forest --image <관리 화면 이미지> --confirm`, `enable forest --image <같은 이미지> --confirm`). 해시 만들기도 이 명령이 한다.
 
 `scripts/deploy-forest-admin-prod.sh`는 해시 형식을 먼저 보고, 컨테이너를 바꾸기 직전에 `ktdctl ui-password gate forest`로 볼륨, 저장소 파일, 계정,
 이미지 기능을 확인한다. 통과가 아니면 배포하지 않는다.
@@ -44,7 +44,7 @@ FOREST_UI_PASSWORD='pbkdf2_sha256$600000$...$...'
 **3. 배포 뒤 확인하고 바꾼다.** 첫 비밀번호로 로그인하고, 설정 화면에서 바로 바꾼다. 새 비밀번호로는 로그인되고 이전 비밀번호로는 안 되는지 본다.
 CI의 실환경 시험이 쓰는 Actions secret `FOREST_ADMIN_E2E_PASSWORD`도 새 비밀번호로 바꾼다.
 
-첫 변경 뒤에는 `FOREST_UI_PASSWORD`를 쓰지 않는다. compose가 빈 값을 거부하므로, 버릴 무작위 비밀번호로 만든 해시로 바꿔 둔다.
+첫 변경 뒤에는 `FOREST_UI_PASSWORD`를 쓰지 않는다. `ktdctl ui-password retire-initial forest --confirm`으로 버릴 해시로 바꿔 둔다.
 처음 쓰던 해시를 남기면 옛 저장소를 복원했을 때 그 비밀번호가 되살아난다.
 
 ## 변경 규칙
@@ -58,7 +58,8 @@ CI의 실환경 시험이 쓰는 Actions secret `FOREST_ADMIN_E2E_PASSWORD`도 �
 
 ## 백업과 복구
 
-저장소에는 해시와 변경 기록이 있다. 관리 웹을 멈추고 볼륨 전체를 백업한다. 복구할 때는 같은 경로, `node` 소유, 디렉터리 0700, 파일 0600으로 되돌린다.
+저장소에는 해시와 변경 기록이 있다. 백업은 `ktdctl ui-password backup --keep <개수>`(켠 앱을 모두 뜬다), 복구는
+`ktdctl ui-password restore forest --from <파일> --confirm`으로 한다. 순서와 조건은 Manager의 [docs/ui-password.md](https://github.com/digitie/kor-travel-docker-manager/blob/main/docs/ui-password.md)에 있다.
 
 - 오래된 백업은 그때의 비밀번호를 되살린다. 복구한 뒤 비밀번호를 다시 바꾼다.
 - 저장소를 다시 만들거나, `FOREST_UI_PASSWORD_DB`를 지우거나, compose project 이름을 바꾸거나, `down -v`로 복구하지 않는다.

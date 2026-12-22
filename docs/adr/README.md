@@ -56,18 +56,19 @@ ADR은 "나중에 코드를 본 사람이 **왜 이런 구조인지**(맥락과 
 |---|---|---|
 | [ADR-001](001-postgresql-as-primary-db.md) | PostgreSQL을 운영 DB로 쓴다 | accepted (위치와 버전은 ADR-018이 정함) |
 | [ADR-005](005-versioned-rest-api-contract.md) | REST API는 `/v1`과 RFC 7807 오류로 계약을 고정한다 | accepted |
-| [ADR-006](006-provider-library-boundary.md) | 원천 호출과 응답 해석은 provider 라이브러리가 맡는다 | accepted |
 | [ADR-009](009-durable-forest-collection-reservations.md) | 수집은 실행 기록, 외부 조회, 결과 저장을 다른 transaction으로 나눈다 | accepted |
 | [ADR-012](012-admin-token-for-backup-and-admin-routes.md) | 백업과 관리 API는 관리자 토큰으로 닫는다 | accepted |
 | [ADR-013](013-internal-service-exports-for-map.md) | Map에는 토큰으로 닫은 내부 내보내기로 자료를 준다 | accepted |
 | [ADR-017](017-web-production-runner-non-root.md) | 웹 이미지는 non-root로 실행하고 백엔드는 예외로 둔다 | accepted |
 | [ADR-018](018-shared-postgres-and-dagster-plane.md) | 자료는 공용 PostgreSQL에, 수집은 공용 Dagster에서 실행한다 | accepted |
 | [ADR-021](021-n150-amd64-host.md) | forest를 n150(amd64)에서 운영한다 | accepted |
+| [ADR-022](022-provider-library-boundary.md) | 원천 호출과 응답 해석은 provider 라이브러리가 맡는다 | accepted |
 
-빠진 번호(002~004, 007, 008, 010, 011, 014~016, 019, 020)는 원본 저장소 `kor-travel-transport`의 결정이다. forest에 없는 교통 기능이나
-이전 이름에 관한 것이라 지웠다. 이 번호는 다시 쓰지 않는다. 021은 옛 014의 배포 주소 확인 원칙을 이어받았다.
+빠진 번호(002~004, 006~008, 010, 011, 014~016, 019, 020)는 원본 저장소 `kor-travel-transport`의 결정이다. forest에 없는 교통 기능이나
+이전 이름에 관한 것이라 지웠다. 이 번호는 다시 쓰지 않는다. 021은 옛 014의 배포 주소 확인 원칙을,
+022는 옛 006의 라이브러리 경계 원칙을 이어받았다.
 
-**다음 번호 = ADR-022.**
+**다음 번호 = ADR-023.**
 
 ## 새 ADR 작성 규약
 
