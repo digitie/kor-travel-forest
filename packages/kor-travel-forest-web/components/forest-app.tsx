@@ -296,9 +296,6 @@ function Notice({ notice, onClose }: { notice: { id: number; text: string }; onC
   return <Toast.Root key={notice.id} className="toast" onOpenChange={open => { if (!open) onClose(); }}><Toast.Description>{notice.text}</Toast.Description></Toast.Root>;
 }
 
-/** 처음 보이는 자리. 높이가 740px쯤인 작은 휴대폰에서는 제주가 시트에 가린다. */
-const FIRST = { wide: { center: [127.9, 36.3], zoom: 7 }, low: { center: [127.8, 36], zoom: 5.5 }, narrow: { center: [127.75, 35.5], zoom: 5.95 } } satisfies Record<string, { center: [number, number]; zoom: number }>;
-
 export function ForestApp() {
   const wide = useWide();
   const [kinds, setKinds] = useState<readonly Kind[]>(DEFAULT_KINDS);
@@ -347,7 +344,7 @@ export function ForestApp() {
         </div>
       </div>
       <ForestMap data={data} zoom={seen?.zoom ?? 6} trail={trail.data} course={course} chosen={placeOf(place.data)} me={me}
-        listInset={sheet} coverInset={cover} camera={camera} initial={FIRST[!wide ? "narrow" : viewport < 480 ? "low" : "wide"]} onMove={move} onSeen={setSeen} onSelect={onSelect} onCourse={onCourse}>
+        listInset={sheet} coverInset={cover} camera={camera} onMove={move} onSeen={setSeen} onSelect={onSelect} onCourse={onCourse}>
         <button type="button" className="locate" aria-label="내 위치로" onClick={locate}><LocateFixedIcon aria-hidden="true" /></button>
       </ForestMap>
     </div>

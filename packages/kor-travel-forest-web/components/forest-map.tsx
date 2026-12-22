@@ -39,10 +39,25 @@ function seen(map: MapLibreMap, bottom: number): Seen {
   };
 }
 
+/** 처음에 보일 범위(서, 남, 동, 북). 수도권 북쪽부터 제주까지다. */
+const COUNTRY: [number, number, number, number] = [126, 33.2, 129.5, 38.4];
+/** 휴대폰에서 검색창과 종류 단추가 가리는 높이(globals.css의 펼친 목록과 같다). */
+const TOP_COVER = 116;
+/** 첫 자료가 오면 늘어날 시트의 두 줄과 지도 출처의 자리. */
+const BOTTOM_ROOM = 96;
+
 /** 보이는 범위를 알리고 카메라 부탁을 처리한다. 부탁 하나에 한 번만 옮긴다. */
 function MapLink({ listInset, coverInset, camera, onSeen }: { listInset: number; coverInset: number; camera: Camera | null; onSeen: (seen: Seen) => void }) {
   const map = useMap();
   const done = useRef<number | null>(null);
+  const placed = useRef(false);
+  // 처음 자리는 지도가 준비된 때 한 번만 잡는다. 화면을 돌리거나 시트가 바뀌어도 보던 곳을 그대로 둔다.
+  useEffect(() => {
+    if (!map || placed.current) return;
+    placed.current = true;
+    const [west, south, east, north] = COUNTRY;
+    map.fitBounds([[west, south], [east, north]], { animate: false, padding: { top: listInset ? TOP_COVER + 16 : 24, left: 24, right: 24, bottom: listInset ? listInset + BOTTOM_ROOM : 48 } });
+  }, [map, listInset]);
   useEffect(() => {
     if (!map) return;
     const report = () => onSeen(seen(map, listInset));
@@ -138,16 +153,19 @@ function Pin({ place, label = false, chosen = false, offset, onSelect }: { place
   </Marker>;
 }
 
+/** 지도가 준비되기 전의 자리. 바꾸면 지도가 옮겨 가므로 늘 같은 값을 넘긴다. */
+const CENTER: [number, number] = [127.75, 35.8];
+
 const bunchSize = (count: number) => ({ "--size": `${bunchPixels(count)}px` }) as React.CSSProperties;
 
 export type ForestMapProps = {
   data: MapData | null; zoom: number; trail: Trail | null; course: Course | null; chosen: Place | null; me: [number, number] | null;
   /** 아래에서 목록 시트와 상세 시트가 가린 높이. */
-  listInset: number; coverInset: number; camera: Camera | null; initial: { center: [number, number]; zoom: number };
+  listInset: number; coverInset: number; camera: Camera | null;
   onMove: (center: [number, number], minZoom: number) => void; onSeen: (seen: Seen) => void; onSelect: (place: Place) => void; onCourse: (id: string) => void; children?: ReactNode;
 };
 
-export default function ForestMap({ data, zoom, trail, course, chosen, me, listInset, coverInset, camera, initial, onMove, onSeen, onSelect, onCourse, children }: ForestMapProps) {
+export default function ForestMap({ data, zoom, trail, course, chosen, me, listInset, coverInset, camera, onMove, onSeen, onSelect, onCourse, children }: ForestMapProps) {
   const basemap = useMapBasemap();
   const skipId = useId();
   const container = useRef<HTMLDivElement>(null);
@@ -178,7 +196,7 @@ export default function ForestMap({ data, zoom, trail, course, chosen, me, listI
 
   return <div ref={container} className="map" role="region" aria-label="숲·산 지도" tabIndex={-1}>
     <MapMarkerSkipLink targetId={skipId} label="지도 건너뛰기" />
-    <VWorldMapView apiKey={VWORLD_KEY} center={initial.center} zoom={initial.zoom} minZoom={5} maxZoom={18} className="map-canvas" {...basemap.mapProps}
+    <VWorldMapView apiKey={VWORLD_KEY} center={CENTER} zoom={6} minZoom={5} maxZoom={18} className="map-canvas" {...basemap.mapProps}
       navigation={false} geolocate={false} scale={false} loadTimeoutMs={15_000} loadingSkeleton={<MapStatusOverlay state="loading" />}
       errorFallback={errorFallback} unsupportedTileFallback={UNSUPPORTED_TILE}>
       <MapLink listInset={listInset} coverInset={coverInset} camera={camera} onSeen={onSeen} />

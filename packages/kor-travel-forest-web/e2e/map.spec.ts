@@ -281,6 +281,39 @@ test("가로로 눕힌 휴대폰은 패널과 지도를 나란히 둔다", async
   await row(page, "북한산").click();
   await expect(sheet(page).getByRole("button", { name: /30번 길/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "내 위치로" })).toBeInViewport({ ratio: 1 });
+  // 상세는 아래 출처 줄에 가리지 않고 끝까지 내려간다.
+  await sheet(page).getByRole("button", { name: /30번 길/ }).click();
+  const body = (await sheet(page).locator("[data-slot=detail-sheet-body]").boundingBox())!;
+  for (const target of [sheet(page).locator(".acts > *").first(), sheet(page).getByRole("button", { name: /4번 길/ })]) {
+    await target.scrollIntoViewIfNeeded();
+    const box = (await target.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(body.y - 1);
+    expect(box.y + box.height).toBeLessThanOrEqual(body.y + body.height + 1);
+  }
+});
+
+for (const [width, height] of [[360, 640], [360, 740], [390, 844], [667, 375], [1440, 900]]) test(`${width}x${height} 첫 화면에 수도권 북쪽부터 제주까지 가리지 않고 들어온다`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
+  await mock(page, data => ({ ...data, truncated: true, counts: { trail: 107, forest: 268, park: 181, geosite: 203 }, items: [],
+    clusters: [[127, 38.2], [128.4, 38.2], [126.5, 33.35], [129.3, 35.5], [126.3, 34.7]].map(([longitude, latitude]) => ({ longitude, latitude, count: 41, same_spot: false })) }));
+  await open(page);
+  await expect(markers(page)).toHaveCount(5);
+  // 묶음마다 위아래 끝에 다른 것이 덮고 있으면 그것의 이름을 낸다.
+  await expect.poll(() => page.locator(".maplibregl-marker[role=button] .vis").evaluateAll(all => all.flatMap(mark => {
+    const { x, y, width, height: tall } = mark.getBoundingClientRect();
+    return [y + 2, y + tall - 2].map(at => document.elementFromPoint(x + width / 2, at)).filter(top => !top?.closest(".maplibregl-marker")).map(top => `${top?.className ?? "화면 밖"} ${Math.round(x)},${Math.round(y)}`);
+  }))).toEqual([]);
+});
+
+test("휴대폰을 돌려도 보던 곳에 있다", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await mock(page);
+  await open(page);
+  await expect(row(page, "북한산")).toBeVisible();
+  await onMap(page, map => map.jumpTo({ center: [129, 35.5], zoom: 9 }));
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForTimeout(600);
+  expect(await longitude(page)).toBeCloseTo(129, 1);
 });
 
 test("새 자료가 늦으면 앞의 목록을 흐리게 하고 알린다", async ({ page }) => {
