@@ -40,6 +40,7 @@ KEEP_EXACT = frozenset({
     "docs/current-state.md",  # test_docs_current_paths
     "docs/runbooks/deployment.md",  # test_docs_current_paths
     "docs/architecture/shared-db-dagster.md",  # test_deploy_prod_remote_guard
+    "packages/kor-travel-forest-web/package.json",  # test_required_checks
 })
 # 이미지·배포 계약 시험이 읽거나 glob하는 파일 이름.
 KEEP_NAME_PATTERNS = ("Dockerfile*", "*.dockerignore", ".env*")
