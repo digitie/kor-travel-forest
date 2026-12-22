@@ -44,9 +44,17 @@ ssh "${REMOTE_USER}@${REMOTE_HOST}" \
   "REMOTE_APP_DIR='${REMOTE_APP_DIR}' REMOTE_ENV_FILE='${REMOTE_ENV_FILE}' bash -s" <<'PREFLIGHT'
 set -euo pipefail
 [[ -f "${REMOTE_APP_DIR}/${REMOTE_ENV_FILE}" && -r "${REMOTE_APP_DIR}/${REMOTE_ENV_FILE}" ]] || { echo "운영 환경 파일이 없습니다." >&2; exit 2; }
-for key in FOREST_UI_PASSWORD FOREST_UI_SESSION_SECRET FOREST_ADMIN_WRITE_TOKEN FOREST_UI_PUBLIC_ORIGIN NEXT_PUBLIC_VWORLD_API_KEY; do
+for key in FOREST_UI_SESSION_SECRET FOREST_ADMIN_WRITE_TOKEN FOREST_UI_PUBLIC_ORIGIN NEXT_PUBLIC_VWORLD_API_KEY; do
   grep -Eq "^${key}=.+" "${REMOTE_APP_DIR}/${REMOTE_ENV_FILE}" || { echo "${key}가 설정되지 않았습니다." >&2; exit 2; }
 done
+# 로그인은 해시로만 한다. 작은따옴표가 없으면 compose가 `$` 뒤를 변수로 읽어 해시를 깨뜨린다. 값은 출력하지 않는다.
+grep -Eq "^FOREST_UI_PASSWORD='pbkdf2_sha256\\\$[0-9]+\\\$[A-Za-z0-9_-]+\\\$[A-Za-z0-9_-]{43}'\$" "${REMOTE_APP_DIR}/${REMOTE_ENV_FILE}" || {
+  echo "FOREST_UI_PASSWORD는 작은따옴표로 감싼 PBKDF2 해시여야 합니다(docs/admin-password-rotation.md)." >&2; exit 2;
+}
+# 비밀번호 저장소 볼륨이 없으면 compose가 빈 볼륨을 새로 만들고 로그인이 막힌다. 그 전에 멈춘다.
+docker volume inspect kor-travel-forest_kor-travel-forest-ui-auth >/dev/null 2>&1 || {
+  echo "비밀번호 저장소 볼륨이 없습니다. 처음이면 준비 절차를, 쓰던 것이면 백업 복원을 먼저 합니다(docs/admin-password-rotation.md)." >&2; exit 2;
+}
 # Dagster는 공용 제어 평면이다 — 운영 UI는 공용 webserver(loopback 11002)만 부른다. 옛 값(전용 webserver 14004)이
 # 남아 있으면 지워진 webserver를 부르게 되므로 배포하지 않는다. 비우면 compose 기본값(11002)이다.
 dagster_url="$({ grep -E '^FOREST_DAGSTER_INTERNAL_URL=' "${REMOTE_APP_DIR}/${REMOTE_ENV_FILE}" || true; } | tail -n 1 | cut -d= -f2- | tr -d "\"'")"

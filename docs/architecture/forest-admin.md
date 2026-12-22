@@ -152,8 +152,10 @@ backend 직접(12402) 상한은 5000 그대로라 관리 UI의 목록 검색(500
 
 ## 인증과 CSRF
 
+- compose는 비밀번호 저장소(`FOREST_UI_PASSWORD_DB`)를 항상 켠다. 저장소가 없거나 손상되면 로그인을 503으로 막고,
+  평문 `FOREST_UI_PASSWORD`는 받지 않는다. 준비와 복구는 [관리자 비밀번호](../admin-password-rotation.md)를 따른다.
 - `FOREST_UI_PASSWORD`와 32자 이상 `FOREST_UI_SESSION_SECRET`이 없으면
-  production 로그인은 fail-closed 한다. 기존 암호 설정에서 `pbkdf2_sha256$` 접두사는
+  production 로그인은 fail-closed 한다. 저장소를 켜지 않은 개발 환경의 암호 설정에서 `pbkdf2_sha256$` 접두사는
   공용 검증기가 읽는 해시 전용이다. 해당 접두사 뒤에는 반복 횟수(10만~200만), 소금값,
   32바이트 검증값을 달러 기호로 구분한다. 두 이진 값은 패딩 없는 Base64URL 형식이다.
   달러 기호가 환경변수로 치환되지 않도록 설정값을 보존해야 한다. 올바르지 않은 해시나

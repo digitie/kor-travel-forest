@@ -47,7 +47,10 @@ services:
       # 공용 Dagster webserver의 loopback(인증 없음). 옛 전용 webserver(14004)는 legacy-dagster로 내려갔다.
       FOREST_DAGSTER_INTERNAL_URL: "${FOREST_DAGSTER_INTERNAL_URL:-http://127.0.0.1:11002}"
       FOREST_UI_USER: "${FOREST_UI_USER:-admin}"
-      FOREST_UI_PASSWORD: "${FOREST_UI_PASSWORD:?set the forest admin password}"
+      # 첫 비밀번호 변경 전까지 쓰는 PBKDF2 해시다. 저장소를 켰으므로 평문은 통하지 않는다(docs/admin-password-rotation.md).
+      FOREST_UI_PASSWORD: "${FOREST_UI_PASSWORD:?set the PBKDF2 hash of the initial forest admin password}"
+      # 변경한 비밀번호의 저장소. 파일이 없거나 손상되면 로그인을 막는다. 자동으로 만들지 않는다.
+      FOREST_UI_PASSWORD_DB: /var/lib/kor-travel/forest-ui/auth/password.sqlite
       FOREST_UI_SESSION_SECRET: "${FOREST_UI_SESSION_SECRET:?set a 32+ character forest admin session secret}"
       FOREST_ADMIN_WRITE_TOKEN: "${FOREST_ADMIN_WRITE_TOKEN:-}"
       # 관리 세션 역할(쉼표 구분: viewer·operator·admin, 위계 admin ⊇ operator ⊇ viewer). 기본 admin = 예전 단일 관리자.
@@ -58,6 +61,12 @@ services:
       FOREST_UI_PUBLIC_ORIGIN: "${FOREST_UI_PUBLIC_ORIGIN:?set the public forest admin origin}"
       FOREST_UI_TRUST_PROXY: "${FOREST_UI_TRUST_PROXY:-false}"
       FOREST_PUBLIC_WEB_PORT: "${FOREST_PUBLIC_WEB_PORT:-12405}"
+    volumes:
+      - type: volume
+        source: kor-travel-forest-ui-auth
+        target: /var/lib/kor-travel/forest-ui
+        volume:
+          nocopy: true
     command: ["sh", "-c", "npm run start -- --hostname 0.0.0.0 --port ${FOREST_PUBLIC_WEB_PORT:-12405}"]
     depends_on:
       forest-api-gateway:
@@ -68,3 +77,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 20s
+
+volumes:
+  # 관리자 비밀번호 저장소. 지우면 로그인이 막힌다. 배포 전에 준비한다(docs/admin-password-rotation.md).
+  kor-travel-forest-ui-auth: {}

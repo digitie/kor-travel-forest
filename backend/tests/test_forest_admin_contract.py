@@ -141,6 +141,24 @@ def test_forest_runtime_forwards_port_guideline_and_timetable_limits() -> None:
     assert 'DATA_GO_KR_SERVICE_KEY: "${DATA_GO_KR_SERVICE_KEY:-}"' in shared_compose
 
 
+def test_admin_password_store_is_always_on() -> None:
+    """변경한 비밀번호는 전용 볼륨에 남는다. 공개 웹에는 저장소와 로그인 값을 주지 않는다."""
+    import yaml
+
+    compose = yaml.safe_load((ROOT / "docker-compose.forest-admin.yml").read_text(encoding="utf-8"))
+    web = compose["services"]["forest-admin-web"]
+    # 이름과 경로는 Manager의 `deploy/ui-password` 규칙이다. 환경 파일로 끌 수 없게 값을 고정한다.
+    assert web["environment"]["FOREST_UI_PASSWORD_DB"] == "/var/lib/kor-travel/forest-ui/auth/password.sqlite"
+    assert web["volumes"] == [{
+        "type": "volume", "source": "kor-travel-forest-ui-auth", "target": "/var/lib/kor-travel/forest-ui",
+        "volume": {"nocopy": True}}]
+    assert compose["volumes"] == {"kor-travel-forest-ui-auth": {}}
+    for filename in ("docker-compose.yml", "docker-compose.shared.yml", "docker-compose.forest-public.yml"):
+        path = ROOT / filename
+        if path.is_file():
+            assert "FOREST_UI_PASSWORD" not in path.read_text(encoding="utf-8"), filename
+
+
 def test_forest_admin_builder_receives_public_dagster_origin() -> None:
     import yaml
 

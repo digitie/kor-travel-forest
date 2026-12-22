@@ -34,7 +34,7 @@ jobs:
       E2E_FOREST_API_BASE_URL: ${{ inputs.api_url }}
       E2E_FOREST_DAGSTER_BASE_URL: ${{ inputs.dagster_url }}
       E2E_FOREST_RELEASE_SHA: ${{ inputs.release_sha }}
-      # 운영 로그인 비밀번호는 저장소에 두지 않는다. 운영 .env.prod의 FOREST_UI_PASSWORD와 같은 값을
+      # 운영 로그인 비밀번호는 저장소에 두지 않는다. 지금 쓰는 관리자 비밀번호(평문)를
       # Actions secret FOREST_ADMIN_E2E_PASSWORD로 넣는다(운영값을 바꾸면 secret도 함께 바꾼다).
       E2E_FOREST_UI_PASSWORD: ${{ secrets.FOREST_ADMIN_E2E_PASSWORD }}
     steps:
@@ -42,7 +42,7 @@ jobs:
         working-directory: .
         run: |
           if [ -z "${E2E_FOREST_UI_PASSWORD}" ]; then
-            echo "::error::Actions secret FOREST_ADMIN_E2E_PASSWORD가 비어 있습니다. 운영 FOREST_UI_PASSWORD 값을 secret으로 등록하세요." >&2
+            echo "::error::Actions secret FOREST_ADMIN_E2E_PASSWORD가 비어 있습니다. 지금 쓰는 관리자 비밀번호를 secret으로 등록하세요." >&2
             exit 1
           fi
       - uses: actions/checkout@v4
