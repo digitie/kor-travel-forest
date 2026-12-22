@@ -13,6 +13,8 @@ transport에서 복사해 온 것이며 FOREST-TRANSPORT-REMOVAL에서 정리한
 
 - [ ] **FOREST-SOURCES-MIGRATION / P1 / Forest·Map** — Map의 숲·산 수집(휴양림·수목원·산림복지, 등산로·둘레길·숲길, 국립공원, 산사태)을 옮긴다.
   코스 계산과 중복 규칙도 함께 가져온다. 선행: 가져오기·정리 PR 병합.
+- [ ] **FOREST-TRAIL-SOURCES / P1 / Forest** — 숲길 지점과 GPX 코스를 처음부터 forest에서 수집한다(Map #1709에서 옮긴 과제). 페이지 이어받기,
+  504 대기, 주소 재조회 방지, 100대 명산 대표 코스 유지가 핵심이다. Map 운영에는 데이터가 없어 이전 작업은 없다.
 - [ ] **FOREST-TRANSPORT-REMOVAL / P1 / Forest** — 남은 교통 데이터(항공, 철도, 고속도로, 휴게소, 유가, 버스, 여객선)를 하나씩 지운다. 유가는
   산림 공개 화면을 만든 뒤 마지막에 지운다. 선행: FOREST-SOURCES-MIGRATION의 첫 수집기.
 - [ ] **FOREST-DOCS-CLEANUP / P1 / Forest** — transport의 작업 이력과 교통 전용 문서를 코드 삭제에 맞춰 지우고, Map에서 옮겨 오는 기능의
