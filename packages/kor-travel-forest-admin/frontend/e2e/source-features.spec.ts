@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { SourceFeature, SourceFeatureList } from "@/lib/source-features";
 import { ADMIN_IDENTITY } from "./admin-identity-route";
 import { requireLoopbackOrigin } from "./mobile-navigation-fixture";
@@ -18,10 +18,36 @@ const items: SourceFeature[] = Array.from({ length: 40 }, (_, index) => {
   };
 });
 
-for (const width of [375, 1440]) test(`자연휴양림 지도와 목록이 같은 항목을 보여 준다 ${width}px`, async ({ page, baseURL }, info) => {
-  const origin = requireLoopbackOrigin(baseURL);
+const WORKER = "/maplibre/maplibre-gl-worker.mjs";
+
+/** 지도 worker가 죽으면 마커는 보이지만 선과 타일이 그려지지 않는다. worker 파일의 응답과 console 오류를 모은다. */
+function watchMap(page: Page) {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => { if (message.type() === "error") errors.push(`${message.text()} ${message.location().url}`); });
+  const worker = page.waitForResponse((response) => new URL(response.url()).pathname === WORKER);
+  return { errors, worker };
+}
+
+/** 화면에 코스 선의 색(#b42318)이 몇 픽셀 있는지 센다. 선은 WebGL로 그려 DOM으로는 볼 수 없다. */
+async function routePixels(map: Locator): Promise<number> {
+  const png = (await map.screenshot()).toString("base64");
+  return map.evaluate(async (_, data) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (char) => char.charCodeAt(0))], { type: "image/png" }));
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    const { data: rgba } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    let count = 0;
+    for (let i = 0; i < rgba.length; i += 4) {
+      if (Math.abs(rgba[i] - 180) < 8 && Math.abs(rgba[i + 1] - 35) < 8 && Math.abs(rgba[i + 2] - 24) < 8) count += 1;
+    }
+    return count;
+  }, png);
+}
+
+for (const width of [375, 1440]) test(`자연휴양림 지도와 목록이 같은 항목을 보여 준다 ${width}px`, async ({ page, baseURL }, info) => {
+  const origin = requireLoopbackOrigin(baseURL);
+  const { errors, worker } = watchMap(page);
   await page.route((url) => url.origin !== origin, (route) => route.request().resourceType() === "document"
     ? route.abort() : route.fulfill({ contentType: "image/png", body: PNG }));
   await page.context().addCookies([{ name: "kor_travel_forest_admin_session", value: "isolated-source-features", url: origin, httpOnly: true, sameSite: "Strict" }]);
@@ -42,6 +68,7 @@ for (const width of [375, 1440]) test(`자연휴양림 지도와 목록이 같�
   const listing = page.getByRole("list", { name: "휴양림 목록" });
   await expect(listing.getByRole("listitem")).toHaveCount(40);
   const map = page.getByRole("region", { name: "휴양림 지도" });
+  expect((await worker).status()).toBe(200);
   // 묶음을 눌러 확대하면 낱개 표식이 나온다.
   const clusters = map.getByRole("button", { name: /묶음 — 눌러 확대/ });
   await expect(clusters.first()).toBeVisible({ timeout: 20_000 });
@@ -68,8 +95,7 @@ for (const width of [375, 1440]) test(`자연휴양림 지도와 목록이 같�
 
 for (const width of [375, 1440]) test(`숲길 코스는 고른 코스의 끊어진 선을 그대로 그린다 ${width}px`, async ({ page, baseURL }, info) => {
   const origin = requireLoopbackOrigin(baseURL);
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  const { errors, worker } = watchMap(page);
   await page.route((url) => url.origin !== origin, (route) => route.request().resourceType() === "document"
     ? route.abort() : route.fulfill({ contentType: "image/png", body: PNG }));
   await page.context().addCookies([{ name: "kor_travel_forest_admin_session", value: "isolated-source-features", url: origin, httpOnly: true, sameSite: "Strict" }]);
@@ -93,12 +119,15 @@ for (const width of [375, 1440]) test(`숲길 코스는 고른 코스의 끊어�
   await page.goto("/forests/courses");
   const listing = page.getByRole("list", { name: "숲길 코스 목록" });
   await expect(listing.getByRole("listitem")).toHaveCount(12);
+  const map = page.getByRole("region", { name: "숲길 코스 지도" });
+  expect((await worker).status()).toBe(200);
+  await expect(map.locator(".map-cluster, .forest-map-marker").first()).toBeVisible({ timeout: 20_000 });
+  const before = await routePixels(map);
   await listing.getByRole("button", { name: /^가리산_1\s*대표/ }).click();
   await expect(page.getByRole("article", { name: "가리산_1 상세" })).toContainText("2개로 나뉨");
-  const map = page.getByRole("region", { name: "숲길 코스 지도" });
   await expect(map.locator('[aria-pressed="true"]')).toHaveAccessibleName("가리산_1");
   await map.scrollIntoViewIfNeeded();
-  await page.waitForTimeout(1500);
+  await expect.poll(() => routePixels(map), { message: "코스 선이 지도에 그려진다" }).toBeGreaterThan(before + 300);
   await page.screenshot({ path: info.outputPath(`source-courses-${width}.png`) });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   await page.getByLabel("코스·산 이름 검색").fill("없는 산");
