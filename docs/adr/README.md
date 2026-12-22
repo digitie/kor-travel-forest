@@ -63,7 +63,7 @@ ADR은 "나중에 코드를 본 사람이 **왜 이런 구조인지**(맥락과 
 | [ADR-018](018-shared-postgres-and-dagster-plane.md) | 자료는 공용 PostgreSQL에, 수집은 공용 Dagster에서 실행한다 | accepted |
 | [ADR-021](021-n150-amd64-host.md) | forest를 n150(amd64)에서 운영한다 | accepted |
 | [ADR-022](022-provider-library-boundary.md) | 원천 호출과 응답 해석은 provider 라이브러리가 맡는다 | accepted |
-| [ADR-023](023-forest-owns-place-identity.md) | 숲·산 장소의 정본은 forest이고, Map이 쓰던 장소 번호를 이어받는다 | proposed |
+| [ADR-023](023-forest-owns-place-identity.md) | 숲·산 장소의 정본은 forest이고, Map이 쓰던 장소 번호를 이어받는다 | accepted |
 
 빠진 번호(002~004, 006~008, 010, 011, 014~016, 019, 020)는 원본 저장소 `kor-travel-transport`의 결정이다. forest에 없는 교통 기능이나
 이전 이름에 관한 것이라 지웠다. 이 번호는 다시 쓰지 않는다. 021은 옛 014의 배포 주소 확인 원칙을,

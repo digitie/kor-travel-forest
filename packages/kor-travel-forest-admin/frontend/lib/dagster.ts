@@ -19,6 +19,9 @@ export const JOB_LABELS: Record<string, string> = {
   geosite_collection_job: "지질명소",
   park_trail_collection_job: "국립공원 탐방로",
   protected_area_collection_job: "국립공원·보호지역 경계",
+  mountain_trail_collection_job: "등산로",
+  dulle_trail_collection_job: "지리산 둘레길",
+  landslide_forecast_collection_job: "산사태 예보",
 };
 export function statusLabel(value: string): string {
   const key = value.toLowerCase();

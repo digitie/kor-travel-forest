@@ -9,8 +9,10 @@
   순서는 [배포 런북](runbooks/deployment.md#첫-배포)에 있다. 공개 웹은 띄우지 않는다. 배포한 날 다른 PR보다 먼저 `0001_initial`을 [배포 기록](runbooks/deployment.md#스키마)에 적는다.
 - [ ] **FOREST-TRAIL-SOURCES / P1 / Forest** — 배포한 뒤 숲길 지점 두 자료를 한 번씩 끝까지 받은 것을 확인한다. 월간 일정은 Map이 직접 수집을 끈 뒤 켠다. 504가 이어지면 다음 실행이
   실패한 페이지부터 받는다([숲·산 원천 수집](architecture/forest-sources.md)).
-- [ ] **FOREST-SOURCES-MIGRATION / P1 / Forest** — 다음 수집기를 만든다. 순서는 산림청 등산로와 둘레길, 산사태다. 코스 계산은 옮겨 두었고
-  국립공원과 겹칠 때의 규칙을 더한다([설계](design/2026-12-22-forest-public-map.md#1-자료-대조)).
+- [ ] **FOREST-LANDSLIDE-LIVE / P2 / Forest** — 배포한 뒤 산사태 예보를 한 번 받아 실제 API의 건수와 형식을 확인한다. 수집기는 저장된 원천 행으로만 확인했다.
+- [ ] **FOREST-SQLITE-PAGE-AGE / P3 / Forest** — SQLite로 돌리면 `test_collection_guarantees.py`의
+  `test_finished_subset_is_checked_against_the_source_before_reuse` 3건이 실패한다. `main`(`fcc83ff`)도 같다. 시험이 SQL에서 날짜를 빼는 방식이 SQLite에서 다르게 동작한다.
+  PostgreSQL과 CI에서는 통과한다. 시각을 Python에서 계산해 넣게 고친다.
 - [ ] **FOREST-SCRIPT-PAGE / P3 / Forest** — HTTP 200으로 `<script>`만 오는 응답도 일시 오류로 다룰지 정한다. 지금은 `<html>`이나 `<!doctype html>`로 시작하는
   본문만 다시 받고, 나머지는 원천 형식 변경으로 멈춘다. 실제로 온 응답을 보고 정한다.
 - [ ] **FOREST-MANAGER-NAMES / P1 / Manager** — 숲·산 이전 PR을 배포하기 전에 늘어나는 일정 9개와 센서 9개의 이름을 Manager가 허용하게 한다

@@ -414,6 +414,7 @@ def _source_feature_page(
         dataset=ExportSourceDataset(
             dataset=spec.key, title=spec.title, provider=spec.provider, entity_type=spec.entity_type,
             kind=spec.kind, category=spec.category, attribution=spec.attribution, source_url=spec.source_url,
+            reference_date=spec.reference_date,
             subsets=dict(spec.subsets)),
         items=[ExportSourceFeature(
             source_entity_id=row.source_entity_id, subset=row.subset, name=row.name, latitude=row.latitude, longitude=row.longitude,

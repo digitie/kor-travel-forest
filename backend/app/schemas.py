@@ -93,6 +93,7 @@ class ExportSourceDataset(BaseModel):
     category: str = Field(description="kor-travel-map 분류 코드")
     attribution: str
     source_url: str
+    reference_date: str | None = Field(default=None, description="자료가 말하는 날. 화면에 출처와 함께 적는다. 항목마다 다르거나 계속 바뀌는 자료는 비어 있다")
     subsets: dict[str, str] = Field(description="자료 번호와 이름. 자료가 하나뿐이면 비어 있다")
 
 
@@ -152,6 +153,7 @@ class ExportPlace(BaseModel):
     attributes: dict
     attribution: str = Field(description="화면에 적을 출처")
     source_url: str
+    reference_date: str | None = Field(default=None, description="자료가 말하는 날. 화면에 출처와 함께 적는다. 항목마다 다르거나 계속 바뀌는 자료는 비어 있다")
     has_geometry: bool
     revision: int
     changed_at: datetime
@@ -201,6 +203,7 @@ class SourceFeatureList(BaseModel):
     title: str
     attribution: str
     source_url: str
+    reference_date: str | None = Field(default=None, description="자료가 말하는 날. 화면에 출처와 함께 적는다. 항목마다 다르거나 계속 바뀌는 자료는 비어 있다")
     last_success_at: datetime | None = None
     last_attempt_failed: bool
     total: int = Field(description="검색 조건에 맞는 전체 항목 수")

@@ -6,7 +6,8 @@
 파일은 한 줄에 JSON 하나(`feature_id`, `dataset`, `source_entity_id`, `name`, `latitude`, `longitude`, `active`)이고 Map DB에서 읽기
 전용으로 뽑는다. 쿼리는 `docs/design/2026-12-22-forest-public-map.md`에 있다. 다시 실행해도 결과가 같다.
 
-출력은 데이터셋별 건수와 잇지 못한 장소의 번호와 이유다. 끝 코드는 언제나 0이다. 잇지 못한 장소를 어떻게 할지는 사람이 정한다.
+출력은 데이터셋별 건수와 잇지 못한 장소의 번호와 이유다. 잇지 못한 장소는 이름과 위치를 은퇴한 항목으로 남긴다. 아직 수집하지 않은
+데이터셋이 목록에 있으면 아무것도 바꾸지 않고 멈춘다.
 """
 
 from __future__ import annotations

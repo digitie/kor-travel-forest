@@ -33,6 +33,7 @@ const STEPS: Record<string, string> = {
   collect_arboretum: "수목원·휴양림 위치도 수집", collect_forest_welfare: "산림복지시설 수집", collect_visitor_center: "국립공원 탐방안내소 수집",
   collect_shelter: "국립공원 대피소 수집", collect_campground: "국립공원 야영장 수집", collect_restroom: "국립공원 화장실 수집",
   collect_geosite: "지질명소 수집", collect_park_trail: "국립공원 탐방로 수집", collect_protected_area: "국립공원·보호지역 경계 수집",
+  collect_mountain_trail: "등산로 수집", collect_dulle_trail: "지리산 둘레길 수집", collect_landslide_forecast: "산사태 예보 수집",
 };
 const COUNTS: Record<string, string> = { received: "수신", stored: "저장", added: "추가", changed: "변경", retired: "사라짐" };
 const countFormat = new Intl.NumberFormat("ko-KR");

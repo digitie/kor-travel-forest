@@ -622,6 +622,18 @@
             "title": "Place Id",
             "type": "string"
           },
+          "reference_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "자료가 말하는 날. 화면에 출처와 함께 적는다. 항목마다 다르거나 계속 바뀌는 자료는 비어 있다",
+            "title": "Reference Date"
+          },
           "region_name": {
             "anyOf": [
               {
@@ -858,6 +870,18 @@
             "title": "Place Id",
             "type": "string"
           },
+          "reference_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "자료가 말하는 날. 화면에 출처와 함께 적는다. 항목마다 다르거나 계속 바뀌는 자료는 비어 있다",
+            "title": "Reference Date"
+          },
           "region_name": {
             "anyOf": [
               {
@@ -974,6 +998,18 @@
           "provider": {
             "title": "Provider",
             "type": "string"
+          },
+          "reference_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "자료가 말하는 날. 화면에 출처와 함께 적는다. 항목마다 다르거나 계속 바뀌는 자료는 비어 있다",
+            "title": "Reference Date"
           },
           "source_url": {
             "title": "Source Url",
@@ -5889,6 +5925,18 @@
               }
             ],
             "title": "Last Success At"
+          },
+          "reference_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "자료가 말하는 날. 화면에 출처와 함께 적는다. 항목마다 다르거나 계속 바뀌는 자료는 비어 있다",
+            "title": "Reference Date"
           },
           "regions": {
             "items": {

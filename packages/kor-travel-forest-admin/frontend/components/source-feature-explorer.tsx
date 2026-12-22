@@ -55,7 +55,8 @@ function useRoute(dataset: SourceFeatureDataset, id: number | null) {
 /** 숲·산 원천 자료 하나의 지도와 목록. */
 export function SourceFeatureExplorer({ dataset }: { dataset: SourceFeatureDataset }) {
   const { noun, serverFilter } = SOURCE_FEATURE_VIEWS[dataset];
-  const [filter, setFilter] = useState<SourceFilter>({ query: "", region: "", subset: serverFilter ?? "" });
+  const [filter, setFilter] = useState<SourceFilter>({
+    query: "", region: serverFilter?.by === "region" ? serverFilter.first : "", subset: serverFilter?.by === "subset" ? serverFilter.first : "" });
   const { data, error, refresh } = useSourceFeatures(sourceFeaturePath(dataset, filter));
   const items = useMemo(() => serverFilter ? data?.items ?? [] : filterSourceFeatures(data?.items ?? [], filter.query, filter.region),
     [data, filter, serverFilter]);
@@ -77,7 +78,7 @@ function FilterBar({ dataset, data, filter, onChange, onRefresh }: {
   return <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_14rem_auto]">
     <Field><FieldLabel htmlFor="source-feature-query">{searchLabel}</FieldLabel>
       <Input id="source-feature-query" type="search" maxLength={80} value={filter.query} onChange={(event) => onChange({ ...filter, query: event.target.value })} /></Field>
-    {serverFilter ? <Field><FieldLabel htmlFor="source-feature-subset">자료</FieldLabel>
+    {serverFilter?.by === "subset" ? <Field><FieldLabel htmlFor="source-feature-subset">자료</FieldLabel>
       <NativeSelect id="source-feature-subset" value={filter.subset} onChange={(event) => onChange({ ...filter, subset: event.target.value })}>
         <NativeSelectOption value="">전체</NativeSelectOption>
         {Object.entries(data?.subsets ?? {}).map(([number, title]) => <NativeSelectOption key={number} value={number}>{title}</NativeSelectOption>)}
@@ -108,7 +109,8 @@ function Results({ dataset, data, items }: { dataset: SourceFeatureDataset; data
     <EmptyDescription>아직 저장한 자료가 없습니다. 운영 콘솔에서 수집을 실행하세요.</EmptyDescription></EmptyHeader></Empty>;
   return <>
     <p className="quiet" role="status">{countLabel(data, items, unit, Boolean(serverFilter))}
-      {unplaced ? ` · 좌표가 없어 지도에 없는 곳 ${unplaced}곳` : ""} · 수집 {dateTime(data.last_success_at)}</p>
+      {unplaced ? ` · 좌표가 없어 지도에 없는 곳 ${unplaced}곳` : ""} · 수집 {dateTime(data.last_success_at)}
+      {data.reference_date ? ` · ${data.reference_date.slice(0, 4)}년 자료` : ""}</p>
     {failed ? <Alert><AlertDescription>선을 불러오지 못했습니다. 위치만 표시합니다.</AlertDescription></Alert> : null}
     <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
       <SourceFeatureMap dataset={dataset} items={items} selected={selected} geometry={geometry} onSelect={(feature) => setSelectedId(feature.id)} />
@@ -117,7 +119,7 @@ function Results({ dataset, data, items }: { dataset: SourceFeatureDataset; data
         <FeatureList items={items} noun={noun} selectedId={selectedId} onSelect={setSelectedId} />
       </div>
     </div>
-    <p className="quiet"><a href={data.source_url} target="_blank" rel="noreferrer">출처: {data.attribution}</a></p>
+    <p className="quiet"><a href={data.source_url} target="_blank" rel="noreferrer">출처: {data.attribution}{data.reference_date ? ` (${data.reference_date} 기준)` : ""}</a></p>
   </>;
 }
 

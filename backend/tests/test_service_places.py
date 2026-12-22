@@ -15,7 +15,8 @@ from app.core.time_utils import now_utc
 from app.deploy.place_ids import read_places
 from app.main import create_app
 from app.models import PlaceId, SourceFeature
-from app.services.place_ids import ForestPlace, MapPlace, assign_place_ids, forest_place_id, import_map_places, match_places
+from app.services.place_ids import (
+    DatasetNotCollectedError, ForestPlace, MapPlace, assign_place_ids, forest_place_id, import_map_places, match_places)
 from app.services.source_geometry import encode_lines
 
 TOKEN = "s" * 40
@@ -92,7 +93,12 @@ def test_map_numbers_are_inherited_once_and_old_numbers_still_resolve(client):
     assert counts == {PARKS: {"name": 2, "not_found": 1, "inherited": 1}}
     assert [row["feature_id"] for row in unmatched] == [str(lost.feature_id)]
     again, _ = run(client, lambda session: import_map_places(session, places, now_utc()))
-    assert again == {PARKS: {"name": 2, "not_found": 1, "already_linked": 2, "inherited": 0}}
+    # 두 번째에는 남겨 둔 항목이 원천 식별자로 이어진다.
+    assert again == {PARKS: {"name": 2, "source_id": 1, "already_linked": 3, "inherited": 0}}
+    # 이을 곳이 없는 장소도 번호, 이름, 위치가 남는다. 목록에는 나오지 않는다.
+    kept = client.get(f"{PATH}/{lost.feature_id}").json()
+    assert (kept["place_id"], kept["name"], kept["latitude"]) == (str(lost.feature_id), "사라진 곳", 36.0) and kept["retired_at"]
+    assert client.get(PATH, params={"bbox": "126.9,35.9,127.1,36.1"}).json()["items"] == []
 
     made = forest_place_id(PARKS, "1")
     for asked in (live.feature_id, old.feature_id, made):
@@ -102,6 +108,11 @@ def test_map_numbers_are_inherited_once_and_old_numbers_still_resolve(client):
     assert client.get(f"{PATH}/{forest_place_id(PARKS, '2')}").json()["aliases"] == []
     # 다음 수집은 대표 번호를 되돌리지 않는다.
     assert run(client, lambda session: assign_place_ids(session, PARKS, now_utc())) == 0
+
+
+def test_numbers_are_not_imported_before_the_dataset_is_collected(client):
+    with pytest.raises(DatasetNotCollectedError):
+        run(client, lambda session: import_map_places(session, [map_place("갑사화장실", 36.3659, 127.1862)], now_utc()))
 
 
 def test_a_retired_place_keeps_its_name_and_position(client):

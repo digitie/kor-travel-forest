@@ -42,6 +42,8 @@ from app.services.fetch_pages import forget_saved_pages
 from app.services.field_completeness import CompletenessSpec, record_field_completeness
 from app.services.collection_state import get_or_create_state
 from app.services.forest_places import fetch_arboretums, fetch_welfare, select_arboretums, select_welfare
+from app.services.forest_trails import fetch_dulle_trails, fetch_mountain_trails, select_dulle_trails, select_mountain_trails
+from app.services.landslide_forecasts import fetch_landslide_forecasts, select_landslide_forecasts
 from app.services.mountain_courses import COURSE_SUBSETS, fetch_courses, select_courses
 from app.services.national_park_routes import fetch_areas, fetch_trails, select_areas, select_trails
 from app.services.national_parks import (
@@ -181,7 +183,8 @@ def _national_park(
         entity_type="knps_facility",
         kind="place",
         category=category,
-        attribution=f"국립공원공단 {title}({published} 기준)",
+        attribution=f"국립공원공단 {title}",
+        reference_date=published,
         source_url=f"https://www.data.go.kr/data/{data_id}/fileData.do",
         job_name=f"{name}_collection_job",
         trigger=f"dagster_{name}",
@@ -205,7 +208,8 @@ GEOSITES = SourceDataset(
     entity_type="geosite",
     kind="place",
     category="01000000",
-    attribution="국립공원공단 국가지질공원 지질명소(2024-09-23 기준)",
+    attribution="국립공원공단 국가지질공원 지질명소",
+    reference_date="2024-09-23",
     source_url="https://www.data.go.kr/data/15137890/fileData.do",
     job_name="geosite_collection_job",
     trigger="dagster_geosite",
@@ -223,7 +227,8 @@ PARK_TRAILS = SourceDataset(
     entity_type="knps_trail_course",
     kind="route",
     category="01020103",
-    attribution="국립공원공단 국립공원 탐방로(2017-09-28 기준)",
+    attribution="국립공원공단 국립공원 탐방로",
+    reference_date="2017-09-28",
     source_url="https://www.data.go.kr/data/15003467/fileData.do",
     job_name="park_trail_collection_job",
     trigger="dagster_park_trail",
@@ -242,7 +247,8 @@ PROTECTED_AREAS = SourceDataset(
     entity_type="knps_facility",
     kind="area",
     category="01020000",
-    attribution="국립공원공단 한국보호지역(2016-12-31 기준)",
+    attribution="국립공원공단 한국보호지역",
+    reference_date="2016-12-31",
     source_url="https://www.data.go.kr/data/15127921/fileData.do",
     job_name="protected_area_collection_job",
     trigger="dagster_protected_area",
@@ -253,10 +259,68 @@ PROTECTED_AREAS = SourceDataset(
     select=select_areas,
 )
 
+#: 국립공원 탐방로와 숲길 코스보다 뒤에 받는다. 두 자료와 같은 길을 가려낸다.
+MOUNTAIN_TRAILS = SourceDataset(
+    key="krforest_mountain_trails",
+    title="등산로",
+    provider="python-krforest-api",
+    entity_type="mountain_trail_course",
+    kind="route",
+    category="01080500",
+    attribution="산림청 등산로정보",
+    reference_date="2016-12-31",
+    source_url="https://www.forest.go.kr/kfsweb/kfi/kfs/trail/trailInformation.do?pblicDataId=PBD0000041&tabs=3&mn=NKFS_06_08_02",
+    job_name="mountain_trail_collection_job",
+    trigger="dagster_mountain_trail",
+    interval=timedelta(days=31),
+    cron="15 3 17 * *",
+    completeness_fields=("latitude", "longitude", "geometry_wkb", "region_name"),
+    fetch=fetch_mountain_trails,
+    select=select_mountain_trails,
+)
+
+DULLE_TRAILS = SourceDataset(
+    key="krforest_dulle_trails",
+    title="지리산 둘레길",
+    provider="python-krforest-api",
+    entity_type="dulle_trail_segment",
+    kind="route",
+    category="01080500",
+    attribution="산림청 숲길정보",
+    reference_date="2012-10-10",
+    source_url="https://www.forest.go.kr/kfsweb/kfi/kfs/trail/treeRoad.do?pblicDataId=PBD0000031&tabs=3&mn=NKFS_06_08_02",
+    job_name="dulle_trail_collection_job",
+    trigger="dagster_dulle_trail",
+    interval=timedelta(days=31),
+    cron="15 4 17 * *",
+    completeness_fields=("latitude", "longitude", "geometry_wkb"),
+    fetch=fetch_dulle_trails,
+    select=select_dulle_trails,
+)
+
+LANDSLIDE_FORECASTS = SourceDataset(
+    key="krforest_landslide_forecast_issues",
+    title="산사태 예보",
+    provider="python-krforest-api",
+    entity_type="landslide_forecast_issue",
+    kind="notice",
+    category="99000000",
+    attribution="산림청 산사태 예보발령 정보",
+    source_url="https://www.data.go.kr/data/15074798/openapi.do",
+    job_name="landslide_forecast_collection_job",
+    trigger="dagster_landslide_forecast",
+    interval=timedelta(hours=4),
+    cron="20 1,5,9,13,17,21 * * *",
+    completeness_fields=("region_name",),
+    fetch=fetch_landslide_forecasts,
+    select=select_landslide_forecasts,
+    needs_service_key=True,
+)
+
 DATASETS: dict[str, SourceDataset] = {dataset.key: dataset for dataset in (
     RECREATION_FORESTS, ARBORETUMS, FOREST_WELFARE, MOUNTAIN_COURSES, TRAIL_POINTS,
     VISITOR_CENTERS, SHELTERS, CAMPGROUNDS, RESTROOMS, GEOSITES,
-    PARK_TRAILS, PROTECTED_AREAS)}
+    PARK_TRAILS, PROTECTED_AREAS, MOUNTAIN_TRAILS, DULLE_TRAILS, LANDSLIDE_FORECASTS)}
 
 
 def _values(record: SourceFeatureRecord) -> dict[str, Any]:

@@ -106,3 +106,5 @@ class SourceDataset:
     #: 따로 받는 자료 번호와 이름. 모두 받아야 한 번에 바꾼다. 하나가 실패해도 나머지를 끝까지 받아 본다. 비면 자료 하나다.
     subsets: Mapping[str, str] = field(default_factory=dict)
     needs_service_key: bool = False
+    #: 자료가 말하는 날(`YYYY-MM-DD`). 받은 날과 여러 해 차이가 난다. 항목마다 기준일이 있거나 계속 바뀌는 자료는 비운다.
+    reference_date: str | None = None

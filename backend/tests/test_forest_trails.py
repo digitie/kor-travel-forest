@@ -1,0 +1,224 @@
+"""산림청 등산로와 둘레길, 산사태 예보: 잇기, 겹침, 고르기, 받기, 저장과 조회, Map 번호 잇기.
+
+`fixtures/forest_trails.json`은 2026-12-22에 받은 공개 파일의 일부 행이다. 둘레길과 비교할 선은 점을 솎았다. 예보는 Map이 저장해 둔 원천 행이다.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import zipfile
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
+
+import httpx
+import pytest
+import shapefile
+import shapely
+from fastapi.testclient import TestClient
+from krforest.catalog import file_dataset
+from krforest.models import ForestSpatialFeature
+from krforest.parser import parse_landslide_forecast_issue
+from krforest.spatial import SPATIAL_FEATURE_SCHEMAS, forest_spatial_features
+from shapely.geometry import shape
+
+from app.core.time_utils import now_utc
+from app.main import create_app
+from app.services import forest_trails
+from app.services.collection_failures import MissingServiceKeyError, SourceFileError
+from app.services.forest_trails import ReferenceLine, TrailFile, select_dulle_trails, select_mountain_trails, to_segments
+from app.services.landslide_forecasts import ForecastRows, fetch_landslide_forecasts, select_landslide_forecasts
+from app.services.place_ids import MapPlace, import_map_places
+from app.services.source_feature_types import FetchContext, Fetched
+from app.services.source_features import DATASETS, SourceFeatureCollectionService
+
+FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "forest_trails.json").read_text(encoding="utf-8"))
+SELECT = {"mountain_trails": select_mountain_trails, "dulle_trails": select_dulle_trails}
+TOKEN = "s" * 40
+
+
+def trail_file(key: str, *, compared: bool = True, backwards: bool = False) -> TrailFile:
+    items = [ForestSpatialFeature.model_validate(row) for row in FIXTURE[key]]
+    references = [ReferenceLine(row["dataset"], row["source_entity_id"], row["name"], shapely.to_wkb(shape(row["geometry"])))
+                  for row in FIXTURE["references"]]
+    return TrailFile(tuple(to_segments(items[::-1] if backwards else items)), tuple(references) if compared else ())
+
+
+def forecasts(*changes: dict, since: str = "2025-12-22") -> ForecastRows:
+    rows = [{**FIXTURE["landslide_forecasts"][0], **change} for change in changes] or FIXTURE["landslide_forecasts"]
+    return ForecastRows(tuple(parse_landslide_forecast_issue(row) for row in rows), datetime.fromisoformat(since).replace(tzinfo=UTC))
+
+
+@pytest.mark.parametrize("key", SELECT)
+def test_received_segments_are_all_accounted_for_whatever_the_order(key):
+    first, second = SELECT[key](trail_file(key)), SELECT[key](trail_file(key, backwards=True))
+    assert first.received == len(FIXTURE[key]) == len(first.records) + sum(first.excluded.values())
+    assert [(row.source_entity_id, row.name, row.raw_payload_hash, row.geometry_wkb) for row in first.records] == [
+        (row.source_entity_id, row.name, row.raw_payload_hash, row.geometry_wkb) for row in second.records]
+    json.dumps([(row.raw, row.attributes) for row in first.records], allow_nan=False)
+
+
+def test_mountain_segments_become_the_course_that_map_already_has():
+    # 식별자와 이름은 Map 운영의 코스와 같아야 번호를 이어받는다.
+    courses = {row.source_entity_id: row for row in select_mountain_trails(trail_file("mountain_trails")).records}
+    course = courses["course::287101501::교동면읍내리-교동면고구리구간::54810"]
+    assert (course.name, course.region_name) == ("화개산 교동면읍내리-교동면고구리구간", "인천광역시")
+    facts = course.attributes
+    assert (facts["mountain_name"], facts["segment_count"], facts["reference_date"]) == ("화개산", 8, "2016-12-31")
+    assert facts["length_meters"] >= facts["main_length_meters"] > 0
+    assert facts["difficulty"] == "easy" and sum(facts["difficulty_meters"].values()) > 0
+    line = shapely.from_wkb(course.geometry_wkb)
+    assert shapely.get_coordinates(line)[0].tolist() == [course.longitude, course.latitude]
+
+
+def test_time_is_left_empty_when_one_segment_has_none():
+    file = trail_file("mountain_trails")
+    first = file.segments[0]
+    changed = replace(file, segments=(replace(first, raw={**first.raw, "PMNTN_UPPL": None}), *file.segments[1:]))
+    course = next(row for row in select_mountain_trails(changed).records if row.attributes["segment_count"] == 8)
+    assert course.attributes["ascent_minutes"] is None and course.attributes["descent_minutes"] is not None
+
+
+def test_a_line_that_another_source_already_has_points_to_it():
+    course = next(row for row in select_mountain_trails(trail_file("mountain_trails")).records if row.name.startswith("곰배령"))
+    assert course.attributes["duplicate_of"]["source_entity_id"] == "course::401::곰배골입구~곰배령~강선리"
+    alone = select_mountain_trails(trail_file("mountain_trails", compared=False)).records
+    assert [row.attributes["duplicate_of"] for row in alone] == [None, None]
+
+
+def test_dulle_sections_get_a_readable_name_and_the_same_line_is_kept_once():
+    selection = select_dulle_trails(trail_file("dulle_trails"))
+    assert [row.name for row in selection.records] == ["지리산 둘레길 5"] and selection.excluded["duplicate_line"] == 1
+    assert selection.records[0].attributes["duplicate_of"]["dataset"] == "krmount_courses"
+
+
+def test_mostly_unnamed_mountain_file_stops_the_collection():
+    file = trail_file("mountain_trails")
+    unnamed = tuple(replace(row, source_id=f"x{index}", raw={**row.raw, "MNTN_CODE": None}) for index, row in enumerate(file.segments * 2))
+    with pytest.raises(SourceFileError):
+        select_mountain_trails(replace(file, segments=file.segments + unnamed))
+
+
+def test_reading_a_few_mountains_at_a_time_gives_the_same_segments(monkeypatch):
+    def shape_zip(code: str) -> bytes:
+        shp, shx, dbf = io.BytesIO(), io.BytesIO(), io.BytesIO()
+        with shapefile.Writer(shp=shp, shx=shx, dbf=dbf, shapeType=shapefile.POLYLINE, encoding="utf-8") as writer:
+            row = FIXTURE["mountain_trails"][0]["raw"]
+            for name in row:
+                writer.field(name, "C", 80)
+            writer.line([[(127.0, 37.0), (127.01, 37.01)]])
+            writer.record(*[str(code if name == "MNTN_CODE" else value or "") for name, value in row.items()])
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            for suffix, data in (("shp", shp), ("shx", shx), ("dbf", dbf)):
+                archive.writestr(f"PMNTN_{code}.{suffix}", data.getvalue())
+            archive.writestr(f"PMNTN_{code}.cpg", "UTF-8")
+        return buffer.getvalue()
+
+    outer = io.BytesIO()
+    with zipfile.ZipFile(outer, "w") as archive:
+        for code in ("1", "2", "3"):
+            archive.writestr(f"mountain/{code}.zip", shape_zip(code))
+            archive.writestr(f"mountain/{code}_gpx.zip", b"not read")
+    monkeypatch.setattr(forest_trails, "MOUNTAINS_PER_READ", 2)
+    whole = to_segments(forest_spatial_features(
+        outer.getvalue(), file_dataset("PBD0000041"), schema=SPATIAL_FEATURE_SCHEMAS["PBD0000041"]))
+    assert forest_trails._read_mountain_trails(outer.getvalue(), "raise") == whole and len(whole) == 3
+    with pytest.raises(SourceFileError):
+        forest_trails._read_mountain_trails(b"no zip", "raise")
+
+
+def test_only_forecasts_of_the_last_year_are_kept_and_the_end_is_never_guessed_silently():
+    selection = select_landslide_forecasts(forecasts())
+    assert selection.excluded["older_than_one_year"] == 1
+    first = selection.records[0]
+    # Map과 같은 식별자다.
+    assert first.source_entity_id == "1::경상북도 울릉군::2026-12-13T17:41:00+09:00"
+    assert (first.name, first.region_name, first.latitude) == ("경상북도 울릉군 산사태 주의보", "경상북도", None)
+    assert first.attributes["ends_at"] == "2026-12-13T22:14:00+09:00" and not first.attributes["is_end_assumed"]
+    ongoing = select_landslide_forecasts(forecasts({"lastFrcstRmvDt": None})).records[0].attributes
+    assert ongoing["ends_at"] == "2026-12-15T17:41:00+09:00" and ongoing["is_end_assumed"]
+
+
+def test_repeated_forecast_keeps_the_released_row_and_expiry_explains_the_absence():
+    rows = ({"lastFrcstRmvDt": None}, {}, {"ocrnFrcstIssuInsttNm": " "}, {"frstFrcstIssuDt": None})
+    for order in (rows, rows[::-1]):
+        selection = select_landslide_forecasts(forecasts(*order))
+        assert [row.attributes["is_end_assumed"] for row in selection.records] == [False]
+        assert {key: count for key, count in selection.excluded.items() if count} == {"duplicate_key": 1, "no_institution": 1, "no_issued_at": 1}
+    assert selection.explains_absent("1::경상북도 울릉군::2025-07-01T00:00:00+09:00", ())
+    assert not selection.explains_absent("1::경상북도 울릉군::2026-07-01T00:00:00+09:00", ())
+
+
+def _forecast_context(settings, key: str | None) -> FetchContext:
+    return FetchContext(session=None, settings=SimpleNamespace(data_go_kr_service_key=key), source="krforest_landslide_forecast_issues",
+                        subset=None, retry=lambda call: call(), sleep=asyncio.sleep)
+
+
+@pytest.mark.parametrize("max_pages", [50, 1])
+def test_every_forecast_page_is_read_or_the_collection_fails(monkeypatch, test_settings, max_pages):
+    monkeypatch.setattr("app.services.landslide_forecasts.PAGE_SIZE", 2)
+    monkeypatch.setattr("app.services.landslide_forecasts.MAX_PAGES", max_pages)
+    asked = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        number = int(request.url.params["pageNo"])
+        asked.append(number)
+        rows = [FIXTURE["landslide_forecasts"][number - 1]] * (3 - number)
+        return httpx.Response(200, json={"response": {
+            "header": {"resultCode": "00", "resultMsg": "NORMAL SERVICE."},
+            "body": {"items": {"item": rows}, "numOfRows": 2, "pageNo": number, "totalCount": 3}}})
+
+    context = _forecast_context(test_settings, "k" * 20)
+    call = fetch_landslide_forecasts(context, transport=httpx.MockTransport(answer))
+    if max_pages > 1:
+        fetched = asyncio.run(call)
+        assert len(fetched.items.rows) == 3 and fetched.provenance == {"pages": 2, "source_rows": 3} and asked == [1, 2]
+    else:
+        with pytest.raises(SourceFileError):
+            asyncio.run(call)
+
+
+def test_forecasts_need_a_key(test_settings):
+    with pytest.raises(MissingServiceKeyError):
+        asyncio.run(fetch_landslide_forecasts(_forecast_context(test_settings, None)))
+
+
+def test_overlapping_trail_is_hidden_from_lists_but_its_old_number_still_works(test_settings):
+    segment = next(row for row in FIXTURE["mountain_trails"] if row["name"].startswith("곰배령"))
+    old = [MapPlace(uuid4(), "krforest_mountain_trails", segment["source_id"], segment["name"], 38.0, 128.0, False),
+           MapPlace(uuid4(), "krforest_dulle_trails", FIXTURE["dulle_trails"][0]["source_id"], "5", 35.3972, 127.6943, True)]
+    fetched = {"krforest_mountain_trails": trail_file("mountain_trails"), "krforest_dulle_trails": trail_file("dulle_trails"),
+               "krforest_landslide_forecast_issues": forecasts()}
+
+    async def body(app):
+        async with app.state.session_factory() as session:
+            for key, items in fetched.items():
+                async def fetch(_context, items=items):
+                    return Fetched(items, {})
+
+                service = SourceFeatureCollectionService(test_settings, replace(DATASETS[key], fetch=fetch))
+                first, second = await service.collect(session), await service.collect(session)
+                assert first["added"] and (second["added"], second["changed"], second["retired"]) == (0, 0, 0)
+            counts, unmatched = await import_map_places(session, old, now_utc())
+            await session.commit()
+            return counts, unmatched
+
+    test_settings.forest_service_export_token = TOKEN
+    with TestClient(create_app(test_settings), client=("127.0.0.1", 50000),
+                    headers={"X-Kor-Travel-Forest-Service-Token": TOKEN}) as client:
+        counts, unmatched = asyncio.run(body(client.app))
+        assert unmatched == [] and counts["krforest_mountain_trails"]["former_id"] == counts["krforest_dulle_trails"]["source_id"] == 1
+        listed = client.get("/v1/service/exports/places?bbox=124,33,131,39").json()["items"]
+        # 겹치는 길은 목록에서 빠지고, 예보는 좌표가 없다.
+        assert [row["name"] for row in listed] == ["화개산 교동면읍내리-교동면고구리구간"]
+        assert listed[0]["reference_date"] == "2016-12-31"
+        assert client.get("/v1/service/exports/places/search?q=울릉군").json()["items"] == []
+        named = client.get("/v1/service/exports/places/search?q=울릉군&dataset=krforest_landslide_forecast_issues").json()["items"]
+        assert [row["kind"] for row in named] == ["notice"]
+        for place in old:
+            assert client.get(f"/v1/service/exports/places/{place.feature_id}").json()["attributes"]["duplicate_of"]

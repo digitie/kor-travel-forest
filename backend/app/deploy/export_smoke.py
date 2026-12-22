@@ -48,6 +48,9 @@ ROUTES = (
     "/source-features/knps_geosites?limit=1",
     "/source-features/knps_trails?limit=1",
     "/source-features/knps_protected_areas?limit=1",
+    "/source-features/krforest_mountain_trails?limit=1",
+    "/source-features/krforest_dulle_trails?limit=1",
+    "/source-features/krforest_landslide_forecast_issues?limit=1",
 )
 EXIT_OK, EXIT_UNREACHABLE, EXIT_CONFIG, EXIT_SKIPPED, EXIT_UNAVAILABLE = 0, 1, 3, 4, 5
 _PROBLEM_CODE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")

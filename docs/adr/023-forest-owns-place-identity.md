@@ -1,6 +1,6 @@
 # ADR-023: 숲·산 장소의 정본은 forest이고, Map이 쓰던 장소 번호를 이어받는다
 
-- **상태**: proposed
+- **상태**: accepted(2026-12-22)
 - **날짜**: 2026-12-22
 - **결정자**: agent + human
 - **보완**: [ADR-013](013-internal-service-exports-for-map.md)의 내보내기에 장소 조회를 더한다. 소비자는 PinVi다.

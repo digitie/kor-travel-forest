@@ -154,3 +154,17 @@ test("탐방로는 방향, 걷는 시간, 길 모양을 보여 준다", () => {
     length_meters: 5400, course_shape: "network", part_count: 3 } }))).toEqual([
     ["구간", "중산리 → 천왕봉"], ["길이", "5.4km"], ["걷는 시간", "가는 길 240분, 오는 길 180분"], ["길 모양", "갈림길이 있거나 끊어짐"]]);
 });
+
+test("등산로는 시도로 좁혀 서버에 묻고 오래된 자료의 연도를 보여 준다", async () => {
+  respond({ ...list, dataset: "krforest_mountain_trails", title: "등산로", reference_date: "2016-12-31", regions: ["서울특별시", "경기도"], total: 1, items: [
+    feature(7, { name: "북한산 등산로", address: null, region_name: "서울특별시", attributes: { difficulty: "hard", ascent_minutes: 50, descent_minutes: 40,
+      surfaces: ["암석", "토사"], duplicate_of: { name: "북한산성코스" } } })] });
+  render(<SourceFeatureExplorer dataset="krforest_mountain_trails" />);
+  fireEvent.click(await screen.findByRole("button", { name: /^북한산 등산로/ }));
+  expect(String(vi.mocked(fetch).mock.calls[0]?.[0])).toContain(`region=${encodeURIComponent("서울특별시")}`);
+  expect(screen.getByText(/2016년 자료/)).toBeTruthy();
+  const detail = screen.getByRole("article", { name: "북한산 등산로 상세" }).textContent;
+  for (const text of ["어려움", "50분", "암석, 토사", "북한산성코스"]) expect(detail).toContain(text);
+  fireEvent.change(screen.getByLabelText("시도"), { target: { value: "경기도" } });
+  await waitFor(() => expect(String(vi.mocked(fetch).mock.calls.at(-1)?.[0])).toContain(`region=${encodeURIComponent("경기도")}`));
+});

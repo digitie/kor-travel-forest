@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
+import { dateTime } from "@/lib/forest-request";
+
 /** 숲·산 원천 자료의 관리 조회 계약(`/v1/forest/source-features/{dataset}`)과 화면 표시 규칙. */
 /** 한 화면에서 골라 보는 시설 자료. 순서는 고르는 목록의 순서다. */
 export const FACILITY_DATASETS = [
   "krforest_arboretums", "krforest_welfare", "knps_visitor_centers", "knps_shelters", "knps_campgrounds", "knps_restrooms", "knps_geosites",
-  "knps_trails", "knps_protected_areas",
+  "knps_trails", "knps_protected_areas", "krforest_mountain_trails", "krforest_dulle_trails", "krforest_landslide_forecast_issues",
 ] as const;
 export const SOURCE_FEATURE_DATASETS = ["krforest_recreation_forests", "krmount_courses", "krmount_points", ...FACILITY_DATASETS] as const;
 export type SourceFeatureDataset = (typeof SOURCE_FEATURE_DATASETS)[number];
@@ -15,15 +17,15 @@ type DatasetView = {
   noun: string; unit: "곳" | "개"; searchLabel: string;
   /** Map의 같은 데이터셋 마커와 같은 그림과 색(`providers/krforest.py`, `providers/travel_content.py`). */
   marker: { markerIcon: string; markerColor: string };
-  /** 자료가 많아 검색과 거르기를 서버가 한다. 값은 처음 고르는 자료 번호다. */
-  serverFilter?: string;
+  /** 자료가 많아 검색과 거르기를 서버가 한다. 처음 고르는 자료 번호나 시도다. */
+  serverFilter?: { by: "subset" | "region"; first: string };
   /** 항목을 고르면 선이나 경계를 불러온다. */
   route?: boolean;
 };
 export const SOURCE_FEATURE_VIEWS: Record<SourceFeatureDataset, DatasetView> = {
   krforest_recreation_forests: { noun: "휴양림", unit: "곳", searchLabel: "이름·주소 검색", marker: { markerIcon: "park", markerColor: "P-05" } },
-  krmount_courses: { noun: "숲길 코스", unit: "개", searchLabel: "코스·산 이름 검색", marker: { markerIcon: "mountain", markerColor: "P-06" }, serverFilter: "15098177", route: true },
-  krmount_points: { noun: "숲길 지점", unit: "곳", searchLabel: "지점·숲길 이름 검색", marker: { markerIcon: "mountain", markerColor: "P-06" }, serverFilter: "15097947" },
+  krmount_courses: { noun: "숲길 코스", unit: "개", searchLabel: "코스·산 이름 검색", marker: { markerIcon: "mountain", markerColor: "P-06" }, serverFilter: { by: "subset", first: "15098177" }, route: true },
+  krmount_points: { noun: "숲길 지점", unit: "곳", searchLabel: "지점·숲길 이름 검색", marker: { markerIcon: "mountain", markerColor: "P-06" }, serverFilter: { by: "subset", first: "15097947" } },
   krforest_arboretums: { noun: "수목원·휴양림", unit: "곳", searchLabel: "이름·주소 검색", marker: { markerIcon: "garden", markerColor: "P-05" } },
   krforest_welfare: { noun: "산림복지시설", unit: "곳", searchLabel: "이름·주소 검색", marker: { markerIcon: "park", markerColor: "P-05" } },
   knps_visitor_centers: { noun: "국립공원 탐방안내소", unit: "곳", searchLabel: "이름·주소 검색", marker: { markerIcon: "information", markerColor: "P-06" } },
@@ -33,6 +35,9 @@ export const SOURCE_FEATURE_VIEWS: Record<SourceFeatureDataset, DatasetView> = {
   knps_geosites: { noun: "지질명소", unit: "곳", searchLabel: "이름·주소 검색", marker: { markerIcon: "mountain", markerColor: "P-06" } },
   knps_trails: { noun: "국립공원 탐방로", unit: "개", searchLabel: "이름 검색", marker: { markerIcon: "mountain", markerColor: "P-06" }, route: true },
   knps_protected_areas: { noun: "국립공원·보호지역 경계", unit: "곳", searchLabel: "이름 검색", marker: { markerIcon: "park", markerColor: "P-06" }, route: true },
+  krforest_mountain_trails: { noun: "등산로", unit: "개", searchLabel: "산·노선 이름 검색", marker: { markerIcon: "mountain", markerColor: "P-05" }, serverFilter: { by: "region", first: "서울특별시" }, route: true },
+  krforest_dulle_trails: { noun: "지리산 둘레길", unit: "개", searchLabel: "이름 검색", marker: { markerIcon: "mountain", markerColor: "P-05" }, route: true },
+  krforest_landslide_forecast_issues: { noun: "산사태 예보", unit: "개", searchLabel: "시군구 이름 검색", marker: { markerIcon: "danger", markerColor: "P-12" } },
 };
 
 export type SourceFeature = {
@@ -42,7 +47,7 @@ export type SourceFeature = {
   changed_at: string; last_seen_at: string; retired_at: string | null;
 };
 export type SourceFeatureList = {
-  dataset: string; title: string; attribution: string; source_url: string; last_success_at: string | null;
+  dataset: string; title: string; attribution: string; source_url: string; reference_date: string | null; last_success_at: string | null;
   last_attempt_failed: boolean; total: number; regions: string[]; subsets: Record<string, string>; items: SourceFeature[];
 };
 export type SourceGeometry =
@@ -61,6 +66,8 @@ export function lengthLabel(value: unknown): string {
   return value >= 1000 ? `${(value / 1000).toLocaleString("ko-KR", { maximumFractionDigits: 1 })}km` : meters(value);
 }
 
+const DIFFICULTIES: Record<string, string> = { easy: "쉬움", moderate: "보통", hard: "어려움" };
+const list = (value: unknown) => Array.isArray(value) ? value.map(text).filter(Boolean).join(", ") : "";
 const SHAPES: Record<string, string> = { loop: "출발점으로 돌아옴", network: "갈림길이 있거나 끊어짐" };
 const minutes = (value: unknown) => typeof value === "number" ? `${value.toLocaleString("ko-KR")}분` : "";
 
@@ -70,6 +77,7 @@ export function sourceFeatureDetails({ attributes }: SourceFeature): [string, st
   const stay = text(attributes.accommodation_available).toUpperCase();
   const area = attributes.area_kind !== undefined, number = text(attributes.designation_number);
   const go = minutes(attributes.duration_minutes), back = minutes(attributes.return_minutes);
+  const up = minutes(attributes.ascent_minutes), down = minutes(attributes.descent_minutes);
   const begin = text(attributes.begin_name), end = text(attributes.end_name);
   const low = meters(attributes.elevation_min), high = meters(attributes.elevation_max);
   return ([
@@ -95,6 +103,12 @@ export function sourceFeatureDetails({ attributes }: SourceFeature): [string, st
     ["대표 코스", attributes.is_representative === true ? "이 산의 대표" : ""],
     ["길이", lengthLabel(attributes.length_meters)],
     ["걷는 시간", go && back ? `가는 길 ${go}, 오는 길 ${back}` : go],
+    ["오르막 시간", up], ["내리막 시간", down],
+    ["난이도", DIFFICULTIES[text(attributes.difficulty)] ?? ""],
+    ["노면", list(attributes.surfaces)], ["위험 안내", list(attributes.risks)], ["주요 지점", list(attributes.main_points)],
+    ["같은 길", text((attributes.duplicate_of as { name?: unknown } | null)?.name)],
+    ["발령", text(attributes.issued_at) && dateTime(text(attributes.issued_at))],
+    [attributes.is_end_assumed ? "끝난 것으로 보는 시각" : "해제", text(attributes.ends_at) && dateTime(text(attributes.ends_at))],
     ["길 모양", SHAPES[text(attributes.course_shape)] ?? ""],
     ["끊어진 구간", !attributes.course_shape && typeof attributes.part_count === "number" && attributes.part_count > 1 ? `${attributes.part_count}개로 나뉨` : ""],
     ["고도", low && high ? `${low} ~ ${high}` : ""],
@@ -125,6 +139,7 @@ export function sourceFeaturePath(dataset: SourceFeatureDataset, filter: SourceF
   if (SOURCE_FEATURE_VIEWS[dataset].serverFilter) {
     if (filter.query.trim()) params.set("q", filter.query.trim());
     if (filter.subset) params.set("subset", filter.subset);
+    if (filter.region) params.set("region", filter.region);
   }
   return `forest/source-features/${dataset}?${params}`;
 }

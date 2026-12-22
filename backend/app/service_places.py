@@ -3,7 +3,8 @@
 `source-features`가 데이터셋 전체를 옮기는 길이라면 이쪽은 화면이 필요한 만큼 읽는 길이다. 토큰과 접속 주소 확인은 같다.
 
 장소 번호(`place_id`)는 바뀌지 않는다. 옛 번호로 물어도 같은 장소를 준다. 은퇴한 장소도 마지막 내용과 `retired_at`을 함께 준다. 그래서
-저장된 여행에 든 장소는 언제나 이름과 위치를 보여 줄 수 있다. 목록과 검색은 은퇴한 장소를 빼고, 많으면 자르고 `truncated`로 알린다.
+저장된 여행에 든 장소는 언제나 이름과 위치를 보여 줄 수 있다. 목록과 검색은 은퇴한 장소와 다른 자료의 같은 길(`attributes.duplicate_of`)을 빼고, 많으면
+자르고 `truncated`로 알린다.
 """
 
 from __future__ import annotations
@@ -38,9 +39,10 @@ _COLUMNS = (
 
 
 def _active() -> Select[Any]:
-    """대표 번호가 붙은 살아 있는 장소."""
+    """목록과 검색에 내는 장소. 대표 번호가 붙고 살아 있으며, 다른 자료의 같은 길이 아닌 것이다."""
     return select(PlaceId.place_id, *_COLUMNS).join(PlaceId, PlaceId.source_feature_id == SourceFeature.id).where(
-        PlaceId.is_primary.is_(True), SourceFeature.retired_at.is_(None))
+        PlaceId.is_primary.is_(True), SourceFeature.retired_at.is_(None),
+        SourceFeature.attributes_json["duplicate_of"]["dataset"].as_string().is_(None))
 
 
 def _place(row: Any) -> dict[str, Any]:
@@ -52,6 +54,7 @@ def _place(row: Any) -> dict[str, Any]:
         "name": row.name, "latitude": row.latitude, "longitude": row.longitude, "region_name": row.region_name,
         "address": row.address, "phone_number": row.phone_number, "homepage_url": row.homepage_url,
         "operating_status": row.operating_status, "attributes": row.attributes_json, "attribution": spec.attribution,
+        "reference_date": spec.reference_date,
         "source_url": spec.source_url, "has_geometry": row.has_geometry, "revision": row.revision,
         "changed_at": serialize_utc(row.changed_at),
         "retired_at": serialize_utc(row.retired_at) if row.retired_at else None,
@@ -66,8 +69,8 @@ def _datasets(names: list[str] | None) -> list[str]:
     """모르는 이름은 빈 결과가 아니라 오류다. 이름을 잘못 쓴 것을 자료가 없는 것으로 읽지 않게 한다."""
     if names and (unknown := sorted(set(names) - DATASETS.keys())):
         raise HTTPException(422, f"모르는 데이터셋입니다: {', '.join(unknown)[:200]}")
-    # 등록에서 뺀 데이터셋의 행이 DB에 남아 있어도 내지 않는다.
-    return names or list(DATASETS)
+    # 등록에서 뺀 데이터셋의 행이 DB에 남아 있어도 내지 않는다. 산사태 예보는 장소가 아니라 이름을 대야 나온다.
+    return names or [key for key, dataset in DATASETS.items() if dataset.kind != "notice"]
 
 
 def _bbox(value: str) -> tuple[float, float, float, float]:
