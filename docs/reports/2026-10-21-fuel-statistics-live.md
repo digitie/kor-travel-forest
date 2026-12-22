@@ -3,9 +3,9 @@
 ## 배포와 수용 범위
 
 - 기능 PR [#101](https://github.com/digitie/kor-travel-transport/pull/101), main/runtime `86398267fc32c8558f8fa2f2ae40310fd46e5c00`.
-- Odroid `192.168.1.13`에 공식 backend·admin 배포 도구로 적용했다. Alembic0028, backend/API health의 release SHA, 관리자 배포 receipt를 확인했다.
+- Odroid `<host>`에 공식 backend·admin 배포 도구로 적용했다. Alembic0028, backend/API health의 release SHA, 관리자 배포 receipt를 확인했다.
 - 앱·빌드·환경 파일·DockerRoot가 모두 NVMe임을 확인했다. HAProxy와 다른 프로젝트 컨테이너는 변경하지 않았다.
-- tracked override와 `/opt/kor-travel-odroid/forest/forest.override.yml`이 일치하고 gRPC12306이 열려 있다. Forest backend·code-server·admin·gateway는 healthy다.
+- tracked override와 `<manager>/forest/forest.override.yml`이 일치하고 gRPC12306이 열려 있다. Forest backend·code-server·admin·gateway는 healthy다.
 - location `kor-travel-forest`는 `RepositoryLocation`, schedule12개·sensor5개 모두 RUNNING이다. 공용 daemon은 기동 상태를 유지했다. 별도 공용 plane 교체 중 조회가 잠시 끊겼을 때 공식 배포는 작업 종료 확인을 재시도한 뒤 교체했다.
 
 ## 테스트와 독립 리뷰

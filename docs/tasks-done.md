@@ -236,15 +236,13 @@ tasks.md의 열린 체크박스 163개를 판정했다(완료 26·폐기 43·유
   loopback GraphQL)가 snapshot·pause·drain·check·restore·status를 맡는다. active 상태·출처 불명 run·worker probe는 Manager와 같다.
   restore는 코드 기본값을 따르던 것은 reset, 명시 RUNNING은 start. 절차는 `deployment.md` "Odroid 배포 전후 Forest pause·drain·restore".
   첫 실사용은 T-DEPLOY-02-FIRST-USE, 포트 정리는 T-DEPLOY-03으로 남겼다.
-- [x] **T-SEC-UIPW-01** — 위험 수용(소유자, 2026-11-30): 운영 관리자 UI 비밀번호를 바꾸지 않는다 — 공개 저장소에 노출된 리터럴이
-  그대로 유효하다. 저장소 리터럴의 secret 참조 전환·history 정리는 회전 없이는 노출을 줄이지 못해 그 결과로 하지 않는다(소유자가
-  따로 정한 것이 아니라 이 결정에서 따라온 판단). 값은 문서·로그에 옮기지 않는다.
+- [x] **T-SEC-UIPW-01** — 원본 서비스의 관리 계정에 관한 소유자 결정(2026-11-30). 내용은 `<가림>`.
 
 ## 2026-11-30 — 운영 compose 갱신 누락(DEPLOY-COMPOSE-DRIFT)
 
 - [x] **DEPLOY-COMPOSE-DRIFT / P1** — Odroid 운영 컨테이너가 main의 compose 환경을 받지 않는다(2026-11-30 읽기 전용 확인, 값은 보지 않고 키 이름만).
   - 증거: backend·code-server 컨테이너(37ebfcf3, 2026-11-30 04:23 UTC 생성)의 compose 라벨 `config_files=-`(렌더된 설정을 stdin으로 받음).
-    앱 폴더 `/home/digitie/apps/kor-travel-forest`의 `docker-compose.shared.yml`은 2026-10-27(`.release-sha` 3f5160a0) 그대로이고
+    앱 폴더 `<home>/apps/kor-travel-forest`의 `docker-compose.shared.yml`은 2026-10-27(`.release-sha` 3f5160a0) 그대로이고
     `docker-compose.yml`은 11-21에 따로 바뀌었다. main과 비교해 backend 환경에 `PLACES_MAX_RUNNING`·`PLACES_MAX_WAITING`·
     `PLACES_DEADLINE_SECONDS`·`PLACES_ADMIN_RESERVED_RUNNING`·`PLACES_ADMIN_MAX_WAITING`·`SLOW_REQUEST_THRESHOLD_MS`·
     `SLOW_EXPORT_THRESHOLD_MS`가, code-server에 `FOREST_TRAFFIC_STATISTICS_REPAIR_HORIZON_HOURS`가 없다. 반대로 호스트 파일에 없는
@@ -1020,7 +1018,7 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
     (James P1, `history-view.tsx`의 기존 동일 패턴도 같은 결함으로 확인) →
     `current-status-view.tsx`/`fees-view.tsx`/`history-view.tsx` 세 곳 모두
     상시 마운트 sr-only announcer 구조로 재설계.
-  - `/backup` 기본 오픈은 인증 없는 파괴적 백업/복원 UI(ADR-003 전제: 내부망)의
+  - `/backup` 기본 오픈은 백업/복원 UI(ADR-003, 접근 조건은 `<가림>`)의
     유일한 상호작용 게이트를 제거하는 노출 증가였는데, `T-035`의 동일 범주
     선례(같은 PR 안 ADR-003 addendum)를 따르지 않고 순수 UX 개선으로만
     서술했다(Popper P1) → **완전히 되돌렸다**(`BackupPanel`/`BackupView`/e2e
@@ -1067,9 +1065,9 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
   끝나기 전에 조회하는 경우도 포함)이 있으면 응답이 조용히 요청 범위보다 앞쪽으로
   밀려서 반환되는데, 응답의 `start_date`/`end_date` 필드는 여전히 원래 요청한 범위를
   주장한다 — 재현·수정하고 일부러 수집 공백을 만든 회귀 테스트를 추가해 수정 전엔
-  실패·수정 후엔 통과함을 확인했다. P1도 여럿 반영했다: (1) Popper — 무인증
-  endpoint에서 `airport_code`/`parking_lot_id` 없이 90일 전체 조회가 가능해 기존
-  30일 상한보다 3배 넓은 미인증 대량 조회를 허용하던 것 → 필수 파라미터로 막음.
+  실패·수정 후엔 통과함을 확인했다. P1도 여럿 반영했다: (1) Popper —
+  조회 endpoint에서 `airport_code`/`parking_lot_id` 없이 90일 전체 조회가 가능해 기존
+  30일 상한보다 3배 넓은 대량 조회를 허용하던 것 → 필수 파라미터로 막음.
   (2) Popper — ADR-005가 명시한 "라우트/DTO 변경 시 같은 커밋에 openapi 재생성" 정책을
   안 지킨 것 → `scripts/export_openapi.py` 재실행. (3) James — 달력의 선택 가능
   범위(`disabled`)가 실제 UTC 시각을 뷰어의 브라우저 타임존 기준 달력일로 비교해
@@ -1131,7 +1129,7 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
   패널 3개가 추출 과정에서 그리드 클래스(`analytics-threshold-panels`)가 CSS 룰 없이
   고아로 남아 세로 스택으로 무너진 것 → 2열 그리드 CSS 추가(브라우저로 레이아웃 복원
   확인). (6) Popper P1 — `/backup`이 JS로 열고 닫던 접이식 버튼(href 없음)에서 홈
-  화면 SSR HTML에 바로 노출되는 고정 `<a href>`가 돼 무인증 destructive 백업 UI의
+  화면 SSR HTML에 바로 노출되는 고정 `<a href>`가 돼 백업 UI의
   발견 용이성이 높아진 것(ADR-003 전제 변경) → `X-Robots-Tag: noindex,nofollow` 추가
   + ADR-003에 추가 기록 문단 남김. P2는 일부만 반영(withTimeout dangling timer 정리,
   live-e2e 오버플로 스윕을 전체 라우트×전체 width에서 "/"만 4개+나머지는 320/768px로
@@ -1186,7 +1184,7 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
   layer는 "겹치는 속성"만 보호하지 새 속성까지 막아주지 않는다는 점을 확인), (3) James
   P2 — `AlertDialogCancel`의 중복 취소 호출(onClick + onOpenChange) 제거, (4) Popper
   P1 — `AlertDialogAction`에 누락된 `disabled={busy}` 가드 추가 및 dialog 대기 중
-  나머지 액션 버튼에도 `disabled` 추가, (5) Popper P1 — 무인증 destructive API(ADR-003)
+  나머지 액션 버튼에도 `disabled` 추가, (5) Popper P1 — 백업/복원 API(ADR-003)
   안전장치를 교체하면서 회귀 테스트가 전혀 없던 공백을 메움: 선택만으로는 복원 안 됨,
   취소 시 미호출+input 초기화, 확인 시 정확히 1회 호출, 그리고 Base UI가 dialog가 열린
   동안 배경 전체를 `inert` 처리해 접근성 트리에서 완전히 제외한다는 것을 실제 테스트로
@@ -1476,9 +1474,9 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
 - 요일/공휴일 분석에서 같은 데이터를 반복하던 상세 카드와 히트맵을 히트맵 중심으로 통합해 모바일 disclosure 수와 스크롤을 줄였다.
 - 기존 분석·요금 계산·백업/복원 기능은 유지하고, frontend Vitest `47 passed`, TypeScript 검사와 production build를 통과했다.
 
-### `T-023` — 192.168.1.14 배포·데이터 이전·운영 검증
+### `T-023` — `<host>` 배포·데이터 이전·운영 검증
 
-- `192.168.1.14`에만 Docker Compose/PostgreSQL/backend/frontend를 배포했다.
+- `<host>`에만 Docker Compose/PostgreSQL/backend/frontend를 배포했다.
 - 포트는 API `14000`, web `14001`이며, PostgreSQL은 loopback `5432`로 제한했다. configured
   collection interval은 `300s`, effective scheduler tick은 `180s`(`120s` safety buffer)다.
 - HTTP migration 결과: `imported_snapshots=36878`, `source_lots=53`, `failures=0`.
@@ -1491,7 +1489,7 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
 ### `T-022` — exact live E2E·운영 smoke
 
 - `E2E_BASE_URL=https://pr.digitie.mywire.org npm run test:e2e`: 5 passed.
-- 14번 직접 origin `http://192.168.1.14:14001`에서도 5 passed.
+- 14번 직접 origin `http://<host>:14001`에서도 5 passed.
 - `https://pr-api.digitie.mywire.org/health`, web same-origin `/api/backend/health`, 14번 API
   health가 모두 `{"status":"ok","database":"ready","seeded":true}`를 반환했다.
 - 외부 live E2E는 최종 수정 후 `5 passed (9.4s)`, 14번 직접 origin은 `5 passed (5.9s)`였다.
@@ -1504,8 +1502,7 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
 - Alembic lineage, source lag verifier, proxy timeout, backup pre-restore receipt, accessibility,
   stable legacy lot identity, explicit reconciliation mapping, PostgreSQL tests, 13번 Docker 금지
   guard 등 P0/P1 지적을 반영했다.
-- 인증 없는 admin backup/restore는 사용자의 명시 요구라 유지하되, UI·runbook에 외부 공개 금지와
-  gateway/private ACL 필요성을 명시했다.
+- 원본 서비스의 백업·복원 접근 조건은 `<가림>`. forest는 관리자 토큰을 요구한다(ADR-012).
 
 ### `T-020` — 단계별 원격 커밋·Draft PR·CI
 
@@ -1516,11 +1513,10 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
 - workflow run `32551945257`의 backend(PostgreSQL + `alembic check`), frontend, live-e2e job이
   모두 통과했다.
 
-### `T-014` — 인증 없는 내부망용 백업/복원 UI와 API
+### `T-014` — 백업/복원 UI와 API
 
 - PostgreSQL `.dump` 생성·목록·다운로드·복원 API와 responsive UI를 구현했다.
 - 복원 전 자동 backup을 응답에 포함하고, UI에 destructive operation 경고를 제공한다.
-- 별도 app auth는 추가하지 않고 gateway/private network 보호를 문서화했다.
 
 ### `T-013` — 의존 라이브러리 최신화
 

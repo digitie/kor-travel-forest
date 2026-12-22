@@ -54,7 +54,7 @@ Manager 소유 statefile이 없거나 불일치하면 실패한다. consumer가 
 root env를 고치지 않는다. 설치되는 CLI 절대 경로·파일 mode 및 동시성 경계는 Manager559
 최종 구현과 독립 리뷰에서 확인해야 하며 이 초안의 합성 경로를 실제 경로로 사용하지 않는다.
 
-추가 합의: 기본6의 path는 기존 `/opt/kor-travel-docker-manager/config/dagster-shared/dagster.yaml`
+추가 합의: 기본6의 path는 기존 `<manager>/config/dagster-shared/dagster.yaml`
 trusted 설치 alias를 유지한다. 따라서 정규 path는 절대 경로·부모 이동/개행 금지이며
 `realpath == literal`을 요구하지 않는다. Odroid5는 Manager의 content-addressed
 `/var/lib/kor-travel-docker-manager/dagster-instance/<fullsha>.yaml`이다. root 소유0444·

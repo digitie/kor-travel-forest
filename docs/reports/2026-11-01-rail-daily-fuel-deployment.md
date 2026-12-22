@@ -2,7 +2,7 @@
 
 ## 2026-11-02 최신 운영 반영 — 부산114역 저장·화면 수용
 
-현재 API·수집기 소스는 98470cbf1c14133f3999b1ae90b63b7701b1f1ac, SDK는8d52a10d89e5d8a4505099f68858ea8fa3e10043다. API12302·수집기12306·관리 UI12305와 기존 gateway가 healthy다. 같은 PostgreSQL18/0039를 유지하고 원 일정19개, 보호 환경 파일 네 개와 값, 다른 서비스, 관리 UI·gateway CID를 보존했다. Manager current는 /srv/ktdm-releases/forest-adopt-20261101T220901Z-cb37c5d5cdc348faa28b10a9b4d26e80이며 verify healthy/issues0다. 빌드·배포·수집 요청 부모의 실제0·Main0·cgroup 부재와 최초 Invocation 종료를 각각 원문으로 확인했다.
+현재 API·수집기 소스는 98470cbf1c14133f3999b1ae90b63b7701b1f1ac, SDK는8d52a10d89e5d8a4505099f68858ea8fa3e10043다. API12302·수집기12306·관리 UI12305와 기존 gateway가 healthy다. 같은 PostgreSQL18/0039를 유지하고 원 일정19개, 보호 환경 파일 네 개와 값, 다른 서비스, 관리 UI·gateway CID를 보존했다. Manager current는 `<releases>/forest-adopt-20261101T220901Z-cb37c5d5cdc348faa28b10a9b4d26e80`이며 verify healthy/issues0다. 빌드·배포·수집 요청 부모의 실제0·Main0·cgroup 부재와 최초 Invocation 종료를 각각 원문으로 확인했다.
 
 - API·수집기 이미지: sha256:f8078d9705c596d437459f966c819346a90ce47b3a36eb021cc82b301e5f6b8a
 - API CID: 416b11fe8125f7df85b885d518b773f064355b51fce564b2a88cb2c596d17f41
@@ -38,7 +38,7 @@ Forest984 CI41353695397/41353690952는 최종 관측에서 frontend/admin SUCCES
 - API CID: d0a292665d27132a5fc1307e66d83c26b80d505088d621d6d7c8e5e200e12139
 - 수집기 CID: 0948a7e5c89d44c77c7080c7d00cfa929f93440f9cd2db6bb7c6c85239cc30a9
 - 관리 UI CID: abf9e9cda3626857c829c325a079b6544c29f98bd102c2ca19977051472c2fc1
-- current: /srv/ktdm-releases/forest-adopt-20261101T112328Z-020c82842bdb4fffba1efd62a72e639f
+- current: `<releases>/forest-adopt-20261101T112328Z-020c82842bdb4fffba1efd62a72e639f`
 
 부산교통공사 공식 원천에서 동매의 평일359·토요일334·휴일320행을 저장했다. 일부 역 막차 span의 script 본문 때문에 발생한 원 실패를 보존하고 SDK 글자 추출을 수정했다. provider_revision으로 구 파서 오류와 새 파서의 한 번 복구를 구분한다. 같은 파서·정상 배치의 중복, 인증/할당량24시간 보호, advisory lease·HTTP 예산을 유지한다. 기존 실패·정상 자료를 초기화하지 않는다.
 

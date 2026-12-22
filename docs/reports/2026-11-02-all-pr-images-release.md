@@ -6,7 +6,7 @@
 - 반영 원 PR: #31, #38, #81, #93, #128, #157, #161, #162, #163, #165, #167, #168, #170, #171
 - 실제 이미지 제품 소스: `f22364dc08c94c4be88ade88cf635728d94c8272`
 - 배포 최초 Invocation: `515ea7cb66274a7f8126ca6118133517` · 실제 정상 종료, Main PID0, cgroup 부재, 소유 자식 종료
-- Manager current metadata: `/srv/ktdm-releases/forest-adopt-20261102T151552Z-70fd4a1f635d4e51963117b0b149cf4c` · adopt/verify/show healthy
+- Manager current metadata: `<releases>/forest-adopt-20261102T151552Z-70fd4a1f635d4e51963117b0b149cf4c` · adopt/verify/show healthy
 - 원 일정: 19개 원래 상태 복원
 - 백업·복원: 사용자 지시로 생략. 앱 백업 POST/목록 GET을 실행하지 않았다.
 - 추가 독립 리뷰: 사용자 지시로 생략.

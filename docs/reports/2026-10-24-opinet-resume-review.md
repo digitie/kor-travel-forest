@@ -170,7 +170,7 @@ Forest 사전 리뷰의 미기록 파일 오류·빠른 다음 tick·오래된 �
 이는 새 후보 적용 전의 회복이며 export 응답과 새 후보 전국 실행 시간은 별도 확인한다.
 10:40 KST 실제 TCP loopback12302의 fuel-stations?limit=1은HTTP200·items1이며
 failed/stale/last_attempt_failed=false였다. 실제 소비자 경로 E2E와 새 후보 검증은 별도다.
-Manager forest 대상은odroid192.168.1.13, Docker root는NVMe로 확인했다.
+Manager forest 대상은odroid `<host>`, Docker root는NVMe로 확인했다.
 현재 운영 API/CS의 체크포인트 설정·마운트·named volume은 없으므로 새 배포에서 확인한다.
 
 f0d1621 사전 적대 리뷰의 추가 경계도 재현했다. James는 fixture/disabled의 fuel_ready

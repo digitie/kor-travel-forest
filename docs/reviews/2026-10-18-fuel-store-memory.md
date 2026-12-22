@@ -61,10 +61,10 @@ Ruff 별도 검사에서 기존 main 진단은 남아 있다. 같은 config의 �
 ARM 격리 실측 6회와 아래 배포·live UI 수용을 완료했다.
 전체 provider 수집·장시간 안정성 수용까지 완료한 것으로 표시하지 않는다.
 
-ARM 최초 controller r1은 DockerRootDir 문자열이 `/mnt/media`로 시작해야 한다는
+ARM 최초 controller r1은 DockerRootDir 문자열이 `<disk>`로 시작해야 한다는
 하니스 조건에서 중단됐다. 실제 `/var/lib/docker`는 NVMe bind mount였고, 컨테이너를
 만들기 전 실패했다. 원문을 보존하고 r2에서 findmnt의 NVMe 장치, DockerRootDir과
-`/mnt/media`의 동일 device 및 root filesystem과 다른 device를 검사하도록 수정했다.
+`<disk>`의 동일 device 및 root filesystem과 다른 device를 검사하도록 수정했다.
 제품 코드는 변경하지 않았다. daemon OFF와 외부 runtime 불변 조건도 유지한다.
 
 

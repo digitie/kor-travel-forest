@@ -24,7 +24,8 @@
 ## 저장소 정리
 
 - [ ] **FOREST-HISTORY-PURGE / P2 / 소유자 결정 대기** — `docs/journal.md`, `docs/resume.md`, 옛 `docs/journal.d/` 조각과 이들이 가리키는 보고서는 원본 서비스의
-  기록이다. CI가 이 파일들의 삭제를 막으므로 지금은 남겼다. 지우려면 검사를 잠시 끄는 PR이 필요하다.
+  기록이다. CI가 이 파일들의 삭제를 막으므로 지금은 남겼다. 지우려면 검사를 잠시 끄는 PR이 필요하다. 옛 운영 값의 표시를 바꾸는 일도 같은 검사에 걸려
+  이 두 파일과 옛 조각에는 하지 못했다. 다른 문서는 끝났다.
 - [ ] **FOREST-COMMON-CONSUMER / P2 / Common** — kor-travel-common의 소비자 목록에 forest를 더하고, 이 저장소의 채택 검사가 `kor-travel-transport` 이름을 쓰는 것을 바꾼다.
 - [ ] **FOREST-DEPLOY-MODES / P3 / Forest** — `deploy-prod.sh`의 쓰지 않는 `DEPLOY_MODE=deploy`와 `prepare-shared-dagster-cutover` 경로를 지운다.
 - [ ] **FOREST-API-LISTEN / P3 / Forest·Manager** — 백엔드가 듣는 주소를 다시 정한다. Manager의 등록 정보와 함께 바꾼다.
