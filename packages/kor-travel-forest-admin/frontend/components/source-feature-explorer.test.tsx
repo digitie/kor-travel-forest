@@ -23,6 +23,7 @@ vi.mock("./map-overlays", () => ({
 
 vi.mock("./source-route-layer", () => ({ SourceRouteLayer: ({ geometry }: { geometry: { type: string } }) => <output data-testid="route">{geometry.type}</output> }));
 
+import { FacilityExplorer } from "./facility-explorer";
 import { SourceFeatureExplorer } from "./source-feature-explorer";
 
 const feature = (id: number, values: Partial<SourceFeature>): SourceFeature => ({
@@ -113,4 +114,21 @@ test("표시 규칙과 관리 BFF 허용 경로", () => {
   expect(isAllowedForestPath(["forest", "source-features", "krmount_courses", "0", "geometry"])).toBe(false);
   expect(isAllowedForestPath(["other", "source-features", "krmount_courses", "12", "geometry"])).toBe(false);
   expect(isAllowedForestPath(["forest", "source-features"])).toBe(false);
+});
+
+test("시설 종류를 바꾸면 그 자료를 새로 읽고 검색을 비운다", async () => {
+  vi.mocked(fetch).mockImplementation(async (input) => {
+    const restroom = String(input).includes("knps_restrooms");
+    return new Response(JSON.stringify({ ...list, dataset: restroom ? "knps_restrooms" : "krforest_arboretums", total: 1, items: [
+      restroom ? feature(1, { name: "갑사화장실", attributes: { facility_type: "화장실", wheelchair_accessible: true } })
+        : feature(1, { name: "국립수목원", attributes: { category: "수목원", owner_type: "국립" } })] }));
+  });
+  render(<FacilityExplorer />);
+  fireEvent.click(await screen.findByRole("button", { name: /^국립수목원/ }));
+  expect(screen.getByRole("article").textContent).toContain("운영 주체국립");
+  fireEvent.change(screen.getByLabelText("이름·주소 검색"), { target: { value: "국립" } });
+  fireEvent.change(screen.getByLabelText("시설 종류"), { target: { value: "knps_restrooms" } });
+  fireEvent.click(await screen.findByRole("button", { name: /^갑사화장실/ }));
+  expect(screen.getByRole("article").textContent).toContain("장애인 화장실있음");
+  expect((screen.getByLabelText("이름·주소 검색") as HTMLInputElement).value).toBe("");
 });

@@ -10,6 +10,13 @@ export const JOB_LABELS: Record<string, string> = {
   recreation_forest_collection_job: "자연휴양림",
   mountain_course_collection_job: "숲길 코스",
   trail_point_collection_job: "숲길 지점",
+  arboretum_collection_job: "수목원·휴양림 위치도",
+  forest_welfare_collection_job: "산림복지시설",
+  visitor_center_collection_job: "국립공원 탐방안내소",
+  shelter_collection_job: "국립공원 대피소",
+  campground_collection_job: "국립공원 야영장",
+  restroom_collection_job: "국립공원 화장실",
+  geosite_collection_job: "지질명소",
 };
 export function statusLabel(value: string): string {
   const key = value.toLowerCase();

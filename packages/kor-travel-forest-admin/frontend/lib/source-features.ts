@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
 /** 숲·산 원천 자료의 관리 조회 계약(`/v1/forest/source-features/{dataset}`)과 화면 표시 규칙. */
-export const SOURCE_FEATURE_DATASETS = ["krforest_recreation_forests", "krmount_courses", "krmount_points"] as const;
+/** 한 화면에서 골라 보는 시설 자료. 순서는 고르는 목록의 순서다. */
+export const FACILITY_DATASETS = [
+  "krforest_arboretums", "krforest_welfare", "knps_visitor_centers", "knps_shelters", "knps_campgrounds", "knps_restrooms", "knps_geosites",
+] as const;
+export const SOURCE_FEATURE_DATASETS = ["krforest_recreation_forests", "krmount_courses", "krmount_points", ...FACILITY_DATASETS] as const;
 export type SourceFeatureDataset = (typeof SOURCE_FEATURE_DATASETS)[number];
 /** 한 번에 받는 상한. 이보다 많은 자료는 조건을 서버에 보내 좁힌다. */
 export const SOURCE_FEATURE_LIMIT = 2000;
@@ -18,6 +22,13 @@ export const SOURCE_FEATURE_VIEWS: Record<SourceFeatureDataset, DatasetView> = {
   krforest_recreation_forests: { noun: "휴양림", unit: "곳", searchLabel: "이름·주소 검색", marker: { markerIcon: "park", markerColor: "P-05" } },
   krmount_courses: { noun: "숲길 코스", unit: "개", searchLabel: "코스·산 이름 검색", marker: { markerIcon: "mountain", markerColor: "P-06" }, serverFilter: "15098177", route: true },
   krmount_points: { noun: "숲길 지점", unit: "곳", searchLabel: "지점·숲길 이름 검색", marker: { markerIcon: "mountain", markerColor: "P-06" }, serverFilter: "15097947" },
+  krforest_arboretums: { noun: "수목원·휴양림", unit: "곳", searchLabel: "이름·주소 검색", marker: { markerIcon: "garden", markerColor: "P-05" } },
+  krforest_welfare: { noun: "산림복지시설", unit: "곳", searchLabel: "이름·주소 검색", marker: { markerIcon: "park", markerColor: "P-05" } },
+  knps_visitor_centers: { noun: "국립공원 탐방안내소", unit: "곳", searchLabel: "이름·주소 검색", marker: { markerIcon: "information", markerColor: "P-06" } },
+  knps_shelters: { noun: "국립공원 대피소", unit: "곳", searchLabel: "이름·주소 검색", marker: { markerIcon: "shelter", markerColor: "P-06" } },
+  knps_campgrounds: { noun: "국립공원 야영장", unit: "곳", searchLabel: "이름·주소 검색", marker: { markerIcon: "campsite", markerColor: "P-06" } },
+  knps_restrooms: { noun: "국립공원 화장실", unit: "곳", searchLabel: "이름·주소 검색", marker: { markerIcon: "toilet", markerColor: "P-06" } },
+  knps_geosites: { noun: "지질명소", unit: "곳", searchLabel: "이름·주소 검색", marker: { markerIcon: "mountain", markerColor: "P-06" } },
 };
 
 export type SourceFeature = {
@@ -51,7 +62,15 @@ export function sourceFeatureDetails({ attributes }: SourceFeature): [string, st
   const stay = text(attributes.accommodation_available).toUpperCase();
   const low = meters(attributes.elevation_min), high = meters(attributes.elevation_max);
   return ([
-    ["구분", text(attributes.forest_type)],
+    ["구분", text(attributes.forest_type) || text(attributes.category) || text(attributes.facility_type)],
+    ["운영 주체", text(attributes.owner_type)],
+    ["지질공원", text(attributes.geopark_name)],
+    ["인증", text(attributes.designation)],
+    ["관리 사무소", text(attributes.park_office_name)],
+    ["야영 자리", typeof attributes.site_count === "number" ? `${attributes.site_count.toLocaleString("ko-KR")}동` : ""],
+    ["요금", attributes.fee_charged === true ? "있음" : attributes.fee_charged === false ? "없음" : ""],
+    ["장애인 화장실", attributes.wheelchair_accessible === true ? "있음" : attributes.wheelchair_accessible === false ? "없음" : ""],
+    ["지은 해", text(attributes.built_year)],
     ["수용 인원", attributes.capacity ? `${text(attributes.capacity)}명` : ""],
     ["입장료", FREE.has(fee) ? "무료" : fee],
     ["숙박", stay === "Y" ? "가능" : stay === "N" ? "불가" : ""],
@@ -66,7 +85,7 @@ export function sourceFeatureDetails({ attributes }: SourceFeature): [string, st
     ["원본 파일", text(attributes.member)],
     ["숲길", text(attributes.trail_name)],
     ["종류", text(attributes.place_type)],
-    ["해발", meters(attributes.altitude)],
+    ["해발", meters(attributes.altitude) || meters(attributes.elevation)],
     ["설명", text(attributes.description)],
   ] satisfies [string, string][]).filter(([, value]) => value);
 }

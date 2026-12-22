@@ -30,6 +30,9 @@ export const REASONS: Record<string, [reason: string, action: string]> = {
 const STAGES: Record<string, string> = { provider_parse: "제공기관 응답 해석" };
 const STEPS: Record<string, string> = {
   collect_recreation_forest: "자연휴양림 수집", collect_mountain_course: "숲길 코스 수집", collect_trail_point: "숲길 지점 수집",
+  collect_arboretum: "수목원·휴양림 위치도 수집", collect_forest_welfare: "산림복지시설 수집", collect_visitor_center: "국립공원 탐방안내소 수집",
+  collect_shelter: "국립공원 대피소 수집", collect_campground: "국립공원 야영장 수집", collect_restroom: "국립공원 화장실 수집",
+  collect_geosite: "지질명소 수집",
 };
 const COUNTS: Record<string, string> = { received: "수신", stored: "저장", added: "추가", changed: "변경", retired: "사라짐" };
 const countFormat = new Intl.NumberFormat("ko-KR");
