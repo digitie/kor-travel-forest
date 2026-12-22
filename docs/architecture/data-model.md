@@ -19,7 +19,7 @@
 `source_features`의 열과 식별자 규칙은 [숲·산 원천 수집](forest-sources.md)에 있다.
 
 - 좌표는 WGS84다. `latitude`와 `longitude`는 둘 다 있거나 둘 다 없다(CHECK).
-- 경로는 `geometry_wkb`에 2차원 WKB로 둔다. PostGIS 확장은 쓰지 않는다.
+- 경로와 경계는 `geometry_wkb`에 2차원 WKB로 둔다. PostGIS 확장은 쓰지 않는다.
 - 사라진 항목은 `retired_at`을 적고 남긴다. 부분 인덱스 `ix_source_features_active`가 남은 항목만 찾는다.
 - 번호는 지우거나 다른 항목에 다시 쓰지 않는다. 항목마다 대표가 하나인 것은 부분 유일 인덱스가 지킨다([ADR-023](../adr/023-forest-owns-place-identity.md)).
 - `runtime_settings.ciphertext`는 암호문만 받는다(CHECK).

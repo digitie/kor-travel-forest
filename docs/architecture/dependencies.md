@@ -14,6 +14,7 @@
 - 공용 Dagster보다 높은 버전을 쓰면 모든 서비스의 Dagster 화면이 영향을 받는다. 올릴 때는 Manager와 함께 올린다.
 - 제공자 라이브러리는 커밋으로 고정한다. 라이브러리가 할 일을 백엔드에 다시 만들지 않는다([ADR-022](../adr/022-provider-library-boundary.md)).
 - 이미지는 `uv sync --locked`로 만든다. GDAL, Chromium, Playwright는 백엔드 이미지에 없다.
+- `shapely`와 `pyproj`는 탐방로와 경계를 수집할 때만 쓴다. 수집 함수 안에서 불러 백엔드가 평소에 올리지 않는다.
 
 ## 관리 화면
 

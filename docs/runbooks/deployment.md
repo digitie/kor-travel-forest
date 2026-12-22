@@ -109,7 +109,8 @@ python3 scripts/build-images.py --repo <저장소> --revision <커밋 40자> --e
 | 3 | `trail_point_collection_job` | 31,927 | `DATA_GO_KR_SERVICE_KEY`가 필요하다. 504로 실패하면 같은 날 다시 실행한다. 받은 페이지부터 이어받는다 | 매월 15일 03:15 |
 
 위의 셋 다음에 `arboretum_collection_job`(212), `forest_welfare_collection_job`(16), `visitor_center_collection_job`(112),
-`shelter_collection_job`(22), `campground_collection_job`(54), `restroom_collection_job`(600), `geosite_collection_job`(248)을 실행한다. 모두 파일이고 키가 필요 없다.
+`shelter_collection_job`(22), `campground_collection_job`(54), `restroom_collection_job`(600), `geosite_collection_job`(248),
+`park_trail_collection_job`(1,890, 저장 476), `protected_area_collection_job`(1,516, 저장 472)을 실행한다. 모두 파일이고 키가 필요 없다. 뒤의 둘은 도형을 읽느라 1~2분 걸린다.
 일정 시각은 [숲·산 원천 수집](../architecture/forest-sources.md)에 있다.
 
 일정은 날짜가 이른 것부터 하나씩 켠다(휴양림, 숲길 지점, 숲길 코스). 켜기 전에 Map이 같은 원천을 받지 않는지 확인하고, 켠 일정이 예약한 날에 성공한 뒤
@@ -201,10 +202,29 @@ q restore --snapshot <파일>        # 적어 둔 상태로 되돌린다
 ```
 
 - 새 버전의 일정과 센서 목록이 운영과 같아야 한다. 이름은 `backend/tests/test_dagster_definitions.py`가 고정한다. 데이터셋을 더하거나 뺀 배포, 그리고
-  `FOREST_DAGSTER_NATIVE_RECOVERY_REPOSITORY_ORIGIN_ID`를 처음 넣거나 지우는 배포는 목록이 바뀌어 Manager의 확인에서 거절된다. 따로 계획한다.
+  `FOREST_DAGSTER_NATIVE_RECOVERY_REPOSITORY_ORIGIN_ID`를 처음 넣거나 지우는 배포는 목록이 바뀌어 Manager의 확인에서 거절된다. [일정과 센서가 늘어나는 배포](#일정과-센서가-늘어나는-배포)의 순서를 따른다.
 - `--expect-stopped`는 정지한 것이 맞다고 확인한 일정이나 센서마다 하나씩 붙인다. 붙이지 않은 정지 항목이 있으면 멈춘다.
 - 종료 코드 2는 상태가 예상과 다르다는 뜻이고 3은 시간 안에 끝나지 않았다는 뜻이다. 어느 쪽이든 실행을 강제로 끝내지 않고 원인을 본다.
 - 오래 걸리는 일정만 먼저 멈추는 `pause-long`, `drain-long`이 있지만, 지금 일정은 모두 한 달에 한 번이라 쓸 일이 없다.
+
+### 일정과 센서가 늘어나는 배포
+
+데이터셋을 더하면 일정 하나와 센서 `forest_infra_retry_…` 하나가 함께 늘어난다. 이런 배포는 `apply-core-candidate`만으로 할 수 없다. 교체한 뒤 이름 목록이
+전과 다르다고 거절한다. 아래 순서로 한다.
+
+숲·산 이전 PR은 일정을 3개에서 12개로, 센서를 5개에서 14개로 늘리고 `0002_place_ids`를 더한다.
+
+1. 첫 배포를 끝내고 [배포 기록](#스키마) PR을 병합한다. 그 뒤에 이 PR을 병합한다. 기록이 먼저 없으면 CI가 막는다.
+2. Manager에서 늘어나는 이름을 허용하는 변경을 먼저 병합하고 설치한다. transport에 쓰는 방법과 같다. 이름은 `backend/tests/test_dagster_definitions.py`의 목록과
+   글자까지 같아야 한다. 이 변경이 없으면 여기서 멈춘다.
+3. 새 이미지를 만들고 DB를 백업한다.
+4. 위의 `snapshot`, `pause`, `drain`으로 일정과 센서를 멈추고 도는 실행이 끝나기를 기다린다.
+5. 새 이미지로 `migrate`를 한 번 돌리고 [장소 번호](#장소-번호)를 채운다. 이전 백엔드는 새 표를 쓰지 않으므로 그대로 돌아간다.
+6. `apply-core-candidate`를 `--dry-run`, `--confirm` 순서로 실행한다. 실행 상태 기록의 `schema_revisions`는 `0002_place_ids`다.
+7. 공용 Dagster에서 forest의 일정 12개와 센서 14개가 보이는지 확인하고 `restore`로 전에 있던 것을 되돌린다. 새 일정은 정지, 새 재시도 센서는 켜짐이어야 한다.
+8. 배포한 날 `0002_place_ids`를 배포 기록에 적는다. 새 작업을 하나씩 실행해 본다.
+
+6이 거절되면 이전 이미지로 되돌린다. 더한 표와 인덱스는 이전 코드에 영향이 없으므로 내리지 않는다.
 
 ## 배포 뒤 확인
 
