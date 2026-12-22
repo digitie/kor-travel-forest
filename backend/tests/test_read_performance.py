@@ -8,7 +8,7 @@ from starlette.responses import Response
 
 
 def test_timing_counts_sql_and_uses_only_template(client):
-    response = client.get("/v1/forest/features/places", params={"kinds": "fuel_station"})
+    response = client.get("/v1/forest/source-features/krforest_recreation_forests")
     assert response.status_code == 200
     timing = response.headers["server-timing"]
     assert re.search(r'sql_count;desc="[1-9][0-9]*"', timing)

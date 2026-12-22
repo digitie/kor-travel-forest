@@ -1,6 +1,6 @@
 """관리자 경로 인증 회귀 테스트 (2026-10-02 공개 백업 노출 사고, ADR-012).
 
-모든 /v1/admin/*·/v1/forest/admin/* 경로는 `x-forest-admin-token`이
+모든 /v1/admin/* 경로는 `x-forest-admin-token`이
 설정된 관리자 토큰과 일치할 때만 열린다. 불일치는 경로 존재를 숨기는 404이고, 백업 서비스
 함수는 호출되지 않아야 한다(복원 업로드는 본문을 저장하기 전에 거부).
 """
@@ -35,12 +35,9 @@ PROTECTED_REQUESTS = [
     ("GET", "/v1/ops/capabilities"),
     ("GET", "/v1/ops/live/events"),
     ("GET", "/v1/OPS/capabilities"),
-    # 관리자 BFF 전용 숲 관리 경로도 같은 미들웨어 뒤에 있다. DB 세션보다 먼저
-    # 404로 닫혀야 경로·스키마가 드러나지 않는다.
-    ("GET", "/v1/forest/admin/address-refresh"),
-    ("GET", "/v1/forest/admin/address-refresh/"),
-    ("GET", "/v1/FOREST/ADMIN/address-refresh"),
-    ("GET", "/v1/forest/admin/unknown"),
+    # DB 세션을 여는 경로도 미들웨어가 먼저 404로 닫는다.
+    ("GET", "/v1/admin/settings"),
+    ("GET", "/v1/ADMIN/settings/"),
 ]
 
 
@@ -128,22 +125,21 @@ def test_admin_backups_work_with_valid_token(tmp_path: Path) -> None:
     assert download.content == b"PGDMP-secret-data"
 
 
-def test_forest_admin_routes_work_with_valid_token(tmp_path: Path) -> None:
+def test_admin_settings_work_with_valid_token(tmp_path: Path) -> None:
     headers = {"x-forest-admin-token": TOKEN}
     with _client(tmp_path, TOKEN) as client:
-        summary = client.get("/v1/forest/admin/address-refresh", headers=headers)
+        response = client.get("/v1/admin/settings", headers=headers)
 
-    assert summary.status_code == 200
-    assert summary.json()["refresh_months"] == 6
+    assert response.status_code == 200
 
 
-def test_forest_admin_request_never_opens_a_db_session(guarded_client: TestClient) -> None:
+def test_admin_request_never_opens_a_db_session(guarded_client: TestClient) -> None:
     """미들웨어가 라우트 의존성(get_db)보다 먼저 닫는다 — 무인증 요청은 DB 세션을 열지 않는다."""
     real_factory = guarded_client.app.state.session_factory
     opened = MagicMock(side_effect=AssertionError("get_db entered without a valid admin token"))
     guarded_client.app.state.session_factory = opened
     try:
-        response = guarded_client.get("/v1/forest/admin/address-refresh")
+        response = guarded_client.get("/v1/admin/settings")
     finally:
         guarded_client.app.state.session_factory = real_factory
 

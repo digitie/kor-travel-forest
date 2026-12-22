@@ -266,7 +266,7 @@ def budget_sensor(monkeypatch):
     monkeypatch.setattr(recovery, "STEP_RESERVE_SECONDS", 0.8)
     monkeypatch.setattr(recovery, "CLEANUP_RESERVE_SECONDS", 1.0)
     monkeypatch.setattr(dagster_definitions, "_settings", lambda: SimpleNamespace(database_url="x"))
-    monkeypatch.setattr(dagster_definitions, "_base_settings", lambda: SimpleNamespace(database_url="x"))
+    monkeypatch.setattr(dagster_definitions, "get_settings", lambda: SimpleNamespace(database_url="x"))
     monkeypatch.setattr(dagster_definitions, "_RECOVERY_POSITION", ScanPosition())
 
     def run(db: _SlowDb, *, budget: float = 3, clock: VirtualClock | None = None):
@@ -345,10 +345,8 @@ def sensor_env(monkeypatch, test_settings):
     monkeypatch.setattr(dagster_definitions, "time", SimpleNamespace(time=lambda: clock.now))
     monkeypatch.setattr(dagster_definitions, "format_stall_alert", recording_format)
     monkeypatch.setattr(dagster_definitions, "_settings", lambda: test_settings)
-    monkeypatch.setattr(dagster_definitions, "_base_settings", lambda: test_settings)
+    monkeypatch.setattr(dagster_definitions, "get_settings", lambda: test_settings)
     monkeypatch.setattr(dagster_definitions, "_RECOVERY_POSITION", ScanPosition())
-    # 유가 신선도 경보의 마지막 단계 기억(프로세스 전역)을 테스트마다 비운다.
-    monkeypatch.setattr(dagster_definitions, "_FUEL_FRESHNESS_ALERTS", recovery.FuelFreshnessAlerts())
 
     instance_cm = DagsterInstance.local_temp()
     instance = instance_cm.__enter__()
@@ -518,51 +516,6 @@ async def test_postgres_server_cancels_statement_past_timeout(test_settings):
         assert info is not None and info.sqlstate == "57014"
     finally:
         await engine.dispose()
-
-
-# ---------------------------------------------------------------------------
-# 유가 신선도 감시는 운영자가 켠 schedule만 본다(코드 기본값이 정지다)
-
-
-def _set_schedule_state(instance, schedule_name: str, status_name: str, location: str = "kor-travel-forest",
-                        repository_name: str = "__repository__"):
-    from dagster._core.remote_origin import (
-        RegisteredCodeLocationOrigin,
-        RemoteInstigatorOrigin,
-        RemoteRepositoryOrigin,
-    )
-    from dagster._core.scheduler.instigation import (
-        InstigatorState,
-        InstigatorStatus,
-        InstigatorType,
-        ScheduleInstigatorData,
-    )
-
-    origin = RemoteInstigatorOrigin(
-        repository_origin=RemoteRepositoryOrigin(
-            code_location_origin=RegisteredCodeLocationOrigin(location), repository_name=repository_name),
-        instigator_name=schedule_name,
-    )
-    instance.add_instigator_state(
-        InstigatorState(origin, InstigatorType.SCHEDULE, InstigatorStatus[status_name],
-                        ScheduleInstigatorData("0 */8 * * *")))
-
-
-def test_running_schedules_reads_only_this_location_and_only_running_states():
-    from dagster import DagsterInstance
-
-    name = "fuel_collection_job_schedule"
-    with DagsterInstance.ephemeral() as instance:  # schedule 저장소 없음 → 저장된 상태 없음
-        assert dagster_definitions._running_schedules(instance, {name}) == set()
-    with DagsterInstance.local_temp() as instance:
-        assert dagster_definitions._running_schedules(instance, {name}) == set()
-        _set_schedule_state(instance, name, "RUNNING", location="other-tenant")
-        _set_schedule_state(instance, name, "STOPPED")
-        assert dagster_definitions._running_schedules(instance, {name}) == set()
-        # 같은 이름의 다른 상태가 RUNNING이면 켜진 것으로 본다(애매하면 경보 쪽).
-        _set_schedule_state(instance, name, "RUNNING", repository_name="old_repo")
-        assert dagster_definitions._running_schedules(instance, {name}) == {name}
-        assert dagster_definitions._running_schedules(instance, {"another_schedule"}) == set()
 
 
 async def test_empty_budget_preserves_position_without_query(caplog):

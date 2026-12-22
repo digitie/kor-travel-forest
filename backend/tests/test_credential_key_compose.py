@@ -53,11 +53,10 @@ def test_every_runtime_settings_process_receives_the_encryption_key() -> None:
 
 
 def test_encryption_key_is_not_baked_into_images_or_given_to_web_services() -> None:
-    for filename in ("docker-compose.shared.yml", "docker-compose.yml", "docker-compose.forest-admin.yml",
-                     "docker-compose.forest-public.yml"):
+    for filename in ("docker-compose.shared.yml", "docker-compose.yml", "docker-compose.forest-admin.yml"):
         for name, service in _services(filename).items():
             assert KEY not in str(service.get("build", {})), (filename, name)
-            if name in {"forest-admin-web", "forest-public-web", "forest-api-gateway", "forest-public-api-gateway"}:
+            if name in {"forest-admin-web", "forest-api-gateway"}:
                 assert KEY not in str(service.get("environment", {})), (filename, name)
 
 

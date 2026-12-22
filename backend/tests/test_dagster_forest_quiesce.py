@@ -87,7 +87,7 @@ class FakeDagster(q.Dagster):
 def _items():
     return {
         (LOC, "forest", "schedule", "short_a"): {"stored": "RUNNING", "default": "STOPPED"},
-        (LOC, "forest", "schedule", "fuel"): {"stored": None, "default": "RUNNING"},
+        (LOC, "forest", "schedule", "course"): {"stored": None, "default": "RUNNING"},
         (LOC, "forest", "schedule", "manual_only"): {"stored": "STOPPED", "default": "RUNNING"},
         (LOC, "forest", "sensor", "recovery"): {"stored": "RUNNING", "default": "STOPPED"},
         ("kor-travel-weather", "weather", "schedule", "forecast"): {"stored": "RUNNING", "default": "STOPPED"},
@@ -113,14 +113,14 @@ def test_full_cycle_pauses_only_forest_and_restores_original_mode(tmp_path):
     assert _run(fake, "pause", "--snapshot", str(snap)) == 0
     assert all(fake.status(k) == "STOPPED" for k in fake.items if k[0] == LOC)
     assert fake.status(("kor-travel-weather", "weather", "schedule", "forecast")) == "RUNNING"
-    assert {name for _, name in fake.mutations} == {"short_a", "fuel", "recovery"}
+    assert {name for _, name in fake.mutations} == {"short_a", "course", "recovery"}
     assert _run(fake, "check", "--snapshot", str(snap)) == 0
 
     fake.mutations.clear()
     assert _run(fake, "restore", "--snapshot", str(snap)) == 0
-    # 기본값을 따르던 fuel은 reset으로 기본값 추종에 돌아가고, 명시 RUNNING은 start, 명시 STOPPED는 그대로.
-    assert sorted(fake.mutations) == [("resetSchedule", "fuel"), ("startSchedule", "short_a"), ("startSensor", "recovery")]
-    assert fake.items[(LOC, "forest", "schedule", "fuel")]["stored"] is None
+    # 기본값을 따르던 course은 reset으로 기본값 추종에 돌아가고, 명시 RUNNING은 start, 명시 STOPPED는 그대로.
+    assert sorted(fake.mutations) == [("resetSchedule", "course"), ("startSchedule", "short_a"), ("startSensor", "recovery")]
+    assert fake.items[(LOC, "forest", "schedule", "course")]["stored"] is None
     assert fake.status((LOC, "forest", "schedule", "manual_only")) == "STOPPED"
     # 다시 restore해도 바꿀 것이 없다.
     fake.mutations.clear()
@@ -210,10 +210,10 @@ def test_restore_continues_past_a_failed_mutation_and_exits_nonzero(tmp_path):
 
     fake.graphql = flaky
     result = _run(fake, "restore", "--snapshot", str(snap))
-    assert "startSchedule airport" in result
+    assert "startSchedule short_a" in result
     # 실패한 것 뒤의 instigator도 되돌렸다.
     assert fake.status((LOC, "forest", "sensor", "recovery")) == "RUNNING"
-    assert fake.items[(LOC, "forest", "schedule", "fuel")]["stored"] is None
+    assert fake.items[(LOC, "forest", "schedule", "course")]["stored"] is None
 
 
 def test_drain_retries_transient_failures_within_timeout(tmp_path):
@@ -277,15 +277,15 @@ def _two_phase_items():
         # staggered_cron(interval_minutes=5, phase_minutes=1) — 5분 주기 수집(짧은 주기 예시)
         (LOC, "forest", "schedule", "short_a"): {"stored": None, "default": "RUNNING", "cron": "1-59/5 * * * *"},
         (LOC, "forest", "schedule", "short_b"): {"stored": "RUNNING", "default": "RUNNING", "cron": "3-59/5 * * * *"},
-        (LOC, "forest", "schedule", "fuel"): {"stored": None, "default": "RUNNING", "cron": "0 */8 * * *"},
+        (LOC, "forest", "schedule", "course"): {"stored": None, "default": "RUNNING", "cron": "0 */8 * * *"},
         (LOC, "forest", "schedule", "hourly_reference"): {"stored": None, "default": "RUNNING", "cron": "0 * * * *"},
         # run을 내지 않는 회수 sensor, 5분 job의 infra 재시도, 긴 job의 infra 재시도.
         (LOC, "forest", "sensor", "recovery"): {"stored": "RUNNING", "default": "STOPPED"},
         (LOC, "forest", "sensor", "infra_retry_short_a"): {"stored": None, "default": "RUNNING", "targets": ["short_a_job"]},
         (LOC, "forest", "sensor", "infra_retry_short_b"): {"stored": None, "default": "RUNNING", "targets": ["short_b_job"]},
-        (LOC, "forest", "sensor", "infra_retry_fuel"): {"stored": None, "default": "RUNNING", "targets": ["fuel_job"]},
-        (LOC, "forest", "sensor", "address_refresh"): {"stored": None, "default": "RUNNING",
-                                                          "targets": ["address_refresh_job"]},
+        (LOC, "forest", "sensor", "infra_retry_course"): {"stored": None, "default": "RUNNING", "targets": ["course_job"]},
+        (LOC, "forest", "sensor", "annual_reference"): {"stored": None, "default": "RUNNING",
+                                                          "targets": ["annual_reference_job"]},
         ("kor-travel-weather", "weather", "schedule", "alerts"): {"stored": None, "default": "RUNNING", "cron": "*/5 * * * *"},
     }
 
@@ -321,7 +321,7 @@ def test_short_cadence(cron, short):
 
 
 def test_two_phase_keeps_short_schedules_running_while_long_runs_drain(tmp_path):
-    long_run = _run_row("long", job="fuel_job", schedule="fuel")
+    long_run = _run_row("long", job="course_job", schedule="course")
     short_run = _run_row("short", job="short_a_job", schedule="short_a")
     retry_run = _run_row("retry", job="short_b_job", sensor="infra_retry_short_b")
     fake = FakeDagster(_two_phase_items(), runs=[long_run, short_run, retry_run], workers=[11, 12])
@@ -329,7 +329,7 @@ def test_two_phase_keeps_short_schedules_running_while_long_runs_drain(tmp_path)
     assert _run(fake, "snapshot", "--out", str(snap)) == 0
 
     assert _run(fake, "pause-long", "--snapshot", str(snap)) == 0
-    assert sorted(name for _, name in fake.mutations) == ["address_refresh", "fuel", "hourly_reference", "infra_retry_fuel"]
+    assert sorted(name for _, name in fake.mutations) == ["annual_reference", "course", "hourly_reference", "infra_retry_course"]
     for name in ("short_a", "short_b"):
         assert fake.status((LOC, "forest", "schedule", name)) == "RUNNING"
     # 5분 수집을 지키는 sensor(회수·그 job의 infra 재시도)는 1단계에도 돈다.
@@ -361,15 +361,15 @@ def test_drain_long_counts_manual_unclear_and_long_job_runs_as_long(tmp_path):
     items = _two_phase_items()
     # 긴 job과 짧은 job을 함께 겨누는 재시도 sensor(weather `weather_infrastructure_retry` 모양)는 1단계에서 멈춘다.
     items[(LOC, "forest", "sensor", "infra_retry_all")] = {"stored": None, "default": "RUNNING",
-                                                              "targets": ["short_a_job", "fuel_job"]}
+                                                              "targets": ["short_a_job", "course_job"]}
     fake = FakeDagster(items)
     snap = tmp_path / "snap.json"
     _run(fake, "snapshot", "--out", str(snap))
     _run(fake, "pause-long", "--snapshot", str(snap))
     assert fake.status((LOC, "forest", "sensor", "infra_retry_all")) == "STOPPED"
     for run in (
-        _run_row("manual", job="fuel_job"),  # 손으로 띄운 긴 job
-        _run_row("paused", job="fuel_job", schedule="fuel"),  # 1단계에서 멈춘 schedule이 낸 run
+        _run_row("manual", job="course_job"),  # 손으로 띄운 긴 job
+        _run_row("paused", job="course_job", schedule="course"),  # 1단계에서 멈춘 schedule이 낸 run
         _run_row("nojob"),  # job을 모르는 run
         {"runId": "x", "status": "STARTED", "repositoryOrigin": None, "tags": []},  # 출처 불명
     ):
@@ -383,27 +383,27 @@ def test_kept_sensor_targeting_a_long_job_does_not_hide_its_runs(tmp_path):
     fake = FakeDagster(_two_phase_items())
     snap = tmp_path / "snap.json"
     _run(fake, "snapshot", "--out", str(snap))
-    assert _run(fake, "pause-long", "--snapshot", str(snap), "--keep", "infra_retry_fuel") == 0
-    assert fake.status((LOC, "forest", "sensor", "infra_retry_fuel")) == "RUNNING"
+    assert _run(fake, "pause-long", "--snapshot", str(snap), "--keep", "infra_retry_course") == 0
+    assert fake.status((LOC, "forest", "sensor", "infra_retry_course")) == "RUNNING"
     # 남긴 sensor가 낸 run이라도 긴 job이면 기다린다(instigator가 아니라 job으로 가른다).
-    fake.runs = [_run_row("r", job="fuel_job", sensor="infra_retry_fuel")]
+    fake.runs = [_run_row("r", job="course_job", sensor="infra_retry_course")]
     assert _run(fake, "drain-long", "--snapshot", str(snap), "--timeout", "0", "--interval", "0") == 3
 
 
 def test_pause_long_keep_validation_and_threshold(tmp_path, capsys):
     items = _two_phase_items()
-    items[(LOC, "forest", "sensor", "fuel")] = {"stored": None, "default": "RUNNING", "targets": ["fuel_job"]}
+    items[(LOC, "forest", "sensor", "course")] = {"stored": None, "default": "RUNNING", "targets": ["course_job"]}
     items[(LOC, "forest", "schedule", "manual_only")] = {"stored": "STOPPED", "default": "RUNNING"}
     fake = FakeDagster(items)
     snap = tmp_path / "snap.json"
     _run(fake, "snapshot", "--out", str(snap), "--expect-stopped", "manual_only")
     assert "없다: nope" in _run(fake, "pause-long", "--snapshot", str(snap), "--keep", "nope")
-    assert "모호하다): fuel" in _run(fake, "pause-long", "--snapshot", str(snap), "--keep", "fuel")
+    assert "모호하다): course" in _run(fake, "pause-long", "--snapshot", str(snap), "--keep", "course")
     assert fake.mutations == []
     assert _run(fake, "pause-long", "--snapshot", str(snap), "--keep", "manual_only", "--short-max-minutes", "60") == 0
     assert "manual_only: 이미 STOPPED" in capsys.readouterr().err
     # 60분 이하 간격이면 매시 schedule도 남는다.
-    assert sorted(name for _, name in fake.mutations) == ["address_refresh", "fuel", "fuel", "infra_retry_fuel"]
+    assert sorted(name for _, name in fake.mutations) == ["annual_reference", "course", "course", "infra_retry_course"]
     assert fake.status((LOC, "forest", "schedule", "hourly_reference")) == "RUNNING"
 
 
@@ -426,7 +426,7 @@ def test_location_option_targets_another_tenant_only(tmp_path):
         (weather, "weather", "sensor", "sync_recovery"): {"stored": None, "default": "RUNNING"},
         (weather, "weather", "sensor", "infra_retry"): {"stored": None, "default": "RUNNING",
                                                         "targets": ["regional_alerts_job", "kma_short_forecast_job"]},
-        (LOC, "forest", "schedule", "fuel"): {"stored": None, "default": "RUNNING", "cron": "0 */8 * * *"},
+        (LOC, "forest", "schedule", "course"): {"stored": None, "default": "RUNNING", "cron": "0 */8 * * *"},
     }
     fake = FakeDagster(items, location=weather, code_server=cs)
     snap = tmp_path / "snap.json"
@@ -438,7 +438,7 @@ def test_location_option_targets_another_tenant_only(tmp_path):
     assert _run(fake, *args, "pause-long", "--snapshot", str(snap)) == 0
     assert sorted(name for _, name in fake.mutations) == ["infra_retry", "kma_short_forecast"]
     assert _run(fake, *args, "pause", "--snapshot", str(snap)) == 0
-    assert fake.status((LOC, "forest", "schedule", "fuel")) == "RUNNING"
+    assert fake.status((LOC, "forest", "schedule", "course")) == "RUNNING"
     # forest용 snapshot으로 다른 location을 다루지 않는다.
     forest = FakeDagster(items)
     assert "snapshot이 아니다" in _run(forest, "pause", "--snapshot", str(snap))
@@ -478,7 +478,7 @@ def test_expect_stopped_must_match_exactly(tmp_path):
     fake = FakeDagster(_items())
     assert "뜻밖의 STOPPED: manual_only" in _run(fake, "snapshot", "--out", str(tmp_path / "a.json"))
     # 기대한 이름이 RUNNING이면(앞선 배포가 되살렸거나 이름이 틀렸다) 거절한다.
-    assert "RUNNING이거나 없음: airport" in _run(fake, "snapshot", "--out", str(tmp_path / "b.json"),
+    assert "RUNNING이거나 없음: short_a" in _run(fake, "snapshot", "--out", str(tmp_path / "b.json"),
                                               "--expect-stopped", "manual_only", "--expect-stopped", "short_a")
     assert _run(fake, "snapshot", "--out", str(tmp_path / "c.json"), "--expect-stopped", "manual_only") == 0
     assert not (tmp_path / "a.json").exists() and not (tmp_path / "b.json").exists()

@@ -25,7 +25,6 @@ def test_schedule_and_resource_contract(name):
         "dagster/max_runtime": "14400",
         "dagster/max_retries": "1",
         "dagster/retry_on_asset_or_op_failure": "false",
-        "dagster/priority": "0",
         "kortravelforest/run_group": "reference",
         "dagster/code_location": "kor-travel-forest",
     }

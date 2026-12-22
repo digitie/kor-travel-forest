@@ -2,35 +2,26 @@
 
 `kortravelcommon.dagster_runtime`(py 0.1.0.dev5)의 일반 계약 — 단일 프로세스 executor, 독립 사슬의 실패 격리·실행 순서·별칭,
 job 수준 `op_retry_policy` 대기, run 요약 태그의 단조 상향 — 은 kortravelcommon 시험이 소유한다. 여기서는 forest 배선만 본다:
-모든 job이 단일 프로세스 executor(재시도 대기가 있는 job만 `RETRY_WAIT_EXECUTOR`)이고, 죽은 run은 한 번 다시 뜬다.
+모든 job이 단일 프로세스 executor이고, 죽은 run은 한 번 다시 뜬다.
 """
 
 from __future__ import annotations
 
 import pytest
 from dagster import DagsterEventType, DagsterInstance
-from kortravelcommon.dagster_runtime import RETRY_WAIT_EXECUTOR, SINGLE_PROCESS_EXECUTOR, executor_for
+from kortravelcommon.dagster_runtime import SINGLE_PROCESS_EXECUTOR, executor_for
 
 from app.dagster import definitions as dagster_definitions
 
 
-# ---------------------------------------------------------------------------
-# forest 배선
-
-
-def test_every_forest_job_runs_in_one_process_unless_it_waits_before_retry():
-    jobs = [job for job in dagster_definitions.definitions.jobs if not job.name.startswith("address_refresh")]
+def test_every_forest_job_runs_in_one_process():
+    jobs = dagster_definitions.definitions.jobs
     assert jobs
-    waiting = {job.name for job in jobs
-               if any(node.definition.retry_policy is not None and node.definition.retry_policy.delay
-                      for node in job.graph.nodes)}
-    assert waiting == {"fuel_collection_job"}
     for job in jobs:
-        expected = RETRY_WAIT_EXECUTOR if job.name in waiting else SINGLE_PROCESS_EXECUTOR
-        assert job.executor_def is expected, job.name
+        assert job.executor_def is SINGLE_PROCESS_EXECUTOR, job.name
         # 공용 선택 규칙과 같은 답이다(job 수준 기본 재시도 포함).
         ops = [node.definition for node in job.graph.nodes]
-        assert executor_for(*ops, op_retry_policy=getattr(job, "op_retry_policy", None)) is expected, job.name
+        assert executor_for(*ops, op_retry_policy=getattr(job, "op_retry_policy", None)) is SINGLE_PROCESS_EXECUTOR, job.name
 
 
 @pytest.mark.parametrize("name", ["recreation_forest_collection_job", "trail_point_collection_job"])

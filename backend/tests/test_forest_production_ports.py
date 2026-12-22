@@ -30,7 +30,7 @@ def test_env_example_satisfies_every_remote_require_exact():
     """`deploy-prod.sh`가 복사하라고 안내하는 예시가 원격 배포의 정확 일치 검사를 모두 통과한다."""
     remote = (SCRIPTS / "deploy-prod-remote.sh").read_text()
     required = re.findall(r"^require_exact (\w+) (\S+)$", remote, re.MULTILINE)
-    assert len(required) >= 6, required  # 파서가 스크립트 모양을 놓치면 아무것도 재지 않는다.
+    assert len(required) >= 4, required  # 파서가 스크립트 모양을 놓치면 아무것도 재지 않는다.
     env = _env_values((ROOT / ".env.prod.example").read_text())
     mismatched = {name: (env.get(name), value) for name, value in required if env.get(name) != value}
     assert not mismatched, mismatched
@@ -51,29 +51,13 @@ def test_gateway_and_admin_capability_use_current_api_port():
     admin = (SCRIPTS / "deploy-forest-admin-prod.sh").read_text()
     locations = dict(re.findall(r"^    location ([^\n]+) \{\n(.*?)^    }", gateway, re.MULTILINE | re.DOTALL))
     assert {
-        "= /health", "^~ /v1/service/exports/", "= /mcp",
+        "= /health", "= /v1/forest/providers", "^~ /v1/service/exports/", "= /v1/ops/live",
     } <= locations.keys()
-    assert any(location.startswith("~ ^/v1/forest/(") for location in locations)
     # export 동시 상한 거절만 내는 내부 named location은 upstream을 부르지 않는다.
-    for busy in ("@forest_export_busy", "@forest_fuel_history_busy"):
-        assert re.findall(r"^\s*proxy_pass (\S+);", locations.pop(busy), re.MULTILINE) == []
-    # 중첩 location(export 안의 상세 시트 몫)은 proxy 설정을 물려받지 않아 자기 proxy_pass를 갖는다. 바깥 block에서
-    # 떼어 내 각각 따로 본다(바깥·중첩 모두 현재 port로 정확히 하나).
-    nested_pattern = re.compile(r"^        location ([^\n]+) \{\n(.*?)^        }\n?", re.MULTILINE | re.DOTALL)
-    nested: dict[str, str] = {}
-    for location in list(locations):
-        found = dict(nested_pattern.findall(locations[location]))
-        if found:
-            nested.update({f"{location} > {inner}": block for inner, block in found.items()})
-            locations[location] = nested_pattern.sub("", locations[location])
-    assert any(name.startswith("^~ /v1/service/exports/ > ~ ") for name in nested), nested.keys()
-    locations.update(nested)
+    assert re.findall(r"^\s*proxy_pass (\S+);", locations.pop("@forest_export_busy"), re.MULTILINE) == []
     for location, block in locations.items():
-        # 공개 장소 조회만 같은 upstream의 고정 경로에 판정한 limit을 마지막 query로 붙인다.
-        expected = ("http://127.0.0.1:12402/v1/forest/features/places?$args&limit=$forest_places_limit"
-                    if location == "= /v1/forest/features/places" else "http://127.0.0.1:12402")
-        assert re.findall(r"^\s*proxy_pass (\S+);", block, re.MULTILINE) == [expected], location
-    assert "http://127.0.0.1:12402/v1/forest/admin/address-refresh" in admin
+        assert re.findall(r"^\s*proxy_pass (\S+);", block, re.MULTILINE) == ["http://127.0.0.1:12402"], location
+    assert "http://127.0.0.1:12402/v1/admin/me" in admin
     assert "127.0.0.1:14001" not in gateway + admin
 
 

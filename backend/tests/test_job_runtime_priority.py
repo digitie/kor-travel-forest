@@ -7,16 +7,15 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+from app.core.config import Settings
 from app.dagster import definitions as defs
 from app.dagster.recovery import OWNER_LEASE, OwnerLease
-from test_forest_collection import build_settings
 
 def test_every_collection_job_keeps_the_four_hour_cap_and_no_negative_priority() -> None:
-    jobs = {job.name: job.tags for job in defs.definitions.jobs if not job.name.startswith("address_refresh")}
+    jobs = {job.name: job.tags for job in defs.definitions.jobs}
     assert {tags["dagster/max_runtime"] for tags in jobs.values()} == {str(defs.MAX_RUNTIME_SECONDS)}
-    priorities = {name: int(tags["dagster/priority"]) for name, tags in jobs.items()}
-    # 공용 큐에서 다른 테넌트(기본 0)보다 뒤로 미는 음수는 두지 않는다.
-    assert priorities.pop("fuel_collection_job") == 5 and set(priorities.values()) == {0}
+    # 공용 큐에서 다른 앱(기본 0)보다 뒤로 미는 음수는 두지 않는다.
+    assert all(int(tags.get("dagster/priority", "0")) >= 0 for tags in jobs.values())
 
 
 def test_infrastructure_retry_runs_get_the_same_runtime_as_the_job() -> None:
@@ -65,7 +64,7 @@ def test_deadline_falls_back_to_the_step_budget_without_run_metadata() -> None:
 
 
 def test_run_with_session_uses_the_run_deadline(tmp_path: Path, monkeypatch) -> None:
-    settings = build_settings(tmp_path)
+    settings = Settings(_env_file=None, database_url=f"sqlite+aiosqlite:///{tmp_path / 'deadline.sqlite3'}")
     seen: list[float] = []
     original = asyncio.timeout
 

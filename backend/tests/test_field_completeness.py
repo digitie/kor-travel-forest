@@ -373,18 +373,13 @@ def test_dagster_marks_degraded_run_with_alert_line_and_tag_not_partial() -> Non
     result = {"status": "success", "run_id": 7, "field_completeness_status": "degraded",
               "field_completeness_degraded": ["route_name:all_null"]}
     metadata = _apply_field_completeness(context, result, {"status": "success"})
-    # 자료는 다 저장했다 — "부분 완료"(collection_outcome=partial)가 아니라 채움률 태그·오류 코드로만 구분한다.
+    # 자료는 다 저장했다. 채움률 태그·오류 코드로만 구분한다.
     assert metadata == {"status": "success", "field_completeness_status": "degraded",
                         "field_completeness_degraded": "route_name:all_null", "error_code": DEGRADED_ERROR_CODE}
     assert json.loads(context.errors[0]) == {"event": DEGRADED_EVENT, "collection_run_id": 7,
                                              "fields": ["route_name:all_null"]}
     assert context.tags == {FIELD_COMPLETENESS_TAG: "degraded"}
 
-    # 이미 다른 오류 코드가 있으면(통계 발행 지연) 그 코드를 유지한다.
-    metadata = _apply_field_completeness(_Context(), result, {"collection_outcome": "partial",
-                                                             "error_code": "DERIVED_CACHE_DEFERRED"})
-    assert metadata["error_code"] == "DERIVED_CACHE_DEFERRED" and metadata["field_completeness_status"] == "degraded"
-    assert metadata["collection_outcome"] == "partial"
 
 
 def test_dagster_ok_completeness_is_metadata_only() -> None:

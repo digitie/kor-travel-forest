@@ -28,7 +28,7 @@ from app.services import runtime_settings
 TOKEN = "a" * 40
 HEADERS = {"x-forest-admin-token": TOKEN, "x-forest-admin-actor": "ops-admin"}
 ENV_PUBLIC_KEY = "env-public-key-0001"
-DB_VWORLD_KEY = "db-vworld-key-9876"
+DB_SECOND_KEY = "db-second-key-9876"
 #: 시험용 암호화 key(프로세스마다 새로). 운영 key는 env `FOREST_CREDENTIAL_ENCRYPTION_KEY`다.
 CIPHER_KEY = SecretCipher.generate_key()
 OTHER_CIPHER_KEY = SecretCipher.generate_key()
@@ -52,43 +52,53 @@ def _statuses(response) -> dict[str, dict]:
     return {item["key"]: item for item in response.json()["provider_keys"]}
 
 
+@pytest.fixture(autouse=True)
+def _more_provider_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    """등록한 provider 키는 하나다. 키가 여럿일 때의 규칙도 지키도록 시험에서만 다른 설정 둘을 더 등록한다."""
+    extra = tuple(runtime_settings.ProviderKey(name, "시험용", name.upper())
+                  for name in ("kt_ops_telegram_bot_token", "kt_ops_live_ticket_secret"))
+    keys = runtime_settings.PROVIDER_KEYS + extra
+    monkeypatch.setattr(runtime_settings, "PROVIDER_KEYS", keys)
+    monkeypatch.setattr(runtime_settings, "PROVIDER_KEY_NAMES", frozenset(key.name for key in keys))
+
+
 # --- 적용 규칙(단위) -------------------------------------------------------------------------------
 
 
 def test_db_value_overrides_env_and_falls_back_when_removed() -> None:
-    settings = Settings(database_url="sqlite+aiosqlite://", vworld_api_key="env-vworld-key")
+    settings = Settings(database_url="sqlite+aiosqlite://", kt_ops_telegram_bot_token="env-second-key")
 
-    changed = runtime_settings.apply_overrides(settings, {"vworld_api_key": DB_VWORLD_KEY,
-                                                          "kakao_rest_api_key": "db-kakao-key",
+    changed = runtime_settings.apply_overrides(settings, {"kt_ops_telegram_bot_token": DB_SECOND_KEY,
+                                                          "kt_ops_live_ticket_secret": "db-third-key",
                                                           "not_allowed": "ignored-value"})
-    assert changed == {"vworld_api_key", "kakao_rest_api_key"}
-    assert settings.vworld_api_key == DB_VWORLD_KEY
-    assert settings.kakao_rest_api_key == "db-kakao-key"
+    assert changed == {"kt_ops_telegram_bot_token", "kt_ops_live_ticket_secret"}
+    assert settings.kt_ops_telegram_bot_token == DB_SECOND_KEY
+    assert settings.kt_ops_live_ticket_secret == "db-third-key"
     assert not hasattr(settings, "not_allowed")
 
     # 같은 값이면 바뀐 것이 없다. DB 값이 지워지면 env 원래 값으로 돌아간다.
-    assert runtime_settings.apply_overrides(settings, {"vworld_api_key": DB_VWORLD_KEY,
-                                                       "kakao_rest_api_key": "db-kakao-key"}) == set()
-    assert runtime_settings.apply_overrides(settings, {}) == {"vworld_api_key", "kakao_rest_api_key"}
-    assert settings.vworld_api_key == "env-vworld-key"
-    assert settings.kakao_rest_api_key is None
+    assert runtime_settings.apply_overrides(settings, {"kt_ops_telegram_bot_token": DB_SECOND_KEY,
+                                                       "kt_ops_live_ticket_secret": "db-third-key"}) == set()
+    assert runtime_settings.apply_overrides(settings, {}) == {"kt_ops_telegram_bot_token", "kt_ops_live_ticket_secret"}
+    assert settings.kt_ops_telegram_bot_token == "env-second-key"
+    assert settings.kt_ops_live_ticket_secret is None
     # 가림 목록에는 env 원래 값이 남는다.
-    assert "env-vworld-key" in runtime_settings.secret_values(settings)
+    assert "env-second-key" in runtime_settings.secret_values(settings)
 
 
 def test_normalize_update_blank_keeps_and_rejects_unknown_or_malformed() -> None:
     writes, clear = runtime_settings.normalize_update(
-        {"vworld_api_key": "  ", "kakao_rest_api_key": " kakao-key-1234 "}, ["data_go_kr_service_key"],
+        {"kt_ops_telegram_bot_token": "  ", "kt_ops_live_ticket_secret": " third-key-1234 "}, ["data_go_kr_service_key"],
     )
-    assert writes == {"kakao_rest_api_key": "kakao-key-1234"}
+    assert writes == {"kt_ops_live_ticket_secret": "third-key-1234"}
     assert clear == ["data_go_kr_service_key"]
-    assert runtime_settings.normalize_update({"vworld_api_key": None}, []) == ({}, [])
+    assert runtime_settings.normalize_update({"kt_ops_telegram_bot_token": None}, []) == ({}, [])
     for values, clear_keys in (
         ({"forest_admin_write_token": "x" * 40}, []),
         ({}, ["database_url"]),
-        ({"vworld_api_key": "has space inside"}, []),
-        ({"vworld_api_key": "short"}, []),
-        ({"vworld_api_key": "valid-key-12345"}, ["vworld_api_key"]),
+        ({"kt_ops_telegram_bot_token": "has space inside"}, []),
+        ({"kt_ops_telegram_bot_token": "short"}, []),
+        ({"kt_ops_telegram_bot_token": "valid-key-12345"}, ["kt_ops_telegram_bot_token"]),
     ):
         with pytest.raises(runtime_settings.InvalidSettingsUpdate):
             runtime_settings.normalize_update(values, clear_keys)
@@ -104,7 +114,7 @@ def test_secret_hint_masks() -> None:
 
 def test_refresh_sync_first_load_failure_does_not_fall_back_to_env() -> None:
     """한 번도 DB 값을 읽지 못했으면 env 키로 수집하지 않는다(AC-16): 키를 비우고 op을 실패시킨다."""
-    settings = Settings(database_url="postgresql+asyncpg://unused@127.0.0.1:1/unused", kakao_rest_api_key="env-kakao-key")
+    settings = Settings(database_url="postgresql+asyncpg://unused@127.0.0.1:1/unused", kt_ops_live_ticket_secret="env-third-key")
 
     async def failing(_target: Settings) -> set[str]:
         raise ConnectionError("db down secret-ish detail")
@@ -112,7 +122,7 @@ def test_refresh_sync_first_load_failure_does_not_fall_back_to_env() -> None:
     with pytest.raises(runtime_settings.ProviderKeysUnavailable) as raised:
         runtime_settings.refresh_sync(settings, loader=failing)
     assert "secret-ish" not in str(raised.value)
-    assert settings.kakao_rest_api_key is None
+    assert settings.kt_ops_live_ticket_secret is None
     assert not runtime_settings.loaded(settings)
 
     async def loader(target: Settings) -> set[str]:
@@ -120,49 +130,49 @@ def test_refresh_sync_first_load_failure_does_not_fall_back_to_env() -> None:
         return runtime_settings.apply_overrides(target, {})
 
     runtime_settings.refresh_sync(settings, loader=loader)  # 실패 뒤 바로 다시 읽는다(TTL 없음)
-    assert settings.kakao_rest_api_key == "env-kakao-key"  # 읽은 뒤에는 DB 값이 없으면 env다
+    assert settings.kt_ops_live_ticket_secret == "env-third-key"  # 읽은 뒤에는 DB 값이 없으면 env다
 
 
 def test_refresh_sync_inside_running_loop_before_first_load_fails_closed() -> None:
-    settings = Settings(database_url="postgresql+asyncpg://unused@127.0.0.1:1/unused", kakao_rest_api_key="env-kakao-key")
+    settings = Settings(database_url="postgresql+asyncpg://unused@127.0.0.1:1/unused", kt_ops_live_ticket_secret="env-third-key")
 
     async def inside_loop() -> None:
         runtime_settings.refresh_sync(settings, loader=lambda _s: asyncio.sleep(0, set()))
 
     with pytest.raises(runtime_settings.ProviderKeysUnavailable):
         asyncio.run(inside_loop())
-    assert settings.kakao_rest_api_key is None
+    assert settings.kt_ops_live_ticket_secret is None
 
 
 def test_fail_closed_keeps_values_after_a_successful_load() -> None:
-    settings = Settings(database_url="sqlite+aiosqlite:///unused.db", kakao_rest_api_key="env-kakao-key")
+    settings = Settings(database_url="sqlite+aiosqlite:///unused.db", kt_ops_live_ticket_secret="env-third-key")
     runtime_settings.fail_closed(settings)
-    assert settings.kakao_rest_api_key is None
+    assert settings.kt_ops_live_ticket_secret is None
     settings._provider_key_state.loaded = True
-    runtime_settings.apply_overrides(settings, {"kakao_rest_api_key": "db-kakao-key-0001"})
+    runtime_settings.apply_overrides(settings, {"kt_ops_live_ticket_secret": "db-third-key-0001"})
     runtime_settings.fail_closed(settings)
-    assert settings.kakao_rest_api_key == "db-kakao-key-0001"
+    assert settings.kt_ops_live_ticket_secret == "db-third-key-0001"
 
 
 def test_state_repr_does_not_include_plaintext_keys() -> None:
-    settings = Settings(database_url="sqlite+aiosqlite:///unused.db", kakao_rest_api_key="env-kakao-key-plain")
-    runtime_settings.apply_overrides(settings, {"vworld_api_key": "db-vworld-key-plain-01"})
+    settings = Settings(database_url="sqlite+aiosqlite:///unused.db", kt_ops_live_ticket_secret="env-third-key-plain")
+    runtime_settings.apply_overrides(settings, {"kt_ops_telegram_bot_token": "db-second-key-plain-01"})
     text = repr(settings._provider_key_state)
-    assert "env-kakao-key-plain" not in text and "db-vworld-key-plain-01" not in text
+    assert "env-third-key-plain" not in text and "db-second-key-plain-01" not in text
 
 
 def test_refresh_sync_uses_ttl_and_keeps_last_value_on_failure(monkeypatch: pytest.MonkeyPatch) -> None:
-    settings = Settings(database_url="postgresql+asyncpg://unused@127.0.0.1:1/unused", kakao_rest_api_key="env-kakao-key")
+    settings = Settings(database_url="postgresql+asyncpg://unused@127.0.0.1:1/unused", kt_ops_live_ticket_secret="env-third-key")
     calls: list[str] = []
 
     async def loader(target: Settings) -> set[str]:
         calls.append("load")
         target._provider_key_state.checked_at = runtime_settings.time.monotonic()
         target._provider_key_state.loaded = True
-        return runtime_settings.apply_overrides(target, {"kakao_rest_api_key": "db-kakao-key-0001"})
+        return runtime_settings.apply_overrides(target, {"kt_ops_live_ticket_secret": "db-third-key-0001"})
 
     assert runtime_settings.refresh_sync(settings, loader=loader) is settings
-    assert settings.kakao_rest_api_key == "db-kakao-key-0001"
+    assert settings.kt_ops_live_ticket_secret == "db-third-key-0001"
     runtime_settings.refresh_sync(settings, loader=loader)  # TTL 안 — 다시 읽지 않는다
     assert calls == ["load"]
 
@@ -171,7 +181,7 @@ def test_refresh_sync_uses_ttl_and_keeps_last_value_on_failure(monkeypatch: pyte
 
     settings._provider_key_state.checked_at = None
     runtime_settings.refresh_sync(settings, loader=failing)
-    assert settings.kakao_rest_api_key == "db-kakao-key-0001"  # 실패하면 마지막 값을 유지한다
+    assert settings.kt_ops_live_ticket_secret == "db-third-key-0001"  # 실패하면 마지막 값을 유지한다
 
     # 실행 중인 event loop 안에서는 막지 않고 그대로 돌려준다.
     settings._provider_key_state.checked_at = None
@@ -184,9 +194,9 @@ def test_refresh_sync_uses_ttl_and_keeps_last_value_on_failure(monkeypatch: pyte
 
 
 def test_refresh_sync_skips_non_postgres_without_loader(tmp_path: Path) -> None:
-    settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'never.sqlite3'}", vworld_api_key="env-key-1")
+    settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'never.sqlite3'}", kt_ops_telegram_bot_token="env-key-1")
     runtime_settings.refresh_sync(settings)
-    assert settings.vworld_api_key == "env-key-1"
+    assert settings.kt_ops_telegram_bot_token == "env-key-1"
     assert not (tmp_path / "never.sqlite3").exists()
 
 
@@ -203,14 +213,14 @@ def test_settings_routes_fail_closed(tmp_path: Path, token: str | None, headers:
     with TestClient(create_app(_settings(tmp_path, forest_admin_write_token=token))) as client:
         for method, path, body in (
             ("GET", "/v1/admin/settings", None),
-            ("PATCH", "/v1/admin/settings", {"provider_keys": {"vworld_api_key": DB_VWORLD_KEY}}),
+            ("PATCH", "/v1/admin/settings", {"provider_keys": {"kt_ops_telegram_bot_token": DB_SECOND_KEY}}),
             ("GET", "/v1/admin/auth-events", None),
             ("POST", "/v1/admin/auth-events", {"type": "login", "outcome": "success"}),
         ):
             response = client.request(method, path, headers=headers, json=body)
             assert response.status_code == 404, (method, path, response.text)
         app_settings = client.app.state.settings
-        assert app_settings.vworld_api_key is None
+        assert app_settings.kt_ops_telegram_bot_token is None
 
 
 def _seed_overrides(client: TestClient, values: dict[str, str], headers: dict[str, str] = HEADERS) -> None:
@@ -246,25 +256,25 @@ def test_key_writes_return_503_without_cipher_key_and_status_still_works(tmp_pat
         status = {item["key"]: item for item in body["provider_keys"]}["data_go_kr_service_key"]
         assert status["source"] == "env" and status["status"] == {"configured": True, "hint": "0001", "error": None}
         response = client.patch("/v1/admin/settings", headers=HEADERS, json={
-            "provider_keys": {"vworld_api_key": DB_VWORLD_KEY, "data_go_kr_service_key": "db-public-key-5555"},
+            "provider_keys": {"kt_ops_telegram_bot_token": DB_SECOND_KEY, "data_go_kr_service_key": "db-public-key-5555"},
         })
         assert response.status_code == 503
         assert response.json()["code"] == "SECRET_KEY_MISSING"
         assert "FOREST_CREDENTIAL_ENCRYPTION_KEY" in response.json()["detail"]
-        assert DB_VWORLD_KEY not in response.text and "db-public-key-5555" not in response.text
+        assert DB_SECOND_KEY not in response.text and "db-public-key-5555" not in response.text
         # 표·감사 어디에도 남지 않고 실효 키도 바뀌지 않는다.
         assert _setting_rows(client) == []
         assert _audits(client) == []
-        assert settings.vworld_api_key is None and settings.data_go_kr_service_key == ENV_PUBLIC_KEY
+        assert settings.kt_ops_telegram_bot_token is None and settings.data_go_kr_service_key == ENV_PUBLIC_KEY
         # 지우기(env로 되돌리기)는 key 없이도 된다.
         assert client.patch("/v1/admin/settings", headers=HEADERS,
-                            json={"clear_provider_keys": ["vworld_api_key"]}).status_code == 200
+                            json={"clear_provider_keys": ["kt_ops_telegram_bot_token"]}).status_code == 200
 
         # 서비스 함수 수준에서도 막힌다(다른 호출자가 평문을 쓸 수 없다).
         async def direct() -> None:
             async with client.app.state.session_factory() as session:
                 await runtime_settings.update_provider_keys(
-                    session, secret_cipher=None, writes={"vworld_api_key": DB_VWORLD_KEY}, clear=[], actor="pytest")
+                    session, secret_cipher=None, writes={"kt_ops_telegram_bot_token": DB_SECOND_KEY}, clear=[], actor="pytest")
 
         with pytest.raises(SecretKeyMissing):
             client.portal.call(direct)
@@ -288,19 +298,19 @@ def test_write_stores_only_ciphertext_and_read_decrypts(tmp_path: Path, caplog: 
     settings = _settings(tmp_path)
     with TestClient(create_app(settings)) as client:
         assert client.get("/v1/admin/settings", headers=HEADERS).json()["writable"] is True
-        _seed_overrides(client, {"vworld_api_key": DB_VWORLD_KEY})
+        _seed_overrides(client, {"kt_ops_telegram_bot_token": DB_SECOND_KEY})
         [row] = _setting_rows(client)
-        assert row.key == "vworld_api_key"
-        assert row.ciphertext.startswith("gAAAAA") and DB_VWORLD_KEY not in row.ciphertext
+        assert row.key == "kt_ops_telegram_bot_token"
+        assert row.ciphertext.startswith("gAAAAA") and DB_SECOND_KEY not in row.ciphertext
         assert row.hint == "9876"
-        status = _statuses(client.get("/v1/admin/settings", headers=HEADERS))["vworld_api_key"]
+        status = _statuses(client.get("/v1/admin/settings", headers=HEADERS))["kt_ops_telegram_bot_token"]
         assert status["source"] == "db"
         assert status["status"] == {"configured": True, "hint": "9876", "error": None}
-        assert SecretCipher([CIPHER_KEY]).decrypt(row.ciphertext) == DB_VWORLD_KEY
-        assert settings.vworld_api_key == DB_VWORLD_KEY
+        assert SecretCipher([CIPHER_KEY]).decrypt(row.ciphertext) == DB_SECOND_KEY
+        assert settings.kt_ops_telegram_bot_token == DB_SECOND_KEY
         # 감사·로그에도 평문·암호문이 없다.
-        assert DB_VWORLD_KEY not in json.dumps([audit.payload for audit in _audits(client)])
-        assert DB_VWORLD_KEY not in caplog.text and row.ciphertext not in caplog.text
+        assert DB_SECOND_KEY not in json.dumps([audit.payload for audit in _audits(client)])
+        assert DB_SECOND_KEY not in caplog.text and row.ciphertext not in caplog.text
 
         # DB CHECK: 암호문이 아닌 값은 저장소 아래에서도 들어가지 않는다.
         from sqlalchemy.exc import IntegrityError
@@ -310,7 +320,7 @@ def test_write_stores_only_ciphertext_and_read_decrypts(tmp_path: Path, caplog: 
 
         async def plaintext_insert() -> None:
             async with client.app.state.session_factory() as session:
-                session.add(RuntimeSetting(key="kakao_rest_api_key", ciphertext="plain-kakao-key-1234",
+                session.add(RuntimeSetting(key="kt_ops_live_ticket_secret", ciphertext="plain-third-key-1234",
                                            updated_at=now_utc(), updated_by="pytest"))
                 await session.commit()
 
@@ -320,47 +330,47 @@ def test_write_stores_only_ciphertext_and_read_decrypts(tmp_path: Path, caplog: 
     # 새 프로세스(같은 key)는 기동 때 복호화해 적용한다.
     restarted = _settings(tmp_path)
     with TestClient(create_app(restarted)):
-        assert restarted.vworld_api_key == DB_VWORLD_KEY
+        assert restarted.kt_ops_telegram_bot_token == DB_SECOND_KEY
 
     # 다른 key로 뜬 프로세스는 DB 값을 읽지 못한다 — env로 넘어가지 않고 비우며(AC-16) 상태가 사유를 알린다(500 아님).
-    wrong = _settings(tmp_path, vworld_api_key="env-vworld-key-1", forest_credential_encryption_key=OTHER_CIPHER_KEY)
+    wrong = _settings(tmp_path, kt_ops_telegram_bot_token="env-second-key-1", forest_credential_encryption_key=OTHER_CIPHER_KEY)
     caplog.clear()
     with TestClient(create_app(wrong)) as client:
-        assert wrong.vworld_api_key is None
+        assert wrong.kt_ops_telegram_bot_token is None
         response = client.get("/v1/admin/settings", headers=HEADERS)
-        status = _statuses(response)["vworld_api_key"]
+        status = _statuses(response)["kt_ops_telegram_bot_token"]
         # 공용 `SecretStatus.unreadable`(common AC-16): 저장 때 남긴 힌트와 사유 code.
         assert status["source"] == "db"
         assert status["status"] == {"configured": True, "hint": "9876", "error": "SECRET_DECRYPT_FAILED"}
         assert response.json()["writable"] is True
-        assert DB_VWORLD_KEY not in response.text and row.ciphertext not in response.text
+        assert DB_SECOND_KEY not in response.text and row.ciphertext not in response.text
         # 새 key로 다시 저장하면 풀린다.
-        _seed_overrides(client, {"vworld_api_key": "db-vworld-key-2468"})
-        assert wrong.vworld_api_key == "db-vworld-key-2468"
-        assert _statuses(client.get("/v1/admin/settings", headers=HEADERS))["vworld_api_key"]["status"]["error"] is None
-    assert "provider_key_unreadable vworld_api_key=SECRET_DECRYPT_FAILED" in caplog.text
-    assert DB_VWORLD_KEY not in caplog.text and row.ciphertext not in caplog.text
+        _seed_overrides(client, {"kt_ops_telegram_bot_token": "db-second-key-2468"})
+        assert wrong.kt_ops_telegram_bot_token == "db-second-key-2468"
+        assert _statuses(client.get("/v1/admin/settings", headers=HEADERS))["kt_ops_telegram_bot_token"]["status"]["error"] is None
+    assert "provider_key_unreadable kt_ops_telegram_bot_token=SECRET_DECRYPT_FAILED" in caplog.text
+    assert DB_SECOND_KEY not in caplog.text and row.ciphertext not in caplog.text
 
     # key가 없는 프로세스: 저장값을 읽지 못하므로 env로 넘어가지 않고 비운다. 상태는 힌트로 답하고 사유를 알린다.
-    keyless = _settings(tmp_path, vworld_api_key="env-vworld-key-1", forest_credential_encryption_key=None)
+    keyless = _settings(tmp_path, kt_ops_telegram_bot_token="env-second-key-1", forest_credential_encryption_key=None)
     with TestClient(create_app(keyless)) as client:
         body = client.get("/v1/admin/settings", headers=HEADERS).json()
-        status = {item["key"]: item for item in body["provider_keys"]}["vworld_api_key"]
+        status = {item["key"]: item for item in body["provider_keys"]}["kt_ops_telegram_bot_token"]
         assert body["writable"] is False
         assert status["source"] == "db"
         assert status["status"] == {"configured": True, "hint": "2468", "error": "SECRET_KEY_MISSING"}
-        assert keyless.vworld_api_key is None
+        assert keyless.kt_ops_telegram_bot_token is None
         # 지우기는 key 없이도 된다 — env로 돌아간다.
-        cleared = client.patch("/v1/admin/settings", headers=HEADERS, json={"clear_provider_keys": ["vworld_api_key"]})
+        cleared = client.patch("/v1/admin/settings", headers=HEADERS, json={"clear_provider_keys": ["kt_ops_telegram_bot_token"]})
         assert cleared.status_code == 200
-        assert _statuses(cleared)["vworld_api_key"]["source"] == "env"
-        assert keyless.vworld_api_key == "env-vworld-key-1"
+        assert _statuses(cleared)["kt_ops_telegram_bot_token"]["source"] == "env"
+        assert keyless.kt_ops_telegram_bot_token == "env-second-key-1"
 
 
 def test_key_rotation_reencrypts_with_first_key(tmp_path: Path) -> None:
     settings = _settings(tmp_path)
     with TestClient(create_app(settings)) as client:
-        _seed_overrides(client, {"vworld_api_key": DB_VWORLD_KEY, "kakao_rest_api_key": "db-kakao-key-4321"})
+        _seed_overrides(client, {"kt_ops_telegram_bot_token": DB_SECOND_KEY, "kt_ops_live_ticket_secret": "db-third-key-4321"})
         old_tokens = {row.key: row.ciphertext for row in _setting_rows(client)}
         rotating = SecretCipher([OTHER_CIPHER_KEY, CIPHER_KEY])  # 새 key를 맨 앞에(`NEW,OLD`)
 
@@ -372,11 +382,11 @@ def test_key_rotation_reencrypts_with_first_key(tmp_path: Path) -> None:
         rows = {row.key: row for row in _setting_rows(client)}
         assert all(rows[key].ciphertext != token for key, token in old_tokens.items())
         new_only = SecretCipher([OTHER_CIPHER_KEY])
-        assert new_only.decrypt(rows["vworld_api_key"].ciphertext) == DB_VWORLD_KEY
-        assert new_only.decrypt(rows["kakao_rest_api_key"].ciphertext) == "db-kakao-key-4321"
+        assert new_only.decrypt(rows["kt_ops_telegram_bot_token"].ciphertext) == DB_SECOND_KEY
+        assert new_only.decrypt(rows["kt_ops_live_ticket_secret"].ciphertext) == "db-third-key-4321"
         with pytest.raises(SecretDecryptError):
-            SecretCipher([CIPHER_KEY]).decrypt(rows["vworld_api_key"].ciphertext)
-        assert rows["vworld_api_key"].hint == "9876"  # 힌트는 그대로
+            SecretCipher([CIPHER_KEY]).decrypt(rows["kt_ops_telegram_bot_token"].ciphertext)
+        assert rows["kt_ops_telegram_bot_token"].hint == "9876"  # 힌트는 그대로
 
         # 어느 key로도 풀리지 않으면 아무것도 바꾸지 않는다.
         async def rotate_wrong() -> int:
@@ -391,7 +401,7 @@ def test_key_rotation_reencrypts_with_first_key(tmp_path: Path) -> None:
     # 옛 key를 뺀 새 key만으로 뜬 프로세스가 값을 읽는다.
     rotated = _settings(tmp_path, forest_credential_encryption_key=OTHER_CIPHER_KEY)
     with TestClient(create_app(rotated)):
-        assert rotated.vworld_api_key == DB_VWORLD_KEY
+        assert rotated.kt_ops_telegram_bot_token == DB_SECOND_KEY
 
 
 def test_db_override_applies_immediately_and_clear_is_audited(tmp_path: Path) -> None:
@@ -401,27 +411,27 @@ def test_db_override_applies_immediately_and_clear_is_audited(tmp_path: Path) ->
         assert [key.name for key in runtime_settings.PROVIDER_KEYS] == list(initial)
         assert initial["data_go_kr_service_key"]["source"] == "env"
         assert initial["data_go_kr_service_key"]["status"] == {"configured": True, "hint": "0001", "error": None}
-        assert initial["vworld_api_key"]["source"] == "none"
-        assert initial["vworld_api_key"]["status"] == {"configured": False, "hint": None, "error": None}
-        assert initial["vworld_api_key"]["env_var"] == "VWORLD_API_KEY"
+        assert initial["kt_ops_telegram_bot_token"]["source"] == "none"
+        assert initial["kt_ops_telegram_bot_token"]["status"] == {"configured": False, "hint": None, "error": None}
+        assert initial["kt_ops_telegram_bot_token"]["env_var"] == "KT_OPS_TELEGRAM_BOT_TOKEN"
 
-        _seed_overrides(client, {"vworld_api_key": DB_VWORLD_KEY, "data_go_kr_service_key": "db-public-key-5555"})
+        _seed_overrides(client, {"kt_ops_telegram_bot_token": DB_SECOND_KEY, "data_go_kr_service_key": "db-public-key-5555"})
         # 저장 없는 PATCH(빈 값 = 유지)도 즉시 다시 읽는다.
-        response = client.patch("/v1/admin/settings", headers=HEADERS, json={"provider_keys": {"vworld_api_key": ""}})
+        response = client.patch("/v1/admin/settings", headers=HEADERS, json={"provider_keys": {"kt_ops_telegram_bot_token": ""}})
         updated = _statuses(response)
-        assert DB_VWORLD_KEY not in response.text and "db-public-key-5555" not in response.text
-        assert updated["vworld_api_key"]["source"] == "db"
-        assert updated["vworld_api_key"]["status"] == {"configured": True, "hint": "9876", "error": None}
-        assert updated["vworld_api_key"]["updated_by"] == "ops-admin"
-        assert updated["vworld_api_key"]["updated_at"].endswith("Z")
+        assert DB_SECOND_KEY not in response.text and "db-public-key-5555" not in response.text
+        assert updated["kt_ops_telegram_bot_token"]["source"] == "db"
+        assert updated["kt_ops_telegram_bot_token"]["status"] == {"configured": True, "hint": "9876", "error": None}
+        assert updated["kt_ops_telegram_bot_token"]["updated_by"] == "ops-admin"
+        assert updated["kt_ops_telegram_bot_token"]["updated_at"].endswith("Z")
         # 재시작 없이 같은 Settings 객체를 읽는 소비자가 새 값을 본다.
-        assert settings.vworld_api_key == DB_VWORLD_KEY
+        assert settings.kt_ops_telegram_bot_token == DB_SECOND_KEY
         assert settings.data_go_kr_service_key == "db-public-key-5555"
 
         # clear는 env로 되돌린다.
         kept = _statuses(client.patch("/v1/admin/settings", headers=HEADERS,
                                       json={"clear_provider_keys": ["data_go_kr_service_key"]}))
-        assert kept["vworld_api_key"]["source"] == "db"
+        assert kept["kt_ops_telegram_bot_token"]["source"] == "db"
         assert kept["data_go_kr_service_key"]["source"] == "env"
         assert kept["data_go_kr_service_key"]["updated_at"] is None
         assert settings.data_go_kr_service_key == ENV_PUBLIC_KEY
@@ -434,7 +444,7 @@ def test_db_override_applies_immediately_and_clear_is_audited(tmp_path: Path) ->
 
         rows = _audits(client)
         assert [row.payload for row in rows] == [
-            {"provider_keys": {"data_go_kr_service_key": REDACTED, "vworld_api_key": REDACTED}, "cleared": []},
+            {"provider_keys": {"data_go_kr_service_key": REDACTED, "kt_ops_telegram_bot_token": REDACTED}, "cleared": []},
             {"provider_keys": {}, "cleared": ["data_go_kr_service_key"]},
         ]
         assert all(row.actor == "ops-admin" for row in rows)
@@ -502,31 +512,31 @@ def test_refresh_sync_reads_postgres_override(test_settings: Settings) -> None:
                 from app.core.time_utils import now_utc
                 from app.models import RuntimeSetting
 
-                session.add(RuntimeSetting(key="kakao_rest_api_key",
-                                           ciphertext=SecretCipher([CIPHER_KEY]).encrypt("db-kakao-key-4321"),
+                session.add(RuntimeSetting(key="kt_ops_live_ticket_secret",
+                                           ciphertext=SecretCipher([CIPHER_KEY]).encrypt("db-third-key-4321"),
                                            hint="4321", updated_at=now_utc(), updated_by="pytest"))
                 await session.commit()
         finally:
             await engine.dispose()
 
     asyncio.run(seed())
-    collector = Settings(database_url=test_settings.database_url, kakao_rest_api_key="env-kakao-key",
+    collector = Settings(database_url=test_settings.database_url, kt_ops_live_ticket_secret="env-third-key",
                          forest_credential_encryption_key=CIPHER_KEY)
     runtime_settings.refresh_sync(collector)
-    assert collector.kakao_rest_api_key == "db-kakao-key-4321"
+    assert collector.kt_ops_live_ticket_secret == "db-third-key-4321"
     # key 없는 Dagster 프로세스는 DB 값을 읽지 못하고, env로 넘어가지 않는다(AC-16).
-    keyless = Settings(database_url=test_settings.database_url, kakao_rest_api_key="env-kakao-key")
+    keyless = Settings(database_url=test_settings.database_url, kt_ops_live_ticket_secret="env-third-key")
     runtime_settings.refresh_sync(keyless)
-    assert keyless.kakao_rest_api_key is None
+    assert keyless.kt_ops_live_ticket_secret is None
 
 
 def test_secret_values_remember_rotated_keys() -> None:
-    settings = Settings(database_url="sqlite+aiosqlite://", vworld_api_key="env-vworld-key")
-    runtime_settings.apply_overrides(settings, {"vworld_api_key": "db-vworld-key-old"})
-    runtime_settings.apply_overrides(settings, {"vworld_api_key": "db-vworld-key-new"})
+    settings = Settings(database_url="sqlite+aiosqlite://", kt_ops_telegram_bot_token="env-second-key")
+    runtime_settings.apply_overrides(settings, {"kt_ops_telegram_bot_token": "db-second-key-old"})
+    runtime_settings.apply_overrides(settings, {"kt_ops_telegram_bot_token": "db-second-key-new"})
     runtime_settings.apply_overrides(settings, {})
     # 교체로 물러난 키를 쥔 client가 남아 있을 수 있으므로 계속 가린다.
-    assert {"env-vworld-key", "db-vworld-key-old", "db-vworld-key-new"} <= set(runtime_settings.secret_values(settings))
+    assert {"env-second-key", "db-second-key-old", "db-second-key-new"} <= set(runtime_settings.secret_values(settings))
 
 
 def test_auth_event_retention_prunes_old_rows(tmp_path: Path) -> None:
@@ -553,19 +563,19 @@ def test_settings_serialization_and_dagster_secret_forms_cover_db_values(monkeyp
     from app.dagster import definitions as dagster_definitions
 
     settings = Settings(database_url="sqlite+aiosqlite://", scheduler_mode="dagster")
-    runtime_settings.apply_overrides(settings, {"vworld_api_key": "db-decrypted-vworld-key-7777"})
+    runtime_settings.apply_overrides(settings, {"kt_ops_telegram_bot_token": "db-decrypted-second-key-7777"})
     monkeypatch.setattr(dagster_definitions, "get_settings", lambda: settings)
-    assert "db-decrypted-vworld-key-7777" in dagster_definitions._secret_forms()
+    assert "db-decrypted-second-key-7777" in dagster_definitions._secret_forms()
 
 
 @pytest.mark.parametrize("make_withheld", ["unreadable", "never_loaded"])
 def test_withheld_keys_stay_empty_instead_of_falling_back_to_env(make_withheld: str) -> None:
     """읽을 수 없어 빈 키는 '설정 없음'이 아니다 — env 값으로 대신하지 않고 비워 둔다."""
     settings = Settings(database_url="sqlite+aiosqlite:///unused.db", data_go_kr_service_key="env-public-key-0001",
-                        vworld_api_key="env-vworld-key-00001")
+                        kt_ops_telegram_bot_token="env-second-key-00001")
     if make_withheld == "unreadable":
         runtime_settings.apply_overrides(settings, {}, {"data_go_kr_service_key": "SECRET_DECRYPT_FAILED",
-                                                        "vworld_api_key": "SECRET_KEY_MISSING"})
+                                                        "kt_ops_telegram_bot_token": "SECRET_KEY_MISSING"})
     else:
         runtime_settings.fail_closed(settings)
     assert settings.data_go_kr_service_key is None

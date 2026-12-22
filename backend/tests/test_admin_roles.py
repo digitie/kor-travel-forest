@@ -122,7 +122,6 @@ MATRIX = [
     ("GET", "/v1/admin/auth-events", "viewer"),
     ("GET", "/v1/admin/backups", "viewer"),
     ("GET", f"/v1/admin/backups/{BACKUP_FILE}", "admin"),
-    ("GET", "/v1/forest/admin/address-refresh", "viewer"),
     ("PATCH", "/v1/admin/settings", "admin"),
     ("POST", "/v1/admin/backups/restore", "admin"),
     ("POST", "/v1/ops/actions", "operator"),

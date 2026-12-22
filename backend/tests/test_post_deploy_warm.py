@@ -17,6 +17,7 @@ import pytest
 
 from app import service_exports
 from app.deploy import export_smoke
+from app.services.source_features import DATASETS
 
 TOKEN = "t" * 40
 _BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -35,14 +36,15 @@ def test_smoke_constants_match_the_export_router():
 
 def test_smoke_routes_are_pinned():
     # 아래 시험들의 줄 수는 이 tuple에서 계산하므로, 경로가 실수로 빠지는 것은 여기서만 잡힌다.
-    assert export_smoke.ROUTES == ("/fuel-stations?limit=1",)
+    assert export_smoke.ROUTES == tuple(f"/source-features/{key}?limit=1" for key in DATASETS)
 
 
 def test_smoke_routes_exist_in_the_application(test_settings):
     from app.main import create_app
     registered = set(create_app(test_settings).openapi()["paths"])
     for path in export_smoke.ROUTES:
-        assert export_smoke.PREFIX + path.split("?", 1)[0] in registered
+        assert path.startswith("/source-features/")
+    assert export_smoke.PREFIX + "/source-features/{dataset}" in registered
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -78,8 +80,8 @@ def server():
 
 
 def _smoke(server, monkeypatch, capsys, *, token=TOKEN):
-    # 여러 경로의 집계 규칙을 보려고 경로 하나를 더한다.
-    monkeypatch.setattr(export_smoke, "ROUTES", ("/fuel-stations?limit=1", "/source-features/sample?limit=1"))
+    # 경로 둘로 집계 규칙을 본다.
+    monkeypatch.setattr(export_smoke, "ROUTES", ("/source-features/other?limit=1", "/source-features/sample?limit=1"))
     if token is None:
         monkeypatch.delenv(export_smoke.TOKEN_ENV, raising=False)
     else:
@@ -97,29 +99,29 @@ def test_smoke_calls_map_routes_with_the_env_token_and_prints_no_secret(server, 
     assert all(token == TOKEN for _, token in _Handler.seen)
     lines = out.out.strip().splitlines()
     assert len(lines) == len(export_smoke.ROUTES) + 1  # 경로마다 한 줄 + 요약
-    assert lines[0].startswith("GET /v1/service/exports/fuel-stations 200 ") and lines[0].endswith("ms")
+    assert lines[0].startswith("GET /v1/service/exports/source-features/other 200 ") and lines[0].endswith("ms")
     assert lines[-1] == f"export smoke summary: ok={len(export_smoke.ROUTES)} not_found=0 unreachable=0 unavailable=0"
     assert TOKEN not in out.out + out.err
 
 
 def test_smoke_reports_config_mismatch_before_other_failures(server, monkeypatch, capsys):
-    _Handler.statuses = {"/v1/service/exports/source-features/sample": 503, "/v1/service/exports/fuel-stations": 404}
+    _Handler.statuses = {"/v1/service/exports/source-features/sample": 503, "/v1/service/exports/source-features/other": 404}
     assert _smoke(server, monkeypatch, capsys)[0] == export_smoke.EXIT_CONFIG
 
 
 def test_smoke_separates_unavailable_sources_by_problem_code(server, monkeypatch, capsys):
     """T1 원천이 최신이 아니라 503인 것은 배포 문제가 아니다 — problem code를 붙여 따로 센다."""
-    _Handler.statuses = {"/v1/service/exports/source-features/sample": 503, "/v1/service/exports/fuel-stations": 503}
+    _Handler.statuses = {"/v1/service/exports/source-features/sample": 503, "/v1/service/exports/source-features/other": 503}
     _Handler.bodies = {
         "/v1/service/exports/source-features/sample": b'{"type":"about:blank","status":503,"code":"EXPORT_NO_HISTORY",'
                                                         b'"detail":"private-canary"}',
-        "/v1/service/exports/fuel-stations": b"<html>not json private-canary</html>",
+        "/v1/service/exports/source-features/other": b"<html>not json private-canary</html>",
     }
     code, out = _smoke(server, monkeypatch, capsys)
     assert code == export_smoke.EXIT_UNAVAILABLE == 5
     lines = out.out.strip().splitlines()
     assert any(line.startswith("GET /v1/service/exports/source-features/sample 503 EXPORT_NO_HISTORY ") for line in lines)
-    assert any(line.startswith("GET /v1/service/exports/fuel-stations 503 ") and "EXPORT" not in line for line in lines)
+    assert any(line.startswith("GET /v1/service/exports/source-features/other 503 ") and "EXPORT" not in line for line in lines)
     assert lines[-1].endswith(" unavailable=2")
     assert "private-canary" not in out.out  # problem detail·본문은 출력하지 않는다
 
@@ -156,7 +158,7 @@ if sys.argv[1] == "inspect":
     print("false" if os.environ.get("FAKE_STOPPED") == sys.argv[-1] else "true")
     sys.exit(0)
 if sys.argv[1] == "exec" and "app.deploy.export_smoke" in sys.argv:
-    print("GET /v1/service/exports/fuel-stations 200 3ms")
+    print("GET /v1/service/exports/source-features/other 200 3ms")
     sys.exit(int(os.environ.get("FAKE_SMOKE_EXIT", "0")))
 sys.exit(9)
 '''

@@ -18,10 +18,10 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
+from app import service_exports
 from app.core import problems
 from app.core.problems import (
     CodedHTTPException,
@@ -35,20 +35,16 @@ from app.core.time_utils import now_utc
 from app.db import session as db_session
 from app.db.session import create_engine_and_session_factory
 from app.main import create_app
-from app.services import export_price_history
-from app.services.forest_collection import OPINET_SOURCE
 from test_service_exports import (  # noqa: F401
+    EXPORT_PATH,
     HEADERS,
     LOOPBACK_CLIENT,
+    SOURCE,
     TOKEN,
     _run,
-    _seed_fuel_station,
     _set_state,
     export_client,
 )
-
-FUEL_PATH = "/v1/service/exports/fuel-stations"
-HISTORY_PATH = FUEL_PATH + "/A0000001/price-history"
 
 
 class _PgError(Exception):
@@ -218,7 +214,7 @@ def test_transient_db_errors_are_503_only_on_export_routes(raising_client, kind)
         assert response.headers["content-type"].startswith("application/problem+json")
         for private in ("synthetic-db-secret", "private_column", "private-password", "SELECT", "QueuePool"):
             assert private not in response.text
-    # 공개·관리 경로는 일시 DB 오류도 예전과 같은 500 본문이다(관리 유가 화면은 모든 503을 "이력 없음"으로 읽는다).
+    # 공개·관리 경로는 일시 DB 오류도 예전과 같은 500 본문이다.
     assert public.status_code == 500 and "retry-after" not in public.headers
     assert public.json() == {"type": "about:blank", "title": "Internal Server Error", "status": 500,
                              "detail": "서버 내부 오류가 발생했습니다.", "instance": "/v1/forest/__synthetic-error"}
@@ -297,7 +293,7 @@ def test_export_outage_is_logged_as_error_once_per_window(raising_client, caplog
 
 def test_plain_http_exception_body_is_unchanged(raising_client) -> None:
     # code 없는 오류는 예전과 바이트 단위로 같은 키 집합이다(가산 확장).
-    response = raising_client.get(FUEL_PATH)  # 토큰 없음 → 404로 경로를 숨긴다
+    response = raising_client.get(EXPORT_PATH)  # 토큰 없음 → 404로 경로를 숨긴다
     assert response.status_code == 404
     assert set(response.json()) == {"type", "title", "status", "detail", "instance"}
     assert "retry-after" not in response.headers
@@ -318,7 +314,7 @@ def test_unreachable_database_is_503_transient_on_export_and_500_elsewhere(expor
     export_client.app.state.session_factory = factory
     lenient = TestClient(export_client.app, client=LOOPBACK_CLIENT, raise_server_exceptions=False)
     try:
-        exported = export_client.get(FUEL_PATH, headers=HEADERS)
+        exported = export_client.get(EXPORT_PATH, headers=HEADERS)
         health = lenient.get("/health")
     finally:
         export_client.app.state.session_factory = original
@@ -397,85 +393,26 @@ def test_api_engine_marks_connect_failures_and_collector_keeps_raw_errors(monkey
 
 
 # ---------------------------------------------------------------------------
-# 주유소 내보내기
+# 원천 항목 내보내기
 
 
-def test_fuel_stale_retry_after_follows_the_collection_state(export_client) -> None:
+def test_stale_retry_after_follows_the_collection_state(export_client) -> None:
     from app.service_exports import REFERENCE_STALE_AFTER
-    stale_at = now_utc() - REFERENCE_STALE_AFTER[OPINET_SOURCE] - timedelta(minutes=5)
-    _run(export_client, lambda s: _set_state(s, OPINET_SOURCE, last_success_at=stale_at,
+    stale_at = now_utc() - REFERENCE_STALE_AFTER[SOURCE] - timedelta(minutes=5)
+    _run(export_client, lambda s: _set_state(s, SOURCE, last_success_at=stale_at,
                                              next_due_at=now_utc() + timedelta(minutes=5)))
-    response = export_client.get(FUEL_PATH, headers=HEADERS)
+    response = export_client.get(EXPORT_PATH, headers=HEADERS)
     assert response.status_code == 503 and response.json()["code"] == "EXPORT_SOURCE_NOT_CURRENT"
-    # 다음 예정(5분 뒤) + 유가 수집 예상 2시간은 상한 1시간으로 자른다.
-    assert response.headers["retry-after"] == "3600"
-    # 진행 중인 복구 run(시작 110분 전, 예정은 claim이 7시간 45분 뒤로 옮김)은 시작 + 2시간까지 약 10분이다.
-    started = now_utc() - timedelta(minutes=110)
-    _run(export_client, lambda s: _set_state(s, OPINET_SOURCE, last_started_at=started, updated_at=started,
-                                             next_due_at=started + timedelta(hours=7, minutes=45)))
-    assert abs(int(export_client.get(FUEL_PATH, headers=HEADERS).headers["retry-after"]) - 600) <= 5
+    # 다음 예정(5분 뒤) + 예상 수행 시간 10분이다.
+    assert abs(int(response.headers["retry-after"]) - 900) <= 5
+    # 진행 중인 수집(시작 2분 전)은 시작 + 10분까지 약 8분이다.
+    started = now_utc() - timedelta(minutes=2)
+    _run(export_client, lambda s: _set_state(s, SOURCE, last_started_at=started, updated_at=started, next_due_at=None))
+    assert abs(int(export_client.get(EXPORT_PATH, headers=HEADERS).headers["retry-after"]) - 480) <= 5
     # 수집기가 멈춰 예정이 과거에 머물면 고정 60초가 아니라 1800초다.
-    _run(export_client, lambda s: _set_state(s, OPINET_SOURCE, last_started_at=stale_at - timedelta(hours=2),
+    _run(export_client, lambda s: _set_state(s, SOURCE, last_started_at=stale_at - timedelta(hours=2),
                                              next_due_at=now_utc() - timedelta(hours=9)))
-    assert export_client.get(FUEL_PATH, headers=HEADERS).headers["retry-after"] == "1800"
-
-
-def test_fuel_export_grace_is_public_freshness_plus_one_fuel_run() -> None:
-    from app.service_exports import REFERENCE_STALE_AFTER
-    from app.services.forest_collection import FUEL_FETCH_TIMEOUT_SECONDS, FUEL_STALE_AFTER
-    assert REFERENCE_STALE_AFTER[OPINET_SOURCE] == FUEL_STALE_AFTER + timedelta(seconds=FUEL_FETCH_TIMEOUT_SECONDS)
-    # 공개 화면 신선도는 그대로이고 export 유예는 Map Valkey max_age(48시간)보다 작다.
-    assert FUEL_STALE_AFTER == timedelta(hours=24)
-    assert REFERENCE_STALE_AFTER[OPINET_SOURCE] < timedelta(hours=48)
-
-
-# ---------------------------------------------------------------------------
-# 가격 이력·분포 handler 전체 상한
-
-
-def test_export_handler_deadline_returns_a_coded_503(export_client, monkeypatch) -> None:
-    from time import monotonic
-
-    from kortravelcommon.web import deadline as common_deadline
-
-    from app.core import export_guard
-    # 상한은 route class를 만들 때 고정되므로 공용 route가 쓰는 asyncio.timeout만 짧게 바꾼다.
-    real_timeout = asyncio.timeout
-    monkeypatch.setattr(common_deadline, "asyncio", SimpleNamespace(timeout=lambda _seconds: real_timeout(0.5)))
-
-    async def hang(*_args, **_kwargs):
-        await asyncio.sleep(30)
-
-    monkeypatch.setattr(export_price_history, "read_price_history_page", hang)
-    started = monotonic()
-    response = export_client.get(HISTORY_PATH, headers=HEADERS)
-    assert monotonic() - started < 10
-    assert response.status_code == 503 and response.json()["code"] == "TRANSIENT_DB"
-    assert response.json()["detail"] == export_guard.DEADLINE_DETAIL
-
-
-def test_handler_deadline_covers_price_routes_but_not_the_list_exports(export_client) -> None:
-    from fastapi.routing import APIRoute
-
-    from app.core.export_guard import EXPORT_HANDLER_DEADLINE_SECONDS, ExportDeadlineRoute
-    from app.service_exports import build_service_export_router
-    assert EXPORT_HANDLER_DEADLINE_SECONDS < 30  # Map read timeout
-    t1 = {"/fuel-stations", "/source-features/{dataset}"}
-    routes = {}
-
-    def walk(items):  # FastAPI 0.165는 포함한 router를 그대로(_IncludedRouter.original_router) 둔다.
-        for item in items:
-            if getattr(item, "original_router", None) is not None:
-                walk(item.original_router.routes)
-            elif isinstance(item, APIRoute):
-                routes[item.path.removeprefix("/service/exports")] = item
-
-    async def get_db():  # pragma: no cover - 라우트 구성만 본다
-        yield None
-    walk(build_service_export_router(export_client.app.state.settings, get_db).routes)
-    assert set(routes) == t1 | {"/fuel-stations/{station_key}/price-history", "/fuel-stations/{station_key}/price-distribution"}
-    for path, route in routes.items():
-        assert isinstance(route, ExportDeadlineRoute) is (path not in t1), path
+    assert export_client.get(EXPORT_PATH, headers=HEADERS).headers["retry-after"] == "1800"
 
 
 # ---------------------------------------------------------------------------
@@ -503,7 +440,7 @@ def test_postgres_pool_timeout_is_transient_503(export_client) -> None:
     held = c.portal.call(checkout)
     try:
         c.app.state.session_factory = factory
-        response = c.get(FUEL_PATH, headers=HEADERS)
+        response = c.get(EXPORT_PATH, headers=HEADERS)
     finally:
         c.app.state.session_factory = original
         c.portal.call(held.close)
@@ -518,9 +455,9 @@ def test_postgres_connection_terminated_mid_query_is_transient_503(export_client
     _require_postgres(c)
 
     async def slow(session, *_args, **_kwargs):
-        await session.execute(text("SELECT pg_sleep(30) /* terminate-me */"))
+        await session.execute(text("SELECT pg_sleep(15) /* terminate-me */"))
 
-    monkeypatch.setattr(export_price_history, "read_price_history_page", slow)
+    monkeypatch.setattr(service_exports, "_state", slow)
     terminated, failure = [], []
 
     def terminate() -> None:
@@ -548,7 +485,7 @@ def test_postgres_connection_terminated_mid_query_is_transient_503(export_client
 
     thread = threading.Thread(target=terminate, daemon=True)
     thread.start()
-    response = c.get(HISTORY_PATH, headers=HEADERS)
+    response = c.get(EXPORT_PATH, headers=HEADERS)
     thread.join(15)
     assert not failure and terminated == [True]
     assert response.status_code == 503, response.text
@@ -576,37 +513,13 @@ def test_postgres_too_many_connections_for_role_is_transient_503(export_client) 
     original = c.app.state.session_factory
     c.app.state.session_factory = factory
     try:
-        response = c.get(FUEL_PATH, headers=HEADERS)
+        response = c.get(EXPORT_PATH, headers=HEADERS)
     finally:
         c.app.state.session_factory = original
         asyncio.run(engine.dispose())
         asyncio.run(admin(f"DROP ROLE {role}"))
     assert response.status_code == 503, response.text
     assert _problem(response) == ("TRANSIENT_DB", "15")
-
-
-# ---------------------------------------------------------------------------
-# 가격 이력: export 경로만 code를 더하고 meta는 그대로, native 경로는 바뀌지 않는다
-
-
-def test_price_history_no_history_code_only_on_export_route(export_client) -> None:
-    _run(export_client, lambda s: _seed_fuel_station(s, seen_at=now_utc()))
-
-    async def station_id(session):
-        from app.models import FuelStation
-        return await session.scalar(select(FuelStation.id))
-    native_id = _run(export_client, station_id)
-    exported = export_client.get(f"{FUEL_PATH}/A0000001/price-history", headers=HEADERS)
-    assert exported.status_code == 503
-    body = exported.json()
-    assert body["code"] == "EXPORT_NO_HISTORY" and exported.headers["retry-after"] == "3600"
-    assert body["meta"]["source_status"] == "failed" and body["meta"]["item_count"] == 0
-    assert body["detail"] == "성공한 유가 수집 이력이 없습니다."
-    native = export_client.get(f"/v1/forest/fuel/stations/{native_id}/price-history",
-                               params={"source": OPINET_SOURCE})
-    assert native.status_code == 503
-    assert "code" not in native.json() and "retry-after" not in native.headers
-    assert native.json()["meta"]["source_status"] == "failed"
 
 
 # ---------------------------------------------------------------------------
@@ -630,9 +543,6 @@ def test_openapi_declares_optional_code_and_export_retry_after(tmp_path) -> None
     # 다른 경로의 503은 Retry-After를 약속하지 않는다.
     backups = schema["paths"]["/v1/admin/backups"]["post"]["responses"]["503"]
     assert "headers" not in backups
-    # T4 503의 meta는 이력 없음 503에만 있다(TRANSIENT_DB·handler 상한 503에는 없다).
-    t4 = schema["components"]["schemas"]["ServiceExportProblemDetails"]["allOf"][1]
-    assert "meta" in t4["properties"] and "meta" not in t4.get("required", [])
 
 
 # ---------------------------------------------------------------------------
@@ -645,12 +555,12 @@ def test_every_export_503_carries_a_code_at_runtime(export_client, refused_datab
     c = export_client
     routes = sorted(path for path, item in c.app.openapi()["paths"].items()
                     if path.startswith("/v1/service/exports/") and "get" in item)
-    assert len(routes) == 4
+    assert routes == ["/v1/service/exports/source-features/{dataset}"]
     lenient = TestClient(c.app, client=LOOPBACK_CLIENT, raise_server_exceptions=False)
     seen: dict[str, set[str]] = {}
 
     def call(path):
-        target = path.format(station_key="A0000001", dataset="krforest_recreation_forests")
+        target = path.format(dataset=SOURCE)
         response = lenient.get(target, headers=HEADERS)
         if response.status_code == 503:
             body = response.json()
@@ -664,12 +574,7 @@ def test_every_export_503_carries_a_code_at_runtime(export_client, refused_datab
     for path in routes:
         call(path)
     assert "EXPORT_NO_HISTORY" in seen["/v1/service/exports/source-features/{dataset}"]
-    # 2) T4 이력 없음 503은 meta(source_status=failed)를 유지하면서 code도 싣는다.
-    _run(c, lambda s: _seed_fuel_station(s, seen_at=now_utc()))
-    t4 = call("/v1/service/exports/fuel-stations/{station_key}/price-history")
-    assert t4.status_code == 503 and t4.json()["code"] == "EXPORT_NO_HISTORY"
-    assert t4.json()["meta"]["source_status"] == "failed"
-    # 3) DB에 닿지 못함(실제 asyncpg 접속 거부).
+    # 2) DB에 닿지 못함(실제 asyncpg 접속 거부).
     engine, factory = create_engine_and_session_factory(refused_database_url)
     original = c.app.state.session_factory
     c.app.state.session_factory = factory

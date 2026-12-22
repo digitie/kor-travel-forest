@@ -92,9 +92,6 @@ def test_app_code_never_writes_the_ledger_directly() -> None:
 
 @pytest.mark.parametrize(("url", "target"), [
     ("https://apis.data.go.kr/B551177/StatusOfParking/getTrackingParking?serviceKey=x", "data.go.kr"),
-    ("https://www.opinet.co.kr/api/avgAllPrice.do?code=x", "opinet"),
-    ("https://api.vworld.kr/req/address", "vworld"),
-    ("https://dapi.kakao.com/v2/local/search/keyword.json", "kakao"),
     ("https://example.invalid/x", "example.invalid"),
     ("not a url", "unknown"),
 ])
@@ -110,7 +107,7 @@ def test_scrub_removes_configured_secrets_and_sql_parameters(monkeypatch: pytest
     assert "SECRET-KEY-123456" not in cleaned and "서울" not in cleaned
     assert "[parameters: [REDACTED]]" in cleaned and "Background on this error" in cleaned
     settings = Settings(_env_file=None, database_url="sqlite+aiosqlite:///:memory:",
-                        data_go_kr_service_key="short", kakao_rest_api_key="PROVIDER key/123")
+                        forest_metrics_token="short", data_go_kr_service_key="PROVIDER key/123")
     assert set(ops_console.configured_secrets(settings)) == {
         "PROVIDER key/123", "PROVIDER%20key%2F123", "PROVIDER%2520key%252F123", "PROVIDER+key%2F123",
     }

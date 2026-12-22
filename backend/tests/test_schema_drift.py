@@ -10,7 +10,6 @@ from app.services.schema_drift import (
     SOURCE_SCHEMA_DRIFT,
     SourceSchemaDriftError,
     check_schema_drift,
-    classified_error_name,
     is_schema_drift_error,
     mentions_schema_drift,
     run_error_message,
@@ -68,17 +67,6 @@ def test_run_error_message_keeps_drift_detail_only_and_masks_every_key_form() ->
 
 # ---- 예외 분류 -------------------------------------------------------------------------------------------------
 
-def test_provider_error_subclass_is_classified_by_isinstance_not_exact_name() -> None:
-    from vworld import VworldAuthError, VworldRateLimitError
-
-    class VworldKeyExpiredError(VworldAuthError):
-        pass
-
-    bases = (VworldAuthError, VworldRateLimitError)
-    assert classified_error_name(VworldKeyExpiredError("x"), bases) == "VworldAuthError"
-    assert classified_error_name(ValueError("x"), bases) is None
-
-
 def test_dagster_failure_metadata_marks_schema_drift() -> None:
     from app.dagster.definitions import _redacted_failure
 
@@ -88,4 +76,3 @@ def test_dagster_failure_metadata_marks_schema_drift() -> None:
     wrapped = _redacted_failure(RuntimeError("collection failed: ProviderSchemaDriftError"))
     assert wrapped.metadata["error_code"].value == SOURCE_SCHEMA_DRIFT
     assert "error_code" not in _redacted_failure(RuntimeError("boom")).metadata
-

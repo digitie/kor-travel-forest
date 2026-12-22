@@ -148,7 +148,6 @@ def test_overlay_adds_one_external_nocopy_state_mount_only_to_code_server() -> N
         ]
     }
     mounts = base["services"]["dagster-code-server"]["volumes"]
-    assert "opinet-checkpoints:/app/collector-state" in mounts
     assert any(mount.endswith(":/app/dagster_home/dagster.yaml:ro") for mount in mounts)
     for filename in ("docker-compose.yml", "docker-compose.shared.yml", "docker-compose.forest-admin.yml"):
         assert volume not in (ROOT / filename).read_text(encoding="utf-8")

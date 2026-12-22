@@ -48,9 +48,7 @@ def test_forest_admin_does_not_receive_provider_or_database_credentials() -> Non
 
     assert "DATABASE_URL" not in compose
     assert "DATA_GO_KR_SERVICE_KEY" not in compose
-    assert "DATA_GO_KR_SERVICE_KEY" not in compose
     assert "DATA_GO_KR_SERVICE_KEY" not in admin_sources
-    assert "RUSTFS_SECRET_ACCESS_KEY" not in admin_sources
 
 
 def test_forest_admin_builds_the_vworld_browser_key_into_the_map_bundle() -> None:
@@ -58,7 +56,7 @@ def test_forest_admin_builds_the_vworld_browser_key_into_the_map_bundle() -> Non
     dockerfile = (ROOT / "packages/kor-travel-forest-admin/frontend/Dockerfile").read_text(encoding="utf-8")
     package = (ROOT / "packages/kor-travel-forest-admin/frontend/package.json").read_text(encoding="utf-8")
     frontend = ROOT / "packages/kor-travel-forest-admin/frontend"
-    map_view = (frontend / "components/forest-map.tsx").read_text(encoding="utf-8")
+    map_view = (frontend / "components/source-feature-map.tsx").read_text(encoding="utf-8")
     gitmodules = (ROOT / ".gitmodules").read_text(encoding="utf-8")
 
     assert 'NEXT_PUBLIC_VWORLD_API_KEY: "${NEXT_PUBLIC_VWORLD_API_KEY:?' in compose
@@ -83,8 +81,7 @@ def test_forest_gateway_contract_has_bounded_upstreams() -> None:
     upstream = (ROOT / "packages/kor-travel-forest-admin/frontend/lib/upstream.ts").read_text(encoding="utf-8")
 
     assert "proxy_pass http://127.0.0.1:12402" in api_gateway
-    assert "location ~ ^/v1/forest/" in api_gateway
-    assert "features/places" in api_gateway
+    assert "location = /v1/forest/providers {" in api_gateway
     assert "limit_except GET" in api_gateway
     assert "location / { return 404; }" in api_gateway
     assert "/admin/backups" not in api_gateway
@@ -101,11 +98,12 @@ def test_forest_admin_dagster_reads_use_authenticated_ops_bff() -> None:
     assert not (frontend / "app/api/dagster").exists()
     assert 'readOps<ConsoleDiagnostics>("dagster/diagnostics", signal)' in (frontend / "lib/dagster.ts").read_text()
     assert 'redirect("/ops?view=dagster")' in (frontend / "app/admin/dagster/page.tsx").read_text()
-    assert (frontend / "app/api/address-refresh/route.ts").exists()
+    # 화면의 바깥 링크는 여러 앱이 함께 쓰는 Dagster다.
+    assert "https://dagster.digitie.mywire.org" in (frontend / "lib/dagster-scope.ts").read_text(encoding="utf-8")
 
 
 def test_admin_password_store_is_always_on() -> None:
-    """변경한 비밀번호는 전용 볼륨에 남는다. 공개 웹에는 저장소와 로그인 값을 주지 않는다."""
+    """변경한 비밀번호는 전용 볼륨에 남는다. 다른 서비스에는 저장소와 로그인 값을 주지 않는다."""
     import yaml
 
     compose = yaml.safe_load((ROOT / "docker-compose.forest-admin.yml").read_text(encoding="utf-8"))
@@ -116,7 +114,7 @@ def test_admin_password_store_is_always_on() -> None:
         "type": "volume", "source": "kor-travel-forest-ui-auth", "target": "/var/lib/kor-travel/forest-ui",
         "volume": {"nocopy": True}}]
     assert compose["volumes"] == {"kor-travel-forest-ui-auth": {}}
-    for filename in ("docker-compose.yml", "docker-compose.shared.yml", "docker-compose.forest-public.yml"):
+    for filename in ("docker-compose.yml", "docker-compose.shared.yml"):
         path = ROOT / filename
         if path.is_file():
             assert "FOREST_UI_PASSWORD" not in path.read_text(encoding="utf-8"), filename
@@ -165,14 +163,4 @@ def test_forest_admin_compose_renders_public_dagster_origin(public_origin: str |
         cwd=ROOT, env=env, check=True, capture_output=True, text=True, timeout=30,
     )
     services = json.loads(result.stdout)["services"]
-    assert services["forest-admin-web"]["build"]["args"]["NEXT_PUBLIC_FOREST_DAGSTER_URL"] == (public_origin or "https://forest-dagster.digitie.mywire.org")
-
-
-def test_new_station_and_regional_reads_are_public_but_writes_are_not() -> None:
-    import re
-    template = (ROOT / "deploy/forest-admin/api-gateway.conf.template").read_text()
-    pattern = re.search(r"location ~ (\^/v1/forest/[^\n]+) \{", template).group(1)
-    for path in ["/v1/forest/fuel/regions", "/v1/forest/fuel/stations"]:
-        assert re.fullmatch(pattern, path), path
-    for path in ["/v1/admin/collect", "/v1/forest/rail/stations", "/v1/forest/bus/terminals", "/v1/forest/ports"]:
-        assert re.fullmatch(pattern, path) is None, path
+    assert services["forest-admin-web"]["build"]["args"]["NEXT_PUBLIC_FOREST_DAGSTER_URL"] == (public_origin or "https://dagster.digitie.mywire.org")

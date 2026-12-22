@@ -13,7 +13,6 @@ import gzip
 import json
 import threading
 from datetime import timedelta
-from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -29,22 +28,22 @@ import app.service_exports as se
 from app.core.config import Settings
 from app.core.time_utils import now_utc, serialize_utc
 from app.main import create_app
-from app.models import (
-    FuelLatestPrice,
-    FuelPriceSnapshot,
-    FuelStation,
-)
+from app.models import SourceFeature
 from app.schemas import (
-    ExportFuelPrice,
-    ExportFuelStation,
-    FuelStationExportPage,
+    ExportSourceDataset,
+    ExportSourceFeature,
+    ExportSourceGeometry,
+    SourceFeatureExportPage,
 )
-from app.services.export_addresses import build_admin_addresses, fetch_admin_address_rows
-from app.services.forest_collection import OPINET_SOURCE, upsert_latest_fuel_prices
+from app.services.source_feature_identity import make_payload_hash
+from app.services.source_features import DATASETS
+from app.services.source_geometry import encode_lines, to_geojson
 
-from test_service_exports import HEADERS, LOOPBACK_CLIENT, TOKEN, _run, _set_state
+from test_service_exports import HEADERS, LOOPBACK_CLIENT, TOKEN, _run, _set_state, make_feature
 
-PATHS = ("/fuel-stations",)
+COURSES = "krmount_courses"
+PATHS = tuple(f"/source-features/{key}" for key in ("krforest_recreation_forests", COURSES))
+PATH = f"/v1/service/exports{PATHS[0]}"
 
 
 def _current(collection):
@@ -65,49 +64,36 @@ def _legacy_router() -> APIRouter:
         async with request.app.state.session_factory() as session:
             yield session
 
-    @router.get("/fuel-stations", response_model=FuelStationExportPage)
-    async def export_fuel_stations(
+    @router.get("/source-features/{dataset}", response_model=SourceFeatureExportPage)
+    async def export_source_features(
+        dataset: str,
         cursor: str | None = Query(default=None, max_length=20),
         limit: int = Query(default=500, ge=1, le=se.MAX_PAGE_SIZE),
         session: AsyncSession = Depends(get_db),
-    ) -> FuelStationExportPage:
+    ) -> SourceFeatureExportPage:
         await se._begin_snapshot(session)
-        state = await se._state(session, OPINET_SOURCE)
-        collection = _current(se._reference_collection(OPINET_SOURCE, state))
-        after = se._decode_cursor(cursor)
-        query = (
-            select(FuelStation)
-            .where(FuelStation.source == OPINET_SOURCE, FuelStation.source_station_id.is_not(None),
-                   FuelStation.id > after)
-            .order_by(FuelStation.id).limit(limit + 1)
-        )
-        query = se._current_set(query, FuelStation.last_seen_at, state)
-        stations = list((await session.scalars(query)).all())
-        page, has_more = stations[:limit], len(stations) > limit
-        prices: dict[int, list[ExportFuelPrice]] = {}
-        if page:
-            rows = (await session.scalars(select(FuelLatestPrice).where(
-                FuelLatestPrice.fuel_station_id.in_([row.id for row in page]),
-            ).order_by(FuelLatestPrice.fuel_station_id, FuelLatestPrice.product_code))).all()
-            for row in rows:
-                prices.setdefault(row.fuel_station_id, []).append(ExportFuelPrice(
-                    product_code=row.product_code,
-                    price=float(row.price) if row.price is not None else None,
-                    provider_updated_at=serialize_utc(row.provider_updated_at) if row.provider_updated_at else None,
-                    observed_at=serialize_utc(row.observed_at),
-                    collected_at=serialize_utc(row.collected_at),
-                ))
-        addresses = build_admin_addresses(await fetch_admin_address_rows(session, "fuel_station", page))
-        items = [ExportFuelStation(
-            natural_key=row.source_station_id, source=row.source, name=row.name,
-            brand_code=row.brand_code, brand_name=row.brand_name, phone=row.phone, address=row.address,
-            longitude=row.longitude, latitude=row.latitude, is_self=row.is_self, is_24h=row.is_24h,
-            has_carwash=row.has_carwash, has_maintenance=row.has_maintenance, has_cvs=row.has_cvs,
-            first_seen_at=serialize_utc(row.first_seen_at), last_seen_at=serialize_utc(row.last_seen_at),
-            prices=prices.get(row.id, []), admin=addresses.get(row.id), raw=row.raw_item_json,
+        spec = DATASETS[dataset]
+        collection = _current(se._reference_collection(dataset, await se._state(session, dataset)))
+        rows = list((await session.scalars(
+            select(SourceFeature)
+            .where(SourceFeature.source == dataset, SourceFeature.retired_at.is_(None),
+                   SourceFeature.id > se._decode_cursor(cursor))
+            .order_by(SourceFeature.id).limit(limit + 1)
+        )).all())
+        page, has_more = rows[:limit], len(rows) > limit
+        items = [ExportSourceFeature(
+            source_entity_id=row.source_entity_id, subset=row.subset, name=row.name, latitude=row.latitude,
+            longitude=row.longitude, region_name=row.region_name, address=row.address, phone_number=row.phone_number,
+            homepage_url=row.homepage_url, operating_status=row.operating_status, attributes=row.attributes_json,
+            revision=row.revision, changed_at=serialize_utc(row.changed_at), first_seen_at=serialize_utc(row.first_seen_at),
+            last_seen_at=serialize_utc(row.last_seen_at), raw=row.raw_item_json, raw_payload_hash=row.raw_payload_hash,
+            geometry=to_geojson(row.geometry_wkb) if row.geometry_wkb else None,
         ) for row in page]
-        return FuelStationExportPage(
+        return SourceFeatureExportPage(
             generated_at=se.now_utc(), collection=collection, items=items,
+            dataset=ExportSourceDataset(
+                dataset=spec.key, title=spec.title, provider=spec.provider, entity_type=spec.entity_type, kind=spec.kind,
+                category=spec.category, attribution=spec.attribution, source_url=spec.source_url, subsets=dict(spec.subsets)),
             next_cursor=str(page[-1].id) if has_more else None, has_more=has_more,
         )
 
@@ -129,73 +115,30 @@ def render_client(test_settings: Settings, monkeypatch: pytest.MonkeyPatch):
 
 
 _TRICKY_RAW = {
-    "UNI_ID": "A0000001", "nested": {"list": [1, 2.5, None, True, "ㄱ"], "empty": {}},
+    "RCRFRST_NM": "가", "nested": {"list": [1, 2.5, None, True, "ㄱ"], "empty": {}},
     "float": 0.1, "tiny": 1e-07, "big": 12345678901234567890, "neg": -0.0,
     "text": "줄\n바꿈 \"따옴표\" \\ </script>   \U0001F697 \x01",
 }
 
 
 async def _seed_all(session: AsyncSession, now) -> None:
-    from kortravelcommon.address_providers import VworldKakaoAddressResolver
-    from kortravelcommon.reverse_address import AddressTarget, reverse_address_tables
-    from app.models import Base
-
-    entries, _ = reverse_address_tables(Base.metadata)
-
-    async def address(row_id: int, lon: float, lat: float, provider: str = "vworld") -> None:
-        key = f"fuel_station:{row_id}"
-        await session.execute(entries.insert().values(
-            provider_id=VworldKakaoAddressResolver.provider_id, target_key=key,
-            coordinate_key=AddressTarget(key, lon, lat).coordinate_key, longitude=lon, latitude=lat,
-            status="ok", failures=0, checked_at=now, resolved_at=now - timedelta(minutes=3),
-            payload={"provider": provider,
-                     "address": {"legal_dong_code": "0123456789", "admin_dong_code": " 0012345678 ",
-                                 "road_address": "도로 주소", "parcel_address": "", "postal_code": "01234"},
-                     "region": {"sido": "시도", "sigungu": "시군구", "legal_dong": "법정동"}},
-        ))
-
-    stations = []
-    specs = [
-        ("A0000001", 127.0123456789, 37.5, True, _TRICKY_RAW),
-        ("A0000002", None, None, None, None),
-        (None, 127.1, 37.6, False, {"UNI_ID": None}),
-        ("A0000004", 126.9, 35.1, False, {"k": [{"x": 1}]}),
-        ("A0000005", 129.0, 35.2, None, {}),
-        ("A0000006", 128.5, 36.0, True, {"UNI_ID": "A0000006"}),
-    ]
-    for index, (station_id, lon, lat, flag, raw) in enumerate(specs):
-        station = FuelStation(
-            source=OPINET_SOURCE, identity_key=f"station:{station_id or index}", source_station_id=station_id,
-            name=f"주유소 {index} \"따옴표\"", brand_code="SKE" if index % 2 else None,
-            brand_name="SK에너지" if index % 2 else None, phone="02-000-0000" if index % 3 else None,
-            address=f"서울 종로구 {index}", query_level="sigungu", sido_value="11", sido_name="서울",
-            sigungu_value="110", sigungu_name="종로", source_kinds=["station"], longitude=lon, latitude=lat,
-            is_self=flag, is_24h=not flag if flag is not None else None, has_carwash=flag, has_maintenance=None,
-            has_cvs=True, discount_info="쓰지 않는 열", first_seen_at=now - timedelta(days=30 + index),
-            last_seen_at=now - timedelta(hours=index), raw_item_json=raw,
-        )
-        session.add(station)
-        await session.flush()
-        stations.append(station)
-        for code, price, updated in (
-            ("B027", Decimal("1699.50") + index, now - timedelta(hours=2)),
-            ("D047", None if index == 1 else Decimal("1550"), None),
-            ("K015", Decimal("1000.05"), now - timedelta(days=1)),
-        ):
-            if index == 4 and code != "B027":
-                continue
-            session.add(FuelPriceSnapshot(
-                fuel_station_id=station.id, source=OPINET_SOURCE, product_code=code, price=price,
-                provider_updated_at=updated, observed_at=now - timedelta(minutes=index),
-                collected_at=now - timedelta(minutes=index),
-            ))
+    """데이터셋마다 다섯 건과 은퇴한 한 건. 빈 값, 특수 문자, 여러 조각의 도형을 지난다."""
+    line = [[(127.0123456789, 37.5), (127.1, 37.6)], [(128.0, 36.0), (128.1, 36.1)]]
+    for path in PATHS:
+        source = path.rsplit("/", 1)[1]
+        for index, raw in enumerate((_TRICKY_RAW, {"empty": None}, {"k": [{"x": 1}]}, {}, {"n": 6}, {"retired": True})):
+            course = source == COURSES
+            session.add(make_feature(
+                f"항목 {index} \"따옴표\"::경기도", source=source, seen_at=now - timedelta(hours=index),
+                latitude=None if index == 1 else 37.5 + index, longitude=None if index == 1 else 127.0123456789,
+                subset="15098010" if course and index % 2 else None, region_name="경기도" if index % 2 else None,
+                address=f"경기 {index}", phone_number="02-000-0000" if index % 3 else None, homepage_url=None,
+                operating_status="휴장" if index == 2 else None, raw_item_json=raw, raw_payload_hash=make_payload_hash(raw),
+                attributes_json={"capacity": index, "note": None, "text": _TRICKY_RAW["text"]}, revision=index + 1,
+                geometry_wkb=encode_lines(line[: 1 + index % 2]) if course and index < 4 else None,
+                retired_at=now if index == 5 else None))
+        await _set_state(session, source, last_success_at=now - timedelta(hours=1), last_error="TimeoutError: later attempt failed")
     await session.flush()
-    await upsert_latest_fuel_prices(session)
-    await address(stations[0].id, 127.0123456789, 37.5)
-    await address(stations[3].id, 126.9, 35.1, provider="kakao")
-    await _set_state(session, OPINET_SOURCE, last_success_at=now - timedelta(hours=1),
-                     last_error="TimeoutError: later attempt failed")
-
 
 
 def _pages(client: TestClient, prefix: str, path: str, limit: int | None, headers: dict[str, str]) -> list[bytes]:
@@ -234,17 +177,16 @@ def test_t1_bodies_are_byte_identical_to_the_previous_implementation(
         # 시드가 실제로 각 분기를 지나는지(빈 집합끼리 같아서 통과하지 않게).
         items = [item for body in legacy for item in json.loads(body)["items"]]
         assert items, path
-    fuel = [item for body in _pages(render_client, "/legacy", "/fuel-stations", None, HEADERS)
-            for item in json.loads(body)["items"]]
-    assert [item["natural_key"] for item in fuel] == ["A0000001", "A0000002", "A0000004", "A0000005", "A0000006"]
-    assert fuel[0]["admin"]["provider"] == "vworld" and fuel[2]["admin"]["provider"] == "kakao"
-    assert fuel[0]["raw"]["text"] == _TRICKY_RAW["text"]
-    assert {price["price"] for price in fuel[1]["prices"]} == {1700.5, None, 1000.05}
+        assert [item["revision"] for item in items] == [1, 2, 3, 4, 5]  # 은퇴한 항목은 없다
+        assert items[0]["raw"]["text"] == _TRICKY_RAW["text"] and items[1]["latitude"] is None
+        shapes = [item["geometry"] and item["geometry"]["type"] for item in items]
+        assert shapes == (["LineString", "MultiLineString", "LineString", "MultiLineString", None] if path.endswith(COURSES)
+                          else [None] * 5)
 
 
 def test_t1_gzip_is_negotiated_with_vary(render_client: TestClient) -> None:
     _run(render_client, lambda session: _seed_all(session, render_client.fixed_now))
-    path = "/v1/service/exports/fuel-stations"
+    path = PATH
     with render_client.stream("GET", path, headers={**HEADERS, "Accept-Encoding": "gzip"}) as response:
         raw = b"".join(response.iter_raw())
         assert response.headers["content-encoding"] == "gzip"
@@ -267,21 +209,24 @@ def _vary(response) -> set[str]:
 def test_grouped_dump_matches_a_single_dump_json() -> None:
     """`_dump`의 묶음 직렬화는 한 번의 `dump_json`과 같은 바이트다(봉투 key와 같은 문자열 값이 있어도)."""
     now = now_utc()
-    items = [ExportFuelStation(
-        natural_key=f"K{index}", source="opinet", name='"items":[] 이름' if index % 7 == 0 else f"이름{index}",
-        first_seen_at=now, last_seen_at=now, prices=[], raw={"items": [], '"items":[]': index, "f": index / 3},
+    items = [ExportSourceFeature(
+        source_entity_id=f"K{index}", name='"items":[] 이름' if index % 7 == 0 else f"이름{index}", attributes={}, revision=1,
+        changed_at=now, first_seen_at=now, last_seen_at=now, raw={"items": [], '"items":[]': index, "f": index / 3},
+        raw_payload_hash="0" * 32,
     ) for index in range(se.DUMP_GROUP * 2 + 3)]
-    collection = {"source": "opinet", "last_success_at": now, "failed": False, "stale": False,
-                  "last_attempt_failed": False}
+    spec = DATASETS[COURSES]
+    dataset = {"dataset": spec.key, "title": spec.title, "provider": spec.provider, "entity_type": spec.entity_type,
+               "kind": spec.kind, "category": spec.category, "attribution": spec.attribution, "source_url": spec.source_url, "subsets": dict(spec.subsets)}
+    collection = {"source": COURSES, "last_success_at": now, "failed": False, "stale": False, "last_attempt_failed": False}
     for count in (0, 1, se.DUMP_GROUP, len(items)):
-        page = FuelStationExportPage(generated_at=now, collection=collection, items=items[:count],
-                                     next_cursor="9" if count else None, has_more=bool(count))
-        assert se._dump(page) == TypeAdapter(FuelStationExportPage).dump_json(page, by_alias=True), count
+        page = SourceFeatureExportPage(generated_at=now, collection=collection, dataset=dataset, items=items[:count],
+                                       next_cursor="9" if count else None, has_more=bool(count))
+        assert se._dump(page) == TypeAdapter(SourceFeatureExportPage).dump_json(page, by_alias=True), count
 
 
 def test_small_bodies_stay_uncompressed() -> None:
     body, compressed = se._encode(_small_build, True)
-    assert compressed is False and json.loads(body)["product_code"] == "X"
+    assert compressed is False and json.loads(body)["type"] == "LineString"
 
 
 def test_t1_releases_the_snapshot_before_building_off_the_event_loop(
@@ -368,7 +313,7 @@ def test_other_database_errors_are_not_rewritten(render_client: TestClient, monk
 
     monkeypatch.setattr(se, "_state", failing_state)
     with pytest.raises(DBAPIError):
-        render_client.get("/v1/service/exports/fuel-stations", headers=HEADERS)
+        render_client.get(PATH, headers=HEADERS)
 
 
 def test_request_deadline_is_503_but_other_timeouts_are_not(
@@ -380,7 +325,7 @@ def test_request_deadline_is_503_but_other_timeouts_are_not(
 
     monkeypatch.setattr(se, "REQUEST_DEADLINE_SECONDS", 0.2)
     monkeypatch.setattr(se, "_state", slow_state)
-    response = render_client.get("/v1/service/exports/fuel-stations", headers=HEADERS)
+    response = render_client.get(PATH, headers=HEADERS)
     assert response.status_code == 503 and response.headers["retry-after"] == "60"
     assert response.json()["code"] == "EXPORT_PREPARE_TIMEOUT"
 
@@ -390,7 +335,7 @@ def test_request_deadline_is_503_but_other_timeouts_are_not(
     monkeypatch.setattr(se, "REQUEST_DEADLINE_SECONDS", 25)
     monkeypatch.setattr(se, "_state", own_timeout)
     with pytest.raises(TimeoutError, match="not the request deadline"):
-        render_client.get("/v1/service/exports/fuel-stations", headers=HEADERS)
+        render_client.get(PATH, headers=HEADERS)
 
 
 class _Session:
@@ -414,8 +359,8 @@ def _request(messages: list[dict[str, Any]] | None = None) -> Request:
                     "query_string": b""}, receive)
 
 
-def _small_build() -> ExportFuelPrice:
-    return ExportFuelPrice(product_code="X", observed_at=now_utc(), collected_at=now_utc())
+def _small_build() -> ExportSourceGeometry:
+    return ExportSourceGeometry(type="LineString", coordinates=[[127.0, 37.5], [127.1, 37.6]])
 
 
 def test_render_queue_wait_is_bounded_and_disconnects_skip_the_build(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -426,7 +371,7 @@ def test_render_queue_wait_is_bounded_and_disconnects_skip_the_build(monkeypatch
     monkeypatch.setattr(se, "RENDER_QUEUE_TIMEOUT_SECONDS", 0.1)
     built: list[bool] = []
 
-    def build() -> ExportFuelPrice:
+    def build() -> ExportSourceGeometry:
         built.append(True)
         return _small_build()
 
@@ -454,7 +399,7 @@ def test_page_is_served_when_the_final_rollback_fails(
 ) -> None:
     """행을 다 읽은 뒤 rollback이 연결 오류로 실패해도 페이지는 같은 바이트로 나가고 연결은 버린다."""
     _run(render_client, lambda session: _seed_all(session, render_client.fixed_now))
-    legacy = _pages(render_client, "/legacy", "/fuel-stations", 2, HEADERS)
+    legacy = _pages(render_client, "/legacy", PATHS[0], 2, HEADERS)
     invalidated: list[bool] = []
     real_invalidate = AsyncSession.invalidate
 
@@ -467,7 +412,7 @@ def test_page_is_served_when_the_final_rollback_fails(
 
     monkeypatch.setattr(AsyncSession, "rollback", broken_rollback)
     monkeypatch.setattr(AsyncSession, "invalidate", tracking_invalidate)
-    assert _pages(render_client, "/v1/service/exports", "/fuel-stations", 2, HEADERS) == legacy
+    assert _pages(render_client, "/v1/service/exports", PATHS[0], 2, HEADERS) == legacy
     assert invalidated and len(invalidated) == len(legacy)
 
 
@@ -560,7 +505,7 @@ def test_lock_timeout_and_statement_timeout_on_postgres_are_503(
             try:
                 transaction = connection.transaction()
                 await transaction.start()
-                await connection.execute("LOCK TABLE fuel_stations IN ACCESS EXCLUSIVE MODE")
+                await connection.execute("LOCK TABLE source_features IN ACCESS EXCLUSIVE MODE")
                 locked.set()
                 while not release.is_set():
                     await asyncio.sleep(0.05)
@@ -573,7 +518,7 @@ def test_lock_timeout_and_statement_timeout_on_postgres_are_503(
     holder.start()
     try:
         assert locked.wait(30)
-        response = render_client.get("/v1/service/exports/fuel-stations", headers=HEADERS)
+        response = render_client.get(PATH, headers=HEADERS)
     finally:
         release.set()
         holder.join(30)
@@ -587,8 +532,8 @@ def test_lock_timeout_and_statement_timeout_on_postgres_are_503(
 
     monkeypatch.setattr(se, "SNAPSHOT_STATEMENT_TIMEOUT", "100ms")
     monkeypatch.setattr(se, "_state", slow_state)
-    response = render_client.get("/v1/service/exports/fuel-stations", headers=HEADERS)
+    response = render_client.get(PATH, headers=HEADERS)
     assert response.status_code == 503 and response.headers["retry-after"] == "60"
     monkeypatch.setattr(se, "_state", real_state)
     monkeypatch.setattr(se, "SNAPSHOT_STATEMENT_TIMEOUT", "20s")
-    assert render_client.get("/v1/service/exports/fuel-stations", headers=HEADERS).status_code == 200
+    assert render_client.get(PATH, headers=HEADERS).status_code == 200

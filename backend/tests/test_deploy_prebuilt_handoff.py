@@ -347,14 +347,17 @@ def test_official_admin_branch_has_no_build_and_never_falls_back(tmp_path, faile
     script = ('set -euo pipefail\nadmin_deploy_mode=deploy-prebuilt\n'
               + 'stage="$APP"\nCANDIDATE_SHA="$SHA"\nprebuilt_admin_id="$ID"\nprebuilt_gateway_id="$ID"\nREMOTE_ENV_FILE=.env.prod\n'
               + 'python3() { echo validate >> "$CALLS"; ' + ('return 2; ' if failed else 'echo "{}"; ') + '}\n'
-              + 'docker() { echo "$*" >> "$CALLS"; }\n' + branch)
+              + 'docker() { echo "$*" >> "$CALLS"; }\n'
+              + 'require_password_gate() { echo "gate ${gate_image[*]} $*" >> "$CALLS"; }\n' + branch)
     result = subprocess.run(["bash", "-c", script], env={**os.environ, "APP": str(tmp_path), "SHA": _SHA,
                             "ID": _ID, "CALLS": str(log)}, capture_output=True, text=True)
     calls = log.read_text().splitlines()
     assert result.returncode == (2 if failed else 0), result.stderr
     assert calls[0] == "validate"
-    assert len(calls) == (1 if failed else 2)
+    assert len(calls) == (1 if failed else 3)
     if not failed:
-        assert "--no-build --pull never --no-deps --force-recreate forest-api-gateway forest-admin-web" in calls[1]
-        assert "--build" not in calls[1]
-        assert "dagster" not in calls[1]
+        # 비밀번호 저장소 관문이 컨테이너 교체보다 먼저이고, 교체할 관리 화면 이미지로 확인한다.
+        assert calls[1].startswith(f"gate --image {_ID} -f docker-compose.forest-admin.yml -f ")
+        assert "--no-build --pull never --no-deps --force-recreate forest-api-gateway forest-admin-web" in calls[2]
+        assert "--build" not in calls[2]
+        assert "dagster" not in calls[2]

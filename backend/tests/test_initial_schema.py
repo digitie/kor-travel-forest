@@ -116,8 +116,8 @@ def test_schema_equals_the_models_including_index_and_check_definitions(empty_da
         assert migrated - model == set() and model - migrated == set()
 
 
-def test_storage_options_that_models_do_not_declare(empty_database_url):
-    """갱신이 잦은 표의 fillfactor와 큰 이력 표의 autovacuum 기준. 출처 표시용 실행 id에는 FK를 두지 않는다."""
+def test_no_undeclared_storage_options_and_one_source_link(empty_database_url):
+    """표별 저장 옵션은 두지 않는다. 수집 실행을 가리키는 FK는 원본 응답 하나다."""
     _alembic(empty_database_url, "upgrade", "head")
     options, sources = _query(
         empty_database_url,
@@ -125,11 +125,7 @@ def test_storage_options_that_models_do_not_declare(empty_database_url):
          "WHERE relnamespace = 'public'::regnamespace AND reloptions IS NOT NULL AND relkind = 'r'", {}),
         ("SELECT conrelid::regclass::text FROM pg_constraint WHERE contype = 'f' "
          "AND confrelid = 'public.collection_runs'::regclass", {}))
-    assert options == {
-        ("fuel_latest_prices", "fillfactor=50"),
-        ("fuel_price_snapshots", "autovacuum_vacuum_scale_factor=0.02,autovacuum_vacuum_insert_scale_factor=0.02,"
-                                 "autovacuum_analyze_scale_factor=0.02"),
-    }
+    assert options == set()
     assert sources == {("raw_api_responses",)}
 
 

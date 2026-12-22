@@ -93,7 +93,7 @@ class FakeDagster:
 
     def run(self, run_id: str, *, location: str = LOCATION, status: str = "SUCCESS", tags=None):
         return {"__typename": "Run", "runId": run_id, "repositoryOrigin": origin(location),
-                "jobName": "fuel_collection_job", "status": status, "startTime": 1800000000,
+                "jobName": "recreation_forest_collection_job", "status": status, "startTime": 1800000000,
                 "endTime": 1800000001, "tags": tags or [], "stepStats": []}
 
     async def send(self, client: OpsDagster, operation: str, variables: dict[str, Any]) -> dict[str, Any]:
@@ -101,8 +101,8 @@ class FakeDagster:
             assert variables["selector"] == origin()
             return {"repositoryOrError": {"__typename": "Repository", "name": REPOSITORY,
                                          "location": {"name": LOCATION},
-                                         "jobs": [{"name": "fuel_collection_job", "hasLaunchExecutionPermission": True}],
-                                         "schedules": [{"name": "daily", "pipelineName": "fuel_collection_job",
+                                         "jobs": [{"name": "recreation_forest_collection_job", "hasLaunchExecutionPermission": True}],
+                                         "schedules": [{"name": "daily", "pipelineName": "recreation_forest_collection_job",
                                                         "defaultStatus": "STOPPED",
                                                         "scheduleState": {"status": "DECLARED_IN_CODE", "hasStartPermission": True}}],
                                          "sensors": [], "assetNodes": []}}
@@ -146,7 +146,7 @@ def test_action_status_resolves_existing_launch_without_resubmitting(monkeypatch
     header = {**admin(), "Idempotency-Key": action}
     body = {
         "action": "job.launch",
-        "target": {"kind": "job", "id": "fuel_collection_job"},
+        "target": {"kind": "job", "id": "recreation_forest_collection_job"},
         "reason": "수집 범위를 확인했습니다",
     }
     prefix = "/v1/ops/actions"
@@ -244,7 +244,7 @@ def test_action_store_replay_conflict_ownership_and_unknown_recovery(monkeypatch
     config = settings(PG_URL)
     action = str(uuid4())
     header = {**admin(), "Idempotency-Key": action, "X-Request-ID": str(uuid4())}
-    body = {"action": "job.launch", "target": {"kind": "job", "id": "fuel_collection_job"},
+    body = {"action": "job.launch", "target": {"kind": "job", "id": "recreation_forest_collection_job"},
             "reason": "수집 범위를 확인했습니다"}
     with TestClient(create_app(config), raise_server_exceptions=True) as client:
         assertion = client.get("/v1/ops/capabilities", headers=admin())
@@ -354,13 +354,13 @@ def test_home_collection_diagnostics_are_authenticated_scoped_and_bounded(monkey
                 "eventConnection": {"__typename": "EventConnection", "hasMore": False, "events": [
                     {"__typename": "ExecutionStepFailureEvent", "runId": run_id, "eventType": "STEP_FAILURE",
                      "message": "Collection failed",
-                     "timestamp": "1800000000000", "stepKey": "collect_fuel_forest", "level": "ERROR",
+                     "timestamp": "1800000000000", "stepKey": "collect_recreation_forest", "level": "ERROR",
                      "failureMetadata": {"metadataEntries": [
-                         {"label": "error_code", "text": "ALL_SOURCES_FAILED"},
-                         {"label": "provider_failed", "intValue": 5},
+                         {"label": "error_code", "text": "SOURCE_SCHEMA_DRIFT"},
+                         {"label": "retired", "intValue": 5},
                          {"label": "raw_payload", "text": canary},
                          {"label": "stage", "text": canary},
-                         {"label": "invalid_rows", "floatValue": -1},
+                         {"label": "changed", "floatValue": -1},
                      ]}},
                 ]},
             }]}}
@@ -387,8 +387,8 @@ def test_home_collection_diagnostics_are_authenticated_scoped_and_bounded(monkey
         assert detail.status_code == 200, detail.text
         item = detail.json()["data"]["items"][0]
         assert item["event_kind"] == "ExecutionStepFailureEvent"
-        assert item["diagnostics"] == [{"label": "error_code", "text": "ALL_SOURCES_FAILED"},
-                                        {"label": "provider_failed", "intValue": 5}]
+        assert item["diagnostics"] == [{"label": "error_code", "text": "SOURCE_SCHEMA_DRIFT"},
+                                        {"label": "retired", "intValue": 5}]
         assert canary not in detail.text
         assert client.get(f"/v1/ops/dagster/runs/{fake.outside}/events", headers=admin()).status_code == 404
 

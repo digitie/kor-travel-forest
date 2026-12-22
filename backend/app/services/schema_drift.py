@@ -26,7 +26,6 @@ from kortravelcommon.schema_drift import (
     UNEXPECTED_KEY_LIMIT,
     SourceSchemaDriftError,
     check_schema_drift,
-    classified_error_name,
     drift_label,
     is_schema_drift_error,
     is_source_wide_drift_record,
@@ -35,7 +34,7 @@ from kortravelcommon.schema_drift import (
 
 __all__ = [
     "DRIFT_CODES", "OWN_MESSAGE_ERRORS", "RUN_ERROR_MESSAGE_LIMIT", "SOURCE_SCHEMA_DRIFT", "SOURCE_WIDE_DRIFT_PREFIX",
-    "UNEXPECTED_KEY_LIMIT", "SourceSchemaDriftError", "check_schema_drift", "classified_error_name", "drift_label",
+    "UNEXPECTED_KEY_LIMIT", "SourceSchemaDriftError", "check_schema_drift", "drift_label",
     "is_schema_drift_error", "is_source_wide_drift_record", "mentions_schema_drift", "provider_secrets",
     "run_error_message",
 ]

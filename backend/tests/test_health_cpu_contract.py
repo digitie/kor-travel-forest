@@ -72,7 +72,6 @@ def test_stdlib_compile_uses_final_image_interpreter_after_installs():
     assert dockerfile.count("kortravelcommon.build_bytecode") == 1
     assert dockerfile.count(step) == 1
     assert dockerfile.index('python -m pip install -e ".[dev]"') < dockerfile.index(step)
-    assert dockerfile.index("RUN playwright install --with-deps chromium") < dockerfile.index(step)
     assert dockerfile.index(step) < dockerfile.index('ENTRYPOINT ["/entrypoint.sh"]')
 
 
@@ -84,7 +83,6 @@ def test_app_sources_are_byte_compiled_after_the_final_copy():
     assert "compileall" not in dockerfile
     assert "ENV PYTHONDONTWRITEBYTECODE=1" in dockerfile
     assert dockerfile.index("COPY backend /app") < dockerfile.index(step)
-    assert dockerfile.index("COPY --from=forest-mcp-ui /ui/backend/app/fuel_widget/index.html /app/app/") < dockerfile.index(step)
     assert dockerfile.index(step) < dockerfile.index('ENTRYPOINT ["/entrypoint.sh"]')
 
 

@@ -56,7 +56,7 @@ RUN apt-get update \
     && . /etc/os-release \
     && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
     && apt-get update \
-    && apt-get install --no-install-recommends -y postgresql-client-18 libatomic1 \
+    && apt-get install --no-install-recommends -y postgresql-client-18 \
     && rm -rf /var/lib/apt/lists/*
 
 # runtime은 고정 uid의 시스템 사용자로 돈다(권장안 §6.2). uid·gid 10001은 Manager dagster-host·concierge dagster와 같다.

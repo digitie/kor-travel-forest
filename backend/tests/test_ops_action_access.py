@@ -36,7 +36,7 @@ async def api():
     rest.reads.snapshot.return_value = {}
     rest.reads.rows.return_value = []
     rest.dagster.catalog = AsyncMock(return_value={
-        "jobs": [{"name": "fuel_collection_job", "hasLaunchExecutionPermission": True},
+        "jobs": [{"name": "recreation_forest_collection_job", "hasLaunchExecutionPermission": True},
                  {"name": "other", "hasLaunchExecutionPermission": True}],
         "schedules": [{"name": "daily", "scheduleState": {"status": "STOPPED", "hasStartPermission": True}}],
         "sensors": [{"name": "watch", "sensorState": {"status": "RUNNING"}}],
@@ -70,7 +70,7 @@ async def test_server_grants_filter_capabilities_catalog_and_switches(api, monke
     caps = (await client.get("/capabilities")).json()["data"]
     assert caps["actions"] == ["job.launch", "schedule.start"]
     jobs = (await client.get("/dagster/catalog")).json()["data"]["locations"][0]["jobs"]
-    assert [row["allowed_actions"][0].get("disabled_reason") for row in jobs] == [None, "JOB_LAUNCH_UNAVAILABLE"]
+    assert [row["allowed_actions"][0].get("disabled_reason") for row in jobs] == ["JOB_LAUNCH_UNAVAILABLE", None]
     switches = (await client.get("/dagster/schedules")).json()["data"]["items"]
     assert [[a["action"] for a in row["allowed_actions"]] for row in switches] == [["schedule.start"], []]
     settings.forest_ops_action_grants = {}
@@ -199,7 +199,7 @@ def test_common_validation_and_forest_disablement():
 
 async def test_permitted_launch_requires_fresh_confirmation_before_reopening(api):
     client, settings, sub, rest = api
-    record = replace(ledger(sub), action="job.launch", target_kind="job", target_id="fuel_collection_job",
+    record = replace(ledger(sub), action="job.launch", target_kind="job", target_id="recreation_forest_collection_job",
                      result="unknown", tier=2, request_id=str(uuid4()))
     settings.forest_ops_action_grants = {sub: frozenset({"job.launch"})}
     rest.actions.store.get.return_value = record
@@ -365,7 +365,7 @@ async def test_event_pagination_rechecks_log_permission_and_run_owner(event_page
 async def test_event_filters_preserve_diagnostics_empty_steps_and_log_ordinals(event_page):
     client, _, run_id, page = event_page
     event = {"runId": run_id, "__typename": "LogMessageEvent", "timestamp": "1800000000000", "message": "ok",
-             "metadataEntries": [{"label": "provider_failed", "intValue": 5}]}
+             "metadataEntries": [{"label": "retired", "intValue": 5}]}
     page["events"] = [{**event, "level": level} for level in ("INFO", "ERROR", "CRITICAL")]
     path = f"/dagster/runs/{run_id}/events"
     data = (await client.get(path, params={"min_level": "CRITICAL", "errors_only": True})).json()["data"]
