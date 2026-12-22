@@ -210,8 +210,7 @@ URL, 라이브러리·제공자 원문, 환경변수처럼 그대로 보존해�
 
 - `docs/runbooks/agent-failure-patterns.md` — 이 저장소 반복 실패 패턴(CI/로컬 괴리,
   git/브랜치, Windows/WSL 실행 환경, 도메인 계약)과 회피·복구. 게이트가 깨지면 여기부터.
-- `docs/runbooks/hostile-review.md` — 머지 전 적대적 리뷰 서브에이전트 2개(James/Popper)를
-  독립 실행하는 절차.
+- `docs/runbooks/hostile-review.md` — 머지 전에 독립된 두 리뷰어가 문제를 찾는 절차.
 
 인덱스는 `docs/runbooks/README.md`. 환경 1차 문서는 `docs/dev-environment.md`.
 GitHub 운영은 `docs/runbooks/branch-protection.md`, `docs/runbooks/cross-repo-audit-checklist.md`.
@@ -232,7 +231,7 @@ GitHub 운영은 `docs/runbooks/branch-protection.md`, `docs/runbooks/cross-repo
 ## 기본 원칙
 
 - FastAPI, SQLAlchemy 2, PostgreSQL, Next.js, React 기반 구조를 유지한다. SQLite는
-  legacy import와 빠른 단위 테스트 호환성에만 사용한다.
+  빠른 단위 테스트에만 사용한다.
 - 운영 환경은 Docker Compose를 기준으로 설계한다.
 - 기능 변경 시 문서와 테스트를 함께 갱신한다.
 - 운영 중 발견한 예외사항, 외부 API 접근 상태, 타임존 기준, 수집 제한 규칙은 문서로 남긴다.
@@ -302,8 +301,7 @@ GitHub 운영은 `docs/runbooks/branch-protection.md`, `docs/runbooks/cross-repo
 - [ ] 조각의 `- 다음:` 줄에 후속 작업 기록
 - [ ] 완료 task는 `docs/tasks.md` → `docs/tasks-done.md`로 이동
 - [ ] 되돌림 비용이 큰 결정이면 ADR 추가(판단 체크리스트·담지 않는 것은 `docs/adr/README.md`). 값·절차 변경은 ADR이 아니라 명세·런북을 고친다
-- [ ] `main` 머지 전 [hostile-review.md](docs/runbooks/hostile-review.md)
-      게이트(James/Popper 서브에이전트) 통과
+- [ ] `main` 머지 전 [hostile-review.md](docs/runbooks/hostile-review.md) 통과
 
 ## 작업 기록과 인수인계
 

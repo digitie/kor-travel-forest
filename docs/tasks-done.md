@@ -1,3 +1,77 @@
+## 2026-12-22 — 교통·유가 기능 제거와 할 일 정리
+
+원본 서비스에서 복사해 온 항목을 모두 닫았다. 내용이 필요하면 원본 저장소의 `docs/tasks.md`를 본다.
+
+- [x] **FOREST-TRANSPORT-REMOVAL** — 항공편·공항, 철도, 버스·여객선·항만, 휴게소, 고속도로, 유가와 공개 유가 웹을 코드, 표, 화면, 시험, 문서까지 지웠다.
+- [x] **FOREST-DOCS-CLEANUP** — 교통 전용 문서를 지우고 구조, 결정, 런북, 화면 기준을 숲·산 서비스로 다시 썼다. CI가 삭제를 막는 이력은 FOREST-HISTORY-PURGE로 넘겼다.
+- [x] **FIELD-COMPLETENESS-20261202** — 채움률 검사는 숲·산 세 데이터셋에 적용돼 있다. 원본의 운영 확인은 forest와 관계없다([수집](architecture/collection.md#필드-채움률-검사)).
+- [x] **SCHEMA-DRIFT-ALERT-ROUTING-20261202** — 취소. 원본의 경보 전달 경로 이야기다. forest의 갱신 경보는 FOREST-ALERTS에서 정한다.
+- [x] **OPS-SMALL** — 취소. 여객선 설정은 지웠다. 이미지 크기와 빌드 시간은 정리 PR에서 다시 쟀다. 백업 한도는 첫 배포 뒤 실제 크기로 본다.
+- [x] **HIGHWAY-HOTSPOT-T5-VERIFY** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **INCIDENT-RESPONSE-TRUNCATION-VERIFY** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **FUEL-VIEWPORT-WIDE-20261212** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **INCIDENT-EMPTY-SET-20261124** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **REST-AREA-FOOD-DEPLOY** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **DASHBOARD-STATS-OFFLOAD-20261124** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **ISOLATION-FOLLOWUP-20261124** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **COLLECTION-PARTIAL-20261124** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **BUS-REF-PARTIAL-20261124** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **RAIL-SATURDAY-HOLIDAY-VERIFY** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **FUEL-RETRY-20261123** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **COLLECTION-AUDIT-20261123-§2.5-P2** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **ANALYTICS-REFRESH-ALERT-20261124** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **ANALYTICS-REFRESH-ALERT-MANAGER** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **FUEL-HISTORY-PUBLIC-UI-VERIFY** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **FUEL-MCP-APPS-UI-VERIFY** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **FUEL-MCP-VWORLD-VERIFY** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **T-READ-TRN-02/03** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **COLLECTOR-RELIABILITY-RUNTIME-20261115** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **T-UI-FUEL-FEE-01** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **OWNER-DECISIONS-20261027** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **FUEL-STATIONS-EXPORT-SLOW** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **MAP-T1-FUEL-ACCEPT** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **MAP-T4-PRICE-HISTORY-CONSUMER** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **FUEL-EX-B00067** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **T-RAIL-COORD-179-SOURCE-GAPS** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **PORT-TERMINAL-COORDS** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **PROVIDER-RUSTFS-SEOULGOKR** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **ADMIN-EXPANDED-ANCHOR-20261123** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **T-FUEL-REGION-ALLOWLIST-01** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **READ-1S** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **T-OPINET-30** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **T-RAIL-04** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **T-RAIL-GUIDE-LINK-A/B** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **MOBILITY-20261025** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **FUEL-REGIONAL-SCHEDULING** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **T-MAP-DETAIL-ORACLE-20261113** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **T-CPU-PLAIN-01** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **COMBOBOX-REST** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **MAP-UI-SMALL** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **PLACES-API-SMALL** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **COLLECTION-POLICY-SMALL** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **MAP-CALL-FOLLOWUPS-PER-CLIENT** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **DB-PERF-FOLLOWUP-20261211** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **COLLECTION-STATE-LOCK-20261124** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **MAP-CALL-BASELINE** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **MAP-CALL-OWNER** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **DAGSTER-RUN-OVERHEAD-20261211** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **DAGSTER-RUNTIME-PRIORITY-20261124** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **T-DEPLOY-02-FIRST-USE** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **DAGSTER-CONSOLE-RUNTIME-20261115** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **ADMIN-UI-RESPONSIVE-ACCEPT** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **T-DEPLOY-03** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **DAGSTER-INSTANCE-CONSUMERS** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **CRED-KEY-NAMING-ALIGN-20261218** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **H1-HEARTBEAT-REPIN** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **H1-HEARTBEAT** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **COMMON-UI-0210-DEV8** — 취소. forest만의 일이 아니다. 공용 패키지, Manager, 원본 저장소가 각자의 백로그에서 관리한다.
+- [x] **COMMON-PLAN-20261117** — 취소. forest만의 일이 아니다. 공용 패키지, Manager, 원본 저장소가 각자의 백로그에서 관리한다.
+- [x] **C-MAP-01** — 취소. forest만의 일이 아니다. 공용 패키지, Manager, 원본 저장소가 각자의 백로그에서 관리한다.
+- [x] **COMMON-UI-SMALL** — 취소. forest만의 일이 아니다. 공용 패키지, Manager, 원본 저장소가 각자의 백로그에서 관리한다.
+- [x] **PG-PREWARM** — 취소. forest만의 일이 아니다. 공용 패키지, Manager, 원본 저장소가 각자의 백로그에서 관리한다.
+- [x] **DEPLOY-PRECHECK-COST** — 취소. forest만의 일이 아니다. 공용 패키지, Manager, 원본 저장소가 각자의 백로그에서 관리한다.
+- [x] **OPS-CONSOLE-ADOPT** — 취소. forest만의 일이 아니다. 공용 패키지, Manager, 원본 저장소가 각자의 백로그에서 관리한다.
+
 ## 2026-12-22 — Alembic 이력을 `0001_initial` 하나로 합치며 취소
 
 transport의 0002~0075 단계가 이 저장소에 없으므로 그 단계의 배포나 되돌림을 확인할 일이 없다. 원 작업은 kor-travel-transport 백로그에 있다.

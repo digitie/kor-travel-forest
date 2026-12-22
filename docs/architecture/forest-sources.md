@@ -36,7 +36,7 @@
 `GET /v1/service/exports/source-features/{dataset}`. 인증과 503 규칙은 [내부 service export](service-exports.md)와 같다.
 
 - 마지막 성공이 수집 주기의 3배(월간 자료 93일)를 넘으면 503이다.
-- 현재 집합은 마지막 성공 수집에 있던 항목 그대로다. 교통 참조 데이터의 3일 여유는 없다.
+- 현재 집합은 마지막 성공 수집에 있던 항목 그대로다.
 - `dataset`에 `provider`, `entity_type`, `kind`, `category`를 함께 낸다. 이 값과 `source_entity_id`는 Map의 값과 같다.
 - 경로는 `geometry`에 GeoJSON을 낸다. 끊어진 구간은 `MultiLineString`으로 떨어져 있고 잇지 않는다. 자료 번호는 `subset`, 번호의 이름은 `dataset.subsets`에 있다.
 
