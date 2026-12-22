@@ -19,14 +19,14 @@ test("축소 거부를 수집 화면에서 저장하지 않은 실패로 알린�
     generated_at: "2026-12-22T09:00:00Z", items: [{ source: "krmount_courses", name: "숲길 코스",
       job_name: "mountain_course_collection_job", job_status: "failed", enabled: true, mode: "scheduled",
       status: "failed", interval_seconds: 2678400, last_started_at: "2026-12-22T08:55:00Z",
-      last_success_at: "2026-11-22T08:00:00Z", next_due_at: null,
+      last_success_at: "2026-11-22T08:00:00Z",
       error_code: "source_feature_shrink_refused" }] } }));
   await login(page);
   await page.goto("/collections");
   const row = page.locator("details.provider-row").filter({ hasText: "숲길 코스" });
   await expect(row.locator("summary [data-tone]").first()).toHaveAttribute("data-tone", "destructive");
   await row.locator("summary").click();
-  await expect(row).toContainText("축소 거부");
+  await expect(row).toContainText("크게 줄어 이번 결과를 저장하지 않았습니다");
   await expect(row).toContainText("마지막 정상 자료는 그대로입니다");
 });
 

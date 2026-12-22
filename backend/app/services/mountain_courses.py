@@ -1,19 +1,23 @@
 """한국등산·트레킹지원센터 숲길 GPX 여섯 자료 → 코스 원천 항목.
 
 원본: kor-travel-map `d2e269f3e` `src/kortravelmap/providers/travel_content.py`의 `mountain_route`. 원천 식별자와 원본 dict는
-Map과 같다. 내려받기와 GPX 읽기는 `python-krmount-api`가 맡는다. 공개 파일이라 서비스키가 필요 없다.
+Map과 같다. 내려받기와 GPX 읽기는 `python-krmount-api`가 맡는다. 공개 파일이라 서비스키가 필요 없다. 포털이 지금 내려주는
+파일을 먼저 물어보고 그 파일을 받는다. 파일 ID와 해시를 실행 기록에 남겨 어느 판을 저장했는지 알 수 있게 한다.
 """
 
 from __future__ import annotations
 
 from collections import Counter
 from dataclasses import replace
+from hashlib import sha256
 
+import httpx
 from krmount import MountClient, Track, iter_gpx
 
+from app.services.collection_failures import SourceFileError
 from app.services.source_feature_identity import make_payload_hash
-from app.services.source_feature_types import FetchContext, SelectContext, Selection, SourceFeatureRecord
-from app.services.source_geometry import encode_lines, length_meters
+from app.services.source_feature_types import FetchContext, Fetched, SelectContext, Selection, SourceFeatureRecord
+from app.services.source_geometry import encode_lines, in_korea, length_meters
 
 #: 받을 자료 번호. 라이브러리에 자료가 늘어도 자동으로 받지 않는다.
 COURSE_SUBSETS = {
@@ -28,10 +32,19 @@ COURSE_SUBSETS = {
 TOP_100_SUBSET = "15098177"
 
 
-async def fetch_courses(context: FetchContext) -> bytes:
-    async def download() -> bytes:
-        async with MountClient() as client:
-            return await client.download(str(context.subset))
+async def fetch_courses(context: FetchContext, *, transport: httpx.AsyncBaseTransport | None = None) -> Fetched:
+    subset = str(context.subset)
+
+    async def download() -> Fetched:
+        async with MountClient(transport=transport) as client:
+            try:
+                file = await client.current_file(subset)
+                content = await client.download(subset, file=file)
+            except ValueError as exc:
+                # 라이브러리의 고정 문구다(파일 정보 오류, ZIP이 아님, 크기 초과). 응답 본문은 들어 있지 않다.
+                raise SourceFileError(f"{subset}: {exc}") from exc
+        return Fetched(content, {"file_id": file.file_id, "file_title": file.title,
+                                 "sha256": sha256(content).hexdigest(), "bytes": len(content)})
 
     return await context.retry(download)
 
@@ -41,7 +54,7 @@ def _course(subset: str, track: Track) -> SourceFeatureRecord | str:
     lines = [line for segment in track.segments if len(set(line := [(point.lon, point.lat) for point in segment])) >= 2]
     if not lines:
         return "too_few_points"
-    if any(not (123 <= lon <= 133 and 32 <= lat <= 39.5) for line in lines for lon, lat in line):
+    if any(not in_korea(lon, lat) for line in lines for lon, lat in line):
         return "outside_korea"
     geometry = encode_lines(lines)
     mountain = track.mountain_name if subset == TOP_100_SUBSET else None

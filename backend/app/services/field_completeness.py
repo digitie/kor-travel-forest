@@ -57,13 +57,13 @@ __all__ = [
     "measure_batch", "record_field_completeness",
 ]
 
-#: 기준선을 읽는 직전 실행·운영 상태가 보고서를 읽는 실행의 상태. 원천 저장 뒤 파생 자료 발행만 실패한 실행은 `partial_success`다.
-REPORT_RUN_STATUSES = ("success", "partial_success")
+#: 기준선을 읽는 직전 실행·운영 상태가 보고서를 읽는 실행의 상태.
+REPORT_RUN_STATUSES = ("success",)
 #: 운영 로그·Dagster 이벤트에서 찾는 고정 event 이름.
 DEGRADED_EVENT = "forest_field_completeness_degraded"
 REBASELINE_EVENT = "forest_field_completeness_rebaselined"
 #: Dagster 결과 metadata·관리 콘솔의 고정 오류 코드(대문자). `/v1/forest/providers`의 원천 `error_code`는 같은 뜻의
-#: 소문자 `field_completeness_degraded`다(그 목록의 다른 코드 `collection_failed`·`collection_lost`와 같은 표기).
+#: 소문자 `field_completeness_degraded`다(그 목록의 다른 코드와 같은 표기).
 DEGRADED_ERROR_CODE = "FIELD_COMPLETENESS_DEGRADED"
 #: 차단 모드에서 degraded 배치를 되돌린 실행 실패(Dagster `Failure` metadata)의 고정 오류 코드.
 BLOCKED_ERROR_CODE = "FIELD_COMPLETENESS_BLOCKED"
@@ -208,7 +208,7 @@ async def record_field_completeness(
 
 
 async def latest_reports(session: AsyncSession, triggers: set[str]) -> dict[str, dict[str, Any]]:
-    """운영 상태 화면용: trigger별로 보고서가 있는 가장 최근 끝난 실행(`success`·`partial_success`)의 보고서 묶음.
+    """운영 상태 화면용: trigger별로 보고서가 있는 가장 최근 성공 실행의 보고서 묶음.
 
     가장 최근 실행만 보면 실행 중·실패 실행 동안 표시가 깜빡인다. 부분 인덱스로 trigger마다 한 행만 읽는다.
     """

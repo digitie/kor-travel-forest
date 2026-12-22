@@ -16,6 +16,11 @@ Line = Sequence[tuple[float, float]]
 _LINE, _MULTI_LINE = 2, 5
 
 
+def in_korea(longitude: float, latitude: float) -> bool:
+    """우리나라를 넉넉히 감싸는 사각형 안인가. 위도와 경도가 바뀌거나 자릿수가 틀린 값을 거른다."""
+    return 123 <= longitude <= 133 and 32 <= latitude <= 39.5
+
+
 def _line_wkb(line: Line) -> bytes:
     return struct.pack("<BII", 1, _LINE, len(line)) + struct.pack(f"<{2 * len(line)}d", *(value for point in line for value in point))
 

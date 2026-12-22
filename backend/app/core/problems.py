@@ -98,8 +98,7 @@ def source_retry_after_seconds(state: Any, expected_run: timedelta, *, now: date
 
     - **수집이 진행 중**(마지막 시작이 마지막 성공보다 뒤이고 그 뒤 실패 기록이 없으며, 시작한 지 예상 수행 시간의
       3배가 지나지 않음): `시작 + 예상 수행 시간 − now`. 예상을 넘겼으면 300초.
-    - **다음 예정이 미래**: `next_due_at − now + 예상 수행 시간`.
-    - **예정이 없거나 지났음**(성공 때 `next_due_at`을 비우는 원천, 수집기가 멈춰 예정이 과거에 머묾): 1800.
+    - **그 밖**: 1800. 다음 실행 시각은 Dagster 일정이 정하므로 여기서는 모른다.
 
     힌트일 뿐이다. 소비자는 이 값 때문에 정기 polling을 멈추지 않는다.
     """
@@ -114,10 +113,7 @@ def source_retry_after_seconds(state: Any, expected_run: timedelta, *, now: date
             and now - started < 3 * expected_run):
         remaining = (started + expected_run - now).total_seconds()
         return _clamp_source_seconds(remaining if remaining > 0 else SOURCE_RUN_OVERRUN_RETRY_SECONDS)
-    due = _aware(state.next_due_at)
-    if due is None or due <= now:
-        return default
-    return _clamp_source_seconds((due - now + expected_run).total_seconds())
+    return default
 
 
 class DatabaseConnectError(ConnectionError):

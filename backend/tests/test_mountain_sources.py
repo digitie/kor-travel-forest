@@ -25,15 +25,11 @@ from app.db.session import create_engine_and_session_factory, init_database
 from app.main import create_app
 from app.models import CollectionRun, ForestCollectionState, SourceFeature, SourceFetchPage
 from app.services import trail_points
+from app.services.collection_failures import IncompleteSourceCollectionError
 from app.services.mountain_courses import COURSE_SUBSETS, select_courses
 from app.services.source_feature_identity import make_payload_hash
-from app.services.source_feature_types import SelectContext
-from app.services.source_features import (
-    MOUNTAIN_COURSES,
-    TRAIL_POINTS,
-    IncompleteSourceCollectionError,
-    SourceFeatureCollectionService,
-)
+from app.services.source_feature_types import Fetched, SelectContext
+from app.services.source_features import MOUNTAIN_COURSES, TRAIL_POINTS, SourceFeatureCollectionService
 from app.services.source_geometry import encode_lines, length_meters, to_geojson
 from app.services.trail_points import fetch_points, select_points
 
@@ -129,7 +125,7 @@ def test_point_exclusions_and_volatile_timestamp():
     rows = [base, {**base, "crtrDt": "2027-01-01 00:00:00"}, {**ROWS["15097947"][1], "lat": None},
             {**ROWS["15097947"][2], "placeNm": None, "frtrlNm": None}]
     selection = select_points(parse_page(payload(rows), 1)[0], SelectContext("15097947"))
-    assert selection.excluded == {"missing_name": 1, "missing_coordinates": 1, "duplicate_key": 1}
+    assert selection.excluded == {"missing_name": 1, "missing_coordinates": 1, "outside_korea": 0, "duplicate_key": 1}
     assert "crtrDt" in selection.records[0].raw["record"] and "crtrDt" not in selection.records[0].stable_raw
 
 
@@ -153,12 +149,12 @@ def courses(settings, files=FILES):
         content = files[context.subset]
         if isinstance(content, Exception):
             raise content
-        return archive(content)
+        return Fetched(archive(content))
     subsets = {subset: COURSE_SUBSETS[subset] for subset in FILES}
     return SourceFeatureCollectionService(settings, replace(MOUNTAIN_COURSES, fetch=fetch, subsets=subsets))
 
 
-def test_one_failed_file_does_not_stop_or_erase_the_others(test_settings, run_db):
+def test_one_failed_file_changes_nothing(test_settings, run_db):
     async def body(session):
         first = await courses(test_settings).collect(session)
         assert (first["stored"], first["added"]) == (8, 8) and first["subsets"]["15098181"]["excluded"]["outside_korea"] == 1
@@ -173,14 +169,14 @@ def test_one_failed_file_does_not_stop_or_erase_the_others(test_settings, run_db
             await courses(test_settings, without_one).collect(session)
         rows = (await session.scalars(select(SourceFeature).where(SourceFeature.retired_at.is_(None)))).all()
         assert {subset: sum(row.subset == subset for row in rows) for subset in FILES} == {
-            "15098177": 3, "15098179": 2, "15098181": 2}
+            "15098177": 4, "15098179": 2, "15098181": 2}
         run = (await session.scalars(select(CollectionRun).order_by(CollectionRun.id.desc()))).first()
-        assert run.status == "partial_success" and "secret" not in run.error_message
+        assert run.status == "failed" and "secret" not in run.error_message
         await session.refresh(state)
         assert state.last_success_at == success and "15098179" in state.last_error
 
         again = await courses(test_settings, dict(reversed(FILES.items()))).collect(session)
-        assert (again["added"], again["changed"], again["retired"]) == (0, 1, 0)
+        assert (again["added"], again["changed"], again["retired"]) == (0, 0, 0)
         assert len(set((await session.scalars(representatives)).all())) == len(before) == 2
     run_db(body)
 
@@ -239,7 +235,7 @@ def test_gateway_timeout_resumes_from_the_failed_page(test_settings, run_db, mon
         fresh = Provider(many(35))
         assert (await points(test_settings, fresh).collect(session))["changed"] == 0 and fresh.calls == [1, 2, 3, 4]
     run_db(body)
-    assert "page=3 status=504 attempt=6" in caplog.text and KEY not in caplog.text
+    assert "page=3 result=504 attempt=6" in caplog.text and KEY not in caplog.text
 
 
 def test_changed_total_discards_saved_pages(test_settings, run_db, monkeypatch):
@@ -248,11 +244,10 @@ def test_changed_total_discards_saved_pages(test_settings, run_db, monkeypatch):
     async def body(session):
         with pytest.raises(trail_points.TrailPointPageError):
             await points(test_settings, Provider(many(25), {2: 99})).collect(session)
-        # 이어받는 사이 전체 건수가 바뀌면 두 시점의 페이지를 섞지 않는다.
-        with pytest.raises(Exception, match="MountError|OpenAPI"):
-            await points(test_settings, Provider(many(45))).collect(session)
-        assert await session.scalar(select(func.count()).select_from(SourceFetchPage)) == 0
-        assert (await points(test_settings, Provider(many(45))).collect(session))["stored"] == 45
+        # 이어받는 사이 전체 건수가 바뀌면 두 시점의 페이지를 섞지 않고 처음부터 다시 받는다.
+        changed = Provider(many(45))
+        assert (await points(test_settings, changed).collect(session))["stored"] == 45
+        assert changed.calls == [2, 1, 2, 3, 4, 5]
     run_db(body)
 
 

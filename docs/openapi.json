@@ -5051,18 +5051,6 @@
             "title": "Name",
             "type": "string"
           },
-          "next_due_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Due At"
-          },
           "source": {
             "title": "Source",
             "type": "string"

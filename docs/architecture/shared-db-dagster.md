@@ -38,7 +38,7 @@ forest의 자료는 공용 PostgreSQL에 있고 수집은 공용 Dagster가 실�
 | `trail_point_collection_job` | 매월 15일 03:15 | 기본 정지 |
 | `mountain_course_collection_job` | 매월 16일 03:15 | 기본 정지 |
 
-센서는 `forest_worker_recovery`와 작업마다 하나씩 있는 `forest_infra_retry_<작업>`이다. 하는 일은 [중단 복구](../runbooks/dagster-recovery.md)에 있다.
+센서는 `forest_worker_recovery`, `forest_collection_rerun`과 작업마다 하나씩 있는 `forest_infra_retry_<작업>`이다. 하는 일은 [중단 복구](../runbooks/dagster-recovery.md)에 있다.
 작업에는 태그 `kortravelforest/run_group=reference`가 붙는다. 이 묶음의 동시 실행 상한은 Manager의 공용 설정이 정한다.
 
 ## 상태 점검

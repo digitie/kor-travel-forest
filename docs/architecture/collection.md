@@ -14,19 +14,43 @@
 
 | 표 | 내용 |
 |---|---|
-| `collection_runs` | 실행 하나. 상태는 `running`, `success`, `partial_success`, `failed` |
-| `forest_collection_states` | 데이터셋마다 한 행. 마지막 시작, 마지막 성공, 마지막 오류 |
-| `raw_api_responses` | 성공한 수집의 요약(받은 수, 저장한 수, 뺀 이유별 수) |
+| `collection_runs` | 실행 하나. 상태는 `running`, `success`, `failed` |
+| `forest_collection_states` | 데이터셋마다 한 행. 마지막 시작, 마지막 성공, 마지막 오류와 그 종류(`last_error_code`) |
+| `raw_api_responses` | 성공한 수집의 요약(받은 수, 저장한 수, 뺀 이유별 수, 받은 파일의 ID와 해시, 페이지 수) |
 
-- 코드 서버가 실행 도중 죽으면 센서 `forest_worker_recovery`가 `running` 행을 `failed`로 바꾼다([복구](../runbooks/dagster-recovery.md)).
+- 코드 서버가 실행 도중 죽으면 센서 `forest_worker_recovery`가 `running` 행을 `failed`로 바꾸고 데이터셋 상태에도 `RUN_WORKER_LOST`를 적는다([복구](../runbooks/dagster-recovery.md)).
 - 소유권을 잃은 실행은 늦게 끝나도 저장하지 못한다.
-- 오류 문장은 저장하기 전에 키, 비밀번호, 주소의 인증 부분을 가린다. 원천 형식이 바뀐 오류는 `SOURCE_SCHEMA_DRIFT`로 표시한다.
+- 오류 문장은 저장하기 전에 키, 비밀번호, 주소의 인증 부분을 가린다.
+
+- 진행 로그(페이지, 응답 코드, 걸린 시간)는 Dagster 실행 화면에 나온다. HTTP 요청 로그의 `serviceKey`는 모든 수집과 API 서버에서 가린다.
+
+## 실패 종류
+
+수집 상태, Dagster 실패 정보, 관리 화면이 같은 코드를 쓴다. 정본은 `backend/app/services/collection_failures.py`다.
+
+| 코드 | 뜻 | 자동 재실행 |
+|---|---|---|
+| `PROVIDER_UNAVAILABLE` | 연결 오류, HTTP 408·425·500·502·503·504, 본문 코드 01·02·04·05 | 예 |
+| `PROVIDER_RATE_LIMIT` | HTTP 429, 본문 코드 22 | 예 |
+| `PROVIDER_PAGE_MISMATCH` | 받는 도중 자료가 거듭 새로 만들어짐 | 예 |
+| `DATABASE_RETRYABLE` | DB 경합, 접속 끊김 | 예 |
+| `RUN_DEADLINE_EXCEEDED` | 실행 시간 상한 | 예 |
+| `PROVIDER_AUTH` | HTTP 401·403, 본문 코드 20·21·30~33, 키 없음 | 아니요 |
+| `SOURCE_SCHEMA_DRIFT` | 응답이나 파일의 형식 변경 | 아니요 |
+| `SOURCE_FEATURE_EMPTY`, `SOURCE_FEATURE_SHRINK_REFUSED` | 0건, 이유 없는 대량 부재 | 아니요 |
+| `FIELD_COMPLETENESS_BLOCKED` | 필드 채움률 검사가 저장을 막음 | 아니요 |
+| `RUN_WORKER_LOST` | 수집 프로세스가 죽음 | 센서 `forest_infra_retry_<작업>`이 한 번 |
+| `COLLECTION_FAILED` | 그 밖 | 아니요 |
+
+자료 여럿이 함께 실패하면 사람이 고쳐야 하는 코드를 대표로 적는다.
 
 ## 재시도
 
 | 대상 | 규칙 |
 |---|---|
-| 원천 연결 오류, 429, 5xx | 간격을 늘리며 다시 받는다. 횟수와 간격은 데이터셋마다 다르다 |
+| 연결 오류, 일시 오류, 429 | 한 실행 안에서 간격을 늘리며 다시 받는다. 제공기관의 `Retry-After`를 지키고, 상한보다 길면 실행을 끝낸다 |
+| 위 표에서 자동 재실행이 "예"인 실패 | 6시간 뒤(`Retry-After`가 더 길면 그만큼, 최대 24시간) 센서 `forest_collection_rerun`이 다시 실행한다. 최대 4번이고 정규 일정이 켜져 있을 때만 한다 |
+| 한도 초과(본문 코드 22) | 한 실행 안에서는 다시 부르지 않는다 |
 | 원천 형식 변경, 0건, 이유 없는 대량 부재 | 다시 받지 않고 실패한다. 직전 집합을 유지한다 |
 | 실행 프로세스가 죽은 경우 | 센서 `forest_infra_retry_<작업>`이 한 번만 다시 띄운다 |
 
@@ -42,7 +66,7 @@
 
 - 보고서는 `collection_runs.field_completeness`에 남고 다음 실행의 기준이 된다.
 - 기본은 기록과 경보만 한다. 실행은 성공이고 Dagster 태그 `kortravel/field-completeness=degraded`가 붙는다.
-- `COLLECTION_FIELD_COMPLETENESS_BLOCKING=true`면 그 배치를 저장하지 않고 실패로 끝낸다.
+- `COLLECTION_FIELD_COMPLETENESS_BLOCKING=true`면 판정이 나쁠 때 아무것도 바꾸지 않고 실패로 끝낸다. 판정은 확정하기 전에 같은 transaction에서 한다.
 - `dropped`와 `collapsed`가 `COLLECTION_FIELD_COMPLETENESS_REBASELINE_RUNS`(기본 3)번 이어지면 새 값을 기준으로 삼는다. `all_null`은 고치거나 확인할 때까지 남는다.
 - 확인한 결측은 `COLLECTION_FIELD_COMPLETENESS_ACKNOWLEDGED_CSV`에 `데이터셋:필드`로 적는다.
 

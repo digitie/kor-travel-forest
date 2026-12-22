@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.services.collection_failures import FAILURE_CODES
+
 _COUNTS = frozenset({"collection_run_id", "received", "stored", "added", "changed", "retired"})
 _CHOICES = {
-    "error_code": {"FIELD_COMPLETENESS_BLOCKED", "FIELD_COMPLETENESS_DEGRADED", "SOURCE_SCHEMA_DRIFT"},
+    "error_code": FAILURE_CODES | {"FIELD_COMPLETENESS_DEGRADED"},
     "stage": {"provider_parse"},
     "status": {"success"},
     "field_completeness_status": {"degraded"},

@@ -23,8 +23,7 @@ class ProviderCollectionStatus(BaseModel):
     interval_seconds: int | None = None
     last_started_at: datetime | None = None
     last_success_at: datetime | None = None
-    next_due_at: datetime | None = None
-    #: `collection_failed`·`field_completeness_degraded`, 숲·산 원천 축소 가드는 `source_feature_shrink_refused`.
+    #: 실패 종류(`app/services/collection_failures.py` 코드의 소문자)나 `field_completeness_degraded`.
     error_code: str | None = None
     #: 최근 실행이 저장한 배치의 필드 채움률 판정. 게이트를 쓰지 않는 원천이나 보고서 없는 실행(실패 등)은 null.
     #: `degraded`면(실패가 아닐 때) `error_code`가 `field_completeness_degraded`다. 수집·export는 막지 않는다.

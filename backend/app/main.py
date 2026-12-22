@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core import admin_roles, ops_console, ops_live, ops_rest
 from app.admin_settings_routes import build_admin_settings_router
 from app.core.config import Settings, get_settings
+from app.core.log_redaction import install_request_log_redaction
 from app.core.read_timing import ReadTimingMiddleware
 from app.core.export_guard import ExportTransientDbMiddleware
 from app.core.problems import SERVICE_EXPORT_PATH_PREFIX, problem_body
@@ -107,6 +108,8 @@ def _install_exception_log_redaction(settings: Settings) -> None:
         for existing in [item for item in target.filters if isinstance(item, _RedactExceptionLogFilter)]:
             target.removeFilter(existing)
         target.addFilter(_RedactExceptionLogFilter(secrets_to_hide))
+    install_request_log_redaction(secrets_to_hide)
+
 
 # 관리자 토큰 미들웨어가 닫는 경로 접두어.
 # /v1/ops/*는 공용 운영 콘솔(`app/core/ops_live.py`) — HTTP는 관리 BFF 전용이다. WS `/v1/ops/live`는 HTTP 미들웨어를

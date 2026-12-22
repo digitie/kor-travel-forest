@@ -4,6 +4,7 @@
 
 - [x] **FOREST-TRANSPORT-REMOVAL** — 항공편·공항, 철도, 버스·여객선·항만, 휴게소, 고속도로, 유가와 공개 유가 웹을 코드, 표, 화면, 시험, 문서까지 지웠다.
 - [x] **FOREST-DOCS-CLEANUP** — 교통 전용 문서를 지우고 구조, 결정, 런북, 화면 기준을 숲·산 서비스로 다시 썼다. CI가 삭제를 막는 이력은 FOREST-HISTORY-PURGE로 넘겼다.
+- [x] **FOREST-KRMOUNT-RETRY** — `python-krmount-api` v0.2.0을 쓴다. 이어받기, 현재 파일 조회, 오류의 응답 코드와 `Retry-After`를 라이브러리에 맡겼다.
 - [x] **FIELD-COMPLETENESS-20261202** — 채움률 검사는 숲·산 세 데이터셋에 적용돼 있다. 원본의 운영 확인은 forest와 관계없다([수집](architecture/collection.md#필드-채움률-검사)).
 - [x] **SCHEMA-DRIFT-ALERT-ROUTING-20261202** — 취소. 원본의 경보 전달 경로 이야기다. forest의 갱신 경보는 FOREST-ALERTS에서 정한다.
 - [x] **OPS-SMALL** — 취소. 여객선 설정은 지웠다. 이미지 크기와 빌드 시간은 정리 PR에서 다시 쟀다. 백업 한도는 첫 배포 뒤 실제 크기로 본다.

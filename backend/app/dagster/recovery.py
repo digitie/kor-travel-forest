@@ -19,7 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session
 
 from app.core.time_utils import now_utc, serialize_utc
-from app.models import COLLECTION_RUN_RUNNING, CollectionRun
+from app.models import COLLECTION_RUN_RUNNING, CollectionRun, ForestCollectionState
+from app.services.collection_failures import RUN_WORKER_LOST
+from app.services.source_features import DATASETS
 
 OWNER: ContextVar[str | None] = ContextVar("forest_dagster_owner", default=None)
 
@@ -36,6 +38,8 @@ class OwnerLease:
 OWNER_LEASE: ContextVar[OwnerLease | None] = ContextVar("forest_dagster_lease", default=None)
 MISSING_RUN_GRACE = timedelta(hours=5)  # 기존 4시간 실행 상한보다 길게 둔다.
 PAGE_SIZE = 100
+_SOURCE_BY_TRIGGER = {dataset.trigger: dataset.key for dataset in DATASETS.values()}
+_RECOVERED_MESSAGE = "Dagster 실행 종료 또는 소유권 유실을 확인하여 수집 기록을 회수했습니다."
 
 #: 회수 sensor 한 tick의 예산(초). Dagster sensor 평가 상한(기본 60초) 안에 경보 기록까지 끝나게 둔다.
 RECOVERY_BUDGET_SECONDS = 45
@@ -256,6 +260,7 @@ async def reconcile_collection_runs(
                 await session.execute(
                     select(
                         CollectionRun.id,
+                        CollectionRun.trigger,
                         CollectionRun.orchestrator_run_id,
                         CollectionRun.heartbeat_at,
                         CollectionRun.started_at,
@@ -306,12 +311,17 @@ async def reconcile_collection_runs(
                         statement.values(
                             status="failed",
                             finished_at=now,
-                            error_message=(
-                                "Dagster 실행 종료 또는 소유권 유실을 확인하여 "
-                                "수집 기록을 회수했습니다."
-                            ),
+                            error_message=_RECOVERED_MESSAGE,
                         )
                     )
+                    if result.rowcount and row.trigger in _SOURCE_BY_TRIGGER:
+                        # 원천 상태도 같은 transaction에서 실패로 바꾼다. 그사이 더 새 실행이 시작했으면 그 결과를 따른다.
+                        await session.execute(
+                            update(ForestCollectionState).where(
+                                ForestCollectionState.source == _SOURCE_BY_TRIGGER[row.trigger],
+                                ForestCollectionState.last_started_at <= row.started_at,
+                            ).values(last_error=_RECOVERED_MESSAGE, last_error_code=RUN_WORKER_LOST, updated_at=now)
+                        )
                     await session.commit()
                     recovered += result.rowcount
             checked += 1

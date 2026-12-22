@@ -6,6 +6,7 @@ from app.core.config import Settings
 from app.core.time_utils import now_utc, serialize_utc
 from app.models import CollectionRun, ForestCollectionState
 from app.schemas import ProviderCollectionStatus, ProviderStatusResponse
+from app.services.collection_failures import COLLECTION_FAILED
 from app.services.field_completeness import latest_reports
 from app.services.source_features import DATASETS
 
@@ -29,10 +30,9 @@ async def provider_status(session: AsyncSession, settings: Settings) -> Provider
         last_success = state.last_success_at if state else successes.get(trigger)
         last_started = state.last_started_at if state else run.started_at if run else None
         failed = bool(state.last_error) if state else bool(
-            run and run.status in {"failed", "failure", "partial", "partial_success"})
+            run and run.status == "failed")
         source_status = "failed" if failed else "success" if state and state.last_success_at else "not_collected"
         status = "disabled" if not enabled else source_status if state else run.status if run else "not_collected"
-        next_due = state.next_due_at if state else None
         # 최근 실행이 저장한 배치의 필드 채움률(성공 실행만 보고서가 있다). 수집은 성공이라 상태는 그대로 두고, 실패가 아닐
         # 때만 고정 오류 코드로 올려 운영 화면이 주의 항목으로 보이게 한다(기본은 export를 막지 않는 경보다).
         report = completeness_reports.get(trigger, {}).get(source) if enabled else None
@@ -43,11 +43,8 @@ async def provider_status(session: AsyncSession, settings: Settings) -> Provider
         items.append(ProviderCollectionStatus(source=source, name=name, job_name=job, job_status=run.status if run else None, enabled=enabled,
             status=status, interval_seconds=interval, last_started_at=serialize_utc(last_started) if last_started else None,
             last_success_at=serialize_utc(last_success) if last_success else None,
-            next_due_at=serialize_utc(next_due) if next_due else None,
-            error_code=("source_feature_shrink_refused" if failed and state and (state.last_error or "").startswith(
-                            "ShrunkSourceFeatureSetError")
-                        else "collection_failed" if failed
-                        else "field_completeness_degraded" if completeness_status == "degraded" else None),
+            error_code=((state.last_error_code if state else None) or COLLECTION_FAILED).lower() if failed else (
+                "field_completeness_degraded" if completeness_status == "degraded" else None),
             field_completeness_status=completeness_status if completeness_status in {"ok", "degraded"} else None,
             degraded_fields=degraded_fields))
     return ProviderStatusResponse(generated_at=now_utc(), items=items)

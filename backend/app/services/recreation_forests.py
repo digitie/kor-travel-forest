@@ -23,7 +23,8 @@ from app.services.source_feature_identity import (
     make_payload_hash,
     normalize_korean_text,
 )
-from app.services.source_feature_types import FetchContext, SelectContext, Selection, SourceFeatureRecord
+from app.services.source_feature_types import FetchContext, Fetched, SelectContext, Selection, SourceFeatureRecord
+from app.services.source_geometry import in_korea
 
 #: 경상남도 도청의 제공기관코드. 시군이 이미 올린 휴양림을 `이름(시군)`으로 다시 올린다.
 PROVINCE_REFILER_CODE = "6480000"
@@ -38,8 +39,8 @@ _NAME_NOISE = re.compile(r"[\s()（）]")
 _MIN_ALIAS_CHARS = 4
 
 
-async def fetch_recreation_forests(context: FetchContext) -> list[PublicRecreationForest]:
-    return await context.retry(_download)
+async def fetch_recreation_forests(context: FetchContext) -> Fetched:
+    return Fetched(await context.retry(_download))
 
 
 async def _download() -> list[PublicRecreationForest]:
@@ -85,7 +86,10 @@ def _same_facility(a: str, b: str) -> bool:
 
 
 def _point(item: PublicRecreationForest) -> tuple[float, float] | None:
-    return None if item.latitude is None or item.longitude is None else (item.latitude, item.longitude)
+    """쓸 수 있는 좌표. 하나만 있거나 우리나라 밖이면 없는 것으로 본다. 원본 값은 `raw`에 그대로 남는다."""
+    if item.latitude is None or item.longitude is None or not in_korea(item.longitude, item.latitude):
+        return None
+    return item.latitude, item.longitude
 
 
 def _is_refile(item: PublicRecreationForest) -> bool:
@@ -120,11 +124,12 @@ def _record(item: PublicRecreationForest, key: str) -> SourceFeatureRecord:
         "institution_code": item.instt_code,
         **{field: value for field, value in visitor.items() if value is not None},
     }
+    latitude, longitude = _point(item) or (None, None)
     return SourceFeatureRecord(
         source_entity_id=key,
         name=name or "",
-        latitude=item.latitude,
-        longitude=item.longitude,
+        latitude=latitude,
+        longitude=longitude,
         region_name=current_sido_name(item.ctprvn_nm),
         address=normalize_korean_text(item.rdnmadr),
         phone_number=item.telephone_number,
@@ -170,7 +175,8 @@ def select_recreation_forests(items: Iterable[PublicRecreationForest], _context:
             dropped.add(key)
             continue
         groups.setdefault(key, []).append(item)
-    records = tuple(_record(min(rows, key=_rank), key) for key, rows in groups.items())
+    chosen = {key: min(rows, key=_rank) for key, rows in groups.items()}
+    records = tuple(_record(item, key) for key, item in chosen.items())
     dropped -= groups.keys()
 
     def explains_absent(previous: str, present: Collection[str]) -> bool:
@@ -186,5 +192,7 @@ def select_recreation_forests(items: Iterable[PublicRecreationForest], _context:
         received=len(listed),
         excluded={"province_refile": len(refiles), "unnamed": unnamed,
                   "duplicate_key": sum(len(rows) - 1 for rows in groups.values())},
+        cleared={"invalid_coordinates": sum(
+            _point(item) is None and (item.latitude, item.longitude) != (None, None) for item in chosen.values())},
         explains_absent=explains_absent,
     )

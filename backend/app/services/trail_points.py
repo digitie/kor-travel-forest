@@ -1,102 +1,57 @@
 """한국등산·트레킹지원센터 숲길 지점 OpenAPI 두 자료 → 지점 원천 항목.
 
 원본: kor-travel-map `d2e269f3e` `src/kortravelmap/providers/travel_content.py`의 `place_bundles`. 원천 식별자와 원본 dict는
-Map과 같다. 페이지 검사와 파싱은 `python-krmount-api`가 맡는다.
+Map과 같다. 페이지 검사, 파싱, 이어받기 위치는 `python-krmount-api`가 맡는다.
 
-공공데이터 서버가 504를 자주 낸다. 라이브러리는 언제나 1페이지부터 읽으므로, 라이브러리에 주는 HTTP transport가 받은 페이지를
-저장해 두고 다음 실행에서 그대로 돌려준다. 실패한 페이지부터 이어서 받는 효과가 난다. 저장한 페이지는 모든 자료를 받으면 지운다.
+공공데이터 서버가 504를 자주 낸다. 받은 페이지를 저장해 두고, 다음 실행이 그다음 페이지부터 이어 받는다. 마지막 페이지는 저장하지
+않고 끝까지 받으면 모두 지우므로, 저장한 것만으로 한 집합이 완성되는 일은 없다.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 from collections import Counter
 from datetime import timedelta
 from time import monotonic
 from typing import Any
-from urllib.parse import unquote
 
 import httpx
 from kortravelcommon.retrying import RetryPolicy, acall_with_retries
-from krmount import MountClient, MountError, Record
+from krmount import MountClient, MountError, PageMismatchError, Record, RecordPage
 from krmount.records import parse_page
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from app.core.time_utils import now_utc
 from app.models import SourceFetchPage
+from app.services.collection_failures import MissingServiceKeyError, is_transient
 from app.services.source_feature_identity import make_payload_hash
-from app.services.source_feature_types import FetchContext, SelectContext, Selection, SourceFeatureRecord
+from app.services.source_feature_types import FetchContext, Fetched, SelectContext, Selection, SourceFeatureRecord
+from app.services.source_geometry import in_korea
 
 logger = logging.getLogger(__name__)
 
 #: 활용 승인을 받은 자료 번호. 라이브러리에 자료가 늘어도 자동으로 받지 않는다.
 POINT_SUBSETS = {"15097947": "100대 명산", "15098010": "오감만족 숲길"}
 PAGE_SIZE = 1000
-#: 페이지 하나의 재시도. 30초부터 늘려 약 15분을 기다린다. 그래도 안 되면 다음 실행이 이어서 받는다.
+#: 페이지 하나의 재시도. 30초부터 늘려 약 15분을 기다린다. 제공기관의 `Retry-After`가 더 길면 그만큼 기다리고, 상한보다 길면
+#: 이번 실행을 끝낸다. 그래도 안 되면 몇 시간 뒤 실행이 이어 받는다.
 PAGE_RETRY_POLICY = RetryPolicy(max_attempts=6, base_seconds=30, cap_seconds=600, max_retry_after_seconds=900)
 #: 이보다 오래된 저장 페이지는 버린다. 다른 시점의 자료를 섞지 않는다.
 SAVED_PAGE_MAX_AGE = timedelta(days=3)
-#: 자료가 매일 새로 찍는 시각. 내용이 바뀐 것으로 보지 않는다.
-_VOLATILE_KEYS = frozenset({"crtrDt"})
+#: 받는 도중 자료가 바뀌었을 때 한 실행에서 처음부터 다시 받는 횟수.
+MAX_RESTARTS = 2
+#: 자료를 만든 시각. 제공기관이 매일 새로 만들며 모든 행에 같은 값을 찍는다. 내용이 바뀐 것으로 보지 않는다.
+_GENERATED_AT = "crtrDt"
 
 
 class TrailPointPageError(RuntimeError):
-    """한 페이지를 끝내 받지 못했다. 문장에는 자료 번호, 페이지, 응답 코드만 넣는다(키와 본문 없음)."""
+    """한 페이지를 끝내 받지 못했다. 원인은 `__cause__`의 `MountError`다. 문장에는 키와 응답 본문이 없다."""
 
-    def __init__(self, subset: str, page: str, status: int | None, *, retryable: bool) -> None:
-        super().__init__(f"{subset} {page}페이지: {f'HTTP {status}' if status else '연결 실패'}")
-        self.retryable = retryable
-
-
-class ResumingTransport(httpx.AsyncBaseTransport):
-    """받은 페이지를 저장하고, 저장한 페이지는 네트워크 없이 돌려주는 transport."""
-
-    def __init__(self, context: FetchContext, inner: httpx.AsyncBaseTransport) -> None:
-        self._context, self._inner = context, inner
-        self.reused = 0
-
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        context, page = self._context, request.url.params["pageNo"]
-        key = (context.source, context.subset, int(request.url.params["numOfRows"]), int(page))
-        saved = await context.session.get(SourceFetchPage, key)
-        body = None if saved is None else saved.body
-        await context.session.rollback()
-        if body is not None:
-            self.reused += 1
-            return httpx.Response(200, content=body)
-        body = await acall_with_retries(
-            lambda attempt: self._load(request, page, attempt), policy=PAGE_RETRY_POLICY, sleep=context.sleep,
-            should_retry=lambda exc: isinstance(exc, TrailPointPageError) and exc.retryable)
-        try:
-            # HTTP 200에 오류 본문이 오기도 한다. 읽을 수 있는 페이지만 저장한다. 오류는 라이브러리가 다시 판정한다.
-            parse_page(body, int(page), key=unquote(context.settings.data_go_kr_service_key or ""))
-        except MountError:
-            return httpx.Response(200, content=body)
-        context.session.add(SourceFetchPage(source=key[0], subset=key[1], page_size=key[2], page=key[3],
-                                            body=body, fetched_at=now_utc()))
-        await context.session.commit()
-        return httpx.Response(200, content=body)
-
-    async def _load(self, request: httpx.Request, page: str, attempt: int) -> bytes:
-        started, status, body = monotonic(), None, b""
-        try:
-            response = await self._inner.handle_async_request(request)
-            try:
-                status = response.status_code
-                body = await response.aread()
-            finally:
-                await response.aclose()
-        except httpx.TransportError:
-            status = None
-        logger.info("trail_point_page subset=%s page=%s status=%s attempt=%d ms=%d",
-                    self._context.subset, page, status, attempt, round((monotonic() - started) * 1000))
-        if status != 200:
-            raise TrailPointPageError(str(self._context.subset), page, status,
-                                      retryable=status is None or status == 429 or status >= 500)
-        return body
-
-    async def aclose(self) -> None:
-        await self._inner.aclose()
+    def __init__(self, subset: str, error: MountError) -> None:
+        reason = (f"HTTP {error.status_code}" if error.status_code
+                  else f"결과 코드 {error.result_code}" if error.result_code else str(error))
+        super().__init__(f"{subset} {error.page or 1}페이지: {reason}")
 
 
 async def _forget_pages(context: FetchContext, *extra: Any) -> None:
@@ -105,24 +60,108 @@ async def _forget_pages(context: FetchContext, *extra: Any) -> None:
     await context.session.commit()
 
 
-async def fetch_points(context: FetchContext, *, transport: httpx.AsyncBaseTransport | None = None) -> list[Record]:
-    """자료 하나를 마지막 페이지까지 받는다. 실패하면 받은 페이지를 남겨 두고 올린다."""
-    await _forget_pages(context, SourceFetchPage.fetched_at < now_utc() - SAVED_PAGE_MAX_AGE)
-    resuming = ResumingTransport(context, transport or httpx.AsyncHTTPTransport())
-    async with MountClient(service_key=context.settings.data_go_kr_service_key, transport=resuming) as client:
+async def _saved_pages(context: FetchContext) -> list[tuple[int, list[Record], int]]:
+    """1페이지부터 빠짐없이 이어지는 저장 페이지."""
+    rows = (await context.session.execute(select(SourceFetchPage.page, SourceFetchPage.body).where(
+        SourceFetchPage.source == context.source, SourceFetchPage.subset == context.subset,
+        SourceFetchPage.page_size == PAGE_SIZE).order_by(SourceFetchPage.page))).all()
+    await context.session.rollback()
+    return [(row.page, *parse_page(row.body, row.page)) for index, row in enumerate(rows, 1) if row.page == index]
+
+
+async def _save_page(context: FetchContext, page: RecordPage) -> None:
+    body = json.dumps({"header": {"resultCode": "00"}, "body": {
+        "pageNo": page.number, "totalCount": page.total, "items": [record.raw for record in page.records]}}, ensure_ascii=False)
+    context.session.add(SourceFetchPage(source=context.source, subset=context.subset, page_size=PAGE_SIZE,
+                                        page=page.number, body=body.encode(), fetched_at=now_utc()))
+    await context.session.commit()
+
+
+async def _load_page(context: FetchContext, client: MountClient, after: RecordPage | None) -> RecordPage:
+    async def load(attempt: int) -> RecordPage:
+        started, outcome = monotonic(), "ok"
+        pages = client.iter_pages(str(context.subset), after=after, page_size=PAGE_SIZE)
         try:
-            records = [record async for record in client.iter_records(str(context.subset), page_size=PAGE_SIZE)]
-        except MountError:
-            # 전체 건수가 페이지마다 다르거나 본문이 오류다. 저장한 페이지를 섞어 쓰지 않도록 처음부터 다시 받게 한다.
-            await _forget_pages(context)
+            return await anext(pages)
+        except MountError as exc:
+            outcome = str(exc.status_code or exc.result_code or "failed")
             raise
-    logger.info("trail_point_fetched subset=%s records=%d reused_pages=%d", context.subset, len(records), resuming.reused)
-    return records
+        finally:
+            await pages.aclose()
+            logger.info("trail_point_page subset=%s page=%d result=%s attempt=%d ms=%d", context.subset,
+                        after.number + 1 if after else 1, outcome, attempt, round((monotonic() - started) * 1000))
+
+    return await acall_with_retries(load, policy=PAGE_RETRY_POLICY, should_retry=is_transient, sleep=context.sleep)
+
+
+class _Collected:
+    """한 시점의 자료인지 확인하며 페이지를 모은다."""
+
+    def __init__(self) -> None:
+        self.records: list[Record] = []
+        self.last: RecordPage | None = None
+        self.generated_at: Any = None
+        self.comparable = True
+
+    def add(self, page: RecordPage) -> None:
+        stamps = {record.raw.get(_GENERATED_AT) for record in page.records}
+        if self.last is None:
+            # 한 페이지 안에서도 값이 다르면 이 필드로 시점을 가를 수 없다. 전체 건수만 본다.
+            self.comparable = len(stamps) == 1
+            self.generated_at = next(iter(stamps)) if self.comparable else None
+        elif page.total != self.last.total or (self.comparable and stamps != {self.generated_at}):
+            error = PageMismatchError("받는 도중 자료가 새로 만들어졌습니다")
+            error.page = page.number
+            raise error
+        self.records.extend(page.records)
+        self.last = page
+
+
+async def _read_all(context: FetchContext, client: MountClient) -> Fetched:
+    collected = _Collected()
+    for number, rows, total in await _saved_pages(context):
+        collected.add(RecordPage(number, total, len(collected.records) + len(rows), tuple(rows)))
+    reused = collected.last.number if collected.last else 0
+    while collected.last is None or collected.last.received < collected.last.total:
+        page = await _load_page(context, client, collected.last)
+        collected.add(page)
+        if page.received < page.total:
+            await _save_page(context, page)
+    # 뒤에서 이 집합을 거절해도 다음 실행은 새로 받는다.
+    await _forget_pages(context)
+    logger.info("trail_point_fetched subset=%s records=%d pages=%d reused_pages=%d", context.subset,
+                len(collected.records), collected.last.number, reused)
+    return Fetched(collected.records, {
+        "pages": collected.last.number, "reused_pages": reused, "generated_at": collected.generated_at})
+
+
+async def fetch_points(context: FetchContext, *, transport: httpx.AsyncBaseTransport | None = None) -> Fetched:
+    """자료 하나를 마지막 페이지까지 받는다. 실패하면 받은 페이지를 남겨 두고 올린다.
+
+    받는 도중 자료가 바뀌면(전체 건수나 만든 시각이 다르면) 저장한 페이지를 버리고 처음부터 다시 받는다. 한도 초과, 키 오류,
+    서버 오류에서는 버리지 않는다.
+    """
+    key = context.settings.data_go_kr_service_key
+    if not key:
+        raise MissingServiceKeyError(f"{context.subset}: DATA_GO_KR_SERVICE_KEY가 없습니다")
+    await _forget_pages(context, SourceFetchPage.fetched_at < now_utc() - SAVED_PAGE_MAX_AGE)
+    async with MountClient(service_key=key, transport=transport) as client:
+        for restart in range(MAX_RESTARTS + 1):
+            try:
+                return await _read_all(context, client)
+            except PageMismatchError as exc:
+                await _forget_pages(context)
+                if restart == MAX_RESTARTS:
+                    raise TrailPointPageError(str(context.subset), exc) from exc
+                logger.warning("trail_point_restart subset=%s page=%s reason=source_changed", context.subset, exc.page)
+            except MountError as exc:
+                raise TrailPointPageError(str(context.subset), exc) from exc
+    raise AssertionError("unreachable")
 
 
 def select_points(records: list[Record], context: SelectContext) -> Selection:
     chosen: dict[str, SourceFeatureRecord] = {}
-    excluded: Counter[str] = Counter(missing_name=0, missing_coordinates=0, duplicate_key=0)
+    excluded: Counter[str] = Counter(missing_name=0, missing_coordinates=0, outside_korea=0, duplicate_key=0)
     for record in records:
         name = record.name or record.trail_name
         if not name:
@@ -130,6 +169,10 @@ def select_points(records: list[Record], context: SelectContext) -> Selection:
             continue
         if record.latitude is None or record.longitude is None:
             excluded["missing_coordinates"] += 1
+            continue
+        # 위치를 믿을 수 없는 지점은 쓸 곳이 없다. 좌표가 없는 행과 같게 뺀다.
+        if not in_korea(record.longitude, record.latitude):
+            excluded["outside_korea"] += 1
             continue
         key = (f"{context.subset}:{record.source_id}:"
                f"{make_payload_hash([record.trail_id, record.longitude, record.latitude])}")
@@ -142,7 +185,7 @@ def select_points(records: list[Record], context: SelectContext) -> Selection:
                 "altitude": record.raw.get("aslAltide"),
             },
             raw=raw, raw_payload_hash=make_payload_hash(raw),
-            stable_raw={field: value for field, value in record.raw.items() if field not in _VOLATILE_KEYS},
+            stable_raw={field: value for field, value in record.raw.items() if field != _GENERATED_AT},
         )
         previous = chosen.get(key)
         if previous is not None:
@@ -151,4 +194,7 @@ def select_points(records: list[Record], context: SelectContext) -> Selection:
             if previous.raw_payload_hash <= point.raw_payload_hash:
                 continue
         chosen[key] = point
+    if excluded["duplicate_key"]:
+        # 페이지 경계가 밀려 같은 행을 두 번 받았을 수 있다. 그만큼 다른 행이 빠졌을 수 있으므로 알린다.
+        logger.warning("trail_point_duplicates subset=%s count=%d", context.subset, excluded["duplicate_key"])
     return Selection(records=tuple(chosen.values()), received=len(records), excluded=dict(excluded))

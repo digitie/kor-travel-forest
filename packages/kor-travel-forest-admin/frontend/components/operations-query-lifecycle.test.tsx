@@ -10,7 +10,7 @@ import { getDagsterOverview, type DagsterOverview } from "@/lib/dagster";
 vi.mock("@/lib/forest-request", async (original) => ({ ...await original<typeof import("@/lib/forest-request")>(), forestGet: vi.fn() }));
 vi.mock("@/lib/dagster", async (original) => ({ ...await original<typeof import("@/lib/dagster")>(), getDagsterOverview: vi.fn() }));
 function deferred<T>() { let resolve!: (value: T) => void; return { promise: new Promise<T>(done => { resolve = done; }), resolve: (value: T) => resolve(value) }; }
-const provider = { source: "sample", name: "검증 수집원", enabled: true, mode: "scheduled", status: "ok", last_success_at: null, next_due_at: null, error_code: null, job_name: null, interval_seconds: null, last_started_at: null };
+const provider = { source: "sample", name: "검증 수집원", enabled: true, mode: "scheduled", status: "ok", last_success_at: null, error_code: null, job_name: null, interval_seconds: null, last_started_at: null };
 const providers = { generated_at: "2026-11-11T00:00:00Z", items: [provider] };
 let host: HTMLDivElement, root: Root;
 beforeEach(() => { Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); host = document.createElement("div"); document.body.append(host); root = createRoot(host); vi.mocked(forestGet).mockReset(); vi.mocked(getDagsterOverview).mockReset(); });

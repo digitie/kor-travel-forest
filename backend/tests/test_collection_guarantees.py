@@ -1,0 +1,516 @@
+"""수집이 지켜야 할 약속: 받은 것만 믿고, 모두 받아야 바꾸고, 왜 실패했는지 남기고, 나을 수 있으면 다시 받는다.
+
+실제 받기 함수를 쓰고 네트워크만 바꾼다.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import time
+from collections.abc import Callable
+from datetime import timedelta
+from types import SimpleNamespace
+from urllib.parse import quote
+
+import httpx
+import pytest
+from dagster import DagsterInstance, DagsterRunStatus, RunRequest, build_sensor_context
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+
+from app.core.time_utils import now_utc
+from app.db.session import create_engine_and_session_factory, init_database
+from app.main import create_app
+from app.models import CollectionRun, ForestCollectionState, RawApiResponse, SourceFeature, SourceFetchPage
+from app.services import recreation_forests, trail_points
+from app.services.source_features import MOUNTAIN_COURSES, RECREATION_FORESTS, TRAIL_POINTS, SourceFeatureCollectionService
+from test_mountain_sources import FILES, KEY, ROWS, archive
+from test_recreation_forests import FIXTURE, HEADERS, TOKEN, forest
+from test_recreation_forests import ROWS as FORESTS
+
+PAGE = 10
+
+
+def rows(count: int, start: int = 0, **values) -> list[dict]:
+    return [{**ROWS["15098010"][0], "poiId": f"{index:010d}", **values} for index in range(start, start + count)]
+
+
+def ok(items: list[dict], page: int, total: int) -> httpx.Response:
+    return httpx.Response(200, json={"response": {"header": {"resultCode": "00"}, "body": {
+        "pageNo": page, "totalCount": total, "items": {"item": items}}}})
+
+
+def code(value: str) -> httpx.Response:
+    return httpx.Response(200, json={"response": {"header": {"resultCode": value, "resultMsg": "x"}}})
+
+
+class Network:
+    """공공데이터 API와 포털 파일을 흉내 낸다. `data`는 자료 번호별 행, `answers`는 (자료, 페이지)별 다른 응답이다."""
+
+    def __init__(self) -> None:
+        self.data: dict[str, list[dict]] = {"15097947": rows(3), "15098010": rows(35)}
+        self.answers: dict[tuple[str, int], Callable[[], httpx.Response]] = {}
+        self.calls: list[tuple[str, int]] = []
+        self.files: dict[str, bytes] = {}
+        self.file_ids: dict[str, str] = {}
+        self.downloads: list[str] = []
+
+    def pages(self, subset: str = "15098010") -> list[int]:
+        found = [page for name, page in self.calls if name == subset]
+        self.calls.clear()
+        return found
+
+    async def handle(self, _transport, request: httpx.Request) -> httpx.Response:
+        params = request.url.params
+        if request.url.host == "apis.data.go.kr":
+            subset = "15098010" if "fvsnStsfn" in request.url.path else "15097947"
+            page, size = int(params["pageNo"]), int(params["numOfRows"])
+            self.calls.append((subset, page))
+            if answer := self.answers.get((subset, page)):
+                return answer()
+            data = self.data[subset]
+            return ok(data[(page - 1) * size:page * size], page, len(data))
+        if request.url.path.endswith("selectFileDataDownload.do"):
+            subset = params["publicDataPk"]
+            return httpx.Response(200, json={
+                "status": True, "atchFileId": self.file_ids[subset], "fileDetailSn": "1",
+                "dataSetFileDetailInfo": {"publicDataPk": subset, "dataNm": f"자료 {subset}"}})
+        self.downloads.append(params["atchFileId"])
+        subset = next((name for name, value in self.file_ids.items() if value == params["atchFileId"]), None)
+        return httpx.Response(200, content=self.files[subset]) if subset else httpx.Response(503)
+
+
+@pytest.fixture
+def network(monkeypatch):
+    value = Network()
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", lambda self, request: value.handle(self, request))
+    monkeypatch.setattr(trail_points, "PAGE_SIZE", PAGE)
+    return value
+
+
+@pytest.fixture
+def run_db(test_settings):
+    test_settings.data_go_kr_service_key = KEY
+
+    def run(body):
+        async def main():
+            engine, factory = create_engine_and_session_factory(test_settings.database_url)
+            try:
+                await init_database(engine)
+                async with factory() as session:
+                    return await body(session)
+            finally:
+                await engine.dispose()
+        return asyncio.run(main())
+    return run
+
+
+def collector(settings, dataset, waits=None):
+    async def sleep(seconds):
+        if waits is not None:
+            waits.append(seconds)
+    return SourceFeatureCollectionService(settings, dataset, sleep=sleep)
+
+
+async def saved(session) -> int:
+    return await session.scalar(select(func.count()).select_from(SourceFetchPage))
+
+
+async def active(session, source: str) -> dict[str, tuple]:
+    session.expire_all()
+    found = (await session.scalars(select(SourceFeature).where(
+        SourceFeature.source == source, SourceFeature.retired_at.is_(None)))).all()
+    return {row.source_entity_id: (row.revision, row.content_hash, row.last_seen_at) for row in found}
+
+
+async def state_of(session) -> ForestCollectionState:
+    session.expire_all()
+    return await session.scalar(select(ForestCollectionState))
+
+
+# 1. 거절한 자료를 다음 실행이 다시 쓰지 않는다.
+
+def test_refused_data_is_not_reused_by_the_next_run(test_settings, run_db, network):
+    async def body(session):
+        service = collector(test_settings, TRAIL_POINTS)
+        await service.collect(session)
+        full = (await active(session, TRAIL_POINTS.key)).keys()
+        network.calls.clear()
+        network.data["15098010"] = rows(15)
+        with pytest.raises(Exception, match="Shrunk|사라졌습니다"):
+            await service.collect(session)
+        assert await saved(session) == 0
+        network.calls.clear()
+
+        # 원천이 돌아온 뒤에는 상한을 올려 실행해도 정상 항목을 내리지 않는다.
+        network.data["15098010"] = rows(35)
+        test_settings.source_feature_max_absent_ratio = 1.0
+        result = await service.collect(session)
+        assert network.pages() == [1, 2, 3, 4] and result["retired"] == 0
+        assert (await active(session, TRAIL_POINTS.key)).keys() == full
+    run_db(body)
+
+
+def test_no_data_answer_is_not_saved(test_settings, run_db, network):
+    async def body(session):
+        service = collector(test_settings, TRAIL_POINTS)
+        network.answers["15098010", 1] = lambda: code("03")
+        with pytest.raises(Exception, match="저장할 항목이 없습니다"):
+            await service.collect(session)
+        assert await saved(session) == 0
+        network.answers.clear()
+        network.calls.clear()
+        assert (await service.collect(session))["stored"] == 38 and network.pages() == [1, 2, 3, 4]
+    run_db(body)
+
+
+# 2. 한도·키·서버 오류는 받은 페이지를 지우지 않고 원인을 남긴다.
+
+@pytest.mark.parametrize(("answer", "expected", "detail", "attempts"), [
+    (lambda: code("22"), "PROVIDER_RATE_LIMIT", "결과 코드 22", 1),
+    (lambda: code("30"), "PROVIDER_AUTH", "결과 코드 30", 1),
+    (lambda: httpx.Response(401), "PROVIDER_AUTH", "HTTP 401", 1),
+    (lambda: httpx.Response(504), "PROVIDER_UNAVAILABLE", "HTTP 504", 6),
+    (lambda: code("05"), "PROVIDER_UNAVAILABLE", "결과 코드 05", 6),
+])
+def test_provider_errors_keep_received_pages_and_the_reason(test_settings, run_db, network, answer, expected, detail, attempts):
+    async def body(session):
+        service = collector(test_settings, TRAIL_POINTS)
+        network.answers["15098010", 3] = answer
+        with pytest.raises(Exception, match="15098010 3페이지"):
+            await service.collect(session)
+        assert network.pages() == [1, 2, *[3] * attempts] and await saved(session) == 2
+        state = await state_of(session)
+        assert detail in state.last_error and KEY not in state.last_error
+        assert state.last_error_code == expected
+        network.answers.clear()
+        await service.collect(session)
+        assert network.pages() == [3, 4]
+    run_db(body)
+
+
+# 3. 자료 하나라도 실패하면 활성 집합이 그대로다.
+
+def test_one_failed_subset_leaves_the_exported_set_untouched(test_settings, network):
+    test_settings.data_go_kr_service_key = KEY
+    test_settings.forest_service_export_token = TOKEN
+    test_settings.trusted_hosts_csv = "testserver,127.0.0.1"
+    path = "/v1/service/exports/source-features/krmount_points"
+    with TestClient(create_app(test_settings), client=("127.0.0.1", 50123)) as client:
+        async def collect():
+            async with client.app.state.session_factory() as session:
+                await collector(test_settings, TRAIL_POINTS).collect(session)
+
+        def items():
+            return client.get(path, headers=HEADERS, params={"limit": 100}).json()["items"]
+
+        asyncio.run(collect())
+        before = items()
+        network.data["15097947"] = rows(2, placeNm="새 이름")
+        network.answers["15098010", 2] = lambda: httpx.Response(504)
+        with pytest.raises(Exception, match="15098010"):
+            asyncio.run(collect())
+        assert items() == before
+        collection = client.get(path, headers=HEADERS).json()["collection"]
+        assert collection["last_attempt_failed"] is True
+
+
+def test_blocked_completeness_changes_nothing(test_settings, run_db, network, monkeypatch):
+    from dataclasses import replace
+
+    async def body(session):
+        await collector(test_settings, TRAIL_POINTS).collect(session)
+        before = await active(session, TRAIL_POINTS.key)
+        test_settings.collection_field_completeness_blocking = True
+        network.data["15097947"] = rows(2, placeNm="새 이름")
+        # 채워질 수 없는 필드를 요구해 판정이 반드시 실패하게 한다.
+        strict = replace(TRAIL_POINTS, completeness_fields=("latitude", "phone_number"))
+        with pytest.raises(Exception, match="completeness"):
+            await collector(test_settings, strict).collect(session)
+        assert await active(session, TRAIL_POINTS.key) == before
+        assert (await state_of(session)).last_error_code == "FIELD_COMPLETENESS_BLOCKED"
+    run_db(body)
+
+
+# 4. 포털이 지금 내려주는 파일을 받고 무엇을 받았는지 남긴다.
+
+def test_courses_use_the_current_file_and_record_it(test_settings, run_db, network):
+    subsets = tuple(MOUNTAIN_COURSES.subsets)
+    network.file_ids = {subset: f"FILE_{index:015d}" for index, subset in enumerate(subsets, 900)}
+    network.files = {subset: archive(FILES.get(subset, FILES["15098179"])) for subset in subsets}
+
+    async def body(session):
+        await collector(test_settings, MOUNTAIN_COURSES).collect(session)
+        assert network.downloads == [network.file_ids[subset] for subset in subsets]
+        record = json.loads(await session.scalar(select(RawApiResponse.body_text)))["subsets"]["15098177"]
+        assert record["file_id"] == network.file_ids["15098177"]
+        assert record["sha256"] == hashlib.sha256(network.files["15098177"]).hexdigest()
+    run_db(body)
+
+
+def test_unreadable_portal_file_is_reported(test_settings, run_db, network):
+    async def body(session):
+        network.file_ids = {subset: "바뀐 형식" for subset in MOUNTAIN_COURSES.subsets}
+        with pytest.raises(Exception):
+            await collector(test_settings, MOUNTAIN_COURSES).collect(session)
+        state = await state_of(session)
+        assert "포털 파일 정보 오류" in state.last_error and state.last_error_code == "SOURCE_SCHEMA_DRIFT"
+        assert network.downloads == []
+    run_db(body)
+
+
+# 5. 틀린 좌표 하나가 전체를 막지 않는다.
+
+def test_unusable_coordinates_are_cleared_and_counted(test_settings, run_db, monkeypatch):
+    first, second = FIXTURE["rows"][0], FIXTURE["rows"][1]
+    broken = [
+        forest({**first, "RCRFRST_NM": "반쪽자연휴양림", "LONGITUDE": ""}),
+        forest({**second, "RCRFRST_NM": "나라밖자연휴양림", "LATITUDE": "12.5"}),
+        forest({**second, "RCRFRST_NM": "좌표없는자연휴양림", "LATITUDE": "", "LONGITUDE": ""}),
+    ]
+
+    async def download():
+        return [*FORESTS, *broken]
+
+    monkeypatch.setattr(recreation_forests, "_download", download)
+
+    async def body(session):
+        result = await collector(test_settings, RECREATION_FORESTS).collect(session)
+        assert result["stored"] == 54 and result["cleared"] == {"invalid_coordinates": 2}
+        stored = {row.name: row for row in (await session.scalars(select(SourceFeature))).all()}
+        for name in ("반쪽자연휴양림", "나라밖자연휴양림", "좌표없는자연휴양림"):
+            assert (stored[name].latitude, stored[name].longitude) == (None, None)
+        # 원본은 받은 그대로 둔다.
+        assert stored["나라밖자연휴양림"].raw_item_json["latitude"] == "12.5"
+    run_db(body)
+
+
+def test_points_outside_korea_are_excluded_and_counted(test_settings, run_db, network):
+    async def body(session):
+        network.data["15097947"] = [*rows(3), *rows(1, 3, lat=12.5), *rows(1, 4, lot=None)]
+        result = await collector(test_settings, TRAIL_POINTS).collect(session)
+        excluded = result["subsets"]["15097947"]["excluded"]
+        assert (excluded["outside_korea"], excluded["missing_coordinates"]) == (1, 1)
+        assert result["subsets"]["15097947"]["stored"] == 3
+    run_db(body)
+
+
+# 6. 다른 날 만든 페이지를 섞지 않고, 겹친 식별자를 알린다.
+
+def test_pages_from_another_day_restart_from_the_first(test_settings, run_db, network, caplog):
+    async def body(session):
+        service = collector(test_settings, TRAIL_POINTS)
+        network.data["15098010"] = rows(35, crtrDt="2026-12-15 02:37:13")
+        network.answers["15098010", 3] = lambda: httpx.Response(504)
+        with pytest.raises(Exception):
+            await service.collect(session)
+        network.answers.clear()
+        network.calls.clear()
+        network.data["15098010"] = rows(35, crtrDt="2026-12-16 02:37:13")
+        await service.collect(session)
+        assert network.pages() == [3, 1, 2, 3, 4]
+        stamps = {row.raw_item_json["record"]["crtrDt"] for row in (await session.scalars(
+            select(SourceFeature).where(SourceFeature.subset == "15098010"))).all()}
+        assert stamps == {"2026-12-16 02:37:13"}
+    run_db(body)
+
+
+def test_repeated_identifiers_are_reported(test_settings, run_db, network, caplog):
+    async def body(session):
+        network.data["15098010"] = [*rows(34), rows(1)[0]]
+        result = await collector(test_settings, TRAIL_POINTS).collect(session)
+        assert result["subsets"]["15098010"]["excluded"]["duplicate_key"] == 1
+    run_db(body)
+    assert "trail_point_duplicates subset=15098010 count=1" in caplog.text
+
+
+# 7. 수집 프로세스가 죽으면 원천 상태도 실패가 된다.
+
+@pytest.mark.parametrize("newer_success", [False, True])
+def test_recovered_run_marks_the_source_as_failed(test_settings, run_db, newer_success):
+    from app.dagster.recovery import reconcile_collection_runs
+
+    started = now_utc() - timedelta(hours=1)
+
+    async def body(session):
+        session.add(CollectionRun(started_at=started, status="running", trigger=TRAIL_POINTS.trigger,
+                                  orchestrator_run_id="dead", heartbeat_at=started))
+        session.add(ForestCollectionState(source=TRAIL_POINTS.key, updated_at=started, last_success_at=started - timedelta(days=30),
+                                          last_started_at=started + timedelta(minutes=30) if newer_success else started))
+        await session.commit()
+        instance = SimpleNamespace(get_run_by_id=lambda _run_id: SimpleNamespace(is_finished=True, status=DagsterRunStatus.FAILURE))
+        engine, factory = create_engine_and_session_factory(test_settings.database_url)
+        try:
+            assert await reconcile_collection_runs(factory, instance) == 1
+        finally:
+            await engine.dispose()
+        state = await state_of(session)
+        assert (state.last_error is None) is newer_success
+        if not newer_success:
+            assert state.last_error_code == "RUN_WORKER_LOST"
+    run_db(body)
+
+
+# 8. 진행 상황은 Dagster 실행 화면에 보이고 키는 어디에도 남지 않는다.
+
+SECRET = "fake+key/with=symbols=="
+
+
+@pytest.fixture
+def dagster_module(test_settings, network, run_db, monkeypatch):
+    from app.dagster import definitions as module
+
+    async def prepare(_session):
+        return None
+
+    run_db(prepare)
+    test_settings.data_go_kr_service_key = SECRET
+    monkeypatch.setattr(module, "_settings", lambda: test_settings)
+
+    async def no_wait(_seconds):
+        return None
+
+    monkeypatch.setattr(SourceFeatureCollectionService.__init__, "__kwdefaults__", {"sleep": no_wait})
+    return module
+
+
+def execute(module, instance, dataset=TRAIL_POINTS, **kwargs):
+    return module.SOURCE_FEATURE_JOBS[dataset.key].execute_in_process(instance=instance, raise_on_error=False, **kwargs)
+
+
+def test_progress_reaches_dagster_without_the_key(dagster_module, network, caplog):
+    root, http = logging.getLogger().level, logging.getLogger("httpx")
+    before = http.level
+    http.setLevel(logging.INFO)
+    try:
+        network.answers["15098010", 2] = lambda: (http.info(
+            "HTTP Request: GET %s", f"https://apis.data.go.kr/x?serviceKey={quote(SECRET, safe='')}&pageNo=2"),
+            http.info("plain %s", SECRET), httpx.Response(504))[-1]
+        with DagsterInstance.ephemeral() as instance:
+            result = execute(dagster_module, instance)
+            text = "\n".join(str(entry) for entry in instance.all_logs(result.run_id))
+    finally:
+        http.setLevel(before)
+    assert not result.success and logging.getLogger().level == root
+    assert "trail_point_page subset=15097947 page=1 result=ok" in text
+    assert "trail_point_page subset=15098010 page=2 result=504 attempt=6" in text
+    assert "HTTP Request: GET" in caplog.text and "serviceKey=<redacted>" in caplog.text
+    for form in (SECRET, quote(SECRET, safe="")):
+        assert form not in text and form not in caplog.text
+
+
+# 9. 제공기관이 알려 준 시간을 지킨다.
+
+def test_retry_after_is_respected(test_settings, run_db, network):
+    async def body(session):
+        waits: list[float] = []
+        answers = iter([httpx.Response(429, headers={"Retry-After": "700"}), httpx.Response(503, headers={"Retry-After": "650"})])
+        network.answers["15098010", 2] = lambda: next(answers, None) or ok(rows(10, 10), 2, 35)
+        await collector(test_settings, TRAIL_POINTS, waits).collect(session)
+        assert len(waits) == 2 and waits[0] >= 700 and waits[1] >= 650
+
+        # 한 실행이 기다릴 수 있는 시간보다 길면 바로 끝낸다.
+        waits.clear()
+        network.calls.clear()
+        network.answers["15098010", 2] = lambda: httpx.Response(429, headers={"Retry-After": "40000"})
+        with pytest.raises(Exception, match="HTTP 429"):
+            await collector(test_settings, TRAIL_POINTS, waits).collect(session)
+        assert waits == [] and network.pages() == [1, 2]
+        assert (await state_of(session)).last_error_code == "PROVIDER_RATE_LIMIT"
+    run_db(body)
+
+
+# 10. 나을 수 있는 실패는 몇 시간 뒤 정해진 횟수만 다시 실행한다.
+
+def requests(module, instance) -> list[RunRequest]:
+    found = module.definitions.get_sensor_def("forest_collection_rerun")(build_sensor_context(instance=instance))
+    return [item for item in found if isinstance(item, RunRequest)]
+
+
+@pytest.fixture
+def schedule_running(monkeypatch):
+    def turn(module, running: bool):
+        monkeypatch.setattr(module, "regular_schedule_running", lambda *_args, **_kwargs: running)
+    return turn
+
+
+def test_recoverable_failures_run_again_a_limited_number_of_times(dagster_module, network, schedule_running, monkeypatch):
+    module, now = dagster_module, time.time()
+    network.answers["15098010", 2] = lambda: code("22")
+    with DagsterInstance.ephemeral() as instance:
+        schedule_running(module, True)
+        tags: dict[str, str] = {}
+        for attempt in range(1, 5):
+            failed = execute(module, instance, tags=tags)
+            assert not failed.success and requests(module, instance) == []
+            monkeypatch.setattr(module.time, "time", lambda: now + 7 * 3600)
+            schedule_running(module, False)
+            assert requests(module, instance) == []
+            schedule_running(module, True)
+            [request] = requests(module, instance)
+            assert request.job_name == TRAIL_POINTS.job_name and failed.run_id in request.run_key
+            tags = dict(request.tags)
+            assert tags["kortravelforest/rerun_attempt"] == str(attempt)
+            monkeypatch.setattr(module.time, "time", lambda: now)
+        execute(module, instance, tags=tags)
+        monkeypatch.setattr(module.time, "time", lambda: now + 48 * 3600)
+        assert requests(module, instance) == []
+        # 한도가 풀리면 이어 받는다. 성공한 뒤에는 다시 실행하지 않는다.
+        network.answers.clear()
+        network.calls.clear()
+        assert execute(module, instance).success and network.pages() == [2, 3, 4]
+        assert requests(module, instance) == []
+
+
+def test_failures_that_need_a_person_are_not_repeated(dagster_module, network, schedule_running, monkeypatch):
+    schedule_running(dagster_module, True)
+    now = time.time()
+    # 한 자료는 서버 오류, 다른 자료는 키 오류다. 다시 받아도 모두 받지 못한다.
+    network.answers["15097947", 1] = lambda: code("30")
+    network.answers["15098010", 2] = lambda: httpx.Response(504)
+    with DagsterInstance.ephemeral() as instance:
+        assert not execute(dagster_module, instance).success
+        monkeypatch.setattr(dagster_module.time, "time", lambda: now + 48 * 3600)
+        assert requests(dagster_module, instance) == []
+
+
+# 11. 관리 화면이 실패 종류를 안다.
+
+def test_provider_status_names_a_refused_shrink_for_every_dataset(test_settings, network):
+    test_settings.data_go_kr_service_key = KEY
+    test_settings.trusted_hosts_csv = "testserver,127.0.0.1"
+    with TestClient(create_app(test_settings), client=("127.0.0.1", 50123)) as client:
+        async def collect():
+            async with client.app.state.session_factory() as session:
+                await collector(test_settings, TRAIL_POINTS).collect(session)
+
+        asyncio.run(collect())
+        network.data["15098010"] = rows(15)
+        with pytest.raises(Exception):
+            asyncio.run(collect())
+        items = {row["source"]: row for row in client.get("/v1/forest/providers").json()["items"]}
+        assert items[TRAIL_POINTS.key]["status"] == "failed"
+        assert items[TRAIL_POINTS.key]["error_code"] == "source_feature_shrink_refused"
+
+
+# 실행 시간 상한에 걸리면 받은 페이지를 남기고 원인을 상한으로 적는다.
+
+def test_run_deadline_is_recorded_and_pages_are_kept(dagster_module, network, monkeypatch, run_db):
+    async def slow(_transport, request):
+        if request.url.params["pageNo"] == "3":
+            await asyncio.sleep(30)
+        return await network.handle(_transport, request)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", lambda self, request: slow(self, request))
+    monkeypatch.setattr(dagster_module, "_run_deadline_seconds", lambda _seconds: 3)
+    with DagsterInstance.ephemeral() as instance:
+        result = execute(dagster_module, instance)
+        assert not result.success
+        assert "kortravelforest/rerun_at" in instance.get_run_by_id(result.run_id).tags
+
+    async def body(session):
+        assert (await state_of(session)).last_error_code == "RUN_DEADLINE_EXCEEDED" and await saved(session) == 2
+    run_db(body)

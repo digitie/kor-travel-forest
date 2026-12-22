@@ -357,26 +357,24 @@ class OpsRest:
 
     async def datasets(self) -> OpsDatasets:
         states = await self.reads.rows(
-            "SELECT source, last_started_at, last_success_at, next_due_at, last_error IS NOT NULL AS failed "
+            "SELECT source, last_started_at, last_success_at, last_error IS NOT NULL AS failed "
             "FROM forest_collection_states ORDER BY source")
         datasets = []
         now = datetime.now(UTC)
         for row in states:
             source = row["source"]
             # 공용 판정(common 1.8.1 `sync_freshness.freshness_state`): 마지막 시도 실패 → failing(SLA 없이 곧바로,
-            # `failing_after_failures=1`), 성공 없음 → unknown, 다음 예정 시각이 지났으면 due, 그 밖 fresh.
+            # `failing_after_failures=1`), 성공 없음 → unknown, 그 밖 fresh.
             # disabled·never_run은 그 근거(`enabled`·`ever_attempted`)를 넘기지 않아 나오지 않는다 — 나오면 unknown.
             state: DatasetState = _DATASET_STATES.get(freshness_state(
-                FreshnessInputs(last_success_at=row["last_success_at"], failed=bool(row["failed"]),
-                                next_due_at=row["next_due_at"]),
+                FreshnessInputs(last_success_at=row["last_success_at"], failed=bool(row["failed"])),
                 now=now, failing_after_failures=1,
             ), "unknown")
             dataset = DATASETS.get(source)
             datasets.append(OpsDataset(
                 dataset_key=source, label=dataset.title if dataset else source, state=state, flags={},
                 policy={},
-                actual={"last_success_at": iso(row["last_success_at"]), "last_attempt_at": iso(row["last_started_at"]),
-                        "next_due_at": iso(row["next_due_at"])},
+                actual={"last_success_at": iso(row["last_success_at"]), "last_attempt_at": iso(row["last_started_at"])},
             ))
         return OpsDatasets(items=datasets)
 

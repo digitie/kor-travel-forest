@@ -11,8 +11,6 @@
   실패한 페이지부터 받는다([숲·산 원천 수집](architecture/forest-sources.md)).
 - [ ] **FOREST-SOURCES-MIGRATION / P1 / Forest·Map** — 다음 수집기를 만든다. 순서는 수목원, 산림복지, 국립공원, 산사태, 등산로·둘레길이다. 코스 계산과
   중복 규칙도 함께 가져온다. 자연휴양림과 숲길은 끝났다.
-- [ ] **FOREST-KRMOUNT-RETRY / P2 / Forest** — `python-krmount-api`의 새 버전(응답 상태와 재시도 여부를 담은 오류, 시작 페이지 지정, 현재 파일 ID 조회)이 나오면
-  고정 커밋을 올리고 `trail_points.py`의 이어받기 전송 계층을 라이브러리 기능으로 바꾼다.
 - [ ] **FOREST-ALERTS / P2 / Forest·Manager** — 일정을 켤 때 데이터셋이 45일 넘게 갱신되지 않으면 알리는 경보를 더한다. 지금은 일정이 정지라 넣지 않았다.
 
 ## Map과 PinVi

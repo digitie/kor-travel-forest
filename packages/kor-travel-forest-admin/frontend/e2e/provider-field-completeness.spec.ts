@@ -10,7 +10,7 @@ const providerRow = (page: Page, name: string) =>
 const item = (source: string, name: string, job: string, extra: Record<string, unknown>) => ({
   source, name, job_name: job, job_status: "success", enabled: true, mode: "scheduled", status: "success",
   interval_seconds: 86400, last_started_at: "2026-12-02T18:40:00Z", last_success_at: "2026-12-02T18:41:00Z",
-  next_due_at: null, error_code: null, ...extra,
+  error_code: null, ...extra,
 });
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {

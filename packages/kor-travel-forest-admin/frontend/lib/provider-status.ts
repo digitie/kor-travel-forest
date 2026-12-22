@@ -1,3 +1,5 @@
+import { REASONS } from "./dagster-failure-diagnostics";
+
 /** 공용 Dagster에서 수행한 같은 상태도 동일하게 집계한다. */
 export function needsProviderAttention(item: {enabled: boolean; status: string; error_code?: string | null}) {
   const status = item.status.replace(/^shared_job_/, "");
@@ -22,8 +24,7 @@ export function providerErrorMessage(item: {error_code?: string | null; degraded
     const fields = (item.degraded_fields ?? []).slice(0, 8).join(", ");
     return `필드 채움률 저하 · 저장은 했지만 채워져 있던 필드가 비어 들어왔습니다${fields ? `(${fields})` : ""}. 원천 응답 규격(필드 이름)과 provider 라이브러리를 확인해 주세요.`;
   }
-  if (item.error_code === "source_feature_shrink_refused") {
-    return "축소 거부 · 원천이 준 건수가 저장된 건수보다 크게 줄어 이번 결과를 저장하지 않았습니다. 마지막 정상 자료는 그대로입니다. 원천의 실제 감소인지 확인해 주세요.";
-  }
+  const code = item.error_code.toUpperCase();
+  if (Object.hasOwn(REASONS, code)) return `수집 실패 · ${REASONS[code].join(" ")}`;
   return "수집 실패 · Dagster 실행 로그에서 원인을 확인해 주세요.";
 }

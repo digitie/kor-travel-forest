@@ -24,6 +24,7 @@ from app.services.field_completeness import (
     acknowledged_fields,
     evaluate,
 )
+from app.services.source_feature_types import Fetched
 from app.services.source_features import RECREATION_FORESTS, SourceFeatureCollectionService
 
 SECRET = "rest-area-secret-key-0123456789"
@@ -172,7 +173,7 @@ async def _collect_all(settings: Settings, batches) -> tuple[list[dict], list[Co
         item = queue.pop(0)
         if isinstance(item, BaseException):
             raise item
-        return item
+        return Fetched(item)
 
     service = SourceFeatureCollectionService(settings, replace(RECREATION_FORESTS, fetch=fetch))
     results = []

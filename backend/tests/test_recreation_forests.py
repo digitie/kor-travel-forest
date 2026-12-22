@@ -27,13 +27,9 @@ from app.main import create_app
 from app.models import CollectionRun, ForestCollectionState, RawApiResponse, SourceFeature
 from app.services.recreation_forests import natural_key, select_recreation_forests, split_status
 from app.services.source_feature_identity import current_sido_name, make_payload_hash
-from app.services.source_features import (
-    DATASETS,
-    RECREATION_FORESTS,
-    EmptySourceFeatureSetError,
-    ShrunkSourceFeatureSetError,
-    SourceFeatureCollectionService,
-)
+from app.services.collection_failures import EmptySourceFeatureSetError, ShrunkSourceFeatureSetError
+from app.services.source_feature_types import Fetched
+from app.services.source_features import DATASETS, RECREATION_FORESTS, SourceFeatureCollectionService
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "recreation_forests.json").read_text(encoding="utf-8"))
 TOKEN = "s" * 40
@@ -107,7 +103,7 @@ def test_known_absences_are_explained():
 
 def service(settings, rows, **kwargs):
     async def fetch(_context):
-        return rows
+        return Fetched(rows)
     return SourceFeatureCollectionService(settings, replace(RECREATION_FORESTS, fetch=fetch), **kwargs)
 
 
@@ -193,7 +189,7 @@ def test_fetch_retries_only_transient_errors(test_settings, run_db):
             calls.append(1)
             if len(calls) < 3:
                 raise TransportError("https://example.test/?serviceKey=secret", 504)
-            return ROWS
+            return Fetched(ROWS)
 
         async def sleep(seconds):
             waits.append(seconds)
@@ -312,7 +308,7 @@ def test_dagster_job_collects(test_settings, monkeypatch):
     from app.dagster import definitions as module
 
     async def fetch(_context):
-        return ROWS
+        return Fetched(ROWS)
 
     async def prepare():
         engine, _factory = create_engine_and_session_factory(test_settings.database_url)

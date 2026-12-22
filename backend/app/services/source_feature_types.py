@@ -41,6 +41,8 @@ class Selection:
     records: tuple[SourceFeatureRecord, ...]
     received: int
     excluded: Mapping[str, int] = field(default_factory=dict)
+    #: 저장하되 일부 값을 비운 항목 수(이유별).
+    cleared: Mapping[str, int] = field(default_factory=dict)
     #: 직전에 있던 식별자가 이번에 없는 이유를 아는가. 아는 부재는 축소 가드가 세지 않는다.
     explains_absent: Callable[[str, Collection[str]], bool] = lambda _previous, _present: False
 
@@ -49,6 +51,14 @@ class Selection:
             raise ValueError("받은 수와 고른 수·뺀 수의 합이 다릅니다")
         if len({row.source_entity_id for row in self.records}) != len(self.records):
             raise ValueError("원천 식별자가 겹칩니다")
+
+
+@dataclass(frozen=True, slots=True)
+class Fetched:
+    """받은 자료와 출처 기록. `provenance`는 실행 기록에 남기는 작은 값이다(파일 ID, 해시, 페이지 수)."""
+
+    items: Any
+    provenance: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,9 +98,9 @@ class SourceDataset:
     interval: timedelta
     cron: str
     completeness_fields: tuple[str, ...]
-    fetch: Callable[[FetchContext], Awaitable[Any]]
+    fetch: Callable[[FetchContext], Awaitable[Fetched]]
     #: 받은 것을 고른다. worker thread에서 돈다. DB와 네트워크를 쓰지 않는다.
     select: Callable[[Any, SelectContext], Selection]
-    #: 따로 받고 따로 바꾸는 자료 번호와 이름. 하나가 실패해도 나머지는 끝까지 간다. 비면 자료 하나다.
+    #: 따로 받는 자료 번호와 이름. 모두 받아야 한 번에 바꾼다. 하나가 실패해도 나머지를 끝까지 받아 본다. 비면 자료 하나다.
     subsets: Mapping[str, str] = field(default_factory=dict)
     needs_service_key: bool = False

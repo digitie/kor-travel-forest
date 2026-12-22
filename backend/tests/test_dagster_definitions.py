@@ -101,7 +101,7 @@ def test_collection_lifecycle_stays_in_one_event_loop(monkeypatch) -> None:
         calls.append(id(asyncio.get_running_loop()))
         return await action(None, *args, **kwargs)
 
-    monkeypatch.setattr(dagster_definitions, "_settings", lambda: None)
+    monkeypatch.setattr(dagster_definitions, "_settings", lambda: Settings())
     monkeypatch.setattr(dagster_definitions, "_run_with_session", run_with_session)
     monkeypatch.setattr(SourceFeatureCollectionService, "collect", collect)
     result = definitions.get_job_def(JOB).execute_in_process()

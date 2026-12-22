@@ -45,7 +45,6 @@ def test_database_startup_creates_query_indexes(tmp_path: Path) -> None:
         "ix_raw_api_responses_source_endpoint_received",
         "ix_raw_api_responses_source_received",
         "ix_source_features_active",
-        "ix_forest_collection_states_next_due",
     } <= index_names
 
 

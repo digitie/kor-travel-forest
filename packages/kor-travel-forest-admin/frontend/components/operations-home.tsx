@@ -31,7 +31,7 @@ import { cn } from "@/lib/utils";
 
 type Provider = {
   source: string; name: string; enabled: boolean; mode: string; status: string;
-  last_success_at: string | null; next_due_at: string | null; error_code: string | null;
+  last_success_at: string | null; error_code: string | null;
 };
 type ProviderOverview = {
   generated_at: string; items: Provider[];
@@ -217,7 +217,7 @@ function ProviderAttention({ attention, providers, loading }: Pick<SummaryProps,
                 <strong className="text-sm font-medium text-text-primary">{item.name}</strong>
                 <StatusBadge label={statusLabel(item.status)} status={item.status} tone="destructive" />
               </div>
-              <p className="text-xs text-text-secondary">마지막 성공 {dateTime(item.last_success_at)}{item.next_due_at ? ` · 다음 평가 ${dateTime(item.next_due_at)}` : ""}</p>
+              <p className="text-xs text-text-secondary">마지막 성공 {dateTime(item.last_success_at)}</p>
             </li>)}</ul> : <EmptyState size="sm" title={providers ? "확인이 필요한 수집 오류가 없습니다." : loading ? "수집 상태를 확인하는 중입니다…" : "수집 상태를 확인하지 못했습니다."} />}
           </SectionCard>);
 }

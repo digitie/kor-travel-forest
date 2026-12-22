@@ -60,12 +60,11 @@ COLLECTION: tuple[str, ...] = (
     source varchar(40) NOT NULL,
     last_started_at timestamptz,
     last_success_at timestamptz,
-    next_due_at timestamptz,
     last_error text,
+    last_error_code varchar(40),
     updated_at timestamptz NOT NULL,
     CONSTRAINT uq_forest_collection_state_source UNIQUE (source)
 )""",
-    "CREATE INDEX ix_forest_collection_states_next_due ON forest_collection_states (next_due_at)",
 )
 
 #: 숲·산 원천 항목과 이어받기용 응답 페이지.

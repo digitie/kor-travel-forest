@@ -67,8 +67,8 @@ def _problem(response) -> tuple[str | None, str | None]:
 # 순수 helper
 
 
-def _state(now, *, started=None, success=None, due=None, error=None, updated=None):
-    return SimpleNamespace(last_started_at=started, last_success_at=success, next_due_at=due, last_error=error,
+def _state(now, *, started=None, success=None, error=None, updated=None):
+    return SimpleNamespace(last_started_at=started, last_success_at=success, last_error=error,
                            updated_at=updated if updated is not None else (started or now))
 
 
@@ -77,29 +77,20 @@ def test_source_retry_after_hint_follows_collection_state() -> None:
     run = timedelta(hours=2)
     hour = timedelta(hours=1)
     assert source_retry_after_seconds(None, run, now=now) == 1800
-    # 다음 예정이 가까우면 예정 + 예상 수행 시간, 멀면 상한 1시간(힌트를 넘겨 짚지 않는다).
-    assert source_retry_after_seconds(_state(now, success=now - 30 * hour, due=now + timedelta(minutes=5)),
-                                      timedelta(minutes=10), now=now) == 900
-    assert source_retry_after_seconds(_state(now, success=now - 30 * hour, due=now + 7 * hour), run, now=now) == 3600
-    # 예정이 지났거나(수집기 멈춤) 없으면 1800 — 예전의 고정 60초가 아니다.
-    assert source_retry_after_seconds(_state(now, success=now - 30 * hour, due=now - 10 * hour), run, now=now) == 1800
+    # 진행 중이 아니면 1800이다. 다음 실행 시각은 Dagster 일정이 정한다.
     assert source_retry_after_seconds(_state(now, success=now - 30 * hour), run, now=now) == 1800
-    # 진행 중인 복구 run: claim이 예정을 시작 + 7시간 45분으로 옮겨도 시작 + 예상 수행 시간으로 계산한다.
+    # 진행 중인 run은 시작 + 예상 수행 시간으로 계산한다.
     started = now - timedelta(minutes=110)
-    in_flight = _state(now, started=started, success=now - 30 * hour, due=started + timedelta(hours=7, minutes=45),
-                       error="previous failure", updated=started + timedelta(seconds=1))
+    in_flight = _state(now, started=started, success=now - 30 * hour, error="previous failure", updated=started + timedelta(seconds=1))
     assert source_retry_after_seconds(in_flight, run, now=now) == 600
     # 예상 수행 시간을 넘긴 진행 중 run은 5분 뒤 다시 본다.
-    overrun = _state(now, started=now - timedelta(hours=3), success=now - 30 * hour, due=now + 5 * hour)
+    overrun = _state(now, started=now - timedelta(hours=3), success=now - 30 * hour)
     assert source_retry_after_seconds(overrun, run, now=now) == 300
-    # 시작 뒤 실패가 기록됐으면 진행 중이 아니다 — 다음 예정으로 계산한다.
-    failed = _state(now, started=now - hour, success=now - 30 * hour, due=now + timedelta(minutes=20),
-                    error="provider failed", updated=now - timedelta(minutes=10))
-    assert source_retry_after_seconds(failed, run, now=now) == 3600
-    failed.next_due_at = now - hour
+    # 시작 뒤 실패가 기록됐으면 진행 중이 아니다.
+    failed = _state(now, started=now - hour, success=now - 30 * hour, error="provider failed", updated=now - timedelta(minutes=10))
     assert source_retry_after_seconds(failed, run, now=now) == 1800
     # 시작 기록이 예상 수행 시간의 3배보다 오래됐으면(죽은 run) 진행 중으로 보지 않는다.
-    dead = _state(now, started=now - 7 * hour, success=now - 30 * hour, due=now - hour)
+    dead = _state(now, started=now - 7 * hour, success=now - 30 * hour)
     assert source_retry_after_seconds(dead, run, now=now) == 1800
 
 
@@ -398,20 +389,14 @@ def test_api_engine_marks_connect_failures_and_collector_keeps_raw_errors(monkey
 def test_stale_retry_after_follows_the_collection_state(export_client) -> None:
     from app.service_exports import REFERENCE_STALE_AFTER
     stale_at = now_utc() - REFERENCE_STALE_AFTER[SOURCE] - timedelta(minutes=5)
-    _run(export_client, lambda s: _set_state(s, SOURCE, last_success_at=stale_at,
-                                             next_due_at=now_utc() + timedelta(minutes=5)))
+    _run(export_client, lambda s: _set_state(s, SOURCE, last_success_at=stale_at))
     response = export_client.get(EXPORT_PATH, headers=HEADERS)
     assert response.status_code == 503 and response.json()["code"] == "EXPORT_SOURCE_NOT_CURRENT"
-    # 다음 예정(5분 뒤) + 예상 수행 시간 10분이다.
-    assert abs(int(response.headers["retry-after"]) - 900) <= 5
+    assert response.headers["retry-after"] == "1800"
     # 진행 중인 수집(시작 2분 전)은 시작 + 10분까지 약 8분이다.
     started = now_utc() - timedelta(minutes=2)
-    _run(export_client, lambda s: _set_state(s, SOURCE, last_started_at=started, updated_at=started, next_due_at=None))
+    _run(export_client, lambda s: _set_state(s, SOURCE, last_started_at=started, updated_at=started))
     assert abs(int(export_client.get(EXPORT_PATH, headers=HEADERS).headers["retry-after"]) - 480) <= 5
-    # 수집기가 멈춰 예정이 과거에 머물면 고정 60초가 아니라 1800초다.
-    _run(export_client, lambda s: _set_state(s, SOURCE, last_started_at=stale_at - timedelta(hours=2),
-                                             next_due_at=now_utc() - timedelta(hours=9)))
-    assert export_client.get(EXPORT_PATH, headers=HEADERS).headers["retry-after"] == "1800"
 
 
 # ---------------------------------------------------------------------------

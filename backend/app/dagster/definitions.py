@@ -12,14 +12,17 @@ import time
 import traceback
 from collections.abc import Awaitable, Callable
 from typing import Any
-from urllib.parse import quote, unquote
 
-from dagster import DagsterExecutionInterruptedError, DefaultScheduleStatus, Definitions, Failure, op
+from dagster import (
+    DagsterExecutionInterruptedError, DagsterRunStatus, DefaultScheduleStatus, DefaultSensorStatus, Definitions, Failure,
+    RunRequest, RunsFilter, SkipReason, op, sensor,
+)
 from sqlalchemy.engine import make_url
 from kortravelcommon.dagster_deadline import remaining_run_seconds
 from kortravelcommon.dagster_schedules import schedule_factory
 from kortravelcommon.deadline import call_with_deadline
-from kortravelcommon.dagster import RecoveryPolicy, infrastructure_retry_sensor, reconciliation_sensor
+from kortravelcommon.dagster import PROJECT_TAG, RecoveryPolicy, infrastructure_retry_sensor, reconciliation_sensor
+from kortravelcommon.dagster_catch_up import regular_schedule_running
 from kortravelcommon.dagster_jobs import JobFactory
 
 from app.dagster import recovery
@@ -31,8 +34,12 @@ from app.dagster.recovery import (
 
 from app.core.config import Settings, get_settings
 from app.core import ops_console
+from app.core.log_redaction import forward_logs, install_request_log_redaction, secret_forms
 from app.db.session import create_engine_and_session_factory
 from app.services import runtime_settings
+from app.services.collection_failures import (
+    COLLECTION_FAILED, RERUN_LIMIT, RunDeadlineExceeded, failure_code, rerun_delay, run_deadline,
+)
 from app.services.upstream_errors import sanitize_upstream_error
 from app.services.schema_drift import SOURCE_SCHEMA_DRIFT, is_schema_drift_error, mentions_schema_drift
 from app.services.source_features import DATASETS, SourceFeatureCollectionService
@@ -115,7 +122,6 @@ _PASSTHROUGH_ERRORS = (KeyboardInterrupt, SystemExit, DagsterExecutionInterrupte
 
 
 def _secret_forms() -> list[str]:
-    """가릴 비밀값의 원문·URL 디코딩형·인코딩형·이중 인코딩형(긴 것부터)."""
     try:
         try:
             settings = runtime_settings.refresh_sync(get_settings())
@@ -131,12 +137,7 @@ def _secret_forms() -> list[str]:
             secrets.append(settings.database_url)
     except Exception:  # noqa: BLE001 — 설정을 못 읽어도 pattern 가림은 한다.
         secrets = []
-    forms: set[str] = set()
-    for secret in filter(None, secrets):
-        for base in {secret, unquote(secret)}:
-            encoded = quote(base, safe="")
-            forms.update({base, encoded, quote(encoded, safe="")})
-    return sorted(forms, key=len, reverse=True)
+    return secret_forms(secrets)
 
 
 def _type_name(error: BaseException) -> str:
@@ -182,6 +183,8 @@ def _redacted_failure(error: BaseException) -> Failure:
         description = description[: MAX_FAILURE_DESCRIPTION_CHARS - 3] + "..."
     metadata: dict[str, Any] = {"error_type": error_type}
     try:
+        if (code := failure_code(error)) != COLLECTION_FAILED:
+            metadata["error_code"] = code
         if any(is_schema_drift_error(item) for item in _error_chain(error)) or mentions_schema_drift(description):
             # 원천 형식 변경(라이브러리 `*SchemaDriftError`·forest `SourceSchemaDriftError`). 문장 검사는 사슬을 끊고
             # 다시 던진 예외(`… collection failed: …`)용이다.
@@ -336,10 +339,16 @@ async def _run_with_session_body(
             try:
                 # async provider는 cancellation 계약을 사용한다. native monitoring(run의 `dagster/max_runtime`)보다
                 # 먼저 끝내 실패 상태를 직접 기록한다.
-                async with asyncio.timeout(_run_deadline_seconds(max_runtime_seconds)):
+                async with asyncio.timeout(_run_deadline_seconds(max_runtime_seconds)) as deadline:
+                    run_deadline.set(deadline)
                     result = await action(session, *args, **kwargs)
                     await session.commit()
                     return result
+            except TimeoutError as exc:
+                await session.rollback()
+                if deadline.expired():
+                    raise RunDeadlineExceeded("실행 시간 상한을 넘었습니다") from exc
+                raise
             except BaseException:
                 await session.rollback()
                 raise
@@ -408,6 +417,36 @@ _stopped_schedule = schedule_factory(
 )
 
 
+#: 진행 로그를 Dagster 실행 화면으로 넘기는 logger. 공용 실행 worker는 root 수준이 WARNING이라 그냥 두면 보이지 않는다.
+PROGRESS_LOGGERS = ("app.services.source_features", "app.services.trail_points")
+#: 자동 재실행을 예약한 실행의 tag. 값은 다시 실행할 시각(epoch 초)이다.
+RERUN_AT_TAG = "kortravelforest/rerun_at"
+#: 이 실행이 몇 번째 자동 재실행인가.
+RERUN_ATTEMPT_TAG = "kortravelforest/rerun_attempt"
+RERUN_PARENT_TAG = "kortravelforest/rerun_parent"
+RERUN_INTERVAL_SECONDS = 600
+
+
+def _rerun_attempt(tags: Any) -> int:
+    value = str((tags or {}).get(RERUN_ATTEMPT_TAG, "0"))
+    return int(value) if value.isascii() and value.isdecimal() and len(value) <= 3 else RERUN_LIMIT
+
+
+def _plan_rerun(context, error: BaseException) -> None:
+    """몇 시간 뒤 나을 수 있는 실패면 다시 실행할 시각을 이 실행의 tag로 남긴다. 실제 실행은 센서가 한다."""
+    try:
+        delay = rerun_delay(error)
+        attempt = _rerun_attempt(context.run.tags)
+        if delay is None or attempt >= RERUN_LIMIT:
+            return
+        context.instance.add_run_tags(context.run_id, {RERUN_AT_TAG: str(int(time.time() + delay.total_seconds()))})
+        context.log.warning("%d시간 뒤 자동으로 다시 실행합니다(%d/%d). 정규 일정이 꺼져 있으면 실행하지 않습니다.",
+                            round(delay.total_seconds() / 3600), attempt + 1, RERUN_LIMIT)
+    except Exception:  # noqa: BLE001 — 예약 실패가 원래 실패를 가리지 않는다.
+        with contextlib.suppress(Exception):
+            context.log.warning("COLLECTION_RERUN_NOT_PLANNED")
+
+
 def _source_feature_job(dataset: SourceDataset):
     """숲·산 원천 데이터셋 하나를 수집하는 작업. 등록 정보(`DATASETS`)에서 만든다."""
 
@@ -415,9 +454,16 @@ def _source_feature_job(dataset: SourceDataset):
     @_redact_op_errors
     def collect_source_features(context) -> dict[str, Any]:
         with collection_owner(context.run_id, context.instance):
-            settings = _settings()
-            service = SourceFeatureCollectionService(settings, dataset)
-            result = _run_field_gated(lambda: asyncio.run(_run_with_session(settings, service.collect)))
+            try:
+                settings = _settings()
+                secrets = (settings.data_go_kr_service_key, *runtime_settings.secret_values(settings))
+                install_request_log_redaction(secrets)
+                service = SourceFeatureCollectionService(settings, dataset)
+                with forward_logs(PROGRESS_LOGGERS, context.log.log, secrets):
+                    result = _run_field_gated(lambda: asyncio.run(_run_with_session(settings, service.collect)))
+            except Exception as exc:
+                _plan_rerun(context, exc)
+                raise
             metadata = _apply_field_completeness(context, result, {
                 "status": result["status"], "collection_run_id": result["run_id"]})
             metadata.update({key: result[key] for key in ("received", "stored", "added", "changed", "retired")})
@@ -435,8 +481,39 @@ def _source_feature_job(dataset: SourceDataset):
 SOURCE_FEATURE_JOBS = {key: _source_feature_job(dataset) for key, dataset in DATASETS.items()}
 
 
+_regular_schedules = {
+    job.name: _stopped_schedule(job=job, cron_schedule=DATASETS[key].cron) for key, job in SOURCE_FEATURE_JOBS.items()}
+
+
+@sensor(name="forest_collection_rerun", jobs=list(SOURCE_FEATURE_JOBS.values()), minimum_interval_seconds=RERUN_INTERVAL_SECONDS,
+        default_status=DefaultSensorStatus.RUNNING)
+def collection_rerun(context):
+    """일시 오류나 한도 초과로 실패한 수집을 예약한 시각에 다시 실행한다.
+
+    월 1회 일정이라 이것이 없으면 받아 둔 페이지가 만료되기 전에 이어 받을 기회가 없다. 작업마다 마지막 실행 하나만 본다. 그 뒤에
+    수동으로 실행했으면 그 결과를 따른다. 정규 일정이 꺼져 있으면 실행하지 않는다. 운영자가 끈 수집을 되살리지 않기 위해서다.
+    업무 DB에는 접속하지 않는다.
+    """
+    requested = False
+    for name, schedule in _regular_schedules.items():
+        runs = context.instance.get_runs(filters=RunsFilter(job_name=name, tags={PROJECT_TAG: "forest"}), limit=1)
+        if not runs or runs[0].status != DagsterRunStatus.FAILURE:
+            continue
+        due, attempt = runs[0].tags.get(RERUN_AT_TAG, ""), _rerun_attempt(runs[0].tags)
+        if not (due.isascii() and due.isdecimal()) or time.time() < int(due) or attempt >= RERUN_LIMIT:
+            continue
+        if not regular_schedule_running(context.instance, schedule_name=schedule.name, location_name="kor-travel-forest",
+                                        default_running=False):
+            continue
+        requested = True
+        yield RunRequest(job_name=name, run_key=f"forest/rerun/{runs[0].run_id}",
+                         tags={RERUN_ATTEMPT_TAG: str(attempt + 1), RERUN_PARENT_TAG: runs[0].run_id})
+    if not requested:
+        yield SkipReason("다시 실행할 수집이 없습니다.")
+
+
 definitions = Definitions(
-    sensors=[worker_recovery, *[
+    sensors=[worker_recovery, collection_rerun, *[
         infrastructure_retry_sensor(
             name=f"forest_infra_retry_{retry_job.name}",
             project="forest", location_name="kor-travel-forest", job=retry_job,
@@ -446,7 +523,7 @@ definitions = Definitions(
         for retry_job in SOURCE_FEATURE_JOBS.values()
     ]],
     jobs=list(SOURCE_FEATURE_JOBS.values()),
-    schedules=[_stopped_schedule(job=job, cron_schedule=DATASETS[key].cron) for key, job in SOURCE_FEATURE_JOBS.items()],
+    schedules=list(_regular_schedules.values()),
 )
 
 # 옛 컨테이너에 남은 native STARTED run 정산(opt-in, 기본 STOPPED) — `app.dagster.native_recovery`.

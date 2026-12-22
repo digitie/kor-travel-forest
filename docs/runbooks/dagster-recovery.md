@@ -9,11 +9,13 @@
 |---|---|---|
 | Dagster 실행 감시 | 실행 상한(4시간)을 넘긴 실행을 실패로 끝낸다 | 켜짐 |
 | 수집 자체 상한 | 실행 상한보다 60초 먼저 스스로 멈추고 실패를 기록한다 | 켜짐 |
-| 센서 `forest_worker_recovery` | Dagster에서 끝났거나 사라진 실행의 `collection_runs` 행을 `failed`로 바꾼다 | 켜짐 |
+| 센서 `forest_worker_recovery` | Dagster에서 끝났거나 사라진 실행의 `collection_runs` 행을 `failed`로 바꾸고, 데이터셋 상태에 `RUN_WORKER_LOST`를 적는다 | 켜짐 |
 | 센서 `forest_infra_retry_<작업>` | 프로세스가 죽어 끝난 실행을 한 번만 다시 띄운다 | 켜짐 |
+| 센서 `forest_collection_rerun` | 제공기관 장애나 호출 한도로 실패한 수집을 6시간 간격으로 최대 4번 다시 실행한다. 정규 일정이 꺼져 있으면 실행하지 않는다 | 켜짐 |
 | 센서 `forest_native_incarnation_recovery` | 옛 컨테이너가 남긴 실행을 실패로 닫는다 | 등록하지 않음 |
 
-- 원천 오류나 형식 변경으로 실패한 실행은 자동으로 다시 띄우지 않는다. 원인을 본 뒤 손으로 실행한다.
+- 어떤 실패를 다시 실행하는지는 [실패 종류](../architecture/collection.md#실패-종류)에 있다. 키 오류, 형식 변경, 축소 거절은 다시 실행하지 않는다. 원인을 본 뒤 손으로 실행한다.
+- 다시 실행할 시각은 실패한 실행의 태그 `kortravelforest/rerun_at`에 있다. 그 전에 손으로 실행하면 예약은 사라지고 새 실행의 결과를 따른다.
 - 숲길 지점은 받아 둔 페이지가 남아 있으므로 다시 실행하면 실패한 페이지부터 이어 받는다.
 - 다시 실행해도 안전하다. 원천 식별자로 갱신하고 한 transaction으로 끝낸다.
 
@@ -37,7 +39,7 @@ forest_worker_recovery.stalled key=forest_worker_recovery first_failed_at=<UTC> 
 ## 손으로 확인하는 순서
 
 1. 관리 화면의 운영 콘솔에서 실행의 상태와 실패 이유를 본다.
-2. `collection_runs`의 최근 행과 `forest_collection_states`의 `last_error`를 본다.
+2. `collection_runs`의 최근 행과 `forest_collection_states`의 `last_error_code`와 `last_error`를 본다.
 3. 실행이 Dagster에서는 끝났는데 표에는 `running`이면 회수 센서가 켜져 있는지 본다.
 4. 원인을 고친 뒤 운영 콘솔에서 작업을 한 번 실행한다. 표를 직접 고치지 않는다.
 

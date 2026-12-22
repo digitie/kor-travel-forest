@@ -91,17 +91,15 @@ class RawApiResponse(Base):
 
 class ForestCollectionState(Base):
     __tablename__ = "forest_collection_states"
-    __table_args__ = (
-        UniqueConstraint("source", name="uq_forest_collection_state_source"),
-        Index("ix_forest_collection_states_next_due", "next_due_at"),
-    )
+    __table_args__ = (UniqueConstraint("source", name="uq_forest_collection_state_source"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     source: Mapped[str] = mapped_column(String(40))
     last_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    next_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: 실패 종류의 고정 코드(`app/services/collection_failures.py`). `last_error`가 있을 때만 있다.
+    last_error_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
@@ -199,7 +197,7 @@ class SourceFeature(Base):
 
 
 class SourceFetchPage(Base):
-    """아직 끝나지 않은 수집이 받아 둔 응답 페이지. 다음 실행이 이어서 쓰고, 모두 받으면 지운다."""
+    """아직 끝나지 않은 수집이 받아 둔 응답 페이지. 다음 실행이 이어서 쓰고, 끝까지 받으면 지운다. 마지막 페이지는 저장하지 않는다."""
 
     __tablename__ = "source_fetch_pages"
 

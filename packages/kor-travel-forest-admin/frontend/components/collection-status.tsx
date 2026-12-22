@@ -24,7 +24,7 @@ import { useDagsterDiagnostics } from "./use-dagster-diagnostics";
 import { opsHref } from "@/lib/ops-console-client";
 import { cn } from "@/lib/utils";
 
-type Provider = { source: string; job_status?: string | null; name: string; job_name: string | null; enabled: boolean; mode: string; status: string; interval_seconds: number | null; last_started_at: string | null; last_success_at: string | null; next_due_at: string | null; error_code: string | null; isolated_rows?: number | null; job_isolated_rows?: number | null; field_completeness_status?: "ok" | "degraded" | null; degraded_fields?: string[] | null };
+type Provider = { source: string; job_status?: string | null; name: string; job_name: string | null; enabled: boolean; mode: string; status: string; interval_seconds: number | null; last_started_at: string | null; last_success_at: string | null; error_code: string | null; isolated_rows?: number | null; job_isolated_rows?: number | null; field_completeness_status?: "ok" | "degraded" | null; degraded_fields?: string[] | null };
 type Providers = { generated_at: string; items: Provider[]; };
 
 function jobRunHref(jobName: string, dagster: DagsterOverview | null) {
@@ -119,7 +119,7 @@ function ProviderCollectionRows({ providers, query, dagster, canDagster }: Pick<
             { label: "공동 작업 상태", value: item.job_status ? statusLabel(item.job_status) : "이력 없음" },
             { label: "최근 시작", value: dateTime(item.last_started_at) },
             { label: item.status.startsWith("shared_job_") ? "공동 작업 최근 성공" : "최근 성공", value: dateTime(item.last_success_at) },
-            { label: "다음 실행 예약", value: item.next_due_at ? dateTime(item.next_due_at) : canDagster && item.mode === "scheduled" ? "하단 Dagster 스케줄 확인" : item.mode === "scheduled" ? "확인 불가" : "정기 수집 없음" },
+            { label: "다음 실행 예약", value: canDagster && item.mode === "scheduled" ? "하단 Dagster 스케줄 확인" : item.mode === "scheduled" ? "확인 불가" : "정기 수집 없음" },
             { label: "설정 주기", value: intervalLabel(item.interval_seconds) },
           ]} />
           <p className="text-xs text-text-secondary">{item.job_name && canDagster ? <Link className="text-brand underline-offset-4 hover:underline" href={jobRunHref(item.job_name, dagster)}>{JOB_LABELS[item.job_name] ?? item.job_name} · 실행 확인</Link> : item.job_name || "연결된 정기 수집 작업 없음"} · {item.enabled ? "수집/조회 설정 활성" : "설정 비활성 또는 미연결"}</p>
