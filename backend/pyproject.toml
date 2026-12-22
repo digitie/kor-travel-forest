@@ -21,7 +21,7 @@ dependencies = [
   "fastapi==0.165.0",
   "httpx==0.28.1",
   "python-datagokr-api @ git+https://github.com/digitie/python-datagokr-api@15663cd1d3db64ddd52d0ba6776b4aeeb72a127e",
-  "python-krmount-api @ git+https://github.com/digitie/python-krmount-api@942ff346bb3f5f1bdc816255749d927bb9fb4804",
+  "python-krmount-api @ git+https://github.com/digitie/python-krmount-api@d55e39d1a2bada3ca7d7ef4b53c6d70952ddb613",
   "python-multipart>=0.0.32,<1.0",
   "pydantic==2.14.4",
   "pydantic-core==2.50.5",

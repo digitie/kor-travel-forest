@@ -1164,7 +1164,7 @@ requires-dist = [
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=1.4,<2.0" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=7.1,<8.0" },
     { name = "python-datagokr-api", git = "https://github.com/digitie/python-datagokr-api?rev=15663cd1d3db64ddd52d0ba6776b4aeeb72a127e" },
-    { name = "python-krmount-api", git = "https://github.com/digitie/python-krmount-api?rev=942ff346bb3f5f1bdc816255749d927bb9fb4804" },
+    { name = "python-krmount-api", git = "https://github.com/digitie/python-krmount-api?rev=d55e39d1a2bada3ca7d7ef4b53c6d70952ddb613" },
     { name = "python-multipart", specifier = ">=0.0.32,<1.0" },
     { name = "sqlalchemy", specifier = "==2.1.9" },
     { name = "uvicorn", extras = ["standard"], specifier = "==0.54.0" },
@@ -1937,8 +1937,8 @@ wheels = [
 
 [[package]]
 name = "python-krmount-api"
-version = "0.1.0"
-source = { git = "https://github.com/digitie/python-krmount-api?rev=942ff346bb3f5f1bdc816255749d927bb9fb4804#942ff346bb3f5f1bdc816255749d927bb9fb4804" }
+version = "0.2.0"
+source = { git = "https://github.com/digitie/python-krmount-api?rev=d55e39d1a2bada3ca7d7ef4b53c6d70952ddb613#d55e39d1a2bada3ca7d7ef4b53c6d70952ddb613" }
 dependencies = [
     { name = "defusedxml" },
     { name = "httpx" },
