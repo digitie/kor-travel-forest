@@ -3,7 +3,7 @@
 """공용 운영 콘솔(kor-travel-common ops console) 관측 기록 배선 — OPS-CONSOLE-ADOPT.
 
 정본: kor-travel-common `docs/architecture/ops-console.md` §9(요청 ID·저장 레코드·호출 로그)·§10(가림)·§11(보존),
-ADR-023. 표는 migration `0001_initial`의 `OPS_CONSOLE`(common DDL 생성기 출력)이 만든다.
+common ADR-023. 표는 migration `0001_initial`의 `OPS_CONSOLE`(common DDL 생성기 출력)이 만든다.
 
 - **요청 ID**: common `RequestIdMiddleware`를 Starlette `ServerErrorMiddleware` 바깥에 둔다(처리되지 않은 예외의 500에도
   `X-Request-ID`). 수신 `X-Request-ID`는 관리자 토큰이 맞는 요청(관리 BFF)만 믿는다 — 공개 gateway·브라우저가 고른 값으로
