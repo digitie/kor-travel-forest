@@ -19,8 +19,8 @@ dependencies = [
   "dagster==1.13.24",
   "dagster-postgres==0.29.24",
   "dagster-webserver==1.13.24",
-  "fastapi==0.165.0",
-  "httpx==0.28.1",
+  "fastapi==0.168.3",
+  "httpx==0.29.0",
   "mcp==2.3.0",
   "python-datagokr-api @ git+https://github.com/digitie/python-datagokr-api@15663cd1d3db64ddd52d0ba6776b4aeeb72a127e",
   "python-kasi-api @ git+https://github.com/digitie/python-kasi-api@132ff7c26a924d04bf762f2141c0e236b3c55b87",
@@ -37,9 +37,9 @@ dependencies = [
   "python-multipart>=0.0.32,<1.0",
   "pydantic==2.14.4",
   "pydantic-core==2.50.5",
-  "pydantic-settings==2.16.3",
+  "pydantic-settings==2.16.4",
   "psycopg2-binary>=2.9,<3.0",
-  "sqlalchemy==2.1.9",
+  "sqlalchemy==2.1.10",
   "uvicorn[standard]==0.54.0",
 ]
 
