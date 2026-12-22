@@ -20,7 +20,7 @@ def origin(name):
 
 
 @pytest.mark.parametrize("name", [
-    "realtime_collection_job", "rest_area_reference_collection_job", "rest_area_food_collection_job",
+    "recreation_forest_collection_job", "mountain_course_collection_job", "trail_point_collection_job",
 ])
 @pytest.mark.parametrize("case", ["crash", "provider", "mixed", "missing"])
 def test_forest_retry_requires_proven_child_crash_and_keeps_one_retry(name, case, monkeypatch):
@@ -78,7 +78,7 @@ def test_forest_retry_resumes_step_history_and_rejects_a_late_provider_failure(
     from types import SimpleNamespace
     import kortravelcommon.dagster as common
 
-    name = "realtime_collection_job"
+    name = "recreation_forest_collection_job"
     job = definitions.get_job_def(name)
     sensor = definitions.get_sensor_def("forest_infra_retry_" + name)
     clock = [0.0]

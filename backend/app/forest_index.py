@@ -1,4 +1,4 @@
-"""서비스 교통 목록의 불변 세대. 사용자 위치·검색 조건은 보관하지 않는다."""
+"""서비스 목록의 불변 세대. 사용자 위치·검색 조건은 보관하지 않는다."""
 
 import base64
 import math
@@ -89,7 +89,7 @@ class Index:
         for row in rows:
             key = row["feature_id"]
             if key in self.by_id:
-                raise ValueError("교통 상태 식별자 중복")
+                raise ValueError("현재 상태 식별자 중복")
             self.by_id[key] = row
             digest.update(to_json(row))
             if point := row.get("coord"):
@@ -140,7 +140,7 @@ class Index:
             except ValueError:
                 raise HTTPException(422, "목록 커서가 올바르지 않습니다.") from None
             if generation != self.generation:
-                raise HTTPException(409, "교통 자료가 바뀌었습니다.")
+                raise HTTPException(409, "자료가 바뀌었습니다.")
             if key not in self.by_id:
                 raise HTTPException(422, "목록 커서가 올바르지 않습니다.")
             start = bisect_right(self.keys, key)

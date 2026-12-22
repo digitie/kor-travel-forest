@@ -111,7 +111,7 @@ def price_quantiles(sorted_prices: Sequence[float]) -> list[dict]:
 def _published_points(generated_at, product_code: str | None = None, filters: FuelStationFilters | None = None):
     """한 공개 세대(generated_at 고정)의 양수 가격 point와 주유소. 응답 안 여러 SELECT가 같은 세대를 읽는다.
 
-    조인은 오피넷 point 키를 정수 주유소 id로 바꿔 기본키로 찾는다(`station_for_point`, 고속도로 point는 NULL이라 빠진다).
+    조인은 오피넷 point 키를 정수 주유소 id로 바꿔 기본키로 찾는다(`station_for_point`).
     """
     p = FuelStatisticsPoint
     statement = select(p).join(FuelStation, station_for_point(p)).where(

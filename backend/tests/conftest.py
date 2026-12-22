@@ -14,11 +14,6 @@ from app.main import create_app
 
 
 @pytest.fixture
-def fixtures_dir() -> Path:
-    return Path(__file__).parent / "fixtures"
-
-
-@pytest.fixture
 def test_settings(tmp_path: Path) -> Settings:
     force_temp_sqlite = os.getenv("KOR_TRAVEL_FOREST_TEST_SQLITE_TEMP") == "1"
     # 테스트는 운영 DATABASE_URL을 절대 상속하지 않는다. PostgreSQL 통합 검증은
@@ -35,12 +30,10 @@ def test_settings(tmp_path: Path) -> Settings:
             async with engine.begin() as connection:
                 await connection.execute(
                     text(
-                        "TRUNCATE TABLE source_features, source_fetch_pages, fuel_region_summaries, service_export_snapshot_items, service_export_snapshots, highway_traffic_current, highway_traffic_current_states, reverse_address_entries, reverse_address_control, fuel_statistics_states, fuel_statistics_points, fuel_statistics_daily, fuel_statistics_history, "
-                        "rest_area_references, rest_area_fuel_prices, "
-                        "fuel_refresh_prices, fuel_refresh_station_gates, fuel_refresh_budget, fuel_latest_prices, fuel_price_snapshots, highway_incident_snapshots, highway_incidents, "
-                        "highway_traffic_five_minute_statistics, highway_traffic_snapshots, "
+                        "TRUNCATE TABLE source_features, source_fetch_pages, fuel_region_summaries, reverse_address_entries, reverse_address_control, fuel_statistics_states, fuel_statistics_points, fuel_statistics_daily, fuel_statistics_history, "
+                        "fuel_refresh_prices, fuel_refresh_station_gates, fuel_refresh_budget, fuel_latest_prices, fuel_price_snapshots, "
                         "forest_collection_states, raw_api_responses, "
-                        "collection_runs, rest_area_menu_picks, "
+                        "collection_runs, "
                         "runtime_settings, runtime_setting_audits, admin_auth_events, "
                         "fuel_stations RESTART IDENTITY CASCADE"
                     )

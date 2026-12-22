@@ -5,7 +5,7 @@ from kortravelcommon.reverse_address import AddressResolver
 from sqlalchemy import create_engine, insert, select
 
 from app.core.config import Settings
-from app.models import Base, FuelStation, RestAreaReference
+from app.models import Base, FuelStation
 from app.services.address_refresh import address_source, run_address_refresh
 
 
@@ -20,7 +20,7 @@ def test_forest_coordinate_sources_keep_original_fields(tmp_path):
     url = "sqlite:///" + str(tmp_path / "address.db")
     settings = Settings(_env_file=None, database_url=url)
     engine = create_engine(url)
-    tables = [FuelStation.__table__, RestAreaReference.__table__, Base.metadata.tables["reverse_address_entries"],
+    tables = [FuelStation.__table__, Base.metadata.tables["reverse_address_entries"],
               Base.metadata.tables["reverse_address_control"]]
     Base.metadata.create_all(engine, tables=tables)
     now = datetime.now(UTC)

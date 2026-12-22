@@ -1,4 +1,4 @@
-"""실행 중 수집 실행 조회의 인덱스와, 만들지 않기로 한 고속도로 스냅샷 인덱스."""
+"""실행 중 수집 실행 조회의 인덱스."""
 import asyncio
 from datetime import UTC, datetime, timedelta
 
@@ -10,7 +10,6 @@ from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 
 PRESENT = ("ix_collection_runs_status_id", "ix_collection_runs_trigger_started")
-ABSENT = ("ix_highway_traffic_conzone_observed", "ix_highway_traffic_route_observed")
 
 
 def _postgres_sql(statement) -> str:
@@ -37,7 +36,7 @@ def test_postgres_running_runs_use_the_status_index_even_with_a_generic_plan(cli
 
     async def run():
         async with engine.begin() as connection:
-            names = list(PRESENT) + list(ABSENT)
+            names = list(PRESENT)
             rows = (await connection.execute(sa.text(
                 "SELECT c.relname, i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
                 "WHERE c.relname = ANY(:names)"), {"names": names})).all()

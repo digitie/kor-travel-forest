@@ -156,12 +156,10 @@ def test_all_products_order_scope_key_requirement_and_validation(client):
     assert body["label"] == "서울" and {point["product_code"] for point in body["points"]} == {"B027"}
     assert _history(client, scope="sido", scope_key="[\"없음\"]").json()["points"] == []
     for params in ({"bucket": "year"}, {"from": "2026-13-01"}, {"from": "2026-10-03", "to": "2026-10-01"},
-                   {"from": "1990-01-01", "to": "2026-10-01"}, {"scope": "bad"}):
+                   {"from": "1990-01-01", "to": "2026-10-01"}, {"scope": "bad"}, {"scope": "highways"}):
         response = _history(client, **params)
         assert response.status_code == 422, params
         assert response.headers["content-type"].startswith("application/problem+json")
-    empty = _history(client, scope="highways").json()
-    assert empty["points"] == [] and empty["generated_at"] is None and empty["source"] == "krex_rest_area_fuel"
 
 
 def test_etag_and_cache_control(client):

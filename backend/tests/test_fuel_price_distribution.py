@@ -203,7 +203,7 @@ def test_viewport_sigungu_is_opt_in_and_counts_visible_stations(published):
     assert zoomed_out["fuel_viewport_sigungu_total"] == 3
     assert [row["station_count"] for row in zoomed_out["fuel_viewport_sigungu"]] == [5, 3, 2]
     other_source = published.get("/v1/forest/features/places", params={
-        **params, "include_viewport_sigungu": True, "source": "krex_rest_area_fuel"}).json()
+        **params, "include_viewport_sigungu": True, "source": "other_source"}).json()
     assert other_source["fuel_viewport_sigungu"] == []
 
 

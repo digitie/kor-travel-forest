@@ -1,4 +1,4 @@
-"""직접 교통 조회의 인증 경계와 저장 장소 호환 회귀."""
+"""현재 상태 직접 조회의 인증 경계와 저장 장소 호환 회귀."""
 
 from datetime import timedelta
 from types import SimpleNamespace
@@ -6,21 +6,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 from test_forest_valkey import Memory
-from test_service_exports import (
-    HEADERS,
-    INCIDENT_SOURCE,
-    OPINET_SOURCE,
-    FakeKrex,
-    IncidentProvider,
-    RestAreaCollectionService,
-    _fuel,
-    _incident,
-    _rest_area,
-    _run,
-    _seed_fuel_station,
-    _set_state,
-    export_client,
-)
+from test_service_exports import HEADERS, OPINET_SOURCE, _run, _seed_fuel_station, _set_state, export_client  # noqa: F401
 
 from app.core.time_utils import now_utc
 from app.main import _log_target
@@ -39,7 +25,7 @@ def test_read_gate_before_body_and_status(export_client):
     assert client.get(ROOT + "/rest-areas").status_code == 404
     assert _log_target(FUEL + "/abc/price-history?cursor=test") == ROOT + "/{resource}"
     result = client.get(ROOT + "/status", headers=HEADERS).json()["data"]
-    assert len(result["datasets"]) == 5
+    assert len(result["datasets"]) == 1
     assert not any(dataset["loaded"] for dataset in result["datasets"])
     unloaded = client.get(FUEL, headers=HEADERS)
     assert unloaded.status_code == 503 and unloaded.json()["code"] == "FOREST_STATE_NOT_LOADED"
@@ -92,107 +78,6 @@ def test_fuel_current_and_history(export_client):
     _run(export_client, stale)
     changed = export_client.get(FUEL, headers=HEADERS).json()["data"]["freshness"]
     assert changed["stale"] and changed["generation"] != data["freshness"]["generation"]
-
-
-def test_incident_batch_and_detail(export_client):
-    service = export_client.app.state.forest_collection_service
-    provider = IncidentProvider()
-    service.provider = provider
-    provider.incidents = [_incident(1, "서울IC")]
-
-    async def collect(session):
-        await _set_state(session, INCIDENT_SOURCE, next_due_at=None)
-        return await service.collect(session, scope="highway", trigger="export_test")
-
-    assert _run(export_client, collect)["status"] == "success"
-    path = ROOT + "/highway-incidents"
-    (item,) = export_client.get(path, headers=HEADERS).json()["data"]["items"]
-    assert item["natural_key"] == "2026.10.02::09:00:01::0010::부산방향::서울ic::03"
-    assert export_client.get(path + "/" + item["feature_id"], headers=HEADERS).json()["data"]["item"] == item
-    body = {"points": [item["coord"]] * 60, "radius_m": 50000}
-    assert (
-        len(export_client.post(path + "/near-batch", headers=HEADERS, json=body).json()["data"]["items"]) == 1
-    )
-    body["points"].append(item["coord"])
-    assert export_client.post(path + "/near-batch", headers=HEADERS, json=body).status_code == 422
-
-
-def test_partial_incident_identity_collision(export_client):
-    from kortravelcommon.feature.markers import HIGHWAY_INCIDENT
-
-    from app.services.forest_collection import _incident_identity
-    from app.forest_records import incidents
-
-    service = export_client.app.state.forest_collection_service
-    provider = IncidentProvider()
-    service.provider = provider
-    path = ROOT + "/highway-incidents"
-    first, second = [
-        _incident(n, "서울IC").model_copy(update={
-            "occurred_time": None, "latitude": 37.5, "message": f"{n}차로 작업",
-        })
-        for n in (1, 2)
-    ]
-    third = _incident(3, "수원IC")
-
-    async def collect(session):
-        await _set_state(session, INCIDENT_SOURCE, next_due_at=None)
-        return await service.collect(session, scope="highway", trigger="export_test")
-
-    def publish(*rows):
-        provider.incidents = list(rows)
-        assert _run(export_client, collect)["status"] == "success"
-        response = export_client.get(path, headers=HEADERS)
-        assert response.status_code == 200
-        items = response.json()["data"]["items"]
-        assert len(items) == len(rows)
-        assert all(HIGHWAY_INCIDENT.matches(x["natural_key"], x) for x in items)
-        return {x["message"]: x for x in items}
-
-    old = publish(first, third)
-    legacy = "f_global_n_611e651444f64179"
-    assert old[first.message]["feature_id"] == legacy
-    cursor = export_client.get(path + "?limit=1", headers=HEADERS).json()["meta"]["page"]["next_cursor"]
-    assert cursor
-    both = publish(first, second, third)
-    assert both[third.message] == old[third.message]
-    reversed_rows = [
-        SimpleNamespace(**r.model_dump(), identity_key=_incident_identity(r)) for r in (third, second, first)
-    ]
-    for projected in incidents(reversed_rows):
-        assert projected["feature_id"] == both[projected["message"]]["feature_id"]
-    assert export_client.get(path, headers=HEADERS, params={"cursor": cursor}).status_code == 409
-    assert export_client.get(path + "/" + legacy, headers=HEADERS).status_code == 404
-    ids = set()
-    for row in (first, second):
-        item = both[row.message]
-        ids.add(item["feature_id"])
-        assert item["natural_key"].startswith("identity::")
-        detail = export_client.get(path + "/" + item["feature_id"], headers=HEADERS)
-        assert detail.json()["data"]["item"] == item
-    body = {"points": [{"lon": 127, "lat": 37.5}], "radius_m": 1000}
-    near = export_client.post(path + "/near-batch", headers=HEADERS, json=body).json()["data"]["items"]
-    assert len(near) == len(ids) == 2 and {x["feature_id"] for x in near} == ids
-    assert publish(third, second, first) == both
-    assert publish(third, first) == old
-
-
-def test_rest_alias_and_fuel_state(export_client):
-    settings = export_client.app.state.settings
-    settings.rest_area_collection_enabled = True
-    settings.data_go_kr_service_key = settings.kex_ex_api_key = "fixture"
-    fake = FakeKrex([_rest_area("행담도휴게소")], [_fuel("A00001", 1700)])
-    service = RestAreaCollectionService(settings, client_factory=lambda **_: fake)
-    _run(export_client, service.collect_references)
-    _run(export_client, service.collect_fuel_prices)
-    path = ROOT + "/rest-areas"
-    data = export_client.get(path, headers=HEADERS).json()["data"]
-    assert data["fuel_price_freshness"]["item_count"] == 1
-    (item,) = data["items"]
-    alias = "f_global_p_f5998b08d219fe47"
-    assert item["feature_id"] != alias
-    detail = export_client.get(path + "/" + alias, headers=HEADERS).json()["data"]
-    assert detail["item"]["feature_id"] == alias and detail["food_freshness"] is None
 
 
 def test_index_generation_and_bounds():

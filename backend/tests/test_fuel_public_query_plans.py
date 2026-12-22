@@ -25,7 +25,7 @@ from app.services.fuel_price_distribution import _published_points, product_grad
 from app.services.fuel_station_filters import FuelStationFilters, fixed_generation, published_points_with_station
 from app.services import fuel_statistics
 from app.services.fuel_station_filters import resolve_price_ceiling
-from app.services.fuel_statistics import HIGHWAY, OPINET, publish_fuel_statistics
+from app.services.fuel_statistics import OPINET, publish_fuel_statistics
 
 STATIONS = 3000
 OLD_GENERATIONS = 8
@@ -72,9 +72,9 @@ async def _seed_stale(session, stamp: datetime) -> datetime:
         "INSERT INTO fuel_statistics_points (source, station_key, product_code, generated_at, name, longitude, "
         "latitude, price) SELECT source, station_key, product_code, :now, name, longitude, latitude, price "
         "FROM fuel_statistics_points WHERE source = :s AND generated_at = :at"), {"now": current, "s": OPINET, "at": stamp})
-    # 같은 시각의 고속도로 휴게소 point(문자 키). 정수 조인의 CASE가 이 키를 정수로 바꾸려 하면 오류가 난다.
+    # 주유소 id로 바꿀 수 없는 문자 키 point. 정수 조인의 CASE가 이 키를 정수로 바꾸려 하면 오류가 난다.
     await session.execute(insert(FuelStatisticsPoint), [{
-        "source": HIGHWAY, "station_key": "A00001", "product_code": "B027", "generated_at": current, "name": "휴게소",
+        "source": OPINET, "station_key": "A00001", "product_code": "B027", "generated_at": current, "name": "번호 없는 주유소",
         "longitude": 127.5, "latitude": 36.5, "price": 1700}])
     await session.execute(text("UPDATE fuel_statistics_states SET generated_at = :now WHERE source = :s"),
                           {"now": current, "s": OPINET})
@@ -257,8 +257,8 @@ def test_generation_estimate_does_not_depend_on_fresh_statistics(stale_generatio
     asyncio.run(check())
 
 
-def test_public_statements_run_with_highway_points_in_the_same_generation(stale_generation):
-    """CASE 가드: 같은 세대 시각의 고속도로(문자 키) point가 있어도 정수 조인이 실패하지 않는다."""
+def test_public_statements_run_with_non_numeric_keys_in_the_same_generation(stale_generation):
+    """CASE 가드: 같은 세대에 문자 키 point가 있어도 정수 조인이 실패하지 않는다."""
     client, current = stale_generation
 
     async def check():

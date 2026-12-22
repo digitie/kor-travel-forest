@@ -11,9 +11,7 @@ import pytest
 from sqlalchemy import select
 
 from app.dagster.definitions import _collection_output_metadata
-from app.models import CollectionRun, RestAreaFuelPrice, ForestCollectionState
 from app.services import fuel_statistics as stats
-from app.services import rest_area_collection as rest
 
 SECRET = "cleanup-secret-canary"
 
@@ -63,39 +61,6 @@ def test_zero_budget_reports_remaining_backlog(client):
     asyncio.run(exercise())
 
 
-def test_rest_area_fuel_success_carries_cleanup_failure_without_failing_the_source(client, test_settings):
-    async def exercise():
-        class Client:
-            async def aclose(self):
-                pass
-
-        async def fetch(_client):
-            return (object(),)
-
-        async def store(session, _items, stamp):
-            session.add(RestAreaFuelPrice(source=stats.HIGHWAY, service_area_code="A",
-                                          service_area_name="합성 주유소", gasoline_price=1700,
-                                          first_seen_at=stamp, last_seen_at=stamp))
-            await session.flush()
-            return 1
-
-        service = rest.RestAreaCollectionService(test_settings, client_factory=lambda **kw: Client())
-        async with client.app.state.session_factory() as session:
-            with patch.object(stats, "prune_fuel_statistics", side_effect=RuntimeError("statement timeout")):
-                result = await service._run(session, rest.REST_AREA_FUEL_TRIGGER, stats.HIGHWAY,
-                                            "test:synthetic", fetch, store)
-            assert result["status"] == "success"
-            assert result["fuel_statistics_cleanup"] == "failed"
-            assert result["fuel_statistics_pruned_rows"] == 0
-            state = await session.scalar(select(ForestCollectionState).where(
-                ForestCollectionState.source == stats.HIGHWAY))
-            assert state.last_error is None and state.last_success_at is not None
-            run = await session.scalar(select(CollectionRun).where(
-                CollectionRun.trigger == rest.REST_AREA_FUEL_TRIGGER))
-            assert run.status == "success"
-    asyncio.run(exercise())
-
-
 @pytest.mark.parametrize("outcome", ["done", "budget_exhausted", "failed"])
 def test_output_metadata_surfaces_cleanup_without_changing_collection_outcome(outcome):
     result = {"status": "success", "collection_run_id": 3, "fuel_statistics_published": True,
@@ -121,4 +86,3 @@ def test_pruned_rows_outside_range_is_dropped():
         {"status": "success", "fuel_statistics_cleanup": "done", "fuel_statistics_pruned_rows": True}, "fuel")
     assert metadata["fuel_statistics_cleanup"] == "done"
     assert "fuel_statistics_pruned_rows" not in metadata
-

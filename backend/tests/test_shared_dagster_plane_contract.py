@@ -194,15 +194,6 @@ def test_the_committed_compose_is_on_the_shared_plane() -> None:
     assert _violations(_compose()) == []
 
 
-def test_menu_recommendation_key_is_only_passed_to_the_code_server() -> None:
-    services = _compose()["services"]
-    consumers = {
-        name: service["environment"]["OPENAI_API_KEY"]
-        for name, service in services.items() if "OPENAI_API_KEY" in (service.get("environment") or {})
-    }
-    assert consumers == {"dagster-code-server": "${OPENAI_API_KEY:-}"}
-
-
 def test_the_admin_ui_scopes_to_the_code_servers_location() -> None:
     code = next(s for s in _compose()["services"].values() if _runs(s, "dagster", "code-server", "start"))
     assert _flag(_argv(code), "--location-name") == _location_in_admin_scope() == _LOCATION

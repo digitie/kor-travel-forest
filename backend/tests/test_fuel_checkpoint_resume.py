@@ -66,7 +66,7 @@ def test_source_lock_failure_keeps_terminal_run_and_checkpoint_resume(
 
                 provider.collect_fuel = AsyncMock(side_effect=collect_fuel)
                 async with factory() as session:
-                    task = asyncio.create_task(service.collect(session, scope="fuel"))
+                    task = asyncio.create_task(service.collect(session))
                     expected = asyncio.CancelledError if interruption == "cancelled_fetch" else DBAPIError
                     with pytest.raises(expected):
                         await task
@@ -90,7 +90,7 @@ def test_source_lock_failure_keeps_terminal_run_and_checkpoint_resume(
 
             service._acquire_database_lock = real_lock
             async with factory() as session:
-                result = await service.collect(session, scope="fuel")
+                result = await service.collect(session)
                 assert result["status"] == "success"
                 state = await session.scalar(select(ForestCollectionState).where(
                     ForestCollectionState.source == OPINET_SOURCE))
@@ -120,7 +120,7 @@ def test_failed_store_resumes_without_provider_requests_or_extending_reservation
             store = service._store_fuel_snapshot
             service._store_fuel_snapshot = AsyncMock(side_effect=RuntimeError("storage unavailable"))
             async with factory() as session:
-                assert (await service.collect(session, scope="fuel"))["status"] == "failed"
+                assert (await service.collect(session))["status"] == "failed"
                 state = await session.scalar(select(ForestCollectionState).where(
                     ForestCollectionState.source == OPINET_SOURCE))
                 due = serialize_utc(state.next_due_at)
@@ -128,7 +128,7 @@ def test_failed_store_resumes_without_provider_requests_or_extending_reservation
                 assert await session.scalar(select(FuelLatestPrice.fuel_station_id).limit(1)) is None
                 provider.acknowledge_fuel_snapshot.assert_not_called()
                 service._store_fuel_snapshot = store
-                result = await service.collect(session, scope="fuel")
+                result = await service.collect(session)
                 assert result["status"] == "success"
                 assert serialize_utc(state.next_due_at) == due
                 assert serialize_utc(state.last_success_at) == serialize_utc(snapshot.collected_at)
@@ -163,7 +163,7 @@ def test_active_checkpoint_owner_does_not_publish_false_source_failure(test_sett
         try:
             async with factory() as session:
                 if source_status != "missing":
-                    assert (await ForestCollectionService(test_settings, provider).collect(session, scope="fuel"))["status"] == "success"
+                    assert (await ForestCollectionService(test_settings, provider).collect(session))["status"] == "success"
                     state = await session.scalar(select(ForestCollectionState).where(
                         ForestCollectionState.source == OPINET_SOURCE))
                     state.next_due_at = now_utc() + (timedelta(hours=4) if busy_phase == "pending" else -timedelta(seconds=1))
@@ -243,7 +243,7 @@ def test_fresh_checkpoint_completion_survives_failure_before_result_return(test_
         fresh._acquire_database_lock = gate
         async def collect(service):
             async with factory() as session:
-                return await service.collect(session, scope="fuel")
+                return await service.collect(session)
         task = asyncio.create_task(collect(fresh))
         try:
             await asyncio.wait_for(completed.wait(), 15)
@@ -294,7 +294,7 @@ def test_busy_claim_rollback_preserves_a_competing_committed_snapshot(test_setti
             pending["snapshot"] = replace(original, collected_at=now_utc(), stations=(
                 replace(original.stations[0], prices=(replace(original.stations[0].prices[0], price=1900.5),)),))
             async with factory() as session:
-                assert (await ForestCollectionService(test_settings, provider).collect(session, scope="fuel"))["status"] == "success"
+                assert (await ForestCollectionService(test_settings, provider).collect(session))["status"] == "success"
                 state = await session.scalar(select(ForestCollectionState).where(ForestCollectionState.source == OPINET_SOURCE))
                 committed.update({name: getattr(state, name) for name in
                                   ("last_started_at", "last_success_at", "next_due_at", "last_error", "updated_at")})
@@ -303,7 +303,7 @@ def test_busy_claim_rollback_preserves_a_competing_committed_snapshot(test_setti
             provider.pending_fuel_snapshot = read_pending
             provider.collect_fuel = competing_success_then_busy
             async with factory() as session:
-                result = await ForestCollectionService(test_settings, provider).collect(session, scope="fuel")
+                result = await ForestCollectionService(test_settings, provider).collect(session)
                 assert result["status"] == "skipped" and result["fuel_ready"] is True
                 assert result["skip_reason"] == "collector_busy"
                 state = await session.scalar(select(ForestCollectionState).where(ForestCollectionState.source == OPINET_SOURCE))
@@ -331,8 +331,8 @@ def test_empty_provider_result_is_failure_and_unhealthy_skip_stays_visible(tmp_p
         try:
             service = ForestCollectionService(settings, provider)
             async with factory() as session:
-                assert (await service.collect(session, scope="fuel"))["status"] == "failed"
-                result = await service.collect(session, scope="fuel")
+                assert (await service.collect(session))["status"] == "failed"
+                result = await service.collect(session)
                 assert result["status"] == "skipped"
                 assert result["fuel_ready"] is False
                 assert "no browser snapshot" in result["errors"][0]
@@ -379,7 +379,7 @@ def test_late_resume_cannot_regress_new_source_history_or_latest(test_settings, 
             a._store_fuel_snapshot = AsyncMock(side_effect=RuntimeError("storage failed"))
         async def collect(service):
             async with factory() as session:
-                return await service.collect(session, scope="fuel")
+                return await service.collect(session)
         try:
             async with factory() as session:
                 session.add(ForestCollectionState(source=OPINET_SOURCE, last_started_at=stamp - timedelta(hours=9),
@@ -430,7 +430,7 @@ def test_pending_file_error_is_durable_and_keeps_existing_request_reservation(tm
                 session.add(ForestCollectionState(source=OPINET_SOURCE, last_started_at=stamp,
                     next_due_at=due, updated_at=stamp))
                 await session.commit()
-                result = await ForestCollectionService(settings, provider).collect(session, scope="fuel")
+                result = await ForestCollectionService(settings, provider).collect(session)
                 assert result["status"] == "failed"
                 state = await session.scalar(select(ForestCollectionState).where(
                     ForestCollectionState.source == OPINET_SOURCE))
@@ -438,42 +438,6 @@ def test_pending_file_error_is_durable_and_keeps_existing_request_reservation(tm
                 assert serialize_utc(state.next_due_at) == due
                 assert (await session.get(CollectionRun, result["collection_run_id"])).status == "failed"
             provider.collect_fuel.assert_not_awaited()
-        finally:
-            await engine.dispose()
-    asyncio.run(exercise())
-
-
-def test_all_scope_cancel_before_fuel_step_preserves_newer_fuel_success(tmp_path):
-    async def exercise():
-        settings = build_settings(tmp_path)
-        provider = FakeForestProvider()
-        current = await provider.collect_fuel()
-        old = replace(current, collected_at=current.collected_at - timedelta(hours=8))
-        provider.pending_fuel_snapshot = AsyncMock(side_effect=[None, old])
-        entered = asyncio.Event()
-        async def highway(**kwargs):
-            entered.set()
-            await asyncio.Event().wait()
-        provider.collect_highway = highway
-        engine, factory = create_engine_and_session_factory(settings.database_url)
-        await init_database(engine)
-        try:
-            service = ForestCollectionService(settings, provider)
-            async with factory() as session:
-                assert (await service.collect(session, scope="fuel"))["status"] == "success"
-            async def collect_all():
-                async with factory() as session:
-                    await ForestCollectionService(settings, provider).collect(session, scope="all")
-            task = asyncio.create_task(collect_all())
-            await asyncio.wait_for(entered.wait(), timeout=15)
-            task.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await task
-            async with factory() as session:
-                state = await session.scalar(select(ForestCollectionState).where(
-                    ForestCollectionState.source == OPINET_SOURCE))
-                assert serialize_utc(state.last_success_at) == serialize_utc(current.collected_at)
-                assert state.last_error is None
         finally:
             await engine.dispose()
     asyncio.run(exercise())
@@ -514,7 +478,7 @@ def test_pending_store_winning_fresh_collection_keeps_next_tick(tmp_path, schedu
         fresh._acquire_database_lock = gate
         async def collect(service):
             async with factory() as session:
-                return await service.collect(session, scope="fuel")
+                return await service.collect(session)
         task = asyncio.create_task(collect(fresh))
         try:
             await asyncio.wait_for(entered.wait(), timeout=15)

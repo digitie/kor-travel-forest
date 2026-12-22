@@ -1,6 +1,6 @@
 """유가 Dagster op의 일시 오류 자동 재시도와 관리자 재시도 태그(FUEL-RETRY-20261123).
 
-정의의 RetryPolicy는 5분(휴게소 유가 1분) 지연이라, 동작 시험은 같은 op에 지연 0인 정책을 붙인 job으로 한다.
+정의의 RetryPolicy는 5분 지연이라, 동작 시험은 같은 op에 지연 0인 정책을 붙인 job으로 한다.
 """
 
 from __future__ import annotations
@@ -32,8 +32,8 @@ def _lock_timeout() -> DBAPIError:
 
 def _summary(status: str, errors: list[str]) -> dict:
     return ForestCollectionService._summary(
-        SimpleNamespace(id=4242, status=status), client_mode="live", raw_count=0, traffic_count=0,
-        incident_count=0, fuel_station_count=0, fuel_price_count=0, errors=errors,
+        SimpleNamespace(id=4242, status=status), client_mode="live", raw_count=0,
+        fuel_station_count=0, fuel_price_count=0, errors=errors,
     )
 
 
@@ -57,9 +57,6 @@ def _patch(monkeypatch, outcomes, calls, *, budget=True):
                 raise outcome
             return outcome
 
-        async def close(self):
-            return None
-
     async def run_with_session(settings, action, *args, **kwargs):
         return await action(None, *args, **kwargs)
 
@@ -75,18 +72,16 @@ def _retries(result) -> int:
     return sum(1 for event in result.all_events if event.is_step_up_for_retry)
 
 
-def test_definitions_attach_retry_policies_only_to_the_two_fuel_ops() -> None:
+def test_definitions_attach_retry_policy_only_to_the_fuel_op() -> None:
     policies = {
         node.name: node.definition.retry_policy if hasattr(node.definition, "retry_policy") else None
         for job_def in dagster_definitions.definitions.get_repository_def().get_all_jobs()
         for node in job_def.graph.nodes
     }
     fuel = dagster_definitions.collect_fuel_forest.retry_policy
-    rest = dagster_definitions.collect_rest_area_fuel_prices.retry_policy
     assert (fuel.max_retries, fuel.delay, fuel.backoff, fuel.jitter) == (1, 300, Backoff.EXPONENTIAL, Jitter.PLUS_MINUS)
-    assert (rest.max_retries, rest.delay, rest.backoff, rest.jitter) == (2, 60, Backoff.EXPONENTIAL, Jitter.PLUS_MINUS)
     with_policy = {name for name, policy in policies.items() if policy is not None}
-    assert with_policy == {"collect_fuel_forest", "collect_rest_area_fuel_prices"}
+    assert with_policy == {"collect_fuel_forest"}
 
 
 def test_claim_lock_timeout_is_retried_once_in_the_same_run(monkeypatch) -> None:
@@ -156,32 +151,3 @@ def test_regular_run_is_not_a_retry(monkeypatch) -> None:
     _patch(monkeypatch, [_summary("success", [])], calls)
     assert _fuel_job().execute_in_process(raise_on_error=False).success
     assert calls == [False]
-
-
-def test_rest_area_fuel_claim_lock_timeout_is_retried(monkeypatch) -> None:
-    calls: list[int] = []
-
-    class FakeRestArea:
-        def __init__(self, settings):
-            pass
-
-        async def collect_fuel_prices(self, session):
-            calls.append(1)
-            if len(calls) == 1:
-                raise _lock_timeout()
-            return {"status": "success", "run_id": 7, "received": 1, "stored": 1}
-
-    async def run_with_session(settings, action, *args, **kwargs):
-        return await action(None, *args, **kwargs)
-
-    monkeypatch.setattr(dagster_definitions, "_settings", lambda: None)
-    monkeypatch.setattr(dagster_definitions, "_secret_forms", lambda: [])
-    monkeypatch.setattr(dagster_definitions, "RestAreaCollectionService", FakeRestArea)
-    monkeypatch.setattr(dagster_definitions, "_run_with_session", run_with_session)
-
-    @job(name="rest_area_retry_fixture_job")
-    def fixture_job() -> None:
-        dagster_definitions.collect_rest_area_fuel_prices.with_retry_policy(FAST)()
-
-    result = fixture_job.execute_in_process(raise_on_error=False)
-    assert result.success and _retries(result) == 1 and len(calls) == 2

@@ -92,7 +92,6 @@ def test_app_code_never_writes_the_ledger_directly() -> None:
 
 @pytest.mark.parametrize(("url", "target"), [
     ("https://apis.data.go.kr/B551177/StatusOfParking/getTrackingParking?serviceKey=x", "data.go.kr"),
-    ("https://data.ex.co.kr/openapi/restinfo/restBestfoodList?key=x", "krex"),
     ("https://www.opinet.co.kr/api/avgAllPrice.do?code=x", "opinet"),
     ("https://api.vworld.kr/req/address", "vworld"),
     ("https://dapi.kakao.com/v2/local/search/keyword.json", "kakao"),

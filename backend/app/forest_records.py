@@ -1,4 +1,4 @@
-"""내부 교통 조회용 최소 색인과 현재 페이지의 공개 필드."""
+"""내부 현재 상태 조회용 최소 색인과 현재 페이지의 공개 필드."""
 
 import unicodedata
 from collections import defaultdict

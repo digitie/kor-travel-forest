@@ -18,7 +18,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
@@ -35,14 +35,8 @@ from app.core.time_utils import now_utc
 from app.db import session as db_session
 from app.db.session import create_engine_and_session_factory
 from app.main import create_app
-from app.models import (
-    HighwayTrafficCurrentState,
-    ServiceExportSnapshot,
-)
-from app.services import export_current
-from app.services.forest_collection import OPINET_SOURCE, TRAFFIC_SOURCE, highway_scope_key
-from test_export_current import PATH as TRAFFIC_PATH
-from test_export_current import _enable, _seed
+from app.services import export_price_history
+from app.services.forest_collection import OPINET_SOURCE
 from test_service_exports import (  # noqa: F401
     HEADERS,
     LOOPBACK_CLIENT,
@@ -54,6 +48,7 @@ from test_service_exports import (  # noqa: F401
 )
 
 FUEL_PATH = "/v1/service/exports/fuel-stations"
+HISTORY_PATH = FUEL_PATH + "/A0000001/price-history"
 
 
 class _PgError(Exception):
@@ -91,7 +86,7 @@ def test_source_retry_after_hint_follows_collection_state() -> None:
     assert source_retry_after_seconds(_state(now, success=now - 30 * hour, due=now + timedelta(minutes=5)),
                                       timedelta(minutes=10), now=now) == 900
     assert source_retry_after_seconds(_state(now, success=now - 30 * hour, due=now + 7 * hour), run, now=now) == 3600
-    # 예정이 지났거나(수집기 멈춤) 없으면(휴게소 계열은 성공 때 비운다) 1800 — 예전의 고정 60초가 아니다.
+    # 예정이 지났거나(수집기 멈춤) 없으면 1800 — 예전의 고정 60초가 아니다.
     assert source_retry_after_seconds(_state(now, success=now - 30 * hour, due=now - 10 * hour), run, now=now) == 1800
     assert source_retry_after_seconds(_state(now, success=now - 30 * hour), run, now=now) == 1800
     # 진행 중인 복구 run: claim이 예정을 시작 + 7시간 45분으로 옮겨도 시작 + 예상 수행 시간으로 계산한다.
@@ -402,7 +397,7 @@ def test_api_engine_marks_connect_failures_and_collector_keeps_raw_errors(monkey
 
 
 # ---------------------------------------------------------------------------
-# T1(주유소·휴게소·돌발·공공 주차장)
+# 주유소 내보내기
 
 
 def test_fuel_stale_retry_after_follows_the_collection_state(export_client) -> None:
@@ -435,221 +430,37 @@ def test_fuel_export_grace_is_public_freshness_plus_one_fuel_run() -> None:
 
 
 # ---------------------------------------------------------------------------
-# T2 교통 current: disabled·no head·크기·membership·예산·57014·55P03·경합
+# 가격 이력·분포 handler 전체 상한
 
 
-def _seeded_traffic(client):
-    _enable(client)
-    _run(client, lambda s: _seed(s, client.app.state.settings))
-
-
-def test_traffic_disabled_and_no_head_codes(export_client) -> None:
-    disabled = export_client.get(TRAFFIC_PATH, headers=HEADERS)
-    assert disabled.status_code == 503 and _problem(disabled) == ("EXPORT_DISABLED", "3600")
-    assert disabled.json()["detail"] == "교통 current export가 활성화되지 않았습니다."
-    _enable(export_client)
-    missing = export_client.get(TRAFFIC_PATH, headers=HEADERS)
-    # 5분 주기 집합의 첫 성공 전은 1시간이 아니라 5분 뒤 다시 본다.
-    assert missing.status_code == 503 and _problem(missing) == ("EXPORT_NO_HISTORY", "300")
-
-
-@pytest.mark.parametrize(("member_count", "code"), [
-    (export_current.MAX_SNAPSHOT_ITEMS + 1, "EXPORT_TOO_LARGE"),
-    (4, "EXPORT_SOURCE_INCONSISTENT"),  # head는 4건인데 current 행은 3건
-])
-def test_traffic_size_and_membership_codes(export_client, member_count, code) -> None:
-    _seeded_traffic(export_client)
-    _run(export_client, lambda s: s.execute(update(HighwayTrafficCurrentState).values(member_count=member_count)))
-    response = export_client.get(TRAFFIC_PATH, headers=HEADERS)
-    assert response.status_code == 503 and response.json()["code"] == code
-
-
-def test_traffic_build_budget_is_prepare_timeout(export_client, monkeypatch) -> None:
-    _seeded_traffic(export_client)
-    monkeypatch.setattr(export_current, "BUILD_BUDGET_SECONDS", -1)
-    response = export_client.get(TRAFFIC_PATH, headers=HEADERS)
-    assert response.status_code == 503 and _problem(response) == ("EXPORT_PREPARE_TIMEOUT", "60")
-    assert response.json()["detail"] == "snapshot 준비 시간 상한을 초과했습니다."
-
-
-def _failing_freeze(monkeypatch, failures, *, record=None):
-    original = export_current._freeze_traffic
-    calls = []
-
-    async def freeze(session, scope, head):
-        calls.append(export_current.build_started())
-        if record is not None:
-            record(len(calls))
-        if failures:
-            raise failures.pop(0)
-        return await original(session, scope, head)
-
-    monkeypatch.setattr(export_current, "_freeze_traffic", freeze)
-    return calls
-
-
-def _sleeps(monkeypatch):
-    slept = []
-
-    async def sleep(delay):
-        slept.append(delay)
-
-    monkeypatch.setattr(export_current, "asyncio", SimpleNamespace(sleep=sleep))
-    return slept
-
-
-def test_lock_timeout_retries_once_after_jitter_sharing_one_budget(export_client, monkeypatch) -> None:
-    _seeded_traffic(export_client)
-    slept = _sleeps(monkeypatch)
-    calls = _failing_freeze(monkeypatch, [_db_error("55P03")])
-    response = export_client.get(TRAFFIC_PATH, headers=HEADERS)
-    assert response.status_code == 200, response.text
-    assert len(calls) == 2 and len(slept) == 1 and 0.3 <= slept[0] <= 1.0
-    # 두 시도가 같은 시작 시각(예산 하나)을 쓴다 — 재시도가 15초를 새로 받지 않는다.
-    assert calls[0] == calls[1]
-    # 요청 밖에서는 예산 시작이 남지 않는다.
-    assert export_current._build_started.get() is None
-
-
-def test_repeated_lock_timeout_is_busy(export_client, monkeypatch) -> None:
-    _seeded_traffic(export_client)
-    slept = _sleeps(monkeypatch)
-    calls = _failing_freeze(monkeypatch, [_db_error("55P03"), _db_error("55P03")])
-    response = export_client.get(TRAFFIC_PATH, headers=HEADERS)
-    assert response.status_code == 503 and _problem(response) == ("EXPORT_BUSY", "10")
-    assert response.json()["detail"] == "snapshot 준비가 겹쳤습니다. 잠시 후 다시 요청하세요."
-    assert len(calls) == 2 and len(slept) == 1
-
-
-def test_lock_timeout_without_remaining_budget_is_busy_without_retry(export_client, monkeypatch) -> None:
-    _seeded_traffic(export_client)
-    slept = _sleeps(monkeypatch)
-    monkeypatch.setattr(export_current, "BUILD_BUDGET_SECONDS", 0)
-    calls = _failing_freeze(monkeypatch, [_db_error("55P03")])
-    response = export_client.get(TRAFFIC_PATH, headers=HEADERS)
-    assert response.status_code == 503 and response.json()["code"] == "EXPORT_BUSY"
-    assert len(calls) == 1 and slept == []
-
-
-@pytest.mark.parametrize(("failures", "attempts"), [
-    (["40001"], 2), (["race"], 2), (["40001", "race"], 2),
-])
-def test_serialization_and_snapshot_races_retry_immediately(export_client, monkeypatch, failures, attempts) -> None:
-    _seeded_traffic(export_client)
-    slept = _sleeps(monkeypatch)
-    errors = [export_current.SnapshotRace() if f == "race" else _db_error(f) for f in failures]
-    calls = _failing_freeze(monkeypatch, errors)
-    response = export_client.get(TRAFFIC_PATH, headers=HEADERS)
-    assert len(calls) == attempts and slept == []
-    if len(failures) == 1:
-        assert response.status_code == 200, response.text
-    else:
-        assert response.status_code == 503 and _problem(response) == ("EXPORT_BUSY", "10")
-
-
-def test_statement_timeout_in_snapshot_is_prepare_timeout_without_retry(export_client, monkeypatch) -> None:
-    _seeded_traffic(export_client)
-    calls = _failing_freeze(monkeypatch, [_db_error("57014"), _db_error("57014")])
-    response = export_client.get(TRAFFIC_PATH, headers=HEADERS)
-    assert response.status_code == 503 and _problem(response) == ("EXPORT_PREPARE_TIMEOUT", "60")
-    assert len(calls) == 1
-    assert "private_column" not in response.text
-
-
-def test_other_database_errors_in_snapshot_stay_500(export_client, monkeypatch) -> None:
-    _seeded_traffic(export_client)
-    client = TestClient(export_client.app, client=LOOPBACK_CLIENT, raise_server_exceptions=False)
-    _failing_freeze(monkeypatch, [_db_error("23505")])
-    response = client.get(TRAFFIC_PATH, headers=HEADERS)
-    assert response.status_code == 500 and "code" not in response.json()
-
-
-def test_contention_retry_needs_room_for_delay_lock_timeout_and_margin(export_client, monkeypatch) -> None:
-    _seeded_traffic(export_client)
-    slept = _sleeps(monkeypatch)
-    monkeypatch.setattr(export_current, "LOCK_RETRY_DELAY_SECONDS", (0.6, 0.6))
-    # 남은 예산 < 대기 0.6 + lock_timeout 2 + 여유 3 → 다시 시도하지 않고 곧바로 EXPORT_BUSY.
-    monkeypatch.setattr(export_current, "BUILD_BUDGET_SECONDS", 5.5)
-    calls = _failing_freeze(monkeypatch, [_db_error("55P03")])
-    response = export_client.get(TRAFFIC_PATH, headers=HEADERS)
-    assert response.status_code == 503 and response.json()["code"] == "EXPORT_BUSY"
-    assert len(calls) == 1 and slept == []
-    monkeypatch.setattr(export_current, "BUILD_BUDGET_SECONDS", 8)
-    calls = _failing_freeze(monkeypatch, [_db_error("55P03")])
-    assert export_client.get(TRAFFIC_PATH, headers=HEADERS).status_code == 200
-    assert len(calls) == 2 and slept == [0.6]
-
-
-def test_deadlock_is_retried_like_a_lock_timeout(export_client, monkeypatch) -> None:
-    _seeded_traffic(export_client)
-    slept = _sleeps(monkeypatch)
-    calls = _failing_freeze(monkeypatch, [_db_error("40P01")])
-    assert export_client.get(TRAFFIC_PATH, headers=HEADERS).status_code == 200
-    assert len(calls) == 2 and len(slept) == 1
-
-
-@pytest.mark.parametrize("late", [
-    lambda: problems.unavailable(ProblemCode.EXPORT_PREPARE_TIMEOUT, "budget"),
-    lambda: _db_error("57014"),
-])
-def test_late_retry_after_contention_is_busy_not_prepare_timeout(export_client, monkeypatch, late) -> None:
-    _seeded_traffic(export_client)
-    _sleeps(monkeypatch)
-    calls = _failing_freeze(monkeypatch, [_db_error("55P03"), late()])
-    response = export_client.get(TRAFFIC_PATH, headers=HEADERS)
-    assert response.status_code == 503 and _problem(response) == ("EXPORT_BUSY", "10")
-    assert len(calls) == 2
-
-
-def test_retry_statement_timeout_never_exceeds_the_remaining_budget(monkeypatch) -> None:
+def test_export_handler_deadline_returns_a_coded_503(export_client, monkeypatch) -> None:
     from time import monotonic
-    assert export_current.snapshot_statement_timeout_ms() == 10_000  # 요청 밖(Dagster 준비 op)
-    token = export_current._build_started.set(monotonic() - 12)
-    try:
-        assert 2_500 <= export_current.snapshot_statement_timeout_ms() <= 3_000
-        export_current._build_started.set(monotonic() - 14.9)
-        assert export_current.snapshot_statement_timeout_ms() == 1_000
-        export_current._build_started.set(monotonic())
-        assert export_current.snapshot_statement_timeout_ms() == 10_000
-    finally:
-        export_current._build_started.reset(token)
-
-
-@pytest.mark.parametrize(("building", "code"), [(False, "TRANSIENT_DB"), (True, "EXPORT_PREPARE_TIMEOUT")])
-def test_export_handler_deadline_returns_a_coded_503(export_client, monkeypatch, building, code) -> None:
-    from time import monotonic
-
-    from types import SimpleNamespace
 
     from kortravelcommon.web import deadline as common_deadline
 
     from app.core import export_guard
-    _seeded_traffic(export_client)
     # 상한은 route class를 만들 때 고정되므로 공용 route가 쓰는 asyncio.timeout만 짧게 바꾼다.
     real_timeout = asyncio.timeout
     monkeypatch.setattr(common_deadline, "asyncio", SimpleNamespace(timeout=lambda _seconds: real_timeout(0.5)))
 
-    async def hang(session, scope, head):
-        if building:
-            export_current.build_started()
+    async def hang(*_args, **_kwargs):
         await asyncio.sleep(30)
 
-    monkeypatch.setattr(export_current, "_freeze_traffic", hang)
+    monkeypatch.setattr(export_price_history, "read_price_history_page", hang)
     started = monotonic()
-    response = export_client.get(TRAFFIC_PATH, headers=HEADERS)
+    response = export_client.get(HISTORY_PATH, headers=HEADERS)
     assert monotonic() - started < 10
-    assert response.status_code == 503 and response.json()["code"] == code
+    assert response.status_code == 503 and response.json()["code"] == "TRANSIENT_DB"
     assert response.json()["detail"] == export_guard.DEADLINE_DETAIL
 
 
-def test_handler_deadline_covers_t2_t3_t4_but_not_t1(export_client) -> None:
+def test_handler_deadline_covers_price_routes_but_not_the_list_exports(export_client) -> None:
     from fastapi.routing import APIRoute
 
     from app.core.export_guard import EXPORT_HANDLER_DEADLINE_SECONDS, ExportDeadlineRoute
     from app.service_exports import build_service_export_router
     assert EXPORT_HANDLER_DEADLINE_SECONDS < 30  # Map read timeout
-    t1 = {"/fuel-stations", "/rest-areas", "/rest-area-fuel-prices", "/rest-area-food", "/highway-incidents/active",
-          "/source-features/{dataset}"}
+    t1 = {"/fuel-stations", "/source-features/{dataset}"}
     routes = {}
 
     def walk(items):  # FastAPI 0.165는 포함한 router를 그대로(_IncludedRouter.original_router) 둔다.
@@ -662,8 +473,7 @@ def test_handler_deadline_covers_t2_t3_t4_but_not_t1(export_client) -> None:
     async def get_db():  # pragma: no cover - 라우트 구성만 본다
         yield None
     walk(build_service_export_router(export_client.app.state.settings, get_db).routes)
-    assert t1 <= set(routes) and "/highway-traffic/current" in routes
-    assert "/fuel-stations/{station_key}/price-history" in routes
+    assert set(routes) == t1 | {"/fuel-stations/{station_key}/price-history", "/fuel-stations/{station_key}/price-distribution"}
     for path, route in routes.items():
         assert isinstance(route, ExportDeadlineRoute) is (path not in t1), path
 
@@ -706,12 +516,11 @@ def test_postgres_connection_terminated_mid_query_is_transient_503(export_client
     from sqlalchemy import text
     c = export_client
     _require_postgres(c)
-    _seeded_traffic(c)
 
-    async def slow(session, scope, head):
+    async def slow(session, *_args, **_kwargs):
         await session.execute(text("SELECT pg_sleep(30) /* terminate-me */"))
 
-    monkeypatch.setattr(export_current, "_freeze_traffic", slow)
+    monkeypatch.setattr(export_price_history, "read_price_history_page", slow)
     terminated, failure = [], []
 
     def terminate() -> None:
@@ -739,7 +548,7 @@ def test_postgres_connection_terminated_mid_query_is_transient_503(export_client
 
     thread = threading.Thread(target=terminate, daemon=True)
     thread.start()
-    response = c.get(TRAFFIC_PATH, headers=HEADERS)
+    response = c.get(HISTORY_PATH, headers=HEADERS)
     thread.join(15)
     assert not failure and terminated == [True]
     assert response.status_code == 503, response.text
@@ -776,82 +585,8 @@ def test_postgres_too_many_connections_for_role_is_transient_503(export_client) 
     assert _problem(response) == ("TRANSIENT_DB", "15")
 
 
-def test_postgres_statement_timeout_inside_snapshot_is_prepare_timeout(export_client, monkeypatch) -> None:
-    """실제 asyncpg 57014(query_canceled)가 SQLSTATE 그대로 분류된다."""
-    from sqlalchemy import text
-    c = export_client
-    if c.app.state.engine.dialect.name != "postgresql":
-        pytest.skip("실제 PostgreSQL statement_timeout 회귀")
-    _seeded_traffic(c)
-    calls = []
-
-    async def slow(session, scope, head):
-        calls.append(True)
-        await session.execute(text("SET LOCAL statement_timeout = '100ms'"))
-        await session.execute(text("SELECT pg_sleep(2)"))
-
-    monkeypatch.setattr(export_current, "_freeze_traffic", slow)
-    response = c.get(TRAFFIC_PATH, headers=HEADERS)
-    assert response.status_code == 503, response.text
-    assert _problem(response) == ("EXPORT_PREPARE_TIMEOUT", "60") and len(calls) == 1
-
-
-def test_postgres_admission_lock_timeout_retries_in_fresh_rr_then_busy(export_client, monkeypatch) -> None:
-    """다른 transaction이 같은 (kind, scope, generation)을 admission한 채 commit하지 않으면 unique 대기가
-    lock_timeout(2초)에 걸린다(55P03). 한 번 새 RR로 다시 시도하고, 그래도 막히면 503 EXPORT_BUSY다."""
-    c = export_client
-    if c.app.state.engine.dialect.name != "postgresql":
-        pytest.skip("실제 PostgreSQL unique admission 대기 회귀")
-    _seeded_traffic(c)
-    moment = now_utc()
-    monkeypatch.setattr(export_current, "now_utc", lambda: moment)
-    monkeypatch.setattr(export_current, "LOCK_RETRY_DELAY_SECONDS", (0.3, 0.3))
-    scope = highway_scope_key(c.app.state.settings, TRAFFIC_SOURCE)
-
-    async def head_generation(session):
-        return await session.scalar(select(HighwayTrafficCurrentState.generation))
-    generation = export_current.cache_generation(_run(c, head_generation), moment)
-    calls = _failing_freeze(monkeypatch, [])
-    ready, done, failure = threading.Event(), threading.Event(), []
-
-    def hold() -> None:
-        async def holder():
-            engine, factory = create_engine_and_session_factory(c.app.state.settings.database_url)
-            try:
-                async with factory() as session:
-                    session.add(ServiceExportSnapshot(
-                        id=str(uuid4()), kind=export_current.KIND, scope_key=scope, generation=generation,
-                        source_collected_at=moment, created_at=moment, expires_at=moment + timedelta(minutes=30),
-                        item_count=3, content_digest="pending"))
-                    await session.flush()
-                    ready.set()
-                    while not done.is_set():
-                        await asyncio.sleep(0.05)
-                    await session.rollback()
-            finally:
-                await engine.dispose()
-        try:
-            asyncio.run(holder())
-        except BaseException as exc:  # pragma: no cover - 진단용
-            failure.append(exc)
-            ready.set()
-
-    thread = threading.Thread(target=hold, daemon=True)
-    thread.start()
-    assert ready.wait(15) and not failure
-    try:
-        response = c.get(TRAFFIC_PATH, headers=HEADERS)
-    finally:
-        done.set()
-        thread.join(15)
-    assert not failure
-    assert response.status_code == 503, response.text
-    assert _problem(response) == ("EXPORT_BUSY", "10")
-    assert len(calls) == 2
-
-
 # ---------------------------------------------------------------------------
-# T4 가격 이력: export 경로만 code를 더하고 meta는 그대로, native 경로는 바뀌지 않는다
+# 가격 이력: export 경로만 code를 더하고 meta는 그대로, native 경로는 바뀌지 않는다
 
 
 def test_price_history_no_history_code_only_on_export_route(export_client) -> None:
@@ -890,9 +625,6 @@ def test_openapi_declares_optional_code_and_export_retry_after(tmp_path) -> None
     assert export_paths
     for path in export_paths:
         responses = schema["paths"][path]["get"]["responses"]
-        if path.endswith("/rest-area-fuel-prices/{station_key}/price-history"):
-            assert "503" not in responses  # DB를 읽지 않는 501 경로
-            continue
         assert "503" in responses, path
         assert responses["503"]["headers"]["Retry-After"]["schema"]["type"] == "integer"
     # 다른 경로의 503은 Retry-After를 약속하지 않는다.
@@ -907,23 +639,18 @@ def test_openapi_declares_optional_code_and_export_retry_after(tmp_path) -> None
 # 실행 중 확인: export 경로의 모든 503은 code와 Retry-After를 싣는다(정규식 대신 실제 응답, 적대적 리뷰 P1)
 
 
-_NO_DATABASE_ROUTES = {"/v1/service/exports/rest-area-fuel-prices/{station_key}/price-history"}
-
-
 def test_every_export_503_carries_a_code_at_runtime(export_client, refused_database_url) -> None:
     import re
 
     c = export_client
     routes = sorted(path for path, item in c.app.openapi()["paths"].items()
                     if path.startswith("/v1/service/exports/") and "get" in item)
-    assert len(routes) >= 10
+    assert len(routes) == 4
     lenient = TestClient(c.app, client=LOOPBACK_CLIENT, raise_server_exceptions=False)
     seen: dict[str, set[str]] = {}
 
     def call(path):
-        target = path.format(
-            station_key="A0000001", iata="GMP", dataset="krforest_recreation_forests"
-        )
+        target = path.format(station_key="A0000001", dataset="krforest_recreation_forests")
         response = lenient.get(target, headers=HEADERS)
         if response.status_code == 503:
             body = response.json()
@@ -933,11 +660,9 @@ def test_every_export_503_carries_a_code_at_runtime(export_client, refused_datab
             seen.setdefault(path, set()).add(body["code"])
         return response
 
-    # 1) 빈 DB에서 current export 꺼짐·켜짐.
-    for enabled in (False, True):
-        c.app.state.settings.forest_map_current_enabled = enabled
-        for path in routes:
-            call(path)
+    # 1) 빈 DB.
+    for path in routes:
+        call(path)
     assert "EXPORT_NO_HISTORY" in seen["/v1/service/exports/source-features/{dataset}"]
     # 2) T4 이력 없음 503은 meta(source_status=failed)를 유지하면서 code도 싣는다.
     _run(c, lambda s: _seed_fuel_station(s, seen_at=now_utc()))
@@ -955,5 +680,5 @@ def test_every_export_503_carries_a_code_at_runtime(export_client, refused_datab
         c.app.state.session_factory = original
         asyncio.run(engine.dispose())
     # DB를 읽는 export는 모두 한 번 이상 503을 냈고(그래서 위 검사를 실제로 거쳤고) 그 code는 모두 있었다.
-    assert not set(routes) - set(seen) - _NO_DATABASE_ROUTES, sorted(set(routes) - set(seen))
+    assert not set(routes) - set(seen), sorted(set(routes) - set(seen))
     assert all("TRANSIENT_DB" in codes for path, codes in seen.items()), seen

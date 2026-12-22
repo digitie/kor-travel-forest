@@ -1,4 +1,4 @@
-"""교통 지도 저배율 클러스터 SQL 구성."""
+"""지도 저배율 클러스터 SQL 구성."""
 
 from __future__ import annotations
 

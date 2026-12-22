@@ -18,22 +18,21 @@ from app.services.fuel_statistics import OPINET, cleanup_fuel_statistics, publis
 async def rebuild() -> None:
     engine, factory = create_engine_and_session_factory(get_settings().database_url, collector=True)
     try:
-        for name in [OPINET]:
-            async with factory() as session:
-                state = await session.scalar(select(ForestCollectionState).where(ForestCollectionState.source == name))
-                if state is None or state.last_success_at is None:
-                    print(f"{name}: 정상 수집 기록 없음")
-                    continue
-                requested_at = state.last_success_at
-                await publish_fuel_statistics(session, name, requested_at)
-                await session.commit()
-                published_at = await session.scalar(select(FuelStatisticsState.generated_at).where(
-                    FuelStatisticsState.source == name,
-                ))
-                # cleanup rollback은 ORM을 만료시키므로 출력에는 이미 읽은 스칼라만 쓴다.
-                await cleanup_fuel_statistics(session, name)
-                current = published_at.isoformat() if published_at is not None else "없음(갱신 보류)"
-                print(f"{name}: 공개 통계 {current} (요청 원본 {requested_at.isoformat()})")
+        async with factory() as session:
+            state = await session.scalar(select(ForestCollectionState).where(ForestCollectionState.source == OPINET))
+            if state is None or state.last_success_at is None:
+                print(f"{OPINET}: 정상 수집 기록 없음")
+                return
+            requested_at = state.last_success_at
+            await publish_fuel_statistics(session, OPINET, requested_at)
+            await session.commit()
+            published_at = await session.scalar(select(FuelStatisticsState.generated_at).where(
+                FuelStatisticsState.source == OPINET,
+            ))
+            # cleanup rollback은 ORM을 만료시키므로 출력에는 이미 읽은 스칼라만 쓴다.
+            await cleanup_fuel_statistics(session, OPINET)
+            current = published_at.isoformat() if published_at is not None else "없음(갱신 보류)"
+            print(f"{OPINET}: 공개 통계 {current} (요청 원본 {requested_at.isoformat()})")
     finally:
         await engine.dispose()
 

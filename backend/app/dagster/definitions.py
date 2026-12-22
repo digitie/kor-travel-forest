@@ -514,10 +514,6 @@ def _collection_failure_metadata(result: dict[str, Any], scope: str) -> dict[str
         value = result.get(key)
         if type(value) is int and 0 <= value <= 10_000_000:
             metadata[key] = value
-    for key in ("received_rows", "parsed_rows", "invalid_rows"):
-        match = re.search(rf"\b{key}=([0-9]{{1,8}})\b", messages)
-        if match and int(match[1]) <= 10_000_000:
-            metadata[key] = int(match[1])
     if result.get("skip_reason") == "collector_busy":
         metadata["skip_reason"] = "collector_busy"
     return metadata

@@ -50,7 +50,7 @@ class CollectionRun(Base):
         Index("ix_collection_runs_field_completeness", "trigger", "id",
               postgresql_where=text("field_completeness IS NOT NULL"),
               sqlite_where=text("field_completeness IS NOT NULL")),
-        # 실행 중 행(평소 0~2개)만 읽는다: Dagster 회수·유가 진행 중 확인·교통 상태 실행 중 목록.
+        # 실행 중 행(평소 0~2개)만 읽는다: Dagster 회수·유가 진행 중 확인·수집 상태의 실행 중 목록.
         # 질의는 `COLLECTION_RUN_RUNNING` literal을 쓴다 — 아래 상수 설명.
         Index("ix_collection_runs_status_id", "status", "id"),
         # trigger별 마지막 시작(정체 경보·provider 상태)을 한 항목으로 읽는다.

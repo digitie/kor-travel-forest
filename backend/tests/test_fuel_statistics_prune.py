@@ -53,7 +53,7 @@ def test_backlog_is_pruned_in_bounded_statements_and_keeps_public_generation(tes
         try:
             async with factory() as session:
                 stamps = await _seed_generations(session, stats.OPINET, base, 6)
-                await _seed_generations(session, stats.HIGHWAY, base, 2)
+                await _seed_generations(session, "other_source", base, 2)
             async with factory() as session:
                 with caplog.at_level(logging.INFO, logger=stats.logger.name):
                     cleanup = await stats.cleanup_fuel_statistics(session, stats.OPINET, batch_rows=10)
@@ -68,7 +68,7 @@ def test_backlog_is_pruned_in_bounded_statements_and_keeps_public_generation(tes
                 remaining = await _counts(session, stats.OPINET)
                 assert remaining == {stamps[-1]: ROWS_PER_GENERATION}
                 # 다른 원천의 이전 세대는 그 원천의 정리가 맡는다.
-                assert sum((await _counts(session, stats.HIGHWAY)).values()) == 2 * ROWS_PER_GENERATION
+                assert sum((await _counts(session, "other_source")).values()) == 2 * ROWS_PER_GENERATION
                 assert "deleted=125" in caplog.text
                 # 지울 것이 없으면 한 문장으로 끝난다.
                 delete_parameters.clear()

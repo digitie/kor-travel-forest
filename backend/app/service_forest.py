@@ -1,4 +1,4 @@
-"""Pinvi 서버용 교통 상태. 인증과 peer 검사를 본문 해석보다 먼저 한다."""
+"""PinVi 서버용 현재 상태. 인증과 peer 검사를 본문 해석보다 먼저 한다."""
 
 import asyncio
 import logging

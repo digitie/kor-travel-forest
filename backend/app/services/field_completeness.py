@@ -72,23 +72,11 @@ BLOCKED_ERROR_CODE = "FIELD_COMPLETENESS_BLOCKED"
 @dataclass(frozen=True)
 class CompletenessSpec:
     """한 표에서 이번 배치 행을 고르는 방법과 채워져 있어야 할 필드.
-
-    ``label``이 있으면 보고서 필드 이름이 ``"{label}.{field}"``가 된다(한 원천이 표를 둘 이상 쓸 때).
-    ``conditional``은 ``필드 → 불리언 열``: 그 열이 참인 행만 분모로 잰다(예: 어떤 시설이 있다고 표시된 행에서만 그 시설의 값).
     """
 
     model: Any
     source: str
     fields: tuple[str, ...]
-    label: str | None = None
-    conditional: tuple[tuple[str, str], ...] = ()
-
-    def key(self, name: str) -> str:
-        return f"{self.label}.{name}" if self.label else name
-
-    def all_fields(self) -> tuple[str, ...]:
-        return self.fields + tuple(name for name, _column in self.conditional)
-
 
 @dataclass(frozen=True)
 class CompletenessReport:
@@ -145,19 +133,12 @@ async def measure_batch(
     counts: dict[str, tuple[int, int]] = {}
     for spec in specs:
         columns: list[Any] = [func.count()] + [func.count(getattr(spec.model, name)) for name in spec.fields]
-        for name, flag in spec.conditional:
-            condition = getattr(spec.model, flag).is_(True)
-            columns += [func.count(getattr(spec.model, name)).filter(condition), func.count().filter(condition)]
         row = (await session.execute(select(*columns).select_from(spec.model).where(
             spec.model.source == spec.source, spec.model.last_seen_at == collected_at,
         ))).one()
         total = int(row[0] or 0)
-        values = list(row[1:])
-        for name in spec.fields:
-            counts[spec.key(name)] = (int(values.pop(0) or 0), total)
-        for name, _flag in spec.conditional:
-            populated, eligible = values.pop(0), values.pop(0)
-            counts[spec.key(name)] = (int(populated or 0), int(eligible or 0))
+        for name, populated in zip(spec.fields, row[1:], strict=True):
+            counts[name] = (int(populated or 0), total)
     return counts
 
 
@@ -165,7 +146,7 @@ async def _previous_report(session: AsyncSession, run: CollectionRun, source: st
     """같은 trigger의 직전 성공 실행 중 이 원천의 보고서가 있는 가장 최근 것.
 
     부분 인덱스 `ix_collection_runs_field_completeness`(`(trigger, id) WHERE field_completeness IS NOT NULL`)를 거꾸로 읽어
-    보고서가 있는 실행만 본다 — 5분 주기 고속도로 실행 등 보고서 없는 실행을 수집 transaction 안에서 훑지 않는다.
+    보고서가 있는 실행만 본다 — 유가처럼 보고서를 남기지 않는 실행을 수집 transaction 안에서 훑지 않는다.
     """
     candidates = (await session.scalars(
         select(CollectionRun).where(

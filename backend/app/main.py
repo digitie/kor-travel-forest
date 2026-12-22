@@ -607,8 +607,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "description": (
                         "가산 확장: 기계 판독 사유(UPPER_SNAKE, ADR-005·ADR-013 개정 2026-11-24). 없거나 모르는 값이면 "
                         "예전과 같은 뜻으로 다룬다. /v1/service/exports/* 503은 EXPORT_SOURCE_NOT_CURRENT·"
-                        "EXPORT_NO_HISTORY·EXPORT_NO_PUBLISHED_STATISTICS·"
-                        "EXPORT_BUSY·"
+                        "EXPORT_NO_HISTORY·EXPORT_NO_PUBLISHED_STATISTICS·EXPORT_BUSY·"
                         "EXPORT_PREPARE_TIMEOUT·EXPORT_QUERY_TIMEOUT·"
                         "TRANSIENT_DB이며 Retry-After(초) 헤더를 함께 준다."
                     ),
@@ -644,9 +643,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # 내부 서비스 export는 토큰·접속 주소가 맞지 않으면 경로를 숨기고(404), 근거 수집이
             # 이력 없음·실패·stale이면 503이다(ADR-013).
             ("/v1/service/exports/fuel-stations", "get"): (404, 503),
-            ("/v1/service/exports/rest-areas", "get"): (404, 503),
-            ("/v1/service/exports/rest-area-fuel-prices", "get"): (404, 503),
-            ("/v1/service/exports/rest-area-food", "get"): (404, 503),
             # 일시 DB 불가(pool·접속·PG 기동 중)는 export 경로에서 503 TRANSIENT_DB다(ADR-013 개정 2026-11-24).
             ("/v1/service/exports/source-features/{dataset}", "get"): (404, 503),
         }
@@ -1353,7 +1349,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if resolved_settings.enable_scheduler:
             raise HTTPException(
                 status_code=409,
-                detail="수집 scheduler가 실행 중입니다. 5분 데이터 연속성을 위해 유지보수 창에서 scheduler를 중지한 뒤 복원하세요.",
+                detail="수집 scheduler가 실행 중입니다. 수집이 끊기지 않게 유지보수 창에서 scheduler를 중지한 뒤 복원하세요.",
             )
         async with request.app.state.maintenance_lock:
             uploaded = None

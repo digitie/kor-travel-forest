@@ -75,7 +75,7 @@ class Settings(BaseSettings):
     opinet_browser_channel: str | None = None
     opinet_browser_timeout_ms: int = Field(default=60_000, gt=0)
     opinet_checkpoint_path: str | None = None
-    # 저장된 교통 통계는 수집 주기보다 훨씬 짧게만 메모리에 보관한다. 반복되는
+    # 저장된 유가 통계는 수집 주기보다 훨씬 짧게만 메모리에 보관한다. 반복되는
     # 대시보드/공개 API 조회가 넓은 집계를 다시 실행하지 않게 하되, 새 수집 결과도
     # 빠르게 반영한다.
     forest_statistics_cache_seconds: int = Field(default=60, ge=0, le=3600)

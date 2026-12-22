@@ -246,9 +246,9 @@ def test_api_docs_can_be_disabled(tmp_path: Path) -> None:
 def test_openapi_declares_rfc7807_validation_errors(tmp_path: Path) -> None:
     with build_client(tmp_path, enable_api_docs=True) as client:
         schema = client.get("/openapi.json").json()
-        response = client.get("/v1/forest/highways/traffic", params={"days": 0})
+        response = client.get("/v1/forest/statistics", params={"days": 0})
 
-    validation_response = schema["paths"]["/v1/forest/highways/traffic"]["get"]["responses"]["422"]
+    validation_response = schema["paths"]["/v1/forest/statistics"]["get"]["responses"]["422"]
     assert validation_response["content"]["application/problem+json"]["schema"] == {
         "$ref": "#/components/schemas/ProblemDetails"
     }
@@ -287,15 +287,15 @@ def test_unhandled_exception_returns_sanitized_problem_json(tmp_path: Path) -> N
 
 def test_forest_database_error_returns_sanitized_problem_json(tmp_path: Path) -> None:
     error = OperationalError(
-        "SELECT private_column FROM highway_traffic_snapshots WHERE api_key = :key",
+        "SELECT private_column FROM fuel_price_snapshots WHERE api_key = :key",
         {"key": "synthetic-db-secret"},
         RuntimeError("synthetic-driver-error postgresql://private-user:private-password@private-host"),
     )
     with build_client(tmp_path, raise_server_exceptions=False) as client:
         with patch("app.main.AsyncSession.execute", new=AsyncMock(side_effect=error)) as execute:
-            response = client.get("/v1/forest/highways/traffic?route_no=0010")
+            response = client.get("/v1/forest/statistics")
             execute.assert_awaited_once()
-        assert client.get("/v1/forest/highways/traffic").status_code == 200
+        assert client.get("/v1/forest/statistics").status_code == 200
 
     assert response.status_code == 500
     assert response.headers["content-type"].startswith("application/problem+json")
@@ -304,10 +304,10 @@ def test_forest_database_error_returns_sanitized_problem_json(tmp_path: Path) ->
         "title": "Internal Server Error",
         "status": 500,
         "detail": "서버 내부 오류가 발생했습니다.",
-        "instance": "/v1/forest/highways/traffic",
+        "instance": "/v1/forest/statistics",
     }
     for private_value in (
-        "SELECT", "private_column", "highway_traffic_snapshots", "synthetic-db-secret",
+        "SELECT", "private_column", "fuel_price_snapshots", "synthetic-db-secret",
         "synthetic-driver-error", "private-password", "OperationalError", "RuntimeError",
     ):
         assert private_value not in response.text

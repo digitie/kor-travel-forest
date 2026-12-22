@@ -117,7 +117,7 @@ def test_failure_allows_earlier_next_dagster_tick_but_in_process_waits_full_inte
         try:
             service = ForestCollectionService(settings, provider)
             async with factory() as session:
-                assert (await service.collect(session, scope="fuel"))["status"] == "failed"
+                assert (await service.collect(session))["status"] == "failed"
                 clock["now"] = start + timedelta(hours=8, minutes=-1)
                 assert await service._fuel_is_due(session) is (mode == "dagster")
                 clock["now"] = start + timedelta(hours=8)

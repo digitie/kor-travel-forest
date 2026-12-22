@@ -98,8 +98,7 @@ def test_upgrade_downgrade_to_empty_and_upgrade_again(empty_database_url):
 
 def test_schema_equals_the_models_including_index_and_check_definitions(empty_database_url):
     """`alembic check`가 비교하지 않는 부분 인덱스 조건·INCLUDE·CHECK 식·계산 열까지 모델의 `create_all`과 같다."""
-    # 분할 부모는 뺀다. ORM은 `id`를 식별자로 쓰지만 분할 표에는 `id` 기본키가 없다(`test_highway_traffic_partition.py`가 본다).
-    tables = [table for table in Base.metadata.sorted_tables if table.name != "highway_traffic_snapshots"]
+    tables = Base.metadata.sorted_tables
     _alembic(empty_database_url, "upgrade", "head")
 
     async def create_models(connection):
@@ -128,7 +127,6 @@ def test_storage_options_that_models_do_not_declare(empty_database_url):
          "AND confrelid = 'public.collection_runs'::regclass", {}))
     assert options == {
         ("fuel_latest_prices", "fillfactor=50"),
-        ("highway_traffic_current", "fillfactor=70"),
         ("fuel_price_snapshots", "autovacuum_vacuum_scale_factor=0.02,autovacuum_vacuum_insert_scale_factor=0.02,"
                                  "autovacuum_analyze_scale_factor=0.02"),
     }

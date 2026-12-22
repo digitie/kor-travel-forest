@@ -1,6 +1,6 @@
 """내부 서비스용 일괄 export `/v1/service/exports/*` (ADR-013).
 
-kor-travel-map이 OpiNet·KREX·숲길 데이터를 provider에 직접 묻지 않고 forest가 저장한 값을
+kor-travel-map이 OpiNet·숲길 데이터를 provider에 직접 묻지 않고 forest가 저장한 값을
 읽어 가는 경로다. 공개 지도 API와 달리 원본 provider 행(`raw`)을 함께 주므로 토큰과 **접속한
 쪽의 주소**(loopback 기본)로 닫는다. 토큰이 없거나 짧거나 다르거나, 허용 대역 밖에서 접속하면 경로
 자체를 숨긴다(404) — 관리자 좌표 보정 경로와 같은 관례다. `Host` 헤더는 호출자가 마음대로 정하는
@@ -13,7 +13,6 @@ kor-travel-map이 OpiNet·KREX·숲길 데이터를 provider에 직접 묻지 �
   기준(`REFERENCE_STALE_AFTER`) 안이면 그 뒤의 시도가 실패했어도 마지막 성공 수집의 집합을 200으로
   낸다(실패한 시도는 저장 transaction을 되돌려 그 집합을 바꾸지 않는다). 그 사실은
   `collection.last_attempt_failed`로 알린다. 성공이 없거나 기준을 넘었으면 503이다.
-- 돌발 활성 집합은 "지금"의 집합이라 마지막 수집이 실패했거나 30분을 넘으면 503이다.
 
 200 본문의 `collection.failed`·`stale`은 언제나 false다. 한 응답 안의 상태 행과 데이터 행은
 REPEATABLE READ 한 snapshot에서 읽는다.
@@ -370,32 +369,18 @@ def _current_set(query: Any, last_seen_column: Any, state: ForestCollectionState
     return query.where(last_seen_column >= serialize_utc(state.last_success_at) - CURRENT_SET_WINDOW)
 
 
-def _collection(
-    source: str, state: ForestCollectionState | None, stale: bool, *, failed: bool | None = None,
-) -> ExportCollectionState:
-    """`failed`는 "실패 때문에 집합을 낼 수 없다"(503 사유), `last_attempt_failed`는 마지막 시도의 사실이다.
-
-    `failed`를 주지 않으면 마지막 시도의 실패가 곧 503 사유다(돌발 활성 집합).
-    """
-    last_attempt_failed = bool(state and state.last_error)
-    return ExportCollectionState(
-        source=source,
-        last_success_at=serialize_utc(state.last_success_at) if state and state.last_success_at else None,
-        failed=last_attempt_failed if failed is None else failed,
-        stale=stale,
-        last_attempt_failed=last_attempt_failed,
-    )
-
-
 def _reference_collection(source: str, state: ForestCollectionState | None) -> ExportCollectionState:
-    """참조 데이터는 마지막 성공 수집의 나이로만 판정한다(ADR-013 결정 3).
+    """참조 데이터는 마지막 성공 수집의 나이로만 판정한다(ADR-013 결정 3). `last_attempt_failed`는 사실만 알린다.
 
     실패한 시도는 저장 transaction을 되돌리므로 마지막 성공 수집의 집합이 그대로 남는다. 성공이 stale 기준
     안이면 그 집합을 내고(`failed=false`, `last_attempt_failed=true`), 기준을 넘으면 `stale`로 503이다.
     """
     last_success: datetime | None = serialize_utc(state.last_success_at) if state and state.last_success_at else None
     stale = last_success is None or now_utc() - last_success > REFERENCE_STALE_AFTER[source]
-    return _collection(source, state, stale, failed=False)
+    return ExportCollectionState(
+        source=source, last_success_at=last_success, failed=False, stale=stale,
+        last_attempt_failed=bool(state and state.last_error),
+    )
 
 
 async def _render(

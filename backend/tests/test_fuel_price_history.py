@@ -155,11 +155,11 @@ def test_native_latest_does_not_mix_another_snapshot_source(native_history):
     assert "foreign" not in {r["product_code"] for r in body["latest"]}
 
 
-@pytest.mark.parametrize("change", [{}, {"source": "krex_rest_area_fuel"}, {"source": ""}, {"source": OPINET_SOURCE, "days": 31}, {"source": OPINET_SOURCE, "days": 0}, {"source": OPINET_SOURCE, "limit": 5001}, {"source": OPINET_SOURCE, "cursor": "invalid"}])
+@pytest.mark.parametrize("change", [{}, {"source": "other_source"}, {"source": ""}, {"source": OPINET_SOURCE, "days": 31}, {"source": OPINET_SOURCE, "days": 0}, {"source": OPINET_SOURCE, "limit": 5001}, {"source": OPINET_SOURCE, "cursor": "invalid"}])
 def test_native_source_and_query_boundaries(native_history, change):
     client, path, _ = native_history
     response = client.get(path, params=change)
-    assert response.status_code == (501 if change.get("source") == "krex_rest_area_fuel" else 422)
+    assert response.status_code == 422
 
 
 def test_native_missing_or_synthetic_station_ids_and_feature_brand(native_history):

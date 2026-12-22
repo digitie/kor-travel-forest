@@ -15,7 +15,6 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
 from sqlalchemy import select
 
 from kortravelcommon.secrets import SecretCipher, SecretDecryptError, SecretKeyMissing
@@ -57,24 +56,22 @@ def _statuses(response) -> dict[str, dict]:
 
 
 def test_db_value_overrides_env_and_falls_back_when_removed() -> None:
-    settings = Settings(database_url="sqlite+aiosqlite://", vworld_api_key="env-vworld-key",
-                        openai_api_key=None)
+    settings = Settings(database_url="sqlite+aiosqlite://", vworld_api_key="env-vworld-key")
 
     changed = runtime_settings.apply_overrides(settings, {"vworld_api_key": DB_VWORLD_KEY,
-                                                          "openai_api_key": "sk-db-openai-key",
+                                                          "kakao_rest_api_key": "db-kakao-key",
                                                           "not_allowed": "ignored-value"})
-    assert changed == {"vworld_api_key", "openai_api_key"}
+    assert changed == {"vworld_api_key", "kakao_rest_api_key"}
     assert settings.vworld_api_key == DB_VWORLD_KEY
-    assert isinstance(settings.openai_api_key, SecretStr)
-    assert settings.openai_api_key.get_secret_value() == "sk-db-openai-key"
+    assert settings.kakao_rest_api_key == "db-kakao-key"
     assert not hasattr(settings, "not_allowed")
 
     # 같은 값이면 바뀐 것이 없다. DB 값이 지워지면 env 원래 값으로 돌아간다.
     assert runtime_settings.apply_overrides(settings, {"vworld_api_key": DB_VWORLD_KEY,
-                                                       "openai_api_key": "sk-db-openai-key"}) == set()
-    assert runtime_settings.apply_overrides(settings, {}) == {"vworld_api_key", "openai_api_key"}
+                                                       "kakao_rest_api_key": "db-kakao-key"}) == set()
+    assert runtime_settings.apply_overrides(settings, {}) == {"vworld_api_key", "kakao_rest_api_key"}
     assert settings.vworld_api_key == "env-vworld-key"
-    assert settings.openai_api_key is None
+    assert settings.kakao_rest_api_key is None
     # 가림 목록에는 env 원래 값이 남는다.
     assert "env-vworld-key" in runtime_settings.secret_values(settings)
 
@@ -532,21 +529,6 @@ def test_secret_values_remember_rotated_keys() -> None:
     assert {"env-vworld-key", "db-vworld-key-old", "db-vworld-key-new"} <= set(runtime_settings.secret_values(settings))
 
 
-def test_key_rotation_rebuilds_forest_service_and_decodes_actor(tmp_path: Path) -> None:
-    settings = _settings(tmp_path, data_go_kr_service_key="env-public-data-key-1")
-    with TestClient(create_app(settings)) as client:
-        before = client.app.state.forest_collection_service
-        headers = {**HEADERS, "x-forest-admin-actor": "%EA%B4%80%EB%A6%AC%EC%9E%90"}
-        # 관리 BFF는 한글 행위자 이름을 퍼센트 인코딩해 싣는다.
-        assert client.get("/v1/admin/me", headers=headers).json()["actor"] == "관리자"
-        _seed_overrides(client, {"data_go_kr_service_key": DB_VWORLD_KEY})
-        assert client.patch("/v1/admin/settings", headers=headers, json={}).status_code == 200
-        assert settings.data_go_kr_service_key == DB_VWORLD_KEY
-        # 고속도로·유가 provider는 생성 때 키를 잡으므로 새 키로 다시 만든다(옛 것은 유예 뒤 닫는다).
-        assert client.app.state.forest_collection_service is not before
-        assert [close.__self__ for close in client.app.state.retired_services.values()] == [before]
-
-
 def test_auth_event_retention_prunes_old_rows(tmp_path: Path) -> None:
     from datetime import timedelta
 
@@ -570,21 +552,17 @@ def test_auth_event_retention_prunes_old_rows(tmp_path: Path) -> None:
 def test_settings_serialization_and_dagster_secret_forms_cover_db_values(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.dagster import definitions as dagster_definitions
 
-    settings = Settings(database_url="sqlite+aiosqlite://", scheduler_mode="dagster", openai_api_key="sk-openai-secret-123")
+    settings = Settings(database_url="sqlite+aiosqlite://", scheduler_mode="dagster")
     runtime_settings.apply_overrides(settings, {"vworld_api_key": "db-decrypted-vworld-key-7777"})
-    assert "sk-openai-secret-123" not in repr(settings)
     monkeypatch.setattr(dagster_definitions, "get_settings", lambda: settings)
     assert "db-decrypted-vworld-key-7777" in dagster_definitions._secret_forms()
 
 
 @pytest.mark.parametrize("make_withheld", ["unreadable", "never_loaded"])
-def test_withheld_keys_do_not_fall_back_to_sample_clients(make_withheld: str) -> None:
-    """읽을 수 없어 빈 키는 '설정 없음'이 아니다 — 표본(fixture) client로도 대신하지 않는다(가짜 자료 방지)."""
-    from app.services import forest_collection
-
+def test_withheld_keys_stay_empty_instead_of_falling_back_to_env(make_withheld: str) -> None:
+    """읽을 수 없어 빈 키는 '설정 없음'이 아니다 — env 값으로 대신하지 않고 비워 둔다."""
     settings = Settings(database_url="sqlite+aiosqlite:///unused.db", data_go_kr_service_key="env-public-key-0001",
-                        vworld_api_key="env-vworld-key-00001",
-                        forest_collection_enabled=True)
+                        vworld_api_key="env-vworld-key-00001")
     if make_withheld == "unreadable":
         runtime_settings.apply_overrides(settings, {}, {"data_go_kr_service_key": "SECRET_DECRYPT_FAILED",
                                                         "vworld_api_key": "SECRET_KEY_MISSING"})
@@ -592,6 +570,3 @@ def test_withheld_keys_do_not_fall_back_to_sample_clients(make_withheld: str) ->
         runtime_settings.fail_closed(settings)
     assert settings.data_go_kr_service_key is None
     assert runtime_settings.withheld(settings)
-    assert not runtime_settings.sample_clients_allowed(settings)
-    assert not isinstance(forest_collection.build_forest_provider(settings),
-                          forest_collection.FixtureForestProvider)

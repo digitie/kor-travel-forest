@@ -48,7 +48,7 @@ def test_forest_admin_does_not_receive_provider_or_database_credentials() -> Non
 
     assert "DATABASE_URL" not in compose
     assert "DATA_GO_KR_SERVICE_KEY" not in compose
-    assert "KEX_EX_API_KEY" not in compose
+    assert "DATA_GO_KR_SERVICE_KEY" not in compose
     assert "DATA_GO_KR_SERVICE_KEY" not in admin_sources
     assert "RUSTFS_SECRET_ACCESS_KEY" not in admin_sources
 

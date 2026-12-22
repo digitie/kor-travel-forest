@@ -1,7 +1,7 @@
 """유가 시도 소실 기록과 유가 신선도 경보(2026-11-24 감사 G1-F5·G1-F6, 적대적 리뷰 반영).
 
 2026-11-23 08:17Z~11-24 00:17Z T1 주유소 export가 16.6시간 503이었는데 아무 경보가 없었다(회수 sensor의 정체 경보는
-5분 수집만 본다). 또 유가 실행이 op 밖에서 죽으면 `_mark_fuel_failure`가 불리지 않아, 직전 성공의 `last_error=None`이
+회수가 끝나지 못한 것만 본다). 또 유가 실행이 op 밖에서 죽으면 `_mark_fuel_failure`가 불리지 않아, 직전 성공의 `last_error=None`이
 남고 관리자 "재시도"(`retry_failed_fuel=True`)도 호출 유예로 건너뛰었다. 여기서는 다음을 본다.
 
 1. 회수 sensor가 결과 없이 끝난 유가 claim에만 '실행 소실'을 남기는지(성공 시각·예약은 그대로, 경합에 안전한지)
@@ -26,7 +26,6 @@ from app.core.time_utils import now_utc, serialize_utc
 from app.dagster import definitions as dagster_definitions
 from app.dagster import recovery
 from app.dagster.recovery import (
-    FIVE_MINUTE_TRIGGERS,
     FUEL_FRESHNESS_CYCLES,
     FUEL_FRESHNESS_EVENT,
     FUEL_FRESHNESS_REALERT_SECONDS,
@@ -49,10 +48,9 @@ from app.dagster.recovery import (
 from app.db.session import create_engine_and_session_factory
 from app.models import Base, CollectionRun, ForestCollectionState
 from app.service_exports import REFERENCE_STALE_AFTER
-from app.services.rest_area_collection import REST_AREA_FUEL_SOURCE, REST_AREA_FUEL_TRIGGER
 from app.services.forest_collection import (
     OPINET_SOURCE,
-    FOREST_COLLECTION_ADVISORY_LOCK_KEY,
+    FUEL_COLLECTION_ADVISORY_LOCK_KEY,
     ForestCollectionService,
     _fuel_last_attempt_failed,
 )
@@ -111,7 +109,6 @@ def test_thresholds_are_two_cycles_eighty_percent_and_the_export_stale_threshold
         assert fuel_freshness_thresholds(source) == (2 * cycle, 0.8 * export, export)
     # 현재 운영 값(런북 표의 기준). export 기준을 바꾸면 위험·만료가 같이 바뀐다(아래 테스트).
     assert fuel_freshness_thresholds(OPINET_SOURCE)[0] == timedelta(hours=16)
-    assert fuel_freshness_thresholds(REST_AREA_FUEL_SOURCE)[:2] == (timedelta(hours=8), timedelta(hours=9, minutes=36))
 
 
 def test_critical_and_expired_follow_the_export_stale_threshold(monkeypatch):
@@ -134,8 +131,7 @@ def test_fuel_freshness_cycles_and_schedules_follow_the_definitions():
     """경고 기준(2주기)은 정기 schedule 주기에서 온다. cron이 바뀌면 `FUEL_FRESHNESS_CYCLES`도 고쳐야 한다."""
     schedules = {schedule.job_name: schedule for schedule in dagster_definitions.definitions.schedules}
     assert schedules["fuel_collection_job"].cron_schedule == "0 */8 * * *"
-    assert schedules["rest_area_fuel_price_collection_job"].cron_schedule == "25 */4 * * *"
-    assert FUEL_FRESHNESS_CYCLES == {OPINET_SOURCE: timedelta(hours=8), REST_AREA_FUEL_SOURCE: timedelta(hours=4)}
+    assert FUEL_FRESHNESS_CYCLES == {OPINET_SOURCE: timedelta(hours=8)}
     # STOPPED 판정이 보는 schedule 이름이 실제 이름과 같다(다르면 STOPPED여도 계속 경보한다).
     names = {schedule.name for schedule in dagster_definitions.definitions.schedules}
     assert set(dagster_definitions._FUEL_SCHEDULES.values()) <= names
@@ -151,10 +147,6 @@ def test_fuel_freshness_cycles_and_schedules_follow_the_definitions():
     (OPINET_SOURCE, timedelta(hours=23), False, False, "critical", "none"),  # 수집이 멈춰도(실패 기록 없음) 잡는다
     (OPINET_SOURCE, timedelta(hours=23), True, True, "critical", "running"),  # 위험은 진행 중이어도 남긴다
     (OPINET_SOURCE, timedelta(hours=30), True, False, "expired", "failed"),  # export가 지금 503
-    (REST_AREA_FUEL_SOURCE, timedelta(hours=9), True, False, "warning", "failed"),
-    (REST_AREA_FUEL_SOURCE, timedelta(hours=9), True, True, "ok", "running"),
-    (REST_AREA_FUEL_SOURCE, timedelta(hours=10), False, False, "critical", "none"),
-    (REST_AREA_FUEL_SOURCE, timedelta(hours=13), False, False, "expired", "none"),
 ])
 def test_fuel_freshness_levels(source, age, failed, in_flight, level, cause):
     now = now_utc()
@@ -181,7 +173,7 @@ def test_no_success_history_is_not_judged():
     assert evaluate_fuel_freshness(OPINET_SOURCE, _state(last_error="x", last_started_at=now), now=now) is None
 
 
-async def test_freshness_levels_read_both_fuel_sources_and_their_running_runs(test_settings):
+async def test_freshness_levels_read_the_fuel_source_and_its_running_runs(test_settings):
     engine, factory = await _database(test_settings)
     try:
         now = now_utc()
@@ -190,21 +182,18 @@ async def test_freshness_levels_read_both_fuel_sources_and_their_running_runs(te
             factory,
             _state(OPINET_SOURCE, last_success_at=now - timedelta(hours=17), last_started_at=now - timedelta(hours=1),
                    last_error="Opinet browser resource policy failed"),
-            _state(REST_AREA_FUEL_SOURCE, last_success_at=now - timedelta(hours=9),
-                   last_started_at=now - timedelta(minutes=5), last_error="TimeoutError"),
-            _state("krex_traffic_flow", last_success_at=now - timedelta(days=3)),  # 유가가 아닌 원천은 보지 않는다
+            _state("krforest_recreation_forests", last_success_at=now - timedelta(days=3)),  # 유가가 아닌 원천은 보지 않는다
         )
         levels = {item.source: item.level for item in await fuel_freshness_levels(factory, now=now)}
-        assert levels == {OPINET_SOURCE: "warning", REST_AREA_FUEL_SOURCE: "warning"}
-        # 두 원천 모두 다음 실행이 진행 중이면 실패로 세지 않는다. 다른 trigger·24시간 밖의 매달린 행은 세지 않는다.
+        assert levels == {OPINET_SOURCE: "warning"}
+        # 다음 실행이 진행 중이면 실패로 세지 않는다. 다른 trigger·24시간 밖의 매달린 행은 세지 않는다.
         await _add(
             factory,
             _fuel_run(now - timedelta(minutes=50)),
-            CollectionRun(started_at=now - timedelta(minutes=5), status="running", trigger=REST_AREA_FUEL_TRIGGER),
-            CollectionRun(started_at=now - timedelta(minutes=5), status="running", trigger="forest_dagster_highway"),
+            CollectionRun(started_at=now - timedelta(minutes=5), status="running", trigger="forest_dagster_other"),
         )
         causes = {item.source: (item.level, item.cause) for item in await fuel_freshness_levels(factory, now=now)}
-        assert causes == {OPINET_SOURCE: ("ok", "running"), REST_AREA_FUEL_SOURCE: ("ok", "running")}
+        assert causes == {OPINET_SOURCE: ("ok", "running")}
         async with factory() as session:
             await session.execute(update(CollectionRun).where(CollectionRun.trigger == FUEL_TRIGGER)
                                   .values(started_at=now - timedelta(hours=25)))
@@ -344,7 +333,7 @@ async def _service_with_lost_claim(settings, factory, *, owner_status: str):
     provider.collect_fuel = collect_fuel
     service = ForestCollectionService(settings, provider)
     async with factory() as session:
-        first = await service.collect(session, trigger="dagster_fuel", scope="fuel")
+        first = await service.collect(session, trigger="dagster_fuel")
     assert first["status"] == "success" and calls["count"] == 1
     claimed = now_utc()
     reservation = claimed + provider.next_fuel_interval()
@@ -370,7 +359,7 @@ async def test_admin_retry_right_after_the_run_was_closed_runs_before_the_sensor
     try:
         assert (await _opinet_state(factory)).last_error is None  # sensor 기록 전
         async with factory() as session:
-            retried = await service.collect(session, trigger="dagster_fuel", scope="fuel", retry_failed_fuel=True)
+            retried = await service.collect(session, trigger="dagster_fuel", retry_failed_fuel=True)
         assert retried["status"] == "success" and calls["count"] == 2
         state = await _opinet_state(factory)
         assert state.last_error is None
@@ -389,7 +378,7 @@ async def test_admin_retry_after_the_sensor_recorded_the_lost_attempt_runs(test_
     try:
         assert await record_lost_fuel_attempt(factory) is not None
         async with factory() as session:
-            retried = await service.collect(session, trigger="dagster_fuel", scope="fuel", retry_failed_fuel=True)
+            retried = await service.collect(session, trigger="dagster_fuel", retry_failed_fuel=True)
         assert retried["status"] == "success" and calls["count"] == 2
         assert serialize_utc((await _opinet_state(factory)).next_due_at) == serialize_utc(reservation)
     finally:
@@ -405,7 +394,7 @@ async def test_admin_retry_while_the_dead_run_is_not_yet_closed_is_still_skipped
     service, calls, _reservation = await _service_with_lost_claim(settings, factory, owner_status="running")
     try:
         async with factory() as session:
-            skipped = await service.collect(session, trigger="dagster_fuel", scope="fuel", retry_failed_fuel=True)
+            skipped = await service.collect(session, trigger="dagster_fuel", retry_failed_fuel=True)
         assert skipped["status"] == "skipped" and calls["count"] == 1
     finally:
         await service.close()
@@ -415,24 +404,20 @@ async def test_admin_retry_while_the_dead_run_is_not_yet_closed_is_still_skipped
 async def test_fuel_trigger_matches_what_the_op_and_service_store(monkeypatch, test_settings):
     """trigger 이름이 바뀌면 소실 판정은 '주인 없음'으로 조용히 꺼진다. 실제 op 경로와 서비스로 대조한다."""
     engine, factory = await _database(test_settings)
-    captured: list[tuple[str, str | None]] = []
+    captured: list[str] = []
 
     async def fake_run_with_session(_settings, _collect, **kwargs):
-        captured.append((kwargs["trigger"], kwargs.get("scope")))
+        captured.append(kwargs["trigger"])
         return {"status": "success", "collection_run_id": 1}
 
     monkeypatch.setattr(dagster_definitions, "_run_with_session", fake_run_with_session)
     try:
-        await dagster_definitions._collect_forest_in_one_loop(test_settings, "fuel")
-        [(trigger, scope)] = captured
-        assert scope == "fuel"
+        await dagster_definitions._collect_forest_in_one_loop(test_settings)
+        [trigger] = captured
         disabled = test_settings.model_copy(update={"forest_collection_enabled": False})
         service = ForestCollectionService(disabled)
-        try:
-            async with factory() as session:
-                await service.collect(session, trigger=trigger, scope="fuel")
-        finally:
-            await service.close()
+        async with factory() as session:
+            await service.collect(session, trigger=trigger)
         async with factory() as session:
             assert set((await session.scalars(select(CollectionRun.trigger))).all()) == {FUEL_TRIGGER}
     finally:
@@ -511,22 +496,19 @@ async def test_paused_sources_are_not_alerted(test_settings):
     try:
         now = now_utc()
         await _add(factory,
-                   _state(OPINET_SOURCE, last_success_at=now - timedelta(hours=30)),
-                   _state(REST_AREA_FUEL_SOURCE, last_success_at=now - timedelta(hours=30)))
+                   _state(OPINET_SOURCE, last_success_at=now - timedelta(hours=30)))
         alerts = FuelFreshnessAlerts()
         report = FuelFreshnessReport()
         await check_fuel_freshness(factory, report, monitored=lambda source: source != OPINET_SOURCE)
         assert report.paused == [OPINET_SOURCE]
-        assert [item.source for item in report.levels] == [REST_AREA_FUEL_SOURCE]
-        assert [line.split(" ", 2)[:2] for line in _emit(alerts, report, T0)] == [
-            [f"{FUEL_FRESHNESS_EVENT}.expired", f"source={REST_AREA_FUEL_SOURCE}"]]
+        assert report.levels == [] and _emit(alerts, report, T0) == []
 
         def broken(_source):
             raise RuntimeError("metadata down")
 
         report = FuelFreshnessReport()
         await check_fuel_freshness(factory, report, monitored=broken)
-        assert report.paused == [] and len(report.levels) == 2
+        assert report.paused == [] and len(report.levels) == 1
     finally:
         await engine.dispose()
 
@@ -692,7 +674,6 @@ async def test_sensor_records_lost_attempt_in_the_same_tick_and_warns_without_ne
         claimed = now - timedelta(hours=6)
         await _add(
             factory,
-            *[CollectionRun(started_at=now, status="success", trigger=trigger) for trigger in FIVE_MINUTE_TRIGGERS],
             # 연속 실패 1회 뒤의 시도가 run 소실로 끝났다(Dagster run 기록도 없음 → 5시간 grace 뒤 회수).
             _state(last_success_at=now - timedelta(hours=17), last_started_at=claimed),
             _fuel_run(claimed - timedelta(seconds=1), heartbeat_at=claimed, orchestrator_run_id="gone"),
@@ -724,14 +705,13 @@ async def test_sensor_records_lost_attempt_in_the_same_tick_and_warns_without_ne
 
 
 async def test_sensor_does_not_alert_a_disabled_fuel_provider(test_settings, sensor_env, caplog):  # noqa: F811
-    """test_settings는 교통 수집이 꺼져 있다(`forest_collection_enabled=False`) — 오래된 상태 행이어도 경보하지 않는다."""
+    """test_settings는 유가 수집이 꺼져 있다(`forest_collection_enabled=False`) — 오래된 상태 행이어도 경보하지 않는다."""
     caplog.set_level(logging.WARNING, logger="app.dagster.recovery")
     engine, factory = await _database(test_settings)
     try:
         now = now_utc()
         await _add(factory,
-                   *[CollectionRun(started_at=now, status="success", trigger=trigger) for trigger in FIVE_MINUTE_TRIGGERS],
-                   _state(last_success_at=now - timedelta(days=3), last_error="x", last_started_at=now - timedelta(days=1)))
+                          _state(last_success_at=now - timedelta(days=3), last_error="x", last_started_at=now - timedelta(days=1)))
         assert sensor_env.tick(T0).cursor == "stall:null"
         assert [r.getMessage() for r in caplog.records if r.name == "app.dagster.recovery"] == []
     finally:
@@ -747,7 +727,6 @@ async def test_sensor_keeps_recovering_when_the_fuel_check_fails(
         now = now_utc()
         await _add(
             factory,
-            *[CollectionRun(started_at=now, status="success", trigger=trigger) for trigger in FIVE_MINUTE_TRIGGERS],
             # Dagster 기록이 없는 실행 — 5시간 grace 뒤 회수 대상이다.
             CollectionRun(started_at=now - timedelta(hours=6), heartbeat_at=now - timedelta(hours=6), status="running",
                           trigger="t", orchestrator_run_id="gone"),
@@ -833,7 +812,7 @@ async def test_postgres_skips_while_a_fuel_collector_holds_the_fuel_lock(test_se
         await _lost_claim_on(factory)
         async with factory() as collector:
             await collector.execute(text("SELECT pg_advisory_xact_lock(:key)"),
-                                    {"key": FOREST_COLLECTION_ADVISORY_LOCK_KEY + 1})
+                                    {"key": FUEL_COLLECTION_ADVISORY_LOCK_KEY})
             # 수집기가 claim·저장 중이면 기다리지 않고 건너뛴다.
             assert await asyncio.wait_for(record_lost_fuel_attempt(factory), timeout=3) is None
             await collector.rollback()
