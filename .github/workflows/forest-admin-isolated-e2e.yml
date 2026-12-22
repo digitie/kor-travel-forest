@@ -9,8 +9,6 @@ on:
   pull_request:
     paths:
       - "packages/kor-travel-forest-admin/frontend/**"
-      # 관리 UI가 file: 의존으로 번들하는 공항 주차장 UI(@kor-travel/parking-ui)와, parking-admin 공개 경로 시험이 띄우는 공개 주차장 앱
-      - "frontend/**"
       - "backend/app/core/ops*.py"
       - "backend/alembic/versions/**"
       - ".github/workflows/forest-admin-isolated-e2e.yml"
@@ -18,7 +16,6 @@ on:
     branches: [main]
     paths:
       - "packages/kor-travel-forest-admin/frontend/**"
-      - "frontend/**"
       - "backend/app/core/ops*.py"
       - "backend/alembic/versions/**"
       - ".github/workflows/forest-admin-isolated-e2e.yml"
@@ -115,12 +112,12 @@ jobs:
           done
           cat next-start.log
           exit 1
-      # 공개 유가(fuel-web)는 같은 빌드를 FOREST_UI_MODE=fuel로 한 번 더 띄운다. `--hostname localhost`여야 fuel proxy의
+      # 공개 유가(forest-public-web)는 같은 빌드를 FOREST_UI_MODE=public으로 한 번 더 띄운다. `--hostname localhost`여야 fuel proxy의
       # `/`·`/statistics` rewrite가 자기 자신에게 HTTP로 되돌아가지 않는다(docs/runbooks/testing.md 공개 유가 격리 e2e).
       # 유가 BFF upstream(job env BACKEND_INTERNAL_URL)도 닫힌 loopback 포트이고, 갱신 경로(FUEL_REFRESH_*)는 주지 않는다.
       - name: Start public fuel frontend on loopback
         env:
-          FOREST_UI_MODE: fuel
+          FOREST_UI_MODE: public
           FOREST_UI_PUBLIC_ORIGIN: http://localhost:12391
         run: |
           nohup npx next start --hostname localhost --port 12391 > next-start-fuel.log 2>&1 &
@@ -196,97 +193,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: forest-admin-isolated-e2e-${{ matrix.shard }}
-          path: packages/kor-travel-forest-admin/frontend/test-results/
-          retention-days: 3
-
-  # 공항 주차장 전체 조회(e2e/parking-admin.spec.ts, E2E_PARKING_ADMIN): 자체 설정 playwright.parking.config.ts의 Chromium·Firefox·
-  # 터치 두 project. 응답은 spec의 page.route가 모의한다. "공개 parking-radar 네 경로" 시험(2건 × project)은 루트 frontend/의 공개
-  # 주차장 앱을 따로 빌드해 127.0.0.1:12356에 띄운다. 두 서버 모두 loopback이고 BFF upstream은 닫힌 127.0.0.1:9다.
-  parking-admin:
-    name: parking-admin (chromium·firefox)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: packages/kor-travel-forest-admin/frontend
-    env:
-      E2E_BASE_URL: http://127.0.0.1:12305
-      E2E_PUBLIC_PARKING_BASE: http://127.0.0.1:12356
-      E2E_PARKING_ADMIN: "true"
-      FOREST_UI_PUBLIC_ORIGIN: http://127.0.0.1:12305
-      FOREST_API_INTERNAL_URL: http://127.0.0.1:9
-      FOREST_DAGSTER_INTERNAL_URL: http://127.0.0.1:9
-      FUEL_REFRESH_INTERNAL_URL: http://127.0.0.1:9
-      BACKEND_INTERNAL_URL: http://127.0.0.1:9
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      # 관리 서버 기동에 필요한 로그인 암호·세션 비밀(실행마다 무작위). spec은 로그인하지 않고 세션 쿠키 존재만 쓴다.
-      - name: Generate per-run dummy login
-        working-directory: .
-        run: |
-          password="$(openssl rand -hex 16)"
-          secret="$(openssl rand -hex 32)"
-          echo "::add-mask::${password}"
-          echo "::add-mask::${secret}"
-          {
-            echo "FOREST_UI_PASSWORD=${password}"
-            echo "FOREST_UI_SESSION_SECRET=${secret}"
-          } >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "26.13.1"
-          cache: npm
-          cache-dependency-path: |
-            packages/kor-travel-forest-admin/frontend/package-lock.json
-            frontend/package-lock.json
-      - run: |
-          npm install --global npm@12.0.1
-          npm ci --engine-strict
-      - name: Install public parking app dependencies
-        working-directory: frontend
-        run: npm ci --engine-strict
-      - name: Resolve Playwright version
-        id: playwright
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - name: Cache Playwright browsers
-        id: browser-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-chromium-firefox-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - name: Install Chromium and Firefox
-        if: steps.browser-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium firefox
-      - name: Install browser system dependencies
-        if: steps.browser-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium firefox
-      - run: npm run build
-        env:
-          NEXT_PUBLIC_VWORLD_API_KEY: forest-layout-local-fixture
-      - name: Build public parking app
-        working-directory: frontend
-        run: npm run build
-      - name: Start admin and public parking apps on loopback
-        run: |
-          nohup npm run start > next-start.log 2>&1 &
-          (cd ../../../frontend && nohup npx next start --hostname 127.0.0.1 --port 12356 > ../packages/kor-travel-forest-admin/frontend/next-start-public.log 2>&1 &)
-          for _ in $(seq 1 60); do
-            if curl -sf -o /dev/null "$E2E_BASE_URL/login" && curl -s -o /dev/null "$E2E_PUBLIC_PARKING_BASE/"; then exit 0; fi
-            sleep 1
-          done
-          cat next-start.log next-start-public.log
-          exit 1
-      - name: Parking admin isolated E2E (loopback only)
-        run: npm run test:e2e:parking
-      - if: failure()
-        run: |
-          tail -n 200 next-start.log
-          tail -n 200 next-start-public.log
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: forest-parking-admin-isolated-e2e
           path: packages/kor-travel-forest-admin/frontend/test-results/
           retention-days: 3

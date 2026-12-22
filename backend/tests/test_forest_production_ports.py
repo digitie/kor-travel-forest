@@ -9,14 +9,11 @@ BACKEND = Path(__file__).resolve().parents[1]
 SCRIPTS = BACKEND / "scripts" if (BACKEND / "scripts").is_dir() else ROOT / "scripts"
 
 
-def test_prod_deployment_and_env_use_current_backend_and_frontend_ports():
+def test_prod_deployment_and_env_use_current_backend_port():
     remote = (SCRIPTS / "deploy-prod-remote.sh").read_text()
     env = (ROOT / ".env.prod.example").read_text()
     assert "require_exact PUBLIC_API_PORT 12302" in remote
-    assert "require_exact PUBLIC_WEB_PORT 12303" in remote
-    assert "require_exact BACKEND_INTERNAL_URL http://127.0.0.1:12302" in remote
     assert "PUBLIC_API_PORT=12302" in env
-    assert "PUBLIC_WEB_PORT=12303" in env
     assert "FOREST_API_INTERNAL_URL=http://127.0.0.1:12302" in env
 
 
@@ -33,12 +30,10 @@ def test_env_example_satisfies_every_remote_require_exact():
     """`deploy-prod.sh`가 복사하라고 안내하는 예시가 원격 배포의 정확 일치 검사를 모두 통과한다."""
     remote = (SCRIPTS / "deploy-prod-remote.sh").read_text()
     required = re.findall(r"^require_exact (\w+) (\S+)$", remote, re.MULTILINE)
-    assert len(required) >= 10, required  # 파서가 스크립트 모양을 놓치면 아무것도 재지 않는다.
+    assert len(required) >= 6, required  # 파서가 스크립트 모양을 놓치면 아무것도 재지 않는다.
     env = _env_values((ROOT / ".env.prod.example").read_text())
     mismatched = {name: (env.get(name), value) for name, value in required if env.get(name) != value}
     assert not mismatched, mismatched
-    assert env.get("SCHEDULER_SAFETY_BUFFER_SECONDS") == "120"
-    assert env.get("NEXT_PUBLIC_API_BASE_URL") == ""
 
 
 def test_operational_tools_do_not_default_to_the_retired_api_port():
@@ -87,10 +82,7 @@ def test_shared_and_admin_defaults_follow_current_role_ports():
     shared = yaml.load((ROOT / "docker-compose.shared.yml").read_text(), Loader=_ComposeLoader)["services"]
     admin = yaml.load((ROOT / "docker-compose.forest-admin.yml").read_text(), Loader=_ComposeLoader)["services"]
     backend_command = shared["backend"]["command"]
-    frontend_command = shared["frontend"]["command"]
     assert backend_command[backend_command.index("--port") + 1] == "${PUBLIC_API_PORT:-12302}"
-    assert frontend_command[frontend_command.index("--port") + 1] == "${PUBLIC_WEB_PORT:-12303}"
-    assert shared["frontend"]["environment"]["BACKEND_INTERNAL_URL"] == "http://127.0.0.1:${PUBLIC_API_PORT:-12302}"
     assert admin["forest-admin-web"]["environment"]["FOREST_API_INTERNAL_URL"] == "${FOREST_API_INTERNAL_URL:-http://127.0.0.1:12302}"
 
 

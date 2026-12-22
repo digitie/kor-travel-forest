@@ -51,22 +51,6 @@ def combine_korean_timestamp(date_text: str | None, time_text: str | None) -> da
     return to_utc(combined, "Asia/Seoul")
 
 
-def align_to_ten_minutes(value: datetime) -> datetime:
-    local = to_seoul(value)
-    minute = local.minute - (local.minute % 10)
-    return local.replace(minute=minute, second=0, microsecond=0).astimezone(UTC_TZ)
-
-
-def align_to_interval(value: datetime, interval_minutes: int, tz_name: str = "Asia/Seoul") -> datetime:
-    if interval_minutes <= 0 or interval_minutes > 60:
-        raise ValueError("interval_minutes must be between 1 and 60")
-
-    tz = ZoneInfo(tz_name)
-    local = ensure_tz(value, tz_name).astimezone(tz)
-    minute = local.minute - (local.minute % interval_minutes)
-    return local.replace(minute=minute, second=0, microsecond=0).astimezone(UTC_TZ)
-
-
 def split_by_local_day(start: datetime, end: datetime, tz_name: str = "Asia/Seoul") -> list[tuple[datetime, datetime]]:
     if end <= start:
         return []

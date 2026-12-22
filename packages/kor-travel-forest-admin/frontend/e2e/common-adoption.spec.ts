@@ -62,13 +62,3 @@ test("공통 지도 탭은 활성 작업면 하나만 노출한다", async ({ pa
   await expect(page.locator('[data-slot="map-stage"]:visible')).toHaveCount(1);
   await expect(page.locator('[data-slot="map-stage"][data-view="list"]')).toBeVisible();
 });
-
-test("공통 수평 탭은 탭 목록 아래 본문을 배치한다", async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 900 });
-  await page.context().addCookies([{ name: "kor_travel_forest_admin_session", value: "isolated-common-ui", url: test.info().project.use.baseURL!, httpOnly: true, sameSite: "Strict" }]);
-  await page.route("**/api/forest/**", (route) => route.fulfill({ json: {
-    airports: [], current: { items: [] }, collector: { latest_snapshot_observed_at: null, latest_snapshot_collected_at: null }, holidays: null,
-  } }));
-  await page.goto("/parking");
-  await expect(page.locator('.parking-views[data-slot="tabs"]')).toHaveCSS("flex-direction", "column");
-});

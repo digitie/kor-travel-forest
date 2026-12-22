@@ -7,12 +7,6 @@ export const LIVE_SPECS = ["forest-admin.spec.ts", /\.live\.spec\.ts$/, /-live\.
 
 export const LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
 
-// 격리 CI의 지도 SDK 실행은 관리자와 같은 빌드를 별도 EV 포트에서 사용한다.
-// 개별 EV 실행의 명시적 loopback 주소와 별도 Fuel 실행은 그대로 둔다.
-export const evServer = process.env.E2E_MAP_SDK === "true" && process.env.E2E_PUBLIC_EV !== "true"
-  && process.env.E2E_PUBLIC_FUEL !== "true" && !process.env.ADDRESS_REFRESH_UI_E2E
-  ? new URL("http://127.0.0.1:19290") : undefined;
-
 export const shared = {
   testDir: "./e2e",
   timeout: 45_000,

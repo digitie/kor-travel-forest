@@ -1,14 +1,10 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { ADMIN_IDENTITY } from "./admin-identity-route";
-import type { PublicParkingPage } from "@/lib/public-parking";
 import type { HighwayRoadCatalog } from "@/lib/highway-map";
 import { requireLoopbackOrigin } from "./mobile-navigation-fixture";
 
 const panels = [
-  ["/parking-lots", "parking", "전국 주차시설"],
-  ["/parking-lots", "parking-live", "연계 주차장 잔여면"],
   ["/highways", "shelters", "졸음쉼터"],
-  ["/fuel", "ev", "전기차 충전소"],
   ["/ferry", "ferry", "여객선 운항 현황"],
   ["/ferry", "forecast", "운항 예보"],
   ["/ferry", "specs", "여객선 제원"],
@@ -38,15 +34,10 @@ for (const [path, dataset, title] of panels) {
       name: "kor_travel_forest_admin_session", value: "isolated-mobile-navigation",
       url: origin, httpOnly: true, sameSite: "Strict",
     }]);
-    // 메뉴 공통 모의 응답에는 주차장 수집 상태가 없어 첫 렌더링부터 경로별 응답이 필요하다.
+    // 첫 렌더링부터 경로별 응답이 필요하다.
     const collected_at = new Date().toISOString();
     const responses: Record<string, unknown> = {
       "/api/admin/me": ADMIN_IDENTITY,
-      "/api/forest/forest/parking-lots": {
-        generated_at: collected_at, items: [], has_more: false, next_cursor: null,
-        collection: { source: "datagokr_parking_lots", last_success_at: collected_at,
-          failed: false, stale: false, last_attempt_failed: false },
-      } satisfies PublicParkingPage,
       "/api/forest/forest/highways/roads": {
         fetched_at: collected_at, stale: false, source_url: "https://example.invalid/roads", items: [],
       } satisfies HighwayRoadCatalog,

@@ -87,7 +87,7 @@ def test_rail_only_stores_and_reuses_receipt_without_bus_calls(tmp_path, monkeyp
             raise AssertionError("rail-only run must not collect other place kinds")
     async def no_sleep(_): pass
     monkeypatch.setattr("app.services.place_locations.asyncio.sleep", no_sleep)
-    settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path/'rail.sqlite'}", seed_sample_data=False,
+    settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path/'rail.sqlite'}", 
                         place_location_collection_enabled=True, vworld_api_key="test-key")
     engine, factory = create_engine_and_session_factory(settings.database_url)
     async def run():

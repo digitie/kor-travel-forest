@@ -2,7 +2,7 @@
 
 ## 통합 교통정보 수집
 
-이 저장소의 목적은 공항 주차만 보여주는 데 있지 않다. 국내 여행 중 필요한 고속도로,
+국내 여행 중 필요한 고속도로,
 유가, 열차·도시철도·항구·배편·TAGO 버스 터미널 데이터를 주기적으로 수집해 PostgreSQL에
 보존하고, 저장된 값은 외부 OpenAPI와 내부 통계 API가 즉시 읽도록 하는 것이다.
 
@@ -23,13 +23,6 @@
 - TAGO 고속·시외버스 터미널은 Dagster가 매일 due를 평가하되 마지막 성공 뒤 72시간이 지난 경우에만
   저장하며,
   `/v1/forest/bus/timetable`은 저장하지 않는 실시간 조회만 제공한다.
-
-공항 주차 `/v1/admin/collector-status`와 `/v1/dashboard/bootstrap`의 `collector`는
-`dagster_airport`, `scheduler`, `manual` 실행만 시작 시각과 실행 ID의 내림차순으로 최대 5건 조회한다.
-진행 중인 공항 실행도 포함하며, 공항 이력이 없으면 `last_run`은 `null`, `recent_runs`는 빈 배열이다.
-같은 Dagster 실행의 고속도로 수집이나 더 늦은 여객선 시간표 수집은 이 목록에 섞이지 않는다.
-한국공항공사 호출 한도는 `airport_kac_quota` 원장을 우선한다. 원장이 없을 때만 위 세 실행 유형에서
-`skipped`를 제외한 가장 최근 실행의 한도 오류를 확인한다.
 
 `/v1/forest/collector-status`는 `forest_` 접두어가 붙은 통합 수집 실행을 별도로 조회한다. 소스별
 실행 상태는 `forest_collection_states`로 기록하며 실패 시 원본 오류도
@@ -150,7 +143,7 @@ source 전체 rollback). 단계별 계측은 없었다. 아래 변경은 통계 
    bucket을 쓰기 직전에 이 잠금을 기다려 잡는다(이 대기만 수집 기본 `lock_timeout` 5초 대신 55초, commit까지 짧게 보유).
    창 재대조·장기 복구·수동 재대조는 `pg_try_advisory_xact_lock`으로 잡고, 다른 transaction이 쥐고 있으면 기다리지 않고
    양보한다(창은 `busy`로 미룸, 장기 복구는 그 실행을 건너뜀, 수동은 잠시 뒤 다시 해 본 뒤 멈춤). Dagster의 job별 동시
-   실행 1(5분 실시간 수집 `realtime_collection_job`)·run group(parking) 상한 1과 in-process 잠금이 정기 실행을 이미 직렬화하므로 이 잠금은 그 밖의 겹침(수동·관리자
+   실행 1(5분 실시간 수집 `realtime_collection_job`)·run group(realtime) 상한 1과 in-process 잠금이 정기 실행을 이미 직렬화하므로 이 잠금은 그 밖의 겹침(수동·관리자
    실행, 운영자 수동 재대조, 다른 프로세스)을 위한 것이다.
 4. **재대조 실패·지연**(문장 시간 초과·잠금 대기·연결 오류·`busy`)은 원본·current·바뀐 bucket 통계·성공 상태를
    되돌리지 않는다. run 원장(`collection_runs.status`)은 원천 결과대로 두고(유가 통계 발행 지연과 같은 규칙), Dagster
@@ -289,16 +282,10 @@ fillfactor에서 HOT 이득도 불확실하다), 연속 재대조 지연·반복
 
 ## 목적
 
-`parking-radar`에서 보이는 시각이 왜 다른지, 어떤 시각이 무엇을 뜻하는지, 웹 UI의 강제 수집 버튼이 어떤 규칙으로 동작하는지 정리한다.
-
-운영 수집기는 `192.168.1.14`의 PostgreSQL-backed backend에서만 실행한다. `192.168.1.13`은
-cutover 동안 HTTP read-only source로 유지하며 Docker를 조작하지 않는다.
+화면에서 보이는 시각이 왜 다른지, 어떤 시각이 무엇을 뜻하는지 정리한다.
 
 ## 주기와 중복 방지
 
-- n150 운영 기본 주기: `COLLECT_INTERVAL_SECONDS=300` (5분)
-- 수동 수집 제한: `MANUAL_COLLECT_MIN_INTERVAL_SECONDS=300` (5분)
-- scheduler는 collection duration을 포함해 다음 시작 시각을 monotonic deadline으로 계산한다. 수집이 5분을 넘으면 지연을 숨기지 않고 즉시 다음 tick을 시작하며, 운영 verifier가 freshness를 별도로 gate한다.
 - 외부 API가 같은 `observed_at`을 반복하면 unique key에 의해 새 snapshot이 생기지
   않을 수 있다. 따라서 row 수와 함께 `observed_at`, `collected_at`, `last_run`을 확인한다.
 - 고속도로 소통은 provider가 준 관측 시각과 `identity_key`를 이용해 같은 규칙으로
@@ -306,10 +293,10 @@ cutover 동안 HTTP read-only source로 유지하며 Docker를 조작하지 않�
   collector 실행 시각을 사용한다. 유가 API의 기간 필터와 최신 판정은 실제 응답을 받은
   `collected_at`을 기준으로 하므로 provider 갱신 시각이 오래되어도 최신 수집 결과를
   숨기지 않는다.
-- 원천 일부 행의 결함(2026-11-24): 고속도로 소통(0405)의 무효 행이 5% 이하, 공항 주차 원천의 무효 행이 20% 이하이면
+- 원천 일부 행의 결함(2026-11-24): 고속도로 소통(0405)의 무효 행이 5% 이하이면
   그 행만 격리하고 나머지를 저장한다. run은 부분 성공(`isolated_rows`, `INVALID_ROWS_ISOLATED`)이고 비율을 넘으면
   원천 실패다. 응답 계약 위반(`KrexParseError`)은 같은 응답이라 재호출하지 않는다. current는 완결 집합이라, 빠진
-  구간·주차장 수가 격리 수 이하일 때만 1시간 안 관측의 직전 current 행을 값·관측시각 그대로 유지한다.
+  구간 수가 격리 수 이하일 때만 1시간 안 관측의 직전 current 행을 값·관측시각 그대로 유지한다.
 - 돌발은 provider 발생시각이 아니라 수집시각을 `observed_at`으로 사용한다. 같은
   `series_no`의 처리상태 변경을 새 스냅샷으로 보존하기 위해서다.
 - Playwright 수집기는 공개 화면 자동화가 공식 API가 아니라는 위험이 있으므로, 화면
@@ -333,12 +320,11 @@ cutover 동안 HTTP read-only source로 유지하며 Docker를 조작하지 않�
 
 - `데이터 기준 시각`
   - 사용자가 가장 먼저 봐야 하는 시각
-  - 현재 화면에 보이는 주차 상태가 실제로 언제 관측된 값인지 뜻한다.
-- 수집기 동기화 시각은 `GET /v1/admin/collector-status`와 운영 로그에서만 확인한다.
+  - 현재 화면에 보이는 값이 실제로 언제 관측된 값인지 뜻한다.
+- 수집기 동기화 시각은 `GET /v1/forest/collector-status`와 운영 로그에서만 확인한다.
 
 ### 데이터 기준 시각
 
-- 각 주차장 상태의 `observed_at`
 - 원본 데이터가 실제로 관측된 시각
 - 사용자가 가장 먼저 봐야 하는 핵심 시각
 
@@ -358,92 +344,50 @@ cutover 동안 HTTP read-only source로 유지하며 Docker를 조작하지 않�
 1. 원본 제공기관이 아직 같은 관측시각을 계속 내려준다.
 2. 수집기는 다시 실행된다.
 3. 하지만 `observed_at`이 같아서 중복 저장을 건너뛴다.
-4. 이 경우 현재 주차장 row의 `collected_at`은 그대로일 수 있다.
-5. 대신 수집기 상태 API나 다른 주차장의 최신 적재 시각은 더 최근일 수 있다.
+4. 이 경우 현재 row의 `collected_at`은 그대로일 수 있다.
+5. 대신 수집기 상태 API나 다른 원천의 최신 적재 시각은 더 최근일 수 있다.
 
 따라서 화면 해석은 아래처럼 하는 것이 맞다.
 
 - 사용자가 확인해야 하는 기준 시각: `데이터 기준 시각`
 - 수집기 동작 점검용 시각: `latest_snapshot_collected_at` (API/로그 전용)
 
-## 강제 수집 버튼 (로컬 개발 전용)
-
-로컬 개발 profile에서 `ENABLE_MANUAL_COLLECT=true`일 때만 웹 UI의 `지금 수집` 버튼이
-`POST /v1/admin/collect`를 호출한다. public n150 profile에서는 `ENABLE_MANUAL_COLLECT=false`로
-버튼과 endpoint가 모두 비활성화되고, 웹 proxy에도 노출되지 않는다.
-
-동작 규칙:
-
-- 수동 수집 제한은 `manual_collect_min_interval_seconds`를 따른다.
-- 프론트엔드는 먼저 `GET /v1/admin/collector-status`를 보고 사용자에게 즉시 안내한다.
-- 백엔드도 동일한 제한을 강제한다.
-- 즉, 프론트 우회 호출을 하더라도 백엔드에서 다시 막는다.
-
-### 사용자 메시지
-
-제한 시간 이내 재실행 시 UI는 아래와 같은 에러를 보여준다.
-
-- `마지막 업데이트 후 10분이 지나지 않았습니다. 04.26 20:49 KST 이후 다시 시도해 주세요.`
-
-### 성공 시 메시지
-
-- `즉시 수집을 완료했습니다. 신규 스냅샷 10건을 저장했습니다.`
-
 ## 검증 방법
 
 ### API 검증
 
-1. `GET /v1/parking/current`
-2. `GET /v1/admin/collector-status`
+1. `GET /v1/forest/highways/traffic`
+2. `GET /v1/forest/collector-status`
 3. `observed_at`, `collected_at`, `latest_snapshot_collected_at`이 UTC ISO 문자열인지 확인
 4. 브라우저에서는 같은 값이 KST로 보이는지 확인
 
-### 브라우저 검증
 
-1. `http://localhost:3000` 접속
-2. `데이터 기준 시각` 확인
-3. `지금 수집` 1회 실행
-4. 성공 메시지와 `다음 수동 수집 가능` 시각 확인
-5. 바로 다시 눌러 제한 에러 메시지 확인
-
-## 이번 기준에서 확인된 사실
-
-- 현재 localhost 스택이 sample 모드여도 UTC 저장과 KST 표시는 정상 동작한다.
-- UI의 `데이터 기준 시각` 표기와 API의 UTC 시각 변환은 일치한다.
-- 강제 수집 버튼은 정상 동작하고, 제한 시간 이내 재실행은 UI와 백엔드 양쪽에서 차단된다.
+## 상태와 품질
 
 ### 무효 행 격리의 상태 표시(2026-11-24)
 
 수집이 원천 응답의 무효 행만 격리하고 나머지를 저장한 실행은 부분 성공이다. 운영 상태(`/v1/forest/providers`)는 격리만 있는
-실행을 실패와 구분한다: 원천 `status=partial_success`(공항 `shared_job_partial_success`)·`isolated_rows=N`·`error_code=null`, 같은 job의
+실행을 실패와 구분한다: 원천 `status=partial_success`·`isolated_rows=N`·`error_code=null`, 같은 job의
 `job_isolated_rows`. 공개 collector-status의 실행 `error`는 격리만 있으면 `rows_isolated`, 그 밖의 실패는 `collection_failed`다 —
 `rows_isolated`는 실패가 아니다(정상 행은 저장됐다).
 
-고속도로 소통의 격리 행 넘김은 건수 기준이다(SDK가 무효 행의 구간 식별자를 주지 않는다). 주차는 격리 행의 `(airport_code, lot_id)` 기준이다.
+고속도로 소통의 격리 행 넘김은 건수 기준이다(SDK가 무효 행의 구간 식별자를 주지 않는다).
 
 ### 전량 실패는 부분 성공이 아니다(2026-11-24 소유자 결정)
 
-부분 성공 판정의 기준값(고속도로 소통 격리 5%, 주차 원천 격리 20%, 격리 주차장 직전 값 유지 1시간, 좌표 보강 '실패 3건 이상이면서
+부분 성공 판정의 기준값(고속도로 소통 격리 5%, 좌표 보강 '실패 3건 이상이면서
 50% 이상')은 그대로다. 그 위에 **대상 전부가 실패한 실행은 건수와 무관하게 Dagster run 실패**다.
 
 - 좌표 보강(VWorld·카카오, `_place_collection_error`): 이번 실행의 호출이 하나도 성공하지 않으면(1건 중 1건 포함) 실패다
   (`error_code=ALL_SOURCES_FAILED`). 하루 호출이 1~2건이라 '3건 이상' 기준만으로는 제공기관이 완전히 죽어도 녹색 부분 완료로만 남았다.
   - 결정적으로 실패하는 대상은 VWorld·카카오 모두 영수증 대기(연속 실패 n번째 뒤 2^(n-1)일, 최대 30일, 인증·한도 실패는 세지 않음)로
     다시 부른다(카카오는 예전 1일 고정이었다). 그 대상 하나만 부른 날은 전량 실패라 FAILURE이고, 버스·항구 기준정보 job이면 뒤의
-    export 준비를 건너뛴다(공항 job이 5분마다 같은 준비를 하므로 지연은 짧다) — 받아들인 비용이다.
+    export 준비를 건너뛴다(실시간 job이 5분마다 같은 준비를 하므로 지연은 짧다) — 받아들인 비용이다.
   - 한계: 호출이 0건인 날(대상이 모두 대기 중)은 장애 여부를 알 수 없어 녹색이다. 장애가 며칠 이어지면 대상이 대기에 들어가 FAILURE가
     띄엄띄엄 보인다. 제공기관별 기준 질의(알려진 정상 검색어) 같은 별도 탐침은 두지 않았다(호출 예산을 쓴다, 후속 후보).
   - DB 오류(잠금 대기 등)로 대상 처리가 끝나지 못한 것도 수집기는 호출 실패로 센다(예전부터) — 1건 중 1건이면 같은 코드로 실패한다.
-- 공항 주차(`collect_airport_parking`): 수집 결과의 `parking_sources_total`·`parking_sources_failed`로 주차 원천(KAC·인천)이 전부
-  실패하면 실패다(`error_code=ALL_SOURCES_FAILED`, 원래 원인 분류는 `source_error_code`). 성공 기준은 Map 경로(운영)는 current 승격,
-  플래그 OFF 경로는 응답 수신이다(플래그 OFF는 응답을 받았지만 해석된 행이 0인 경우를 실패로 잡지 못한다). 이미 걸린 KAC 호출 한도
-  (마감 시각이 있는 유예)로 부르지 않은 KAC는 시도에서 뺀다 — 한도 유예는 장애가 아니다. 거절된 원천의 이력 전용 저장이나 같은 실행의
-  요금 갱신은 진척으로 보지 않는다. 사전집계 경보(태그·로그)를 남긴 뒤에 실패로 올린다. DB의 실행 상태(`collection_runs.status`)와
-  수동 수집 API 응답은 그대로 `partial_success`일 수 있다(이력은 남았다) — run metadata에는 `status=failed`와
-  `collection_run_status`로 따로 싣는다. 관리자 콘솔은 같은 코드로 고정 원인·대응과 시도·실패 원천 수를 보인다.
 - 고속도로(`collect_highway_forest`): 이미 보장된다 — 소통·돌발이 모두 실패하면 `raw_count=0`이라 `status=failed`, 소통 응답의 무효 행이
-  전부면 격리 대상이 아니다(`highway_invalid_rows_acceptable`의 `invalid_rows < received_rows`). 주차 원천 응답의 무효 행이 전부면
-  `유효한 행이 없습니다`로 원천 거부다.
+  전부면 격리 대상이 아니다(`highway_invalid_rows_acceptable`의 `invalid_rows < received_rows`).
 
 ### 필드 채움률 품질 게이트(2026-12-02)
 
@@ -464,24 +408,16 @@ null이면 이력 없이도 degraded이기 때문이다.
 | `krex_rest_area_fuel` | `rest_area_fuel_prices` | `service_area_name` `service_area_code2` `route_code` `route_name` `direction` `oil_company` `has_lpg` `address` `phone_number` `gasoline_price` `diesel_price`, 조건부 `lpg_price`(`has_lpg`인 행만) |
 | `krex_rest_area_food` | `rest_area_codes`(`codes.`) | `facility_class` `direction` `route_code` `route_name` `service_area_code` `address` `phone_number` |
 | | `rest_area_food_menus`(`menus.`) | `price` `is_best` `is_premium` `is_recommended` `season` `app_listed` `menu_updated_on` |
-| `datagokr_parking_lots` | `public_parking_lots` | `category` `parking_type` `latitude` `longitude` `capacity` `operating_days` `institution_name` `reference_date` |
 | `kric_public_file` | `rail_station_references` | `operating_line_name` `station_type` `latitude` `longitude` `road_address` `data_reference_date` |
 
 2026-12-02 운영 채움률 참고: 휴게소 유가 `lpg_price` 68%(null은 정확히 `has_lpg=false`인 행이라 조건부로 잰다), `route_code`·
-`service_area_code2` 100%, 먹거리 코드 `service_area_code` 99.7%. 선언에서 뺀 것: 전국주차장 요금·전화, 철도 영문명·전화(원래 듬성함).
-공항 주차·고속도로·오피넷 유가·버스·항구·시간표는 아직 게이트가 없다(후속, tasks.md FIELD-COMPLETENESS-20261202).
+`service_area_code2` 100%, 먹거리 코드 `service_area_code` 99.7%. 선언에서 뺀 것: 철도 영문명·전화(원래 듬성함).
+고속도로·오피넷 유가·버스·항구·시간표는 아직 게이트가 없다(후속, tasks.md FIELD-COMPLETENESS-20261202).
 
 **배포 전·선언을 바꿀 때 운영 값 확인**(읽기 전용). 마지막 배치(`last_seen_at` 최댓값)의 행만 센다. 0인 열이 있으면 첫 실행이
 `all_null`로 degraded다(원천을 고치거나, 선언에서 빼거나, 아래 "확인"으로 둔다).
 
 ```sql
--- 전국주차장(datagokr_parking_lots)
-SELECT count(*) AS total, count(category), count(parking_type), count(latitude), count(longitude), count(capacity),
-       count(operating_days), count(institution_name), count(reference_date)
-FROM public_parking_lots
-WHERE source = 'datagokr_parking_lots'
-  AND last_seen_at = (SELECT max(last_seen_at) FROM public_parking_lots WHERE source = 'datagokr_parking_lots');
-
 -- KRIC 역사 위치파일(kric_public_file)
 SELECT count(*) AS total, count(operating_line_name), count(station_type), count(latitude), count(longitude),
        count(road_address), count(data_reference_date)
@@ -555,7 +491,6 @@ code-server를 다시 띄운다. 그 필드는 재기만 하고 판정하지 않
 - `/v1/forest/providers`: 보고서가 있는 가장 최근 끝난 실행(`success`·`partial_success`)에서 읽는다 — 그 뒤 실행 중·실패 실행이
   표시를 지우지 않는다. `field_completeness_status`·`degraded_fields`, degraded면(실패가 아닐 때) `error_code=field_completeness_degraded`.
   관리 화면은 경고 톤(빨강 아님) "품질 확인" 배지와 degraded 필드 안내를 보이고 홈의 "확인 필요"에 센다. 진짜 실패는 그대로 빨강이다.
-  (전국주차장은 이 목록에 원천이 없어 Dagster 쪽으로만 보인다.)
 - Dagster: op 결과 metadata `field_completeness_status`·`field_completeness_degraded`, degraded면 `error_code=FIELD_COMPLETENESS_DEGRADED`
   (다른 오류 코드가 이미 있으면 그대로 두고 상태 필드로 구분), run 태그 `kortravel/field-completeness=degraded`(관리 콘솔의 "자료 확인
   필요 실행"에 "품질 확인"으로 보인다), 고정 event 한 줄 `{"event":"forest_field_completeness_degraded",...}`을 Dagster event log와
@@ -573,7 +508,6 @@ run은 `Failure`(`error_code=FIELD_COMPLETENESS_BLOCKED`, 설명에 필드·규�
 - 휴게소 3종: 실패는 마지막 성공 시각을 옮기지 않으므로 export는 그 성공 집합을 stale 기준(기준정보 3일·유가 12시간 등, ADR-013)까지
   내고 그 뒤 503이다.
 - KRIC 역사 위치파일: 실패가 `reference_export_states`에 실패를 표시해(`mark_reference_failure`) 철도역 export가 **바로** stale이 된다.
-- 전국주차장: 직전 완료 집합을 그대로 내고 `last_attempt_failed=true`로 표시한다.
 
 원천이 정당하게 필드를 비우게 됐는데 차단을 켜 두면 수집이 계속 실패하므로, 켜기 전에 위 SQL로 선언 필드를 운영 값으로 확인한다.
 
@@ -599,7 +533,7 @@ run은 `Failure`(`error_code=FIELD_COMPLETENESS_BLOCKED`, 설명에 필드·규�
   (라이브러리별 PR). forest는 실행 기록(`collection_runs.error_message`·수집 상태 `last_error`)에 예외 표지와 메시지(사라진 필드·
   alias·처음 보는 키 이름, 값 없음)를 남긴다(`app/services/schema_drift.py` `run_error_message`). 메시지는 `sanitize_upstream_error`
   (URL `serviceKey=`)와 설정된 제공기관 키의 원문·URL 인코딩·이중 인코딩 형태를 가린다. 다른 예외는 지금처럼 이름만 남긴다. 적용:
-  휴게소, 공영주차장, 버스 기준정보, 일반철도 시간표·KRIC 일반철도 역, KRIC 도시철도 시간표, VadaHub(실행 기록에만 — 공개
+  휴게소, 버스 기준정보, 일반철도 시간표·KRIC 일반철도 역, KRIC 도시철도 시간표, VadaHub(실행 기록에만 — 공개
   `/forest/ferry/reference`의 `last_error`는 이름 그대로), 철도·해양. 고속도로·유가(`forest_collection`)는 원래 메시지를 남기고
   drift면 `이름[CODE]: …` 표지를 붙인다.
 - **Dagster**: 형식 변경으로 실패한 op의 failure metadata는 `error_code=SOURCE_SCHEMA_DRIFT`·`stage=provider_parse`·
@@ -630,27 +564,8 @@ run은 `Failure`(`error_code=FIELD_COMPLETENESS_BLOCKED`, 설명에 필드·규�
 - **요청 경로**(TAGO 버스·일반철도 시간표): 원래 실패를 대상별로 캐시하지 않는다(일반철도는 원천 전체 15분 보호). 로그에 가린 drift
   메시지를 남긴다.
 
-## 일반 주차장·휴게소 운영시간
+## 휴게소 운영시간
 
-- 전국주차장정보 표준데이터의 공개 파일은 `datagokr.parking.iter_file_pages`로 읽는다.
-  `operating_days`와 평일·토요일·공휴일의 여섯 시각은 그대로 제공한다. 중복 행에서 충돌한
-  시각은 기존처럼 해당 칸만 비운다. 시각 누락 자체를 휴무나 종일 운영으로 해석하지 않는다.
-- `GET /v1/forest/parking-lots/{parking_id}`의 `hours_summary`는 조회 시각 `as_of`와
-  한국 시각 기준 `today`, 월요일부터 정렬한 `week`를 추가한다. 목록과 서비스 내보내기는
-  변동하는 판정을 싣지 않는다. `평일+토요일+공휴일`처럼 원천에 명시한 분류만 사용한다.
-  명시한 요일에서 빠지고 두 시각도 비어 있어야 해당 영업일을 휴무로 표시한다.
-- 수집기가 한국천문연구원 공휴일 조회에 성공해 저장한 오늘·전날의 달력만 읽는다.
-  일요일과 공휴일을 합친 코드로 일요일 운영을 추정하지 않는다. 48시간이 지난 달력,
-  현재 세대 밖의 주차장, 오래된 수집본은 현재 영업을 확정할 근거로 쓰지 않는다.
-  운행 시간표와 수집 일정은 그대로다.
-- 금요일 20시부터 토요일 02시까지의 영업은 금요일에 표시한다. 토요일에 별도로 열지 않으면
-  토요일 표는 휴무지만 01시에는 `status=open`과 `carry_until=02:00`으로 전날 영업을 안내한다.
-  06시 정각 종료분부터는 다음 날 표에도 표시한다. 종료 시각은 영업 구간에서 제외한다.
-  금요일 20시 개장만 있고 종료 시각이 누락되면 토요일 01시 상태는 토요일 자체 일정이
-  휴무이거나 09시 개장이어도 `unknown`이다. 반대로 금요일이 명시적으로 휴무라면
-  토요일 09시 개장 전에는 `closed`로 판단한다.
-  전날 달력 분류가 없고 운영 요일에서 제외된 평일이나 공휴일에 시각이 남아 있으면
-  그 자료로 야간 운영도 휴무도 확정하지 않는다. 당일 확인된 영업 구간은 그대로 적용한다.
 - 휴게소 기준정보는 `python-krex-api`의 `restarea.list_all`이 보존한 원본에서
   `operOpenHhmm`·`operCloseHhmm`만 읽는다(고정본 `c5b3160`의 `tests/data/schema-drift/rest_area_std.json`).
   지도 `/v1/forest/features/places`의 휴게소와 `/v1/service/exports/rest-areas`에

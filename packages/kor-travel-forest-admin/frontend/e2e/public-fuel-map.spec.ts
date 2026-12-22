@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { isolatePublicFuel } from "./public-fuel-isolation";
 
-// 공개 유가 화면(FOREST_UI_MODE=fuel 서버)을 격리 응답으로 검사한다. 유가 BFF는 page.route가 대신하고
+// 공개 유가 화면(FOREST_UI_MODE=public 서버)을 격리 응답으로 검사한다. 유가 BFF는 page.route가 대신하고
 // 외부 요청은 막는다(배경지도 타일만 성공 이미지, public-fuel-isolation.ts). 위치는 브라우저 context의 권한·좌표 모의로 준다.
 const metrics = { station_count: 12, average_price: 1700, minimum_price: 1600, maximum_price: 1800,
   price_spread: 200, standard_deviation: 45, saving_50l: 5000, cheapest_station_count: 1,
@@ -9,9 +9,9 @@ const metrics = { station_count: 12, average_price: 1700, minimum_price: 1600, m
 const SEOUL = { latitude: 37.5665, longitude: 126.978 };
 
 test.beforeEach(async ({ page }) => {
-  test.skip(process.env.E2E_PUBLIC_FUEL !== "true", "공개 유가(FOREST_UI_MODE=fuel) 격리 UI 테스트");
+  test.skip(process.env.E2E_PUBLIC_FUEL !== "true", "공개 유가(FOREST_UI_MODE=public) 격리 UI 테스트");
   await isolatePublicFuel(page);
-  await page.route("**/api/public/fuel/places?*", (route) => route.fulfill({ json: {
+  await page.route("**/api/public/forest/places?*", (route) => route.fulfill({ json: {
     items: [], total: 0, truncated: false, clustered: false, available_sources: [],
     fuel_statistics: [{ ...metrics, product_code: "B027" }, { ...metrics, product_code: "D047", average_price: 1550, minimum_price: 1450 }],
     fuel_prices_stale: false, fuel_prices_last_refreshed_at: metrics.generated_at,
@@ -74,7 +74,7 @@ for (const width of [375, 1440]) {
     // 요약 위 줄의 배경지도 알림이 측정 사이에 생기지 않게 타일은 isolatePublicFuel이 성공시킨다(FUEL-PUBLIC-MAP-RETRY-E2E).
     const seen = new Map<string, number>();
     // 같은 조건의 첫 응답만 혼잡(429, Retry-After 2초). 화면은 한 번 자동으로 다시 묻는다.
-    await page.route("**/api/public/fuel/places?*", async (route) => {
+    await page.route("**/api/public/forest/places?*", async (route) => {
       const url = route.request().url(); const count = (seen.get(url) ?? 0) + 1; seen.set(url, count);
       if (count === 1) return route.fulfill({ status: 429, headers: { "retry-after": "2", "content-type": "application/problem+json" },
         json: { detail: "장소 지도 조회가 혼잡합니다. 잠시 후 다시 시도하세요." } });
@@ -144,7 +144,7 @@ test.describe("내 위치 · 권한 허용", () => {
       await scripts;
       await route.fallback();
     });
-    await page.route("**/api/public/fuel/nearby", async route => {
+    await page.route("**/api/public/forest/nearby", async route => {
       rankRequested = true;
       await ranking;
       await route.fallback();

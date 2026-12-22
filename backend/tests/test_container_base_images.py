@@ -52,10 +52,9 @@ def _stages(path: Path) -> dict[str, str]:
     ("dockerfile", "expected"),
     [
         ("backend/Dockerfile", {NODE, UV, PYTHON, "scratch"}),
-        ("frontend/Dockerfile", {NODE, "dependencies"}),
         ("packages/kor-travel-forest-admin/frontend/Dockerfile", {NODE, "dependencies"}),
         ("backend/Dockerfile.dagster-gateway", {NGINX}),
-        ("deploy/forest-fuel/Dockerfile.gateway", {NGINX}),
+        ("deploy/forest-public/Dockerfile.gateway", {NGINX}),
     ],
 )
 def test_every_external_base_is_the_recommended_tag_and_index_digest(dockerfile: str, expected: set[str]) -> None:
@@ -78,11 +77,11 @@ def test_backend_is_builder_then_runtime_with_the_same_python_digest() -> None:
     # build-images.py의 backend recipe는 target 없이 마지막 stage를 쓴다 — runtime이 마지막이어야 한다.
     assert froms[-1] == (PYTHON, "runtime")
     # JS 번들은 빌더 CPU에서 만든다(QEMU 회피, 권장안 §7.1).
-    assert "FROM --platform=$BUILDPLATFORM " + NODE + " AS fuel-mcp-ui" in BACKEND.read_text(encoding="utf-8")
+    assert "FROM --platform=$BUILDPLATFORM " + NODE + " AS forest-mcp-ui" in BACKEND.read_text(encoding="utf-8")
 
 
 def test_fuel_mcp_ui_copies_only_the_locked_vendor_archives_before_npm_ci() -> None:
-    ui = Path("packages/kor-travel-fuel-mcp-ui")
+    ui = Path("packages/kor-travel-forest-mcp-ui")
     vendor = Path("packages/kor-travel-forest-admin/frontend/vendor")
     manifest = json.loads((ROOT / ui / "package.json").read_text(encoding="utf-8"))
     lock = json.loads((ROOT / ui / "package-lock.json").read_text(encoding="utf-8"))["packages"]
@@ -91,7 +90,7 @@ def test_fuel_mcp_ui_copies_only_the_locked_vendor_archives_before_npm_ci() -> N
     assert set(local) == {"@kor-travel/tokens", "@kor-travel/ui", "vworld-map-core", "vworld-map-web"}
     assert lock[""]["dependencies"] == manifest["dependencies"]
 
-    stage = _stages(BACKEND)["fuel-mcp-ui"].replace("\\\n", " ")
+    stage = _stages(BACKEND)["forest-mcp-ui"].replace("\\\n", " ")
     before, _, commands = stage.partition("\nRUN ")
     assert "npm ci " in commands.splitlines()[0]
     assert f"WORKDIR /ui/{ui}\n" in before

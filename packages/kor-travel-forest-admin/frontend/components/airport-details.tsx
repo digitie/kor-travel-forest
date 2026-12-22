@@ -13,7 +13,6 @@ import { dateTime, seoulDate, TransportError, forestGet, type Place } from "@/li
 import { useSeoulToday } from "@/lib/journey-hooks";
 
 type Flight = { flight_number: string; direction: string; airline: string | null; scheduled_at: string; estimated_at: string | null; origin_airport: string; destination_airport: string; status: string | null };
-type Parking = { parking_lot_name: string; available_spaces: number | null; total_spaces: number | null; observed_at: string };
 type FlightResult = { items: Flight[]; status: string; error_message: string | null };
 // 패널을 닫고 다시 열어도 제공기관 대기를 잃지 않는다. 브라우저 탭 수명 동안 공유한다.
 let flightRetryAt = 0;
@@ -27,8 +26,8 @@ const ROW_TIME = "grid min-w-0 gap-1 [overflow-wrap:anywhere]";
 
 // 항공편은 provider 호출 가능 경로이므로 선택만으로 호출하지 않는다.
 export function AirportDetails({ place }: { place: Place }) {
-  const { loading, load, directionId, direction, setDirection, error, data, rows, result, parking } = useAirportDetails({ place });
-  return <section className={SECTION} aria-label="공항 출도착·주차">
+  const { loading, load, directionId, direction, setDirection, error, data, rows, result } = useAirportDetails({ place });
+  return <section className={SECTION} aria-label="공항 출도착">
     <h3 className={SECTION_TITLE}>오늘 출발·도착</h3>
     <AirportFlightControls place={place} loading={loading} load={load} directionId={directionId} direction={direction} setDirection={setDirection} />
     {!place.provider_id ? <EmptyState title="공항 코드가 없어 출도착을 조회할 수 없습니다." /> : null}
@@ -36,19 +35,6 @@ export function AirportDetails({ place }: { place: Place }) {
     {data?.status === "sample" ? <Alert><AlertDescription>예시 항공편입니다. 실제 운항 정보가 아닙니다.</AlertDescription></Alert> : null}
     {loading ? <div className="flex flex-col gap-3" role="status"><p>제공기관 항공편 확인 중…</p><Skeleton className="h-16 w-full" aria-hidden="true" /></div> : null}
     <AirportFlightResults rows={rows} result={result} loading={loading} place={place} />
-    <h3 className={SECTION_TITLE}>저장된 주차 현황</h3>
-    {!place.provider_id ? (
-      <EmptyState title="공항 코드가 없어 주차 현황을 조회할 수 없습니다." />
-    ) : parking.error ? (
-      <Alert variant="destructive"><AlertDescription>주차 현황 조회에 실패했습니다.</AlertDescription></Alert>
-    ) : !parking.items ? (
-      <div className="flex flex-col gap-3" role="status">
-        <p className="flex items-center gap-2"><Spinner aria-hidden="true" />주차 현황 확인 중…</p>
-        <Skeleton className="h-16 w-full" aria-hidden="true" />
-      </div>
-    ) : parking.items.length ? parking.items.map((row) => <div className="grid gap-1 border-b border-border py-3 text-sm" key={row.parking_lot_name}><strong className="font-semibold">{row.parking_lot_name}</strong><span>여유 {row.available_spaces?.toLocaleString("ko-KR") ?? "미제공"} / {row.total_spaces?.toLocaleString("ko-KR") ?? "미제공"}면</span><small className="text-xs text-text-secondary">{dateTime(row.observed_at)}</small></div>) : (
-      <EmptyState title="저장된 주차 관측이 없습니다." />
-    )}
   </section>;
 }
 
@@ -57,20 +43,13 @@ export function AirportDetails({ place }: { place: Place }) {
 function useAirportDetails({ place }: { place: Place }) {
   const directionId = useId();
   const today = useSeoulToday();
-  const [parking, setParking] = useState<{ items?: Parking[]; error?: boolean }>({});
   const [result, setResult] = useState<{ date: string; data: FlightResult }>();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [direction, setDirection] = useState("");
   const request = useRef<AbortController | null>(null);
   const data = result?.date === today ? result.data : undefined;
-  useEffect(() => {
-    const controller = new AbortController();
-    if (place.provider_id) forestGet<{ items: Parking[] }>(`parking/current?airport_code=${encodeURIComponent(place.provider_id)}`, AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]))
-      .then((value) => { if (!controller.signal.aborted) setParking(value); })
-      .catch(() => { if (!controller.signal.aborted) setParking({ error: true }); });
-    return () => { controller.abort(); request.current?.abort(); };
-  }, [place.provider_id]);
+  useEffect(() => () => { request.current?.abort(); }, [place.provider_id]);
   async function load() {
     if (!place.provider_id || loading) return;
     if (flightRetryAt > Date.now()) { setError(`다음 조회 가능 시각은 ${dateTime(new Date(flightRetryAt).toISOString())}입니다.`); return; }
@@ -96,7 +75,7 @@ function useAirportDetails({ place }: { place: Place }) {
   }
   const rows = data?.items.filter((row) => !direction || row.direction === direction);
 
-  return { loading, load, directionId, direction, setDirection, error, data, rows, result, parking };
+  return { loading, load, directionId, direction, setDirection, error, data, rows, result };
 }
 
 

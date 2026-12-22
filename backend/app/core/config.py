@@ -29,11 +29,6 @@ class Settings(BaseSettings):
     app_timezone: str = "Asia/Seoul"
     enable_scheduler: bool = False
     scheduler_mode: Literal["in_process", "dagster"] = "in_process"
-    seed_sample_data: bool = True
-    collect_interval_seconds: int = Field(default=300, gt=0)
-    scheduler_safety_buffer_seconds: int = Field(default=60, ge=0)
-    manual_collect_enabled: bool = False
-    manual_collect_min_interval_seconds: int = Field(default=300, ge=0)
     upstream_rate_limit_backoff_seconds: int = Field(default=3600, ge=0)
     api_timeout_seconds: int = Field(default=15, gt=0)
     # ITS 공개 지도는 SDK의 기본 Chromium을 사용한다. 개발/테스트에서만 명시 경로를 지정할 수 있다.
@@ -42,9 +37,6 @@ class Settings(BaseSettings):
     vadahub_archive_directory: str = "/app/collector-state/vadahub"
     vadahub_chromium_executable_path: str | None = None
     data_go_kr_service_key: str | None = None
-    public_parking_collection_enabled: bool = False
-    # 기존 TAGO 등의 공통 키는 바꾸지 않는다. 별도 키가 없으면 공통 data.go.kr 키를 쓴다.
-    public_parking_service_key: str | None = None
     vworld_api_key: str | None = None
     place_location_collection_enabled: bool = False
     place_location_max_calls_per_day: int = Field(default=10000, ge=1, le=10000)
@@ -166,9 +158,6 @@ class Settings(BaseSettings):
     enable_flight_status_markers: bool = True
     flight_status_cache_seconds: int = 300
     holiday_cache_seconds: int = 86400
-    enable_incheon_collection: bool = True
-    enable_incheon_fee_collection: bool = False
-    enable_fee_collection: bool = False
     airport_codes_csv: str = "CJJ,CJU,GMP,HIN,ICN,KUV,KWJ,MWX,PUS,RSU,TAE,USN,WJU,YNY"
     cors_origins_csv: str = "http://localhost:3000"
     trusted_hosts_csv: str = "localhost,127.0.0.1,testserver,backend"
@@ -313,10 +302,6 @@ class Settings(BaseSettings):
             and self.rustfs_access_key_id
             and self.rustfs_secret_access_key
         )
-
-    @property
-    def effective_collect_interval_seconds(self) -> int:
-        return max(1, self.collect_interval_seconds - self.scheduler_safety_buffer_seconds)
 
 
 @lru_cache

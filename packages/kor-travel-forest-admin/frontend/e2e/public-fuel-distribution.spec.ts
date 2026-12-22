@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { isolatePublicFuel } from "./public-fuel-isolation";
 
-// 공개 유가(FOREST_UI_MODE=fuel) 시군구 가격 분포: 범위 요약의 지역 칩(고른 곳 하나, 고르기 전에는 화면 대표 시군구 하나)
+// 공개 유가(FOREST_UI_MODE=public) 시군구 가격 분포: 범위 요약의 지역 칩(고른 곳 하나, 고르기 전에는 화면 대표 시군구 하나)
 // → 대화상자(토글), 주유소 상세 등급·핀.
 // 유가 BFF는 page.route가 대신하고 외부 요청은 막는다(배경지도 타일만 성공 이미지, public-fuel-isolation.ts). 스크린샷은 E2E_SCREENSHOT_DIR이 있으면 그곳에도 저장한다.
 const generated = "2026-11-21T22:00:00Z";
@@ -43,9 +43,9 @@ async function shot(page: Page, name: string, testInfo: { outputPath: (name: str
 const centerRequests: boolean[] = [];
 test.beforeEach(async ({ page }) => {
   centerRequests.length = 0;
-  test.skip(process.env.E2E_PUBLIC_FUEL !== "true", "공개 유가(FOREST_UI_MODE=fuel) 격리 UI 테스트");
+  test.skip(process.env.E2E_PUBLIC_FUEL !== "true", "공개 유가(FOREST_UI_MODE=public) 격리 UI 테스트");
   await isolatePublicFuel(page);
-  await page.route("**/api/public/fuel/places?*", (route: Route) => {
+  await page.route("**/api/public/forest/places?*", (route: Route) => {
     const url = new URL(route.request().url());
     expect(url.searchParams.get("include_viewport_sigungu")).toBe("true");
     // 지도 중심 시군구도 묻는다(첫 이동 알림 전 기본 범위 요청은 제외). 이 격리 응답은 그 필드를 주지 않는 옛 API를 흉내 내
@@ -59,12 +59,12 @@ test.beforeEach(async ({ page }) => {
       fuel_viewport_sigungu: regions, fuel_viewport_sigungu_total: 14,
     } });
   });
-  await page.route("**/api/public/fuel/price-distribution?*", (route: Route) => {
+  await page.route("**/api/public/forest/price-distribution?*", (route: Route) => {
     const url = new URL(route.request().url());
     const product = url.searchParams.get("product_code") ?? "B027";
     return route.fulfill({ json: distribution(product, url.searchParams.has("station_id"), url.searchParams.get("sigungu_value") === "1502") });
   });
-  await page.route("**/api/public/fuel/stations/*/price-history?*", (route: Route) => route.fulfill({ json: {
+  await page.route("**/api/public/forest/stations/*/price-history?*", (route: Route) => route.fulfill({ json: {
     station_id: 7, source: "opinet_browser", window: { from_at: "2026-10-23T00:00:00Z", to_at: generated }, items: [], latest_prices: [], next_cursor: null,
   } }));
 });
@@ -136,7 +136,7 @@ for (const width of [320, 390, 1440]) {
 
 test("390px 작은 시군구는 그래프 대신 안내 문구", async ({ page }, testInfo) => {
   // 이 화면에서는 보은군(표본 2곳)이 주유소 수 1순위라 칩으로 보인다. 나중에 등록한 route가 먼저 처리된다.
-  await page.route("**/api/public/fuel/places?*", (route: Route) => route.fulfill({ json: {
+  await page.route("**/api/public/forest/places?*", (route: Route) => route.fulfill({ json: {
     items: [], total: 0, truncated: false, clustered: false, available_sources: [],
     fuel_statistics: [{ ...metrics, product_code: "B027" }], fuel_prices_stale: false, fuel_prices_last_refreshed_at: generated,
     fuel_viewport_sigungu: [regions[1], regions[0]], fuel_viewport_sigungu_total: 2,
@@ -227,7 +227,7 @@ test.describe("주유소 상세", () => {
       await trigger.click();
       const menu = page.getByRole("dialog", { name: "유종·필터" });
       const diesel = menu.getByRole("checkbox", { name: "경유", exact: true });
-      const reload = page.waitForRequest(request => request.url().includes("/api/public/fuel/places?")
+      const reload = page.waitForRequest(request => request.url().includes("/api/public/forest/places?")
         && new URL(request.url()).searchParams.get("product_codes") === "D047");
       await diesel.check();
       await reload;

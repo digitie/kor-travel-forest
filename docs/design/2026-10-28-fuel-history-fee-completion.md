@@ -1,5 +1,7 @@
 # 유가지도 이력과 공항 주차요금의 실제 동작 보완
 
+> 이 문서의 공항 주차요금 부분은 이 저장소에서 제거됐다. 유가 이력 설계만 유효하다.
+
 ## 결정과 범위
 
 사용자는 2026-10-28 실패한 후보의 UI 미완을 유예하지 않고, **전체 UI 수정 후 새 릴리스**로
@@ -60,7 +62,7 @@ PG18 앱 내부 백업 복구가 완료됐다는 뜻이 아니다. Weather의 �
 ## 주차요금: 저장 부재와 계산 오류를 구분
 
 공식 출처·기존 저장 커버리지·조사 경과는
-[공항 주차요금 실가용성 조사](../research/2026-10-28-parking-fee-policy.md)에 기록했다.
+[공항 주차요금 실가용성 조사](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/research/2026-10-28-parking-fee-policy.md)에 기록했다.
 
 수집 플래그 OFF, 이름이 다른 주차장, 누락된 차량/요일 요금은 서로 다른 상태다. API는
 `supported=false`, `reason_code`, `message`, `official_url`로 계산할 수 없는 이유를 전달하고,

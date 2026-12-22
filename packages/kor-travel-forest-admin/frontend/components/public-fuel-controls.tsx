@@ -20,7 +20,7 @@ import {
 import { useHydrated } from "@/lib/use-hydrated";
 import { fuelRegionDefault } from "@/lib/public-fuel-region";
 
-// 공개 유가(FOREST_UI_MODE=fuel) 전용: 지도 도구·"지역 이동" 대화상자, 유종·필터 한 곳 선택.
+// 공개 유가(FOREST_UI_MODE=public) 전용: 지도 도구·"지역 이동" 대화상자, 유종·필터 한 곳 선택.
 // 관리 화면은 이 파일을 쓰지 않는다.
 type Loader = <T>(path: string, signal?: AbortSignal) => Promise<T>;
 

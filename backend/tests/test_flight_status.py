@@ -358,3 +358,43 @@ def test_row_issue_counts_are_logged_without_values(caplog) -> None:
     assert len(response.flights) == 1
     assert "missing_flight_id" in caplog.text and "orphan_codeshares=1" in caplog.text
     assert "BX8804" not in caplog.text
+
+
+def test_public_incheon_flight_lookup_does_not_wait_minutes_on_429(monkeypatch):
+    """공개 인천 조회는 SDK 재시도를 짧게 쓰고, 짧은 Retry-After의 rate_limited는 그 시간만큼만 캐시한다."""
+    import asyncio
+    from datetime import date, timedelta
+
+    from app.core.config import Settings
+    from krairport import KrairportRateLimitError
+
+    from app.core.time_utils import now_utc
+    from app.services import flight_status
+
+    seen: dict = {}
+
+    class Client:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return None
+
+        async def flight_status_report(self, **kwargs):
+            raise KrairportRateLimitError("HTTP 429", retry_after=7)
+
+    monkeypatch.setattr(flight_status, "KrairportClient", Client)
+    settings = Settings(data_go_kr_service_key="k", use_sample_client_when_no_key=False,
+                        upstream_rate_limit_backoff_seconds=3600)
+    service = flight_status.FlightStatusService(settings)
+    origin = now_utc()
+    monkeypatch.setattr(flight_status, "now_utc", lambda: origin)
+    payload = asyncio.run(service.get_status("ICN", date.today()))
+    assert payload["status"] == "rate_limited" and "_retry_after_seconds" not in payload
+    assert seen["retries"] == flight_status.PUBLIC_REQUEST_RETRIES <= 1
+    assert seen["max_retry_after"] == flight_status.PUBLIC_REQUEST_MAX_RETRY_AFTER_SECONDS <= 5
+    expires_at, _ = next(iter(service._cache.values()))
+    assert expires_at == origin + timedelta(seconds=flight_status.RATE_LIMITED_MIN_CACHE_SECONDS)

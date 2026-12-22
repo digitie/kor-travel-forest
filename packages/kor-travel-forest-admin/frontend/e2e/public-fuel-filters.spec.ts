@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Request, type Route } from "@playwright/test";
 import { isolatePublicFuel, openFuelMapTools } from "./public-fuel-isolation";
 
-// 공개 유가(FOREST_UI_MODE=fuel) 맨 위 줄(지역 아이콘 + 유종·필터 한 곳 선택, 필터 버튼·서랍 없음)과 지역 칩 하나
+// 공개 유가(FOREST_UI_MODE=public) 맨 위 줄(지역 아이콘 + 유종·필터 한 곳 선택, 필터 버튼·서랍 없음)과 지역 칩 하나
 // (고른 지역, 고르기 전에는 지도 중심 시군구, 중심을 모르면 화면에서 주유소가 가장 많은 시군구).
 // 필터는 서버가 적용하므로 places 요청 query로 확인하고, 응답은 그 query를 흉내 낸 격리 응답이다.
 // 스크린샷은 E2E_SCREENSHOT_DIR이 있으면 그곳에도 저장한다.
@@ -30,10 +30,10 @@ const centerFor = (url: URL) => Number(url.searchParams.get("center_longitude"))
 
 const placeRequests: URL[] = [];
 test.beforeEach(async ({ page }) => {
-  test.skip(process.env.E2E_PUBLIC_FUEL !== "true", "공개 유가(FOREST_UI_MODE=fuel) 격리 UI 테스트");
+  test.skip(process.env.E2E_PUBLIC_FUEL !== "true", "공개 유가(FOREST_UI_MODE=public) 격리 UI 테스트");
   placeRequests.length = 0;
   await isolatePublicFuel(page);
-  await page.route("**/api/public/fuel/places?*", (route: Route) => {
+  await page.route("**/api/public/forest/places?*", (route: Route) => {
     const url = new URL(route.request().url());
     placeRequests.push(url);
     // 필터 개수만큼 주유소 수가 줄어든 서버 응답을 흉내 낸다.
@@ -47,14 +47,14 @@ test.beforeEach(async ({ page }) => {
       ...(url.searchParams.has("center_longitude") ? { fuel_center_sigungu: centerFor(url) } : {}),
     } });
   });
-  await page.route("**/api/public/fuel/area-catalog", (route: Route) => route.fulfill({ json: catalog }));
+  await page.route("**/api/public/forest/area-catalog", (route: Route) => route.fulfill({ json: catalog }));
 });
 
 const summaryOf = (page: Page) => page.getByRole("region", { name: "현재 지도 범위 유가 통계" });
 const lastPlaces = () => placeRequests.at(-1)!;
 const waitPlaces = (page: Page, check: (url: URL) => boolean) => page.waitForRequest((request: Request) => {
   const url = new URL(request.url());
-  return url.pathname.endsWith("/api/public/fuel/places") && check(url);
+  return url.pathname.endsWith("/api/public/forest/places") && check(url);
 });
 const noHorizontalScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 const FILTER_KEYS = ["self_only", "open_24h", "carwash", "maintenance", "cvs", "kpetro", "brands", "near_min"];
@@ -191,7 +191,7 @@ for (const width of [320, 390, 1440]) {
   test(`${width}px 중심을 정하지 못하면(null·옛 API) 화면에서 주유소가 가장 많은 시군구로 되돌아간다`, async ({ page }) => {
     let center: "null" | "missing" = "null";
     // 나중에 등록한 route가 먼저 처리된다.
-    await page.route("**/api/public/fuel/places?*", (route: Route) => route.fulfill({ json: {
+    await page.route("**/api/public/forest/places?*", (route: Route) => route.fulfill({ json: {
       items: [], total: 0, truncated: false, clustered: false, available_sources: [],
       fuel_statistics: [{ ...metrics, product_code: "B027" }], fuel_prices_stale: false, fuel_prices_last_refreshed_at: generated,
       fuel_viewport_sigungu: [{ sido_value: "15", sido_name: "충북", sigungu_value: "1502", sigungu_name: "옥천군", station_count: 12 }],

@@ -85,7 +85,7 @@ def test_exact_identity_and_domestic_bounds(rows, target, found):
 @pytest.mark.parametrize("outcome", ["success", "empty", "failure"])
 def test_durable_reservation_and_positive_negative_failure_cache(tmp_path, outcome):
     async def run():
-        settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'cache.db'}", seed_sample_data=False)
+        settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'cache.db'}")
         engine, factory = create_engine_and_session_factory(settings.database_url)
         await init_database(engine)
         calls = 0
@@ -126,7 +126,7 @@ def test_durable_reservation_and_positive_negative_failure_cache(tmp_path, outco
 
 def test_daily_budget_includes_failed_and_pending_attempts(tmp_path):
     async def run():
-        settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'budget.db'}", seed_sample_data=False)
+        settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'budget.db'}")
         engine, factory = create_engine_and_session_factory(settings.database_url)
         await init_database(engine)
         service = RailMaritimeCollectionService(settings)
@@ -147,7 +147,7 @@ def test_daily_budget_includes_failed_and_pending_attempts(tmp_path):
 @pytest.mark.parametrize("previous_source", ["data_go_kr_port_guideline", PORT_CALL_SOURCE])
 def test_remove_only_guideline_coordinates_and_preserve_good_data_on_failure(tmp_path, previous_source):
     async def run():
-        settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'upsert.db'}", seed_sample_data=False)
+        settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'upsert.db'}")
         engine, factory = create_engine_and_session_factory(settings.database_url)
         await init_database(engine)
         service = RailMaritimeCollectionService(settings)
@@ -173,7 +173,7 @@ def test_remove_only_guideline_coordinates_and_preserve_good_data_on_failure(tmp
 
 def test_provider_rate_limit_stops_other_ports_for_24_hours_but_keeps_positive_cache(tmp_path):
     async def run():
-        settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'quota.db'}", seed_sample_data=False)
+        settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'quota.db'}")
         engine, factory = create_engine_and_session_factory(settings.database_url)
         await init_database(engine)
         service = RailMaritimeCollectionService(settings)
@@ -217,7 +217,7 @@ def test_provider_rate_limit_stops_other_ports_for_24_hours_but_keeps_positive_c
 ])
 def test_successful_revalidation_clears_invalidated_location_including_cached_result(tmp_path, candidates):
     async def run():
-        settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'revalidation.db'}", seed_sample_data=False)
+        settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'revalidation.db'}")
         engine, factory = create_engine_and_session_factory(settings.database_url)
         await init_database(engine)
         service = RailMaritimeCollectionService(settings)

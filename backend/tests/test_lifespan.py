@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
@@ -19,11 +18,7 @@ def build_settings(tmp_path: Path, **overrides) -> Settings:
     return Settings(
         **{
             "database_url": f"sqlite+aiosqlite:///{tmp_path / 'test.sqlite3'}",
-            "seed_sample_data": True,
             "enable_scheduler": False,
-            "manual_collect_enabled": True,
-            "collect_interval_seconds": 300,
-            "manual_collect_min_interval_seconds": 300,
             "data_go_kr_service_key": None,
             "use_sample_client_when_no_key": True,
             "airport_codes_csv": "GMP,PUS,CJU",
@@ -31,30 +26,6 @@ def build_settings(tmp_path: Path, **overrides) -> Settings:
             **overrides,
         }
     )
-
-
-def test_sample_seed_runs_in_sample_mode(tmp_path: Path) -> None:
-    settings = build_settings(tmp_path)
-
-    with patch("app.main.seed_sample_database", new=AsyncMock()) as seed_mock:
-        with TestClient(create_app(settings)):
-            pass
-
-    seed_mock.assert_awaited_once()
-
-
-def test_sample_seed_is_skipped_in_live_mode(tmp_path: Path) -> None:
-    settings = build_settings(
-        tmp_path,
-        data_go_kr_service_key="test-key",
-        use_sample_client_when_no_key=False,
-    )
-
-    with patch("app.main.seed_sample_database", new=AsyncMock()) as seed_mock:
-        with TestClient(create_app(settings)):
-            pass
-
-    seed_mock.assert_not_awaited()
 
 
 def test_database_startup_creates_query_indexes(tmp_path: Path) -> None:
@@ -73,11 +44,6 @@ def test_database_startup_creates_query_indexes(tmp_path: Path) -> None:
         }
 
     assert {
-        "ix_parking_snapshots_airport_lot_observed",
-        "ix_parking_snapshots_airport_lot_observed_desc",
-        "ix_parking_snapshots_history_cover",
-        "ix_parking_snapshots_collected_at",
-        "ix_parking_snapshots_collection_run_id",
         "ix_raw_api_responses_collection_run_id",
         "ix_raw_api_responses_source_endpoint_received",
         "ix_raw_api_responses_source_received",
@@ -89,16 +55,6 @@ def test_database_startup_creates_query_indexes(tmp_path: Path) -> None:
         "ix_fuel_prices_statistics_priced",
         "ix_forest_collection_states_next_due",
     } <= index_names
-
-
-def test_parking_history_cover_index_contains_response_fields() -> None:
-    index = next(index for index in Base.metadata.tables["parking_snapshots"].indexes
-                 if index.name == "ix_parking_snapshots_history_cover")
-    assert [column.name for column in index.expressions] == ["airport_id", "observed_at"]
-    assert tuple(index.dialect_options["postgresql"]["include"]) == (
-        "parking_lot_id", "id", "collected_at", "source",
-        "occupied_spaces", "total_spaces", "available_spaces",
-    )
 
 
 def test_postgresql_schema_guard_tracks_alembic_head() -> None:

@@ -37,7 +37,7 @@
      wrapper를 추가하지 않는다.
   → 세부: [데이터 소스](../architecture/data-sources.md)(endpoint별 소비 방식),
   [krairport 전환 이력](../architecture/data-sources.md#krairport-전환-이력adr-004)(구현·live smoke 발견),
-  [주차요금 조사](../research/2026-10-28-parking-fee-policy.md)(불완전 응답·정확 주차장·24시간 계산 경계)
+  [주차요금 조사](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/research/2026-10-28-parking-fee-policy.md)(불완전 응답·정확 주차장·24시간 계산 경계)
 - **근거**: 이미 검증된 provider 파싱 로직(XML/JSON 양쪽, KAC/IIAC 경계, 서비스키 처리)을 중복 구현하지 않는
   것이 회귀 위험과 유지보수 비용을 줄인다. 데이터 정합성(필드 의미, provider별 응답 형태)의 1차 책임을 provider
   라이브러리에 두면, 다른 프로젝트(`kor-travel-map` 계열)와 동일한 수정이 한 곳에서 공유된다. typed model이

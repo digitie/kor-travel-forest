@@ -1,5 +1,4 @@
 """수집 작업 전체의 읽기 전용 운영 목록. 설정과 실행 성공을 구분한다."""
-import logging
 from datetime import timedelta
 
 from sqlalchemy import func, select
@@ -8,22 +7,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.core.time_utils import now_utc, serialize_utc, to_seoul
 from app.models import CollectionRun, FerryPort, FerryTimetableSnapshot, KricStationCode, KricTimetableSnapshot, ForestCollectionState
-from app.schemas import AnalyticsRefreshStatus, KricCoverage, ProviderCollectionStatus, ProviderStatusResponse
-from app.services.analytics_cache import ANALYTICS_REFRESH_WARN_AFTER, DASHBOARD_REFRESH_GRACE, analytics_refresh_health
+from app.schemas import KricCoverage, ProviderCollectionStatus, ProviderStatusResponse
 from app.services.field_completeness import latest_reports
 from app.services.forest_collection import LOST_FUEL_ATTEMPT_ERROR, parse_isolated_rows
-
-logger = logging.getLogger(__name__)
 
 
 async def provider_status(session: AsyncSession, settings: Settings) -> ProviderStatusResponse:
     forest = settings.forest_collection_enabled
     keyed = bool(settings.data_go_kr_service_key)
     catalog = [
-        ("kac_parking", "한국공항공사 주차", "realtime_collection_job", "dagster_airport", keyed, settings.collect_interval_seconds),
-        ("incheon_parking", "인천공항 주차", "realtime_collection_job", "dagster_airport", keyed and settings.enable_incheon_collection, settings.collect_interval_seconds),
-        ("kac_fee", "한국공항공사 주차요금", "realtime_collection_job", "dagster_airport", keyed and settings.enable_fee_collection, settings.collect_interval_seconds),
-        ("incheon_fee", "인천공항 주차요금", "realtime_collection_job", "dagster_airport", keyed and settings.enable_incheon_fee_collection, settings.collect_interval_seconds),
         ("krex_traffic_flow", "고속도로 소통", "realtime_collection_job", "forest_dagster_highway", forest and bool(settings.kex_ex_api_key), settings.forest_collect_interval_seconds),
         ("krex_traffic_incident", "고속도로 돌발", "realtime_collection_job", "forest_dagster_highway", forest and bool(settings.kex_ex_api_key), settings.forest_collect_interval_seconds),
         ("opinet_browser", "오피넷 주유소·유가", "fuel_collection_job", "forest_dagster_fuel", forest and settings.opinet_browser_enabled, 28800),
@@ -81,9 +73,6 @@ async def provider_status(session: AsyncSession, settings: Settings) -> Provider
             # 진단 후 보호 기록은 성공으로 계산하지 않되, 언제까지 대기하는지는 보여준다.
             if enabled and run is None:
                 status = "throttled" if next_due > now_utc() else "not_collected"
-        # 공항은 같은 job을 공유한다. job 성공을 개별 provider 성공으로 단정하지 않는다.
-        if source in {"kac_parking", "incheon_parking", "kac_fee", "incheon_fee"} and enabled:
-            status = "shared_job_" + status
         # 최근 실행이 저장한 배치의 필드 채움률(성공 실행만 보고서가 있다). 수집은 성공이라 상태는 그대로 두고, 실패가 아닐
         # 때만 고정 오류 코드로 올려 운영 화면이 주의 항목으로 보이게 한다(기본은 export를 막지 않는 경보다).
         report = completeness_reports.get(trigger, {}).get(source) if enabled else None
@@ -125,17 +114,4 @@ async def provider_status(session: AsyncSession, settings: Settings) -> Provider
     ).join(KricStationCode, KricStationCode.id == KricTimetableSnapshot.station_id).where(KricStationCode.active.is_(True)))).one()
     coverage = KricCoverage(station_count=stations, linked_station_count=linked, expected_snapshots=stations * 3,
         stored_snapshots=count, fresh_snapshots=fresh, oldest_collected_at=serialize_utc(oldest) if oldest else None)
-    try:
-        health = await analytics_refresh_health(session, settings)
-    except Exception:  # noqa: BLE001 — 부가 판정 실패로 수집 상태 목록 전체를 500으로 만들지 않는다.
-        logger.warning("airport analytics refresh health check failed", exc_info=True)
-        await session.rollback()
-        health = None
-    analytics = None if health is None else AnalyticsRefreshStatus(
-        status=health.status, alerting=health.alerting, generated_at=health.generated_at,
-        pending_since=health.pending_since, pending_seconds=health.pending_seconds,
-        generated_age_seconds=health.generated_age_seconds,
-        warn_after_seconds=int(ANALYTICS_REFRESH_WARN_AFTER.total_seconds()),
-        fallback_after_seconds=int(DASHBOARD_REFRESH_GRACE.total_seconds()),
-    )
-    return ProviderStatusResponse(generated_at=now_utc(), items=items, ferry_window_start=today, ferry_window_end=end - timedelta(days=1), ferry_expected_snapshots=ports * settings.ferry_timetable_storage_days, ferry_stored_snapshots=stored, kric_coverage=coverage, airport_analytics_cache=analytics)
+    return ProviderStatusResponse(generated_at=now_utc(), items=items, ferry_window_start=today, ferry_window_end=end - timedelta(days=1), ferry_expected_snapshots=ports * settings.ferry_timetable_storage_days, ferry_stored_snapshots=stored, kric_coverage=coverage)

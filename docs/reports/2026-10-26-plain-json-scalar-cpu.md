@@ -8,7 +8,7 @@ PR #138의 최종 CI·두 리뷰·머지 뒤 최신3691 운영 소스와 공개 
 
 실제 사용량의 단발 표본과 전체 수집 CPU/RSS 개선 효과의 전후 비교는 다르다.
 후자의 비교는 계속 미완이며 주차 원본 조회 합성 결과도 전체 운영 절감률로 확대하지 않는다.
-[별도 최초 UI·배포 독립 검산](2026-10-27-parking-cache-rollout.md).
+[별도 최초 UI·배포 독립 검산](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-10-27-parking-cache-rollout.md).
 
 ## 구현·순수 계량 체크포인트
 

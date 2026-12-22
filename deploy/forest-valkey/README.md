@@ -1,6 +1,6 @@
 # Forest 전용 Valkey
 
-Odroid의 Forest API와 갱신 작업만 사용하는 독립 Compose 프로젝트다. Fuel과 EV 웹은 HTTP로 조회한다. Map과 Weather의 데이터와 자격은 공유하지 않는다. 이 서비스만 설치해도 기존 조회 경로는 바뀌지 않는다.
+Odroid의 Forest API와 갱신 작업만 사용하는 독립 Compose 프로젝트다. 공개 유가 웹은 HTTP로 조회한다. Map과 Weather의 데이터와 자격은 공유하지 않는다. 이 서비스만 설치해도 기존 조회 경로는 바뀌지 않는다.
 
 ## 설치 전
 

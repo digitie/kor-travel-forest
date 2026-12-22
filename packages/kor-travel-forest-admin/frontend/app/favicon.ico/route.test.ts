@@ -4,7 +4,7 @@ import { GET } from "./route";
 afterEach(() => vi.unstubAllEnvs());
 
 test("공개 유가(fuel) 실행은 /favicon.ico로 ICO 아이콘을 낸다", async () => {
-  vi.stubEnv("FOREST_UI_MODE", "fuel");
+  vi.stubEnv("FOREST_UI_MODE", "public");
   const response = GET();
   expect(response.status).toBe(200);
   expect(response.headers.get("content-type")).toBe("image/x-icon");

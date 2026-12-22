@@ -50,7 +50,6 @@ class _BusClient:
 def test_bus_reference_collection_stores_terminal_reference_only(tmp_path: Path) -> None:
     settings = Settings(
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'bus-reference.sqlite3'}",
-        seed_sample_data=False,
         enable_scheduler=False,
         bus_reference_collection_enabled=True,
         data_go_kr_service_key="test-key",
@@ -82,8 +81,7 @@ def test_bus_reference_collection_stores_terminal_reference_only(tmp_path: Path)
 def test_bus_reference_upsert_keeps_verified_location_only_for_unchanged_identity(
     tmp_path: Path, location_source: str, provenance: str,
 ) -> None:
-    settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'bus-location.sqlite3'}",
-                        seed_sample_data=False)
+    settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'bus-location.sqlite3'}")
     engine, factory = create_engine_and_session_factory(settings.database_url)
 
     async def run() -> None:
@@ -173,7 +171,6 @@ def test_flag_off_bus_reference_keeps_pre_map_lenient_terminal_rows(tmp_path: Pa
     """엄격 identity는 Map membership(플래그 ON)용이다. 플래그 OFF는 id 없는 항목만 건너뛴다."""
     settings = Settings(
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'bus-lenient.sqlite3'}",
-        seed_sample_data=False,
         enable_scheduler=False,
         bus_reference_collection_enabled=True,
         data_go_kr_service_key="test-key",
@@ -221,7 +218,6 @@ class _FailingBusClient:
 def test_failed_bus_reference_collection_preserves_failure_reason(tmp_path: Path) -> None:
     settings = Settings(
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'bus-reference.sqlite3'}",
-        seed_sample_data=False,
         enable_scheduler=False,
         bus_reference_collection_enabled=True,
         data_go_kr_service_key="test-key",

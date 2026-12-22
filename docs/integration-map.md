@@ -1,4 +1,4 @@
-# 주차·도로·선박·휴게소 교통 정보 연동 경로
+# 항공·도로·철도·선박·휴게소·유가 교통 정보 연동 경로
 
 운영 API와 공개 교통 화면은 권한 및 지표 노출 경로가 다르다. 수집 이력은 이 저장소에서 소유하고 중앙 수집은 Manager가 담당한다.
 
@@ -13,17 +13,17 @@
 ## 공용 패키지를 갱신할 때
 
 Common의 `docs/evidence/releases/frontend-artifact-update.md`에 따라 제작 커밋과 카탈로그 커밋을 구분한다. 산출물의 SHA-256과 npm 잠금 파일의 무결성 값을 각각 대조한다.
-`tools/update_frontend_artifacts.py`의 기본 실행으로 변경 계획부터 확인한다. 이 저장소의 대상 인자는 `--frontend frontend` / `--frontend packages/kor-travel-forest-admin/frontend`이다.
-일반 웹과 관리자 웹의 잠금 파일은 독립적이다. 연료 MCP 화면은 관리자 vendor를 상대 경로로 참조하며 별도 잠금 파일을 쓴다. 두 웹의 갱신 계획만으로 MCP까지 갱신됐다고 판단하지 않는다.
+`tools/update_frontend_artifacts.py`의 기본 실행으로 변경 계획부터 확인한다. 이 저장소의 대상 인자는 `--frontend packages/kor-travel-forest-admin/frontend`이다.
+공개 유가 웹은 관리자 웹과 같은 패키지다. MCP 화면은 관리자 vendor를 상대 경로로 참조하며 별도 잠금 파일을 쓴다. 관리자 웹의 갱신 계획만으로 MCP까지 갱신됐다고 판단하지 않는다.
 
 | 대조 대상 | 확인 위치 |
 |---|---|
-| 프런트 선언 | [frontend/package.json](../frontend/package.json) · [packages/kor-travel-forest-admin/frontend/package.json](../packages/kor-travel-forest-admin/frontend/package.json) · [packages/kor-travel-fuel-mcp-ui/package.json](../packages/kor-travel-fuel-mcp-ui/package.json) |
-| npm 잠금 | [frontend/package-lock.json](../frontend/package-lock.json) · [packages/kor-travel-forest-admin/frontend/package-lock.json](../packages/kor-travel-forest-admin/frontend/package-lock.json) · [packages/kor-travel-fuel-mcp-ui/package-lock.json](../packages/kor-travel-fuel-mcp-ui/package-lock.json) |
-| 산출물 기록 | [frontend/common-artifacts.json](../frontend/common-artifacts.json) · [packages/kor-travel-forest-admin/frontend/common-artifacts.json](../packages/kor-travel-forest-admin/frontend/common-artifacts.json) |
+| 프런트 선언 | [packages/kor-travel-forest-admin/frontend/package.json](../packages/kor-travel-forest-admin/frontend/package.json) · [packages/kor-travel-forest-mcp-ui/package.json](../packages/kor-travel-forest-mcp-ui/package.json) |
+| npm 잠금 | [packages/kor-travel-forest-admin/frontend/package-lock.json](../packages/kor-travel-forest-admin/frontend/package-lock.json) · [packages/kor-travel-forest-mcp-ui/package-lock.json](../packages/kor-travel-forest-mcp-ui/package-lock.json) |
+| 산출물 기록 | [packages/kor-travel-forest-admin/frontend/common-artifacts.json](../packages/kor-travel-forest-admin/frontend/common-artifacts.json) |
 | Python 잠금과 제약 | [backend/uv.lock](../backend/uv.lock) |
 | 프런트 정책 호출과 `common-ref` | [ci.yml](../.github/workflows/ci.yml) · [common-frontend-policy.yml](../.github/workflows/common-frontend-policy.yml) |
-| 본문·보조문과 페이지 배경의 대비 | [frontend/src/app/tokens.css (both)](../frontend/src/app/tokens.css) · [packages/kor-travel-forest-admin/frontend/app/forest-palette.css (light)](../packages/kor-travel-forest-admin/frontend/app/forest-palette.css) |
+| 본문·보조문과 페이지 배경의 대비 | [packages/kor-travel-forest-admin/frontend/app/forest-palette.css (light)](../packages/kor-travel-forest-admin/frontend/app/forest-palette.css) |
 
 1. [채택 명세](../kor-travel-common.lock.json)의 종류·경로·범위를 [채택 검사](../.github/workflows/common-adoption.yml)의 `--lock` 순서와 대조한다. 정책 호출 SHA와 해당 `common-ref`를 맞추고 별도 체크아웃에 `tools/consumer_adoption.py`가 있는지 확인한다.
 2. Common #286 검사기는 `--palette`에 지정한 색상 두 쌍과 `--ux`의 변경분을 검사한다. Common `docs/standards/ux-guide.md` UX-G9에 따라 실제 화면에서 키보드 이동과 초점 표시도 확인한다.

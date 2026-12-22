@@ -24,9 +24,7 @@ async function fixture(page: Page) {
     else if (url.pathname.endsWith("/bus/terminals")) body = { items: [{ id: 1, terminal_id: "T1", terminal_name: "시험터미널", city_name: "시험도시", latitude: 37.3, longitude: 127.1, updated_at: observedAt }], next_offset: null };
     else if (url.pathname.endsWith("/highways/roads")) body = { items: [{ road_id: "001", name: "시험도로", road_number: "1" }], stale: false, fetched_at: observedAt };
     else if (url.pathname.endsWith("/highways/road-traffic")) body = { items: [{ link_id: "L1", section_name: "시험 소통 구간", speed_kmh: 80, length_m: 1000, path: [[127, 37], [127.1, 37.1]] }], road_id: "001", road_name: "시험도로", direction: "1", fetched_at: observedAt, stale: false, source_url: "https://www.its.go.kr/map/traffic" };
-    else if (url.pathname.endsWith("/parking/current")) body = { items: [{ parking_lot_id: 1, parking_lot_name: "시험주차장", available_spaces: 52, total_spaces: 100, observed_at: new Date().toISOString() }] };
     else if (url.pathname.endsWith("/flights/status")) body = { status: "success", items: [{ flight_number: "FUTURE101", direction: "arrival", origin_airport: "PUS", destination_airport: "GMP", scheduled_at: new Date(Date.now() + 3600000).toISOString(), estimated_at: null }] };
-    else if (url.pathname.endsWith("/parking/outlook")) body = { generated_at: observedAt, items: [] };
     else if (url.pathname.endsWith("/ports/timetables")) body = { service_date: url.searchParams.get("date"), items: [], missing_port_ids: url.searchParams.get("port_ids")?.split(",") ?? [] };
     await route.fulfill({ json: body });
   }));
@@ -58,7 +56,6 @@ for (const width of [320, 375, 1440]) for (const path of routes) test(`${path} $
   if (path === "/fuel") await disableWebGL(page);
   await page.goto(path);
   if (path === "/flights") {
-    await expect(page.getByText("52", { exact: true }).first()).toBeVisible();
     await expect(page.getByText("FUTURE101", { exact: false })).toBeVisible();
     await expect(page.locator('[data-slot="map-workspace"]')).toHaveCount(0);
     await page.getByRole("button", { name: "공항 지도", exact: true }).click();

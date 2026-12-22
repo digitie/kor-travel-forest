@@ -115,8 +115,8 @@ describe("한도·부분 완료 복구 정책",()=>{
  });
  it.each(["COLLECTION_DEFERRED","DERIVED_CACHE_DEFERRED","FIELD_COMPLETENESS_DEGRADED","FIELD_COMPLETENESS_BLOCKED","REFERENCE_EXPORT_DEFERRED","REFERENCE_EXPORT_PARTIAL","REFERENCE_EXPORT_FAILED","REFERENCE_EXPORT_BUSY"])("%s는 고정 복구 원인을 설명한다",code=>{const text=failureDiagnostic({failureMetadata:{metadataEntries:[{label:"error_code",text:code}]}});expect(text).toContain(code);expect(text).not.toContain("UNKNOWN_FAILURE");expect(text).not.toContain("무제한 재시도");});
  it("기준정보 본문 준비는 단계 이름·실패 종류를 보이고 수집 자료가 그대로임을 말한다",()=>{
-  const text=failureDiagnostic({stepKey:"prepare_reference_exports",failureMetadata:{metadataEntries:[{label:"error_code",text:"REFERENCE_EXPORT_PARTIAL"},{label:"reference_status",text:"partial_success"},{label:"failed_kinds",text:"ferry-ports-v1,bus-terminals-v1"},{label:"deferred_kinds",text:"parking-current-v1"}]}});
-  expect(text).toContain("기준정보 export 본문 준비");expect(text).toContain("준비 실패 종류: 여객선 터미널, 버스터미널");expect(text).toContain("준비 이월 종류: 공항 주차 현재값");
+  const text=failureDiagnostic({stepKey:"prepare_reference_exports",failureMetadata:{metadataEntries:[{label:"error_code",text:"REFERENCE_EXPORT_PARTIAL"},{label:"reference_status",text:"partial_success"},{label:"failed_kinds",text:"ferry-ports-v1,bus-terminals-v1"},{label:"deferred_kinds",text:"rail-stations-v1"}]}});
+  expect(text).toContain("기준정보 export 본문 준비");expect(text).toContain("준비 실패 종류: 여객선 터미널, 버스터미널");expect(text).toContain("준비 이월 종류: 철도역");
   expect(text).toContain("수집 자료");expect(text).toContain("첫 export 요청");expect(text).not.toContain("저장 결과");
  });
  it.each(["rail-stations-v1,private-canary","rail-stations-v1;drop","",`${"rail-stations-v1,".repeat(8)}rail-stations-v1`])("고정 종류가 아닌 목록 %s는 표시하지 않는다",value=>{
@@ -150,15 +150,14 @@ describe("소통 저장·통계 재대조 진단(WLH-06)",()=>{
 });
 
 describe("전량 실패(ALL_SOURCES_FAILED) 진단(2026-11-24 소유자 결정)", () => {
-  it("공항 주차 원천이 모두 실패한 run을 미등록 오류가 아닌 고정 사유·원천 수로 보인다", () => {
-    const text = failureDiagnostic({ __typename: "ExecutionStepFailureEvent", stepKey: "collect_airport_parking",
-      message: "주차 원천 2곳이 모두 실패했습니다(ALL_SOURCES_FAILED).",
+  it("전량 실패 run을 미등록 오류가 아닌 고정 사유로 보인다", () => {
+    const text = failureDiagnostic({ __typename: "ExecutionStepFailureEvent", stepKey: "collect_highway_forest",
+      message: "원천 2곳이 모두 실패했습니다(ALL_SOURCES_FAILED).",
       failureMetadata: { metadataEntries: [
         { label: "error_code", text: "ALL_SOURCES_FAILED" }, { label: "stage", text: "provider_fetch" },
         { label: "status", text: "failed" }, { label: "recovery_hint", text: "CHECK_RUN_DETAIL" },
         { label: "successful_data_preserved", boolValue: true },
-        { label: "parking_sources_total", intValue: 2 }, { label: "parking_sources_failed", intValue: 2 },
-        { label: "snapshot_count", intValue: 24 }, { label: "collection_run_status", text: "partial_success" },
+        { label: "collection_run_status", text: "partial_success" },
         { label: "retryable", boolValue: false }, { label: "source_error_code", text: "PROVIDER_RATE_LIMIT" },
       ] } });
     expect(text).toContain("오류 코드: ALL_SOURCES_FAILED");
@@ -167,8 +166,6 @@ describe("전량 실패(ALL_SOURCES_FAILED) 진단(2026-11-24 소유자 결정)"
     expect(text).toContain("원천 전부, 또는 한 제공기관의 호출 전부가 실패했습니다");
     expect(text).toContain("저장 결과: 실패");
     expect(text).not.toContain("일부 실패");
-    expect(text).toContain("시도한 주차 원천 수: 2");
-    expect(text).toContain("실패한 주차 원천 수: 2");
     expect(text).not.toContain("partial_success");
     expect(text).toContain("재시도 가능: 아니오");
     expect(text).toContain("원인 분류: PROVIDER_RATE_LIMIT · 제공기관 호출 한도에 도달했습니다.");
@@ -189,7 +186,7 @@ describe("전량 실패(ALL_SOURCES_FAILED) 진단(2026-11-24 소유자 결정)"
     expect(text).toContain("VWorld 호출 수: 1");
     expect(text).toContain("VWorld 실패 호출 수: 1");
     expect(text).toContain("카카오 호출 수: 0");
-    expect(failureDiagnostic({ message: "주차 원천 1곳이 모두 실패했습니다(ALL_SOURCES_FAILED)." })).toContain("오류 코드: ALL_SOURCES_FAILED");
+    expect(failureDiagnostic({ message: "원천 1곳이 모두 실패했습니다(ALL_SOURCES_FAILED)." })).toContain("오류 코드: ALL_SOURCES_FAILED");
   });
 });
 

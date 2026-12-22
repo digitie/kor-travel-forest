@@ -27,7 +27,6 @@ from app.services.rail_maritime_collection import RailMaritimeCollectionService
 def _settings(tmp_path: Path, **values: object) -> Settings:
     return Settings(
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'rail-maritime.sqlite3'}",
-        seed_sample_data=False,
         enable_scheduler=False,
         **values,
     )

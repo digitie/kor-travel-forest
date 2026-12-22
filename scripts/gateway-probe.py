@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""공개·export gateway(12301)와 공개 유가·충전소 gateway(12307·12309)의 실제 nginx 동작 probe.
+"""공개·export gateway(12301)와 공개 유가 gateway(12307)의 실제 nginx 동작 probe.
 
-운영 이미지와 같은 방식으로 세 template을 띄운다.
+운영 이미지와 같은 방식으로 두 template을 띄운다.
 - 12301: compose의 `nginx:1.30-alpine@sha256:…`(아래 NGINX_IMAGE와 같은 값)에 template과 `19-export-allowlist.sh`를
   같은 위치로 mount한다.
-- 12307·12309: 각 공개 웹의 `Dockerfile.gateway`를 template 하나만 든 빌드 문맥으로 빌드한다(FROM이 같은
-  tag@digest다). 운영 compose(`docker-compose.fuel.yml` gateway `mem_limit: 64m`·`memswap_limit: 65m`)와 같은
+- 12307: 공개 웹의 `Dockerfile.gateway`를 template 하나만 든 빌드 문맥으로 빌드한다(FROM이 같은
+  tag@digest다). 운영 compose(`docker-compose.forest-public.yml` gateway `mem_limit: 64m`·`memswap_limit: 65m`)와 같은
   `--memory 64m --memory-swap 65m`(swap 1MiB — systemd cgroup driver에서 `==`은 swap 무제한으로 풀린다)으로 띄우고
   유가 시험 끝에 cgroup memory.peak를 잰다.
-세 경우 모두 공식 entrypoint(20-envsubst-on-templates.sh)가 template을 렌더링하고, 렌더링 결과가
+두 경우 모두 공식 entrypoint(20-envsubst-on-templates.sh)가 template을 렌더링하고, 렌더링 결과가
 template에서 port 변수만 바꾼 문자열과 같은지 확인한다(nginx 변수가 env로 치환되지 않았는지).
 그 뒤 `nginx -t`를 실행하고, loopback 127.0.0.1:12302에 띄운 stub upstream으로 동작을 확인한다.
 
 stub과 gateway는 운영처럼 host network를 쓴다(Linux Docker 엔진 필요: CI runner·WSL). 네트워크는
-이미지 pull만 쓴다. 실행: `python3 scripts/gateway-probe.py` (12301·12302·12307·12309가 비어 있어야 한다).
+이미지 pull만 쓴다. 실행: `python3 scripts/gateway-probe.py` (12301·12302·12307이 비어 있어야 한다).
 12307의 "직접 호출"(HAProxy를 거친 외부 주소) 대역은 source 주소를 127.0.0.2로 묶어 만든다(127.0.0.1만 BFF key다).
 환경 문제(port 사용 중·pull·build·기동 실패)는 `SETUP FAIL`, 동작 불일치는 `FAIL`로 표시하고 둘 다 exit 1이다.
 확인 항목은 docs/runbooks/request-timing-logs.md "공개 gateway 가드레일"·"CI 검증"과 같다.
@@ -45,12 +45,10 @@ ROOT = Path(__file__).resolve().parents[1]
 ADMIN_TEMPLATE = ROOT / "deploy/forest-admin/api-gateway.conf.template"
 ADMIN_ALLOWLIST = ROOT / "deploy/forest-admin/19-export-allowlist.sh"
 ADMIN_COMPOSE = ROOT / "docker-compose.forest-admin.yml"
-FUEL_TEMPLATE = ROOT / "deploy/forest-fuel/api-gateway.conf.template"
-FUEL_DOCKERFILE = ROOT / "deploy/forest-fuel/Dockerfile.gateway"
-EV_TEMPLATE = ROOT / "deploy/forest-ev/api-gateway.conf.template"
-EV_DOCKERFILE = EV_TEMPLATE.with_name("Dockerfile.gateway")
+FUEL_TEMPLATE = ROOT / "deploy/forest-public/api-gateway.conf.template"
+FUEL_DOCKERFILE = ROOT / "deploy/forest-public/Dockerfile.gateway"
 UPSTREAM_PORT = 12302
-FUEL_ORIGIN = "https://fuel.digitie.mywire.org"
+FUEL_ORIGIN = "https://forest-public.digitie.mywire.org"
 TEMP_FILE_WARNING = "buffered to a temporary file"
 # compose·fuel Dockerfile·backend/Dockerfile.dagster-gateway가 쓰는 것과 같은 tag@digest다(common 권장안 nginx 안정 줄,
 # multi-arch index digest). 셋 중 하나만 바꾸면 아래 첫 check가 실패한다.
@@ -58,9 +56,9 @@ NGINX_TAG = "nginx:1.30-alpine"
 NGINX_IMAGE = NGINX_TAG + "@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce"
 # 운영 export 동시 상한·공개 유가 places 동시 상한(template과 같은 값이어야 한다).
 EXPORT_CONN_LIMIT = 6
-# 상세 시트 export(공항 출도착·주차, 역 시간표, 주유소 가격 분포)의 별도 동시 상한.
+# 상세 시트 export(공항 출도착, 역 시간표, 주유소 가격 분포)의 별도 동시 상한.
 EXPORT_DETAIL_CONN_LIMIT = 8
-EXPORT_DETAIL_PATHS = ("/v1/service/exports/airports/GMP/flights", "/v1/service/exports/airports/GMP/parking",
+EXPORT_DETAIL_PATHS = ("/v1/service/exports/airports/GMP/flights",
                        "/v1/service/exports/rail-stations/%EC%84%9C%EC%9A%B8%7C2%ED%98%B8%EC%84%A0%2F1/timetable",
                        "/v1/service/exports/fuel-stations/A0000001/price-distribution")
 FUEL_BFF_CONN_LIMIT = 16
@@ -154,9 +152,6 @@ class Stub(BaseHTTPRequestHandler):
             "listener": self.headers.get_all("X-Forest-Listener") or [],
             "xff": self.headers.get_all("X-Forwarded-For") or [],
         }
-        if parts.path.startswith("/v1/forest/ev/"):
-            seen["headers"] = sorted(k.lower() for k in self.headers)
-            seen["method"] = self.command
         if parts.path == "/v1/ops/live":
             seen.update({
                 "upgrade": self.headers.get("Upgrade"),
@@ -179,9 +174,6 @@ class Stub(BaseHTTPRequestHandler):
             time.sleep(SLOW_SECONDS)
         status = 200
         headers = {"Content-Type": "application/json", "Server-Timing": "app;dur=1.0, sql;dur=0.5"}
-        if parts.path.startswith("/v1/forest/ev/"):
-            headers.update({"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Credentials": "true",
-                            "Set-Cookie": "probe=1"})
         # backend처럼 places 200에 실제로 받은(마지막) limit을 X-Limit-Applied로 돌려준다(main.py places route).
         if parts.path == "/v1/forest/features/places" and params.get("limit"):
             headers["X-Limit-Applied"] = params["limit"]
@@ -503,8 +495,8 @@ def probe_admin(gw: Gateway) -> None:
     check_render(gw)
     places = "/v1/forest/features/places"
     check_limit_cap(gw, places)
-    check_listener(gw, [places, "/v1/forest/parking-lots", "/v1/forest/fuel/stations", HISTORY])
-    check_server_timing(gw, hidden=["/health", places, "/v1/forest/parking-lots",
+    check_listener(gw, [places, "/v1/forest/highways/traffic", "/v1/forest/fuel/stations", HISTORY])
+    check_server_timing(gw, hidden=["/health", places, "/v1/forest/highways/traffic",
                                     "/v1/forest/rail/general/catalog", "/mcp", HISTORY],
                         kept=["/v1/service/exports/airports"])
 
@@ -872,117 +864,30 @@ def probe_fuel(gw: Gateway) -> None:
     check(f"fuel: {FUEL_MEMORY} 한도에서 OOM 없음", not oom and peak is not None and peak < 64 * 1048576, (peak, oom))
 
 
-def check_ev_compose() -> None:
-    env = dict(os.environ, FOREST_EV_RELEASE_SHA="a" * 40, FOREST_EV_GATEWAY_IMAGE="probe:gateway",
-               FOREST_EV_WEB_IMAGE="probe:web", NEXT_PUBLIC_VWORLD_API_KEY="probe")
-    for key in ("FOREST_EV_API_PORT", "FOREST_EV_WEB_PORT", "COMPOSE_PROJECT_NAME"):
-        env.pop(key, None)
-    result = run(["docker", "compose", "--env-file", os.devnull, "-f", str(ROOT / "docker-compose.ev.yml"),
-                  "config", "--format", "json"], env=env)
-    if result.returncode:
-        raise SetupFailure("충전소 Compose 검사 실패")
-    config = json.loads(result.stdout)
-    services = config["services"]
-    check("ev: 공개 두 역할만 분리", config["name"] == "kor-travel-forest-ev"
-          and set(services) == {"ev-api-gateway", "ev-web"})
-    expected = {
-        "ev-api-gateway": {"FOREST_EV_API_PORT": "12309"},
-        "ev-web": {"FOREST_UI_MODE": "ev", "FOREST_UI_PUBLIC_ORIGIN": "https://ev.digitie.mywire.org",
-                   "FOREST_EV_WEB_PORT": "12310", "BACKEND_INTERNAL_URL": "http://127.0.0.1:12309"},
-    }
-    for name, values in expected.items():
-        service = services[name]
-        check(f"ev: {name} 실행 환경과 격리", service["environment"] == values
-              and service["network_mode"] == "host" and not any(service.get(k) for k in
-              ("volumes", "secrets", "configs", "privileged", "env_file")))
-
-
-def probe_ev(gw: Gateway) -> None:
-    check_render(gw)
-    config = run(["docker", "exec", gw.container, "cat", "/etc/nginx/nginx.conf"])
-    check("ev: 호스트 크기와 무관하게 worker 4개", "worker_processes 4;" in config.stdout.splitlines())
-    port = gw.port
-    base = "/v1/forest/ev/stations"
-    detail = base + "/AB-_09"
-    origin = "https://ev.digitie.mywire.org"
-    gen = "a" * 64
-    query = ("q=%EC%84%9C%EC%9A%B8+probe-ev&limit=1000&offset=10000000&generation=" + gen
-             + "&min_longitude=126.912345&max_latitude=38&min_latitude=37&max_longitude=127")
-    headers = [("Origin", origin), ("Authorization", "Bearer probe"), ("Cookie", "probe=1"),
-               ("X-Forest-Admin-Token", "probe"), ("X-Forest-Listener", "internal"),
-               ("X-Forwarded-For", "127.0.0.1"), ("X-Service-Token", "probe")]
-    for path in (base, base + "?limit=010&offset=00", base + "?" + query, detail + "?generation=" + gen, base + "/" + "x" * 64):
-        status, h, body, seen = upstream_after(port, path, headers)
-        check("ev: 원문 조회와 응답 본문 보존", status == 200 and seen and json.loads(body) == {"stub": True, **seen}
-              and seen["path"] == path.partition("?")[0] and seen["query"] == path.partition("?")[2])
-        check("ev: 공개 읽기만 전달", seen and seen["method"] == "GET" and seen["listener"] == ["public"]
-              and set(seen["headers"]) <= {"host", "connection", "x-forest-listener"})
-        check("ev: 공개 출처 하나만 허용", h.get("access-control-allow-origin") == [origin]
-              and not {"set-cookie", "access-control-allow-credentials", "server-timing"} & h.keys())
-    status, h, body = request(port, detail, [("Origin", origin + ".invalid")], "HEAD")
-    check("ev: HEAD 본문과 타 출처 CORS 없음", status == 200 and not body and "access-control-allow-origin" not in h)
-    status, h, _ = request(port, base + "/backend-busy")
-    check("ev: 장애 상태 보존", status == 503 and h.get("retry-after") == ["60"])
-    before = RECORDER.count()
-    for path in ("/health", base, detail):
-        for method, source, expected in (("GET", origin, 204), ("HEAD", origin, 204),
-                                         ("POST", origin, 403), ("GET", "null", 403)):
-            status, h, _ = request(port, path, [("Origin", source), ("Access-Control-Request-Method", method)],
-                                   "OPTIONS")
-            check(f"ev: 사전 요청 {method} {expected}", status == expected and
-                  (expected != 204 or h.get("access-control-allow-origin") == [origin]))
-    for method in ("POST", "PUT", "DELETE", "PATCH"):
-        check(f"ev: {method} 거부", request(port, base, method=method)[0] == 405)
-    for path in ("/v1/service/exports/ev-stations", "/v1/admin", "/metrics", "/docs", "/openapi.json",
-                 "/v1/forest/mobility/ev", "/v1/forest/fuel/places", base + "/", base + "/a%2Fb",
-                 base + "/../stations", base + "//abc", base + "/" + "x" * 65, detail + "/more"):
-        check(f"ev: 경로 차단 {path}", request(port, path, headers)[0] == 404)
-    for path in (detail + "?q=x", detail + "?generation=bad", base + "?limit=0", base + "?limit=1001",
-                 base + "?limit=1&q=x&limit=2", base + "?%6cimit=2", base + "?offset=10000001",
-                 base + "?q=%00", base + "?min_longitude=127", base + "?admin=1", base + "?generation=" + "A" * 64):
-        check(f"ev: 잘못된 질의 차단 {path}", request(port, path)[0] == 422)
-    check("ev: 차단·사전 요청이 backend에 닿지 않음", RECORDER.count() == before)
-    # 직접 호출과 BFF 모두 성공·오류 로그를 남기되 검색어·지도 범위·상세 ID는 남기지 않는다.
-    for source in (BFF_ADDR, "127.0.0.2"):
-        for target, expected in ((base + "?" + query, 200), (detail, 200),
-                                 (base + "?q=probe-ev&limit=0", 422), (base + "/backend-busy", 503)):
-            check(f"ev: 합성 접근 {source} {expected}", request(port, target, source=source)[0] == expected)
-    stdout, stderr = gw.logs()
-    check("ev: 정상·오류 접근 기록 확인", all(f"GET {entry} " in stdout for entry in
-          ("list 200", "detail 200", "list 422", "detail 503")))
-    check("ev: 로그에 검색어·좌표·상세 ID 없음", not any(value in stdout + stderr for value in
-          ("probe-ev", "%EC%84%9C", "서울", "126.912345", "AB-_09", "backend-busy")))
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--admin-port", type=int, default=12301)
     parser.add_argument("--fuel-port", type=int, default=12307)
-    parser.add_argument("--ev-port", type=int, default=12309)
     parser.add_argument("--keep", action="store_true", help="끝난 뒤 컨테이너를 지우지 않는다(디버그)")
     args = parser.parse_args()
 
     started = time.time()
     fuel_tag = f"gateway-probe-fuel:{uuid.uuid4().hex[:12]}"
-    ev_tag = f"gateway-probe-ev:{uuid.uuid4().hex[:12]}"
     stub = None
     gateways: list[Gateway] = []
     try:
-        for port in (UPSTREAM_PORT, args.admin_port, args.fuel_port, args.ev_port):
+        for port in (UPSTREAM_PORT, args.admin_port, args.fuel_port):
             if not port_free(port):
                 raise SetupFailure(f"port {port} 사용 중: 비어 있는 환경(CI runner 등)에서 실행한다")
         admin_image, fuel_base = compose_image(), dockerfile_image()
         check(f"compose 12301 gateway·fuel Dockerfile이 probe 고정 이미지와 같은 tag@digest({NGINX_IMAGE})",
               admin_image == NGINX_IMAGE and fuel_base == NGINX_IMAGE, (admin_image, fuel_base))
-        check_ev_compose()
-        check("ev: 고정 nginx 이미지 일치", dockerfile_image(EV_DOCKERFILE) == NGINX_IMAGE)
         if FAILURES:
             return 1
         pull(NGINX_IMAGE)
 
-        # 공개 이미지마다 운영 Dockerfile과 해당 template만 빌드 문맥에 넣는다.
-        for tag, template, dockerfile in ((fuel_tag, FUEL_TEMPLATE, FUEL_DOCKERFILE),
-                                          (ev_tag, EV_TEMPLATE, EV_DOCKERFILE)):
+        # 운영 Dockerfile과 해당 template만 빌드 문맥에 넣는다.
+        for tag, template, dockerfile in ((fuel_tag, FUEL_TEMPLATE, FUEL_DOCKERFILE),):
             with tempfile.TemporaryDirectory() as context:
                 target = Path(context) / template.relative_to(ROOT)
                 target.parent.mkdir(parents=True)
@@ -998,22 +903,19 @@ def main() -> int:
         ])
         # 운영(ODROID M1S, 4코어 → worker_processes auto = 4)과 같은 worker 수로 띄운다.
         cpuset = ["--cpuset-cpus", "0-3"] if (os.cpu_count() or 1) >= 4 else []
-        fuel = Gateway("fuel", fuel_tag, args.fuel_port, "FOREST_FUEL_API_PORT", FUEL_TEMPLATE,
+        fuel = Gateway("fuel", fuel_tag, args.fuel_port, "FOREST_PUBLIC_APP_API_PORT", FUEL_TEMPLATE,
                        ["--memory", FUEL_MEMORY, "--memory-swap", FUEL_MEMORY_SWAP, *cpuset])
 
-        ev = Gateway("ev", ev_tag, args.ev_port, "FOREST_EV_API_PORT", EV_TEMPLATE,
-                     ["--memory", FUEL_MEMORY, "--memory-swap", FUEL_MEMORY_SWAP])
         stub = start_stub()
-        for gw in (admin, fuel, ev):
+        for gw in (admin, fuel):
             result = gw.nginx_t()
             check(f"{gw.name}: nginx -t ({gw.image})", result.returncode == 0 and "test is successful" in result.stderr,
                   result.stderr[-800:])
         if not FAILURES:
-            for gw in (admin, fuel, ev):
+            for gw in (admin, fuel):
                 gateways.append(gw)
                 gw.start()
             probe_admin(admin)
-            probe_ev(ev)
             probe_fuel(fuel)
     except SetupFailure as error:
         print(f"SETUP FAIL {error}", flush=True)
@@ -1024,7 +926,7 @@ def main() -> int:
         if not args.keep:
             for gw in gateways:
                 gw.stop()
-            run(["docker", "image", "rm", fuel_tag, ev_tag])
+            run(["docker", "image", "rm", fuel_tag])
     print(f"\n{'FAIL' if FAILURES else 'OK'}: {len(FAILURES)} failure(s), {time.time() - started:.1f}s", flush=True)
     for name in FAILURES:
         print("  - " + name)

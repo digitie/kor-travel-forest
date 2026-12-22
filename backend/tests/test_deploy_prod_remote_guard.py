@@ -233,7 +233,6 @@ def test_release_replacement_is_guarded_by_rollback_capture_and_exit_recovery() 
     verified = text.index("DEPLOYMENT_VERIFIED=true\n", up)
     assert capture < replacement_started < up < verified
     assert text.index('grep -Fq "\\"release_sha\\":\\"${CANDIDATE_SHA}\\""', up) < verified
-    assert text.index('frontend did not become ready within 60 seconds', up) < verified
     assert 'if [[ "${DEPLOYMENT_REPLACEMENT_STARTED}" == true && "${DEPLOYMENT_VERIFIED}" != true ]]; then' in cleanup
     assert "rollback_dagster_code_server" in cleanup
     assert "wait_code_server_health && wait_location_loaded" in _function(text, "rollback_dagster_code_server")
@@ -293,7 +292,7 @@ def _post_plane_section(text: str) -> str:
     [
         (True, False, True, "이전 Dagster code-server release로 복구했다"),
         (False, False, False, "자동 rollback 없음: 이 release의 migration이 운영 스키마를 바꿨다"),
-        (True, True, False, "자동 rollback 없음: code-server·location 검증 뒤 backend·frontend 검증이 실패했다"),
+        (True, True, False, "자동 rollback 없음: code-server·location 검증 뒤 backend 검증이 실패했다"),
     ],
 )
 def test_verification_failure_rolls_back_only_a_schema_unchanged_code_server_stage(

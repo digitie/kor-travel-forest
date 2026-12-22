@@ -20,7 +20,7 @@ HEADERS = {"x-forest-admin-token": TOKEN}
 
 @pytest.fixture
 def automatic_client(test_settings):
-    settings = test_settings.model_copy(update={"forest_admin_write_token": TOKEN, "seed_sample_data": False})
+    settings = test_settings.model_copy(update={"forest_admin_write_token": TOKEN})
     with TestClient(create_app(settings)) as client:
         yield client
 

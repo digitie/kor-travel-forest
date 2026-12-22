@@ -1,3 +1,16 @@
+## 2026-12-22 — 주차·전기차 기능 제거로 취소
+
+이 저장소에서 기능을 지웠으므로 더 진행하지 않는다. 원 작업은 kor-travel-transport 백로그에 그대로 있다.
+
+- [x] **PARKING-ANALYTICS-INCREMENTAL-0062** — 취소. 확인하거나 이어서 만들 대상이던 주차 분석 누적 집계 표을(를) 이 저장소에서 삭제해 남은 일이 없다.
+- [x] **PARKING-ANALYTICS-PAYLOAD-0063** — 취소. 확인하거나 이어서 만들 대상이던 주차 7일 시계열 칸 표을(를) 이 저장소에서 삭제해 남은 일이 없다.
+- [x] **PUBLIC-PARKING-MONTHLY-CHECK-20270104** — 취소. 확인하거나 이어서 만들 대상이던 전국 주차장 월간 수집을(를) 이 저장소에서 삭제해 남은 일이 없다.
+- [x] **PARKING-HISTORY-INCREMENTAL-20261124** — 취소. 확인하거나 이어서 만들 대상이던 주차 30일 이력 캐시을(를) 이 저장소에서 삭제해 남은 일이 없다.
+- [x] **PARKING-ARCHIVE-BACKFILL-20261201** — 취소. 확인하거나 이어서 만들 대상이던 주차 통계 보관 job을(를) 이 저장소에서 삭제해 남은 일이 없다.
+- [x] **T-PARK-RET-01** — 취소. 확인하거나 이어서 만들 대상이던 주차 원본 보존·영구 통계을(를) 이 저장소에서 삭제해 남은 일이 없다.
+- [x] **T-PARKING-MOBILE-AXIS-20261113** — 취소. 확인하거나 이어서 만들 대상이던 주차 웹앱의 모바일 차트을(를) 이 저장소에서 삭제해 남은 일이 없다.
+- [x] **PARKING-RADAR-UI-LEFTOVERS** — 취소. 확인하거나 이어서 만들 대상이던 주차 웹앱을(를) 이 저장소에서 삭제해 남은 일이 없다.
+
 ## 2026-12-13 — Odroid 메모리 설정 동기화
 
 - [x] **MEMSWAP-HOST-SYNC / P1** — [#377](https://github.com/digitie/kor-travel-transport/pull/377) 병합 후 14:46 KST에
@@ -235,7 +248,7 @@ tasks.md의 열린 체크박스 163개를 판정했다(완료 26·폐기 43·유
 
 ## 2026-11-13 — 자정 비행편 설명창 경계 보정
 
-- [x] 추가 독립 P2의00:00/23:59 설명창 잘림을 실제8개 bbox와 unit2FAIL로 재현한 뒤 중심만 최대 반폭 안쪽으로 제한했다. 실제 PC1440/mobile375 정상/4배축8개 bbox GREEN·검토한 캡처·브라우저/server각0, 별도 WSL/Docker각12PASS다. 전체184/기존 전체 브라우저 반복0·운영/build0이다. [원문](reports/2026-11-13-parking-lines.md).
+- [x] 추가 독립 P2의00:00/23:59 설명창 잘림을 실제8개 bbox와 unit2FAIL로 재현한 뒤 중심만 최대 반폭 안쪽으로 제한했다. 실제 PC1440/mobile375 정상/4배축8개 bbox GREEN·검토한 캡처·브라우저/server각0, 별도 WSL/Docker각12PASS다. 전체184/기존 전체 브라우저 반복0·운영/build0이다. [원문](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-11-13-parking-lines.md).
 
 ## 2026-11-13 — 공항·유가 main 머지 정산
 
@@ -244,17 +257,17 @@ tasks.md의 열린 체크박스 163개를 판정했다(완료 26·폐기 43·유
 ## 2026-11-13 — PR191 CI fixture·가시 툴팁 보정
 
 - [x] 원 c554 frontend CI182PASS/1FAIL·unhandled2를 보존하고 HistoryView의 Canvas 경계만 mock했다. 달력/API/기간/초점 assertion을 유지한다.
-- [x] 실제 가시 툴팁의 전체 KST 날짜·항공사·상태를 기존 label로 복구했다. RED1 뒤 WSL view4/전체184, Docker14PASS이며 겹침 합산0·엔진/범위/의존성/운영 변경0이다. [정산](reports/2026-11-13-parking-lines.md).
+- [x] 실제 가시 툴팁의 전체 KST 날짜·항공사·상태를 기존 label로 복구했다. RED1 뒤 WSL view4/전체184, Docker14PASS이며 겹침 합산0·엔진/범위/의존성/운영 변경0이다. [정산](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-11-13-parking-lines.md).
 
 ## 2026-11-13 — PR191 필수 통합 검산
 
 - [x] 22888 정상 merge와 문서3개 양쪽 보존, build22파일/Node22.23.1/npm12.0.1·strict 계약/lock 비루트 그래프 검산.
-- [x] 직접 표2곳의 실제 공통 guard 거절을 공유 VirtualTable로 최소 보정. 양 앱 공통 guard/타입, 변경 lint/두 파일 Doctor0, 표 WSL/Docker각2PASS. line/engine/CSS와 원21개·브라우저 원문은 보존하며 CI/리뷰/머지는 별도다. [정산](reports/2026-11-13-parking-lines.md).
+- [x] 직접 표2곳의 실제 공통 guard 거절을 공유 VirtualTable로 최소 보정. 양 앱 공통 guard/타입, 변경 lint/두 파일 Doctor0, 표 WSL/Docker각2PASS. line/engine/CSS와 원21개·브라우저 원문은 보존하며 CI/리뷰/머지는 별도다. [정산](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-11-13-parking-lines.md).
 
 ## 2026-11-13 — 공유 주차 이력·하루 흐름 line 차트
 
 - [x] **T-PARKING-LINES-CODE-20261113** — 공식 EvilCharts line engine, 관측0/결측 단절·고립 관측·특별일·KST 항공편·날짜/방향/4배축·native 키보드와 수치표, 실제 마운트 시 지연 적재와 선택 memo 경계를 구현했다.
-- [x] 양 앱 타입/전체 lint/Doctor78·232파일 warning0, 최종 순차 WSL21/Docker21, Chromium156 PC1440/mobile375 실제 캔버스·pointer/touch·키보드·숫자·조상 테마·dispose·overflow/오류0과 캡처를 확인했다. 소유 컨테이너0·fixture포트 해제와 제공 키의 Git 부재를 정산한다. CI/리뷰/머지와 운영 반영은 이 코드 완료에 포함하지 않는다. [정산](reports/2026-11-13-parking-lines.md).
+- [x] 양 앱 타입/전체 lint/Doctor78·232파일 warning0, 최종 순차 WSL21/Docker21, Chromium156 PC1440/mobile375 실제 캔버스·pointer/touch·키보드·숫자·조상 테마·dispose·overflow/오류0과 캡처를 확인했다. 소유 컨테이너0·fixture포트 해제와 제공 키의 Git 부재를 정산한다. CI/리뷰/머지와 운영 반영은 이 코드 완료에 포함하지 않는다. [정산](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-11-13-parking-lines.md).
 
 ## 2026-11-13 — CI 표본 생성 구현/집중 검증
 
@@ -387,11 +400,11 @@ tasks.md의 열린 체크박스 163개를 판정했다(완료 26·폐기 43·유
 
 ## 2026-11-03 — 키 없는 일반 주차장 파일 수집·실제 화면 수용
 
-- [x] **T-PARKING-OWNER-01** — Map 자료 pull 없이 SDK의 공식 공개 파일 다운로드로 직접 수집·0041 DB·공개/인증 API·일반 주차장 목록/상세/지도 기능을 Forest에 이식했다. f60b023/SDK18864a3/이미지e7cdd88e를 API·수집기에 반영하고 원20개 일정·다른 역할/서비스·키/환경을 보존했다. 공식61213dad/앱5730 SUCCESS, 원문18994행/고유18992시설/충돌2개를 실제 저장·검산했다. API/export와 Firefox157 PC1440·모바일375의 실제 목록/상세/지도·타일·넘침0·오류0·세션/자식 종료를 확인했다. SDK WSL/Docker32개씩·PG18 수집14개씩 통과. 원 OpenAPI403·키 대기 오판·첫 빌드 참조 오류·PC 관측 스크립트 실패는 보존했다. 파일 수집에 키·활용신청은 필요 없다. [최종 증거와 범위](reports/2026-11-03-parking-owner-read-performance.md).
+- [x] **T-PARKING-OWNER-01** — Map 자료 pull 없이 SDK의 공식 공개 파일 다운로드로 직접 수집·0041 DB·공개/인증 API·일반 주차장 목록/상세/지도 기능을 Forest에 이식했다. f60b023/SDK18864a3/이미지e7cdd88e를 API·수집기에 반영하고 원20개 일정·다른 역할/서비스·키/환경을 보존했다. 공식61213dad/앱5730 SUCCESS, 원문18994행/고유18992시설/충돌2개를 실제 저장·검산했다. API/export와 Firefox157 PC1440·모바일375의 실제 목록/상세/지도·타일·넘침0·오류0·세션/자식 종료를 확인했다. SDK WSL/Docker32개씩·PG18 수집14개씩 통과. 원 OpenAPI403·키 대기 오판·첫 빌드 참조 오류·PC 관측 스크립트 실패는 보존했다. 파일 수집에 키·활용신청은 필요 없다. [최종 증거와 범위](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-11-03-parking-owner-read-performance.md).
 
 ## 2026-11-03 — 읽기 성능 수정 운영 반영
 
-- [x] **T-READ-PERF-01** — 주차 이력의 범위별 참조 인덱스·동시 중복 압축 공유, reference 원자료 순회 2→1, 분석 cache 조회 32→1을 구현했다. 최신 API·수집기 f60b023/e7cdd88e에도 이 변경을 유지하며 0041·원20개 일정·Manager healthy를 확인했다. PG18 WSL/Docker 집중80개와 통합34개는 겹치므로 합산하지 않는다. 합성 render 측정·출력 SHA 보존은 운영 API 지연 수치와 구분한다. 병행 Weather API539d6c87/schema0036도 배포 완료로, 실제500행200·조건부304 본문0을 확인했다. 원 guard503과 당시 경합 원인 미확정은 보존한다. 일반 주차장도 위의 키 없는 파일 경로로 수용 완료했다. [검증과 실제 반영 범위](reports/2026-11-03-parking-owner-read-performance.md).
+- [x] **T-READ-PERF-01** — 주차 이력의 범위별 참조 인덱스·동시 중복 압축 공유, reference 원자료 순회 2→1, 분석 cache 조회 32→1을 구현했다. 최신 API·수집기 f60b023/e7cdd88e에도 이 변경을 유지하며 0041·원20개 일정·Manager healthy를 확인했다. PG18 WSL/Docker 집중80개와 통합34개는 겹치므로 합산하지 않는다. 합성 render 측정·출력 SHA 보존은 운영 API 지연 수치와 구분한다. 병행 Weather API539d6c87/schema0036도 배포 완료로, 실제500행200·조건부304 본문0을 확인했다. 원 guard503과 당시 경합 원인 미확정은 보존한다. 일반 주차장도 위의 키 없는 파일 경로로 수용 완료했다. [검증과 실제 반영 범위](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-11-03-parking-owner-read-performance.md).
 
 - [x] **T-PARKING-EMPTY-UI-01** — 최초 수집 실패 시 이전 완료본을 표시한다는 잘못된 안내를 수정하고 PC 검색창의 큰 빈 공간을 줄였다. UI604b10d/이미지9b8b7ad0를 관리 화면에만 반영했다. WSL·Docker 관련8개씩 통과, 실제 Firefox PC1440·모바일375에서 정확한 안내·넘침0·오류0·세션/자식 종료를 확인했다. PC 검색 영역은63.25px다. 실데이터가 없어 전체 데이터 수용은 NOT_READY로 유지한다.
 
@@ -469,7 +482,7 @@ tasks.md의 열린 체크박스 163개를 판정했다(완료 26·폐기 43·유
   [초기 구현 원장](reports/2026-10-26-login-hydration-common-adoption.md)과
   [최종 운영 수용](reports/2026-10-27-integrated-production-rollout.md)을 구분한다.
   전체 주차 성능·다른 소비자·운영 CPU/RSS 완료로 확대하지 않는다.
-  [별도 Native 첫 실패·auth 부분 수용](reports/2026-10-27-parking-cache-rollout.md)도 구분해 보존한다.
+  [별도 Native 첫 실패·auth 부분 수용](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-10-27-parking-cache-rollout.md)도 구분해 보존한다.
 
 # tasks-done.md — 완료 작업 아카이브
 
@@ -481,7 +494,7 @@ tasks.md의 열린 체크박스 163개를 판정했다(완료 26·폐기 43·유
   [PR135](https://github.com/digitie/kor-travel-transport/pull/135)를 main `213c048`에 머지했다.
 - 실제 UI5 PASS/Firefox1440 첫 opening1 UNKNOWN과 미실행 실기기·주소/전화 확인은 후속으로 남긴다.
   T-PARK-01/02 운영·성능/요금·Map 전체 소비자·철도/유가 backlog는 완료 범위 밖이다.
-  [통합 코드·검증·인계](reports/2026-10-26-parking-admin-integration-acceptance.md), [UI 상세 기록](reports/2026-10-25-admin-airport-parking.md).
+  [통합 코드·검증·인계](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-10-26-parking-admin-integration-acceptance.md), [UI 상세 기록](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-10-25-admin-airport-parking.md).
 
 ## 2026-10-25 — 웹·Android/iOS 조사와 교통·날씨 설계 문서
 
@@ -696,7 +709,7 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
 - 공항 14·주차장 53·주차 관측 735,925·요금 규칙 32건과 최신 관측 16:45:03 KST,
   24개 테이블의 앱 role 소유, 비특권 계정, 실제 application/metadata 연결을 확인했다.
 - 기존 parking-radar live E2E 5개 통과. DB·DSN·컨테이너는 변경하지 않았고 덤프/복원·
-  백업 생성도 실행하지 않았다. [상세 증적](runbooks/parking-shared-postgres-status.md).
+  백업 생성도 실행하지 않았다. [상세 증적](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/runbooks/parking-shared-postgres-status.md).
 - James(Mencius)/Popper(Tesla) 독립 리뷰에서 James P2 두 건의 테스트 증적 범위 문구를
   실제 검사 조건으로 정정했다. Popper의 운영 DSN·과거 시각 상한 SQL 대조는 신규 지적이 없다.
   검토 후보 `c397229`, UI runtime `1db261e`·API `ff45aeac`는 그대로이며 최종 CI·머지는

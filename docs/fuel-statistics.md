@@ -66,7 +66,7 @@
   `last_day`·`day_count`는 실제 기록일이다. 빈 날짜·버킷은 만들지 않는다.
 - 응답에는 weak ETag와 `Cache-Control: private, no-cache`가 붙고 `If-None-Match`가 같으면 304다. 공개 유가·관리 BFF는 응답을
   `no-store`로 다시 쓰므로 304 재검증은 gateway 직접 호출(`fuel-api`·`forest-api`)에만 해당한다. 공개 gateway(12301·12307)와 공개 유가
-  BFF(`/api/public/fuel/statistics/history`), 관리 BFF 허용 목록에 이 경로 하나만 더했다.
+  BFF(`/api/public/forest/statistics/history`), 관리 BFF 허용 목록에 이 경로 하나만 더했다.
 - **동시 상한(2026-11-27)**: backend가 이 경로를 줄별로 센다 — 공개 줄(gateway가 덮어쓰는 `X-Forest-Listener` 표지) 6건,
   내부 줄(관리 BFF 등 12302 loopback 직접 호출) 2건. 넘으면 기다리지 않고 `429` + `Retry-After: 2` problem+json이고, 공개 부하가
   관리 화면을 막지 못한다. 직렬화까지 자리 안에서 한다. 두 공개 gateway는 정확 일치 location으로 먼저 센다: 12307 4건(BFF
@@ -126,7 +126,7 @@ Searches 461·공유 버퍼 3,494(B027), 921·8,421(ALL), 응답 없는 유종�
 
 ## 시군구 가격 분포·주유소 상대 위치 (공개 유가 화면 전용, 2026-11-22)
 
-공개 유가(`FOREST_UI_MODE=fuel`, fuel-web) 화면에만 붙인다. 관리(forest) UI는 바뀌지 않는다
+공개 유가(`FOREST_UI_MODE=public`, forest-public-web) 화면에만 붙인다. 관리(forest) UI는 바뀌지 않는다
 (`publicFuel` 조건에서만 렌더하고 `fuel-price-distribution.test.tsx`가 관리 화면 미노출을 확인한다).
 
 - **화면 안 시군구**: `GET /v1/forest/features/places?...&include_viewport_sigungu=true`(공개 gateway의

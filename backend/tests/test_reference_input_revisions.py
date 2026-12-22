@@ -155,7 +155,6 @@ def test_frozen_migration_tracks_all_fingerprint_source_columns_and_provider():
         BusTerminalReference,
         FerryPort,
         KricStationCode,
-        ParkingCurrent,
     )
     from kortravelcommon.address_providers import VworldKakaoAddressResolver
     path = Path(__file__).parents[1] / "alembic/versions/0043_reference_input_revisions.py"
@@ -164,7 +163,7 @@ def test_frozen_migration_tracks_all_fingerprint_source_columns_and_provider():
     spec.loader.exec_module(migration)
     assert migration._ADDRESS_PROVIDER_ID == VworldKakaoAddressResolver.provider_id
     for component, model in {"bus_source": BusTerminalReference, "ferry_source": FerryPort,
-                             "rail_source": RailStationReference, "parking_source": ParkingCurrent,
+                             "rail_source": RailStationReference,
                              "rail_codes": KricStationCode}.items():
         table, fields, _manual = migration._COMPONENTS[component]
         watched = set(fields.split())

@@ -6,9 +6,7 @@ import {
   FuelIcon,
   HomeIcon,
   MapIcon,
-  ParkingCircleIcon,
   PlaneIcon,
-  PlugZapIcon,
   RouteIcon,
   SettingsIcon,
   ShipWheelIcon,
@@ -34,7 +32,6 @@ export const NAV_GROUPS = [
     section: "교통",
     items: [
       { href: "/map", label: "교통 지도", icon: MapIcon },
-      { href: "/ev-stations", label: "전기차 충전소", icon: PlugZapIcon },
     ],
   },
   {
@@ -52,11 +49,6 @@ export const NAV_GROUPS = [
       { href: "/fuel", label: "유가 지도", icon: FuelIcon },
       { href: "/fuel/statistics", label: "유가 통계", icon: ChartNoAxesCombinedIcon },
     ],
-  },
-  {
-    group: "주차장",
-    section: "주차장",
-    items: [{ href: "/parking-lots", label: "일반 주차장", icon: ParkingCircleIcon }],
   },
   {
     group: "기차",
@@ -81,7 +73,6 @@ export const NAV_GROUPS = [
     section: "항공·여객선",
     items: [
       { href: "/flights", label: "비행·공항", icon: PlaneIcon },
-      { href: "/parking", label: "공항 주차장", icon: ParkingCircleIcon },
       { href: "/ferry", label: "배편", icon: ShipWheelIcon },
     ],
   },
@@ -133,21 +124,18 @@ export function getActiveAdminItem(pathname: string | null | undefined) {
  */
 export const PAGE_HEADINGS = {
   "/": { title: "운영 홈", description: "운영 상태를 한 화면에서 확인합니다." },
-  "/map": { title: "교통 지도", description: "철도역·항구·버스 터미널·공항·일반 주차장·휴게소·도로 돌발 위치를 확인합니다." },
+  "/map": { title: "교통 지도", description: "철도역·항구·버스 터미널·공항·휴게소·도로 돌발 위치를 확인합니다." },
   "/highways": { title: "고속도로", description: "ITS 도로별 속도 지도와 저장된 도로 돌발·통제, 운전 지표를 확인합니다." },
   "/highways/statistics": { title: "고속도로 통계", description: "노선별 최근 구간 속도와 저속 구간 분포를 비교합니다." },
-  "/ev-stations": { title: "전기차 충전소", description: "이름·주소·운영사·ID로 충전소를 찾아 충전기별 상태와 위치를 확인합니다." },
   "/fuel": { title: "유가 지도", description: "주유소별 최신 가격과 유종 정보를 지도에서 확인합니다." },
   "/fuel/statistics": { title: "유가 통계", description: "수집 완료 시점의 지역·고속도로별 가격과 30일·90일·1년·전체 기간 추이를 확인합니다." },
-  "/parking-lots": { title: "일반 주차장", description: "전국주차장정보 표준데이터의 저장된 총면수·요금·운영시간을 확인합니다. 실시간 잔여면은 제공하지 않습니다." },
   "/rail": { title: "철도", description: "지도에서 역을 선택하고 예정 시간표와 요금을 확인합니다." },
   "/rail/metro": { title: "도시철도", description: "노선과 가까운 역을 찾고 역 위치·연락처·예정 시간표를 확인합니다." },
   "/rail/timetable": { title: "시간표 조회", description: "역과 운행 기준을 선택하고 예정 출발·도착, 첫차·막차를 확인하세요." },
   "/rail/mapping": { title: "지하철역 코드 매핑", description: "KRIC 역 코드와 저장된 역 기준정보를 대조하고, 미연결 항목을 수동으로 보정합니다." },
   "/bus/express": { title: "고속버스", description: "터미널을 검색해 출발·도착 예정 시각과 등급별 요금을 비교합니다." },
   "/bus/intercity": { title: "시외버스", description: "출발·도착 터미널을 검색하고 오늘의 운행편을 확인합니다." },
-  "/flights": { title: "비행·공항", description: "공항 위치, 오늘의 출도착 예정과 저장된 주차 현황을 확인합니다." },
-  "/parking": { title: "공항 주차장", description: "현재 잔여면, 관측 이력, 요일·공휴일·임계치 패턴과 공개 기준 주차요금을 확인합니다. 과거 패턴은 입차 가능성을 보장하는 예측값이 아닙니다." },
+  "/flights": { title: "비행·공항", description: "공항 위치, 오늘의 출도착 예정을 확인합니다." },
   "/ferry": { title: "배편", description: "항구를 여러 곳 선택해 오늘부터 10일간의 저장 운항편을 비교합니다. 항로·터미널 기준자료도 함께 찾아볼 수 있습니다." },
   "/ops": { title: "운영 콘솔", description: "파이프라인, 수집 신선도, API 호출과 로그를 확인합니다." },
   "/settings/audit": { title: "로그인·관리자 감사", description: "관리 화면 로그인·로그아웃 결과를 확인합니다." },

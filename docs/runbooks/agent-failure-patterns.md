@@ -35,7 +35,7 @@
 - **A2 (실제 사례, T-027)**: 5분 수집 주기 그대로를 strict gate threshold로 썼더니 한 샘플이
   `319.7s`가 되어 실패했다. → 외부 스케줄/네트워크 변동을 포함하는 임계값은 이론값 그대로
   쓰지 말고 safety buffer를 두고(이 저장소는 120초), 그 여유를 ADR/런북에 근거와 함께 남긴다
-  ([ADR-002](../adr/002-dual-check-5min-cutover.md) 참고).
+  ([ADR-002](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/adr/002-dual-check-5min-cutover.md) 참고).
 - **A3 (일반 원칙)**: 로컬(WSL2) green을 CI green과 동일시하지 않는다. 이 저장소의 CI는
   실제 PostgreSQL 18 컨테이너로 `alembic upgrade head` + `alembic check`까지 돌리므로,
   SQLite 기준 로컬 1차 테스트만 통과했다고 "완료"로 보고하지 않는다. 2차(WSL2+Docker)까지
@@ -49,7 +49,7 @@
   wrapper exit와 독립 `docker wait`의 컨테이너 종료값을 각각 회수한다. `docker wait` 명령 자체의 exit0과 출력된
   컨테이너 exit1은 구분한다. 부착 출력이 끊겼다고 실행을 성공/실패로 단정하거나 다른 실행의 건수를 가져오지 않는다.
   PR134는 독립 컨테이너 exit0이나 최종 건수 미회수이며 출력 미회수의 원인은 확정하지 않았다. PR136은 전체 exit1과 summary를 모두 회수했다.
-  원문·부분 로그·환경 분리 재검증을 보존하며 [통합 검증 원장](../reports/2026-10-26-parking-admin-integration-acceptance.md)을 따른다.
+  원문·부분 로그·환경 분리 재검증을 보존하며 [통합 검증 원장](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-10-26-parking-admin-integration-acceptance.md)을 따른다.
 
 ## B. Git / 브랜치 / 원격
 
@@ -98,16 +98,11 @@
 `AGENTS.md`/`SKILL.md`의 금지 목록을 실패 시나리오 형태로 재정리한 것이다. 원본 규칙이
 바뀌면 이 절도 함께 갱신한다.
 
-- **D1**: `parking_snapshots`에 `(parking_lot_id, observed_at, source)` 중복 방지 제약을
-  우회하는 방식으로 수집 로직을 바꾸면, 컷오버 gate가 요구하는 stable identity 대조가
-  깨진다. 새 수집 경로를 추가할 때는 이 유니크 키를 먼저 확인한다.
 - **D2**: DB 저장/도메인 로직에서 KST naive datetime을 그대로 쓰면 안 된다. 저장·API는
   UTC aware timestamp, 화면 표시만 `Asia/Seoul`로 변환한다(`CLAUDE.md` §2).
   `collected_at`처럼 운영 확인용 시각을 메인 UI에 그대로 노출하지 않는다
   (`docs/current-state.md` §5, §11).
-- **D3**: 공휴일/비행편 데이터를 `parking_snapshots`에 섞어 저장하거나 최근 7일 주차
-  시계열에 비행편을 함께 그리지 않는다. 비행편은 항상 별도 하루 흐름 오버레이 차트에만
-  표시한다(`CLAUDE.md` §1, `AGENTS.md`).
+- **D3**: 공휴일/비행편은 조회용 데이터다. 정기 수집 스냅샷에 섞어 저장하지 않는다.
 - **D4**: Odroid 작업은 현재 배포 런북·ADR-014의 Manager 대상 승인과 NVMe 검사를 통과한다.
   사용자 승인 밖의 서비스 변경이나 daemon 재개를 수행하지 않는다(`CLAUDE.md` §2, `AGENTS.md`).
 - **D5**: 무인증 backup/restore API의 네트워크 경계(`TRUSTED_HOSTS_CSV`, CORS)를 건드릴 때는
@@ -123,14 +118,14 @@
   `.py/.json/.yaml/.yml` 63개를 CRLF→LF만 변환해 대조했을 때 내용 차이 0이었다. shell·binary는 exact를
   유지하고 공백·인코딩·내용을 임의 보정하지 않는다. 운영 env 두 개는 기존 byte/권한/소유권을 그대로
   보존한다. 설치 overlay의 줄바꿈 교체는 정확히 승인된 기존/후보 hash와 동일 metadata/path로 제한한다.
-  중단한 audit/input/unit을 덮어쓰지 않고 새 실행 기록을 쓴다([실행 원장](../reports/2026-10-26-parking-production-rollout.md)).
+  중단한 audit/input/unit을 덮어쓰지 않고 새 실행 기록을 쓴다([실행 원장](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-10-26-parking-production-rollout.md)).
 - **E2 (비운영 적대적 재현, 2026-10-26)**: 일정 원상복원이 일부만 성공한 동안 새 run이 CS 실행 artifact를
   만들 수 있다. 이후 첫 snapshot만 복원하면 이 artifact가 사라진다. → 일정 복원 시도 이후의 실패에서는
   현재 runtime/state를 보존하고 재pause를 검증한 UNKNOWN으로 남긴다. 초기 pause·재pause 자체가 미확인이면
   `paused:null`로 구분하며 전체 중지 성공으로 보고하지 않는다. 이 경계는 운영 유실 사고가 아닌 로컬
   재현·회귀로 확인했다. 원래 pause가 유지된 앞 단계의 검증된 이미지 복구와 구분한다.
-- **E3 (실제 사전 관측과 비운영 회귀, 2026-10-26)**: `/health.seeded`는 `ParkingSnapshot` 존재 여부다.
-  `SEED_SAMPLE_DATA=false`와 같은 뜻으로 해석해 `seeded:false`를 강제하지 않는다. 이번 운영의
+- **E3 (실제 사전 관측과 비운영 회귀, 2026-10-26)**: `/health.seeded`는 공항 기준정보 존재 여부다.
+  env 설정과 같은 뜻으로 해석해 `seeded:false`를 강제하지 않는다. 이번 운영의
   `seeded:true`는 기존 수집 자료가 있다는 뜻이며 검증을 맞추기 위해 env나 DB를 바꾸지 않는다.
 - **E4 (실제 사례, 2026-10-26)**: Docker `inspect`의 `Mounts` 배열 순서는 같은 컨테이너에서도 바뀔 수
   있다. 배열을 그대로 비교한 guard가 세 이미지 빌드 뒤 교체 전 확인과 복구 확인을 모두 거부했다.

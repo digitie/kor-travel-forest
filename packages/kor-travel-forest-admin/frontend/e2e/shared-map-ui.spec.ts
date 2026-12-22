@@ -109,7 +109,7 @@ for (const width of [375, 1440]) test(`공통 지도 필터·좌표·상세 오�
 });
 
 
-for (const width of [375, 1440]) test(`임베디드 공공주차 상세 버튼 ${width}px`, async ({ page }) => {
+for (const width of [375, 1440]) test(`임베디드 공항 지도 상세 버튼 ${width}px`, async ({ page }) => {
   test.setTimeout(90_000);
   test.skip(!process.env.E2E_FOREST_UI_PASSWORD, "로그인 암호 필요");
   await page.setViewportSize({ width, height: 1000 });
@@ -118,21 +118,13 @@ for (const width of [375, 1440]) test(`임베디드 공공주차 상세 버튼 $
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   await expect(page).toHaveURL(/\/$/, { timeout: 30_000 });
   const stamp = new Date().toISOString();
-  const item = { id: 9412, source: "datagokr_parking_lots", provider_id: "fixture",
-    name: "임베디드 시험 공영주차장", longitude: 127.8, latitude: 36.2,
-    road_address: "시험 주소", capacity: 25, collected_at: stamp, is_current: true,
-    opening_hours: { weekday_open: null, weekday_close: null, saturday_open: null,
-      saturday_close: null, holiday_open: null, holiday_close: null } };
-  await page.route("**/forest/forest/parking-lots**", route => route.fulfill({ json:
-    new URL(route.request().url()).pathname.endsWith("/9412") ? item : {
-      generated_at: stamp, collection: { source: item.source, last_success_at: stamp,
-        failed: false, stale: false, last_attempt_failed: false },
-      items: [item], has_more: false, next_cursor: null,
-    },
-  }));
-  await page.goto("/parking-lots");
-  await page.getByRole("tab", { name: "목록", exact: true }).click();
-  await page.locator(".public-parking-list .place-row").filter({ hasText: item.name }).click();
+  const item = { id: 9412, kind: "airport", source: "fixture", provider_id: "GMP",
+    name: "임베디드 시험 공항", longitude: 127.8, latitude: 36.2, line_names: [], prices: [], facilities: [], updated_at: stamp };
+  await page.route("**/forest/features/places?**", route => route.fulfill({ json: { items: [item], total: 1, truncated: false } }));
+  await page.route("**/flights/status?**", route => route.fulfill({ json: { status: "success", items: [], error_message: null } }));
+  await page.goto("/flights");
+  await expect(page.getByRole("combobox", { name: "공항", exact: true }).locator("option:checked")).toHaveText(item.name);
+  await page.getByRole("button", { name: "공항 지도", exact: true }).click();
   const detail = page.locator(".embedded-map [data-slot=map-detail-overlay]:visible");
   await expect(detail).toHaveCount(1);
   await expect(detail.getByRole("heading", { name: item.name, exact: true })).toBeVisible();

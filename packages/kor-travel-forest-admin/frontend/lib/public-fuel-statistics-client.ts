@@ -34,7 +34,7 @@ export async function statisticsGet(path: string, signal: AbortSignal, { maxAgeM
   if (stored && !force && now() - stored.at < maxAgeMs) return stored.data;
   const headers: Record<string, string> = { accept: "application/json" };
   if (stored?.etag) headers["if-none-match"] = stored.etag;
-  const response = await fetch(`/api/public/fuel/${path.slice("fuel/".length)}`, { cache: "no-store", credentials: "omit", headers, signal });
+  const response = await fetch(`/api/public/forest/${path.slice("fuel/".length)}`, { cache: "no-store", credentials: "omit", headers, signal });
   if (response.status === 304 && stored) {
     remember(path, { ...stored, at: now() });
     return stored.data;

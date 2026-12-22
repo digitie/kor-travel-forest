@@ -63,7 +63,7 @@ def _secret_settings() -> Settings:
 
 def _patch_services(monkeypatch) -> None:
     for name in (
-        "CollectionService", "ForestCollectionService", "RailMaritimeCollectionService",
+        "ForestCollectionService", "RailMaritimeCollectionService",
         "BusReferenceCollectionService", "PlaceLocationCollectionService", "KakaoPlaceCollectionService",
         "KricTimetableCollectionService", "RestAreaCollectionService", "GeneralRailReferenceCollectionService",
     ):
@@ -105,7 +105,6 @@ def _assert_no_secret(texts: list[str]) -> None:
 
 #: (job, 실패를 기대하는 op) — 대상 수집 op를 각각 검증한다. enrich op는 아래에서 따로 본다.
 JOB_CRASH_OPS = [
-    ("realtime_collection_job", "collect_airport_parking"),
     ("realtime_collection_job", "collect_highway_forest"),
     ("fuel_collection_job", "collect_fuel_forest"),
     ("rail_reference_collection_job", "collect_rail_reference"),

@@ -12,7 +12,6 @@ from datetime import timedelta
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
-from krairport import get_airport_or_none
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import insert, select
@@ -23,11 +22,11 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from app.core.conditional import matches_export_etag
 from app.core.config import Settings
 from app.core.export_guard import ExportDeadlineRoute
-from app.core.problems import FAST_SOURCE_RETRY_AFTER_SECONDS, RETRY_AFTER_SECONDS, ProblemCode, unavailable
+from app.core.problems import RETRY_AFTER_SECONDS, ProblemCode, unavailable
 from app.core.read_timing import observe_fingerprint, observe_page_build
 from app.core.time_utils import now_utc, serialize_utc
-from app.models import BusTerminalReference, FerryPort, RailStationReference, ParkingCurrent, ReferenceExportState, ReferenceExportArtifact, ReferenceExportArtifactItem, ServiceExportSnapshot, ServiceExportSnapshotItem
-from app.schemas import BusTerminalExportPage, FerryPortExportPage, RailStationExportPage, ParkingCurrentExportPage, ServiceExportMeta
+from app.models import BusTerminalReference, FerryPort, RailStationReference, ReferenceExportState, ReferenceExportArtifact, ReferenceExportArtifactItem, ServiceExportSnapshot, ServiceExportSnapshotItem
+from app.schemas import BusTerminalExportPage, FerryPortExportPage, RailStationExportPage, ServiceExportMeta
 from app.services.bus_collection import TAGO_BUS_SOURCE
 from app.services.rail_maritime_collection import KRIC_FILE_SOURCE, MARITIME_SOURCE, PORT_GUIDELINE_SOURCE
 from app.services.general_rail_reference import KRIC_GENERAL_SOURCE, KRIC_GENERAL_SCOPE
@@ -38,7 +37,6 @@ from app.services import reference_artifacts as _reference_artifacts_module
 from app.services import reference_export_revision as _reference_export_revision_module
 from app.services.rail_station_mapping import persisted_mapping_context, persisted_station_links
 from app.services.reference_payload_fingerprint import FINGERPRINT_SCHEME, payload_code_fingerprint
-from app.services.parking_exports import parking_scope, parking_sources
 from app.services.export_addresses import export_admin_addresses
 from app.services.export_current import BATCH_SIZE, MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_ITEMS, SnapshotRace, budget_exceeded, build_started, cache_generation, _snapshot_transaction, expire_snapshots, gc_quietly, read_snapshot_with_retry, snapshot_expires_at
 from app.services.export_price_history import _decode_cursor, _encode_cursor, _response
@@ -78,7 +76,7 @@ MAX_HEAD_MEMBERS = 10000
 def _head_problem(heads, spec):
     """첫 고정 전 승인 head를 판정한다. 낼 수 있으면 None, 아니면 (code, detail, retry_after).
 
-    - 설정에 이 기준정보의 source가 하나도 없음(예: 주차장 source 없음) → EXPORT_DISABLED
+    - 설정에 이 기준정보의 source가 하나도 없음→ EXPORT_DISABLED
     - 설정에 활성인 scope의 승인 head가 아직 없음(첫 성공 전) → EXPORT_NO_HISTORY
     - 완결 증거가 있는 head의 membership이 상한 초과 → EXPORT_TOO_LARGE, 0건 → EXPORT_EMPTY_SET
     - 그 밖(모르는 scope·중복 head·완결 증거 없음·중복 member) → EXPORT_SOURCE_INCONSISTENT
@@ -231,37 +229,6 @@ async def _rail_payload_batches(session, heads):
         yield payloads
 
 
-async def _parking_payload_batches(session, heads):
-    for head in heads:
-        source = head.proof.get("source")
-        if source not in {"kac_parking", "incheon_parking"}:
-            raise unavailable(ProblemCode.EXPORT_SOURCE_INCONSISTENT, "주차장 source 확인이 필요합니다.")
-        ids = sorted(head.member_ids)
-        for offset in range(0, len(ids), BATCH_SIZE):
-            selected = ids[offset:offset + BATCH_SIZE]
-            rows = list((await session.scalars(select(ParkingCurrent).where(
-                ParkingCurrent.source == source, ParkingCurrent.scope_key == head.scope_key,
-                ParkingCurrent.generation == head.generation, ParkingCurrent.parking_lot_id.in_(selected),
-            ).order_by(ParkingCurrent.parking_lot_id))).all())
-            if len(rows) != len(selected):
-                raise unavailable(ProblemCode.EXPORT_SOURCE_INCONSISTENT, "주차장 current 성공 membership이 일치하지 않습니다.")
-            payloads = []
-            for row in rows:
-                airport = get_airport_or_none(row.airport_code)
-                point = airport.coordinate if airport else None
-                payloads.append({
-                    "natural_key": f"{row.source}:{row.airport_code}:{row.lot_code}",
-                    "source": row.source, "airport_code": row.airport_code, "lot_code": row.lot_code,
-                    "name": row.name, "latitude": point.lat if point else None,
-                    "longitude": point.lon if point else None, "location_source": "airport_anchor",
-                    "total_spaces": row.total_spaces, "occupied_spaces": row.occupied_spaces,
-                    "available_spaces": row.available_spaces,
-                    "observed_at": serialize_utc(row.observed_at).isoformat(),
-                    "collected_at": serialize_utc(row.collected_at).isoformat(),
-                })
-            yield payloads
-
-
 async def _artifact_snapshot(session, heads, spec, input_revision, started):
     now = now_utc()
     generation = cache_generation(input_revision, now)
@@ -354,7 +321,7 @@ async def _freeze_reference(session, heads, spec, *, code_fingerprint=None):
 
 
 def reference_specs(settings):
-    specs = (
+    return (
         ReferenceSpec("/bus-terminals", "bus-terminals-v1", "bus-terminal",
                       hashlib.sha256(b"bus-terminals:express+intercity:v1").hexdigest(),
                       ("express", "intercity"), timedelta(days=9), BusTerminalExportPage, _bus_payload_batches),
@@ -366,13 +333,6 @@ def reference_specs(settings):
                       ("nationwide",), timedelta(days=6), RailStationExportPage, _rail_payload_batches,
                       optional_scope_keys=(KRIC_GENERAL_SCOPE,)),
     )
-    sources = parking_sources(settings)
-    scopes = tuple(parking_scope(settings, source) for source in sources)
-    specs += (ReferenceSpec("/parking/current", "parking-current-v1", "parking-current",
-                            hashlib.sha256(("parking:" + ",".join(scopes)).encode()).hexdigest(),
-                            scopes, timedelta(minutes=15), ParkingCurrentExportPage, _parking_payload_batches,
-                            retry_after_seconds=FAST_SOURCE_RETRY_AFTER_SECONDS),)
-    return specs
 
 
 def build_reference_export_router(settings: Settings, get_db: Callable[..., AsyncIterator[AsyncSession]]) -> APIRouter:
@@ -478,7 +438,7 @@ def build_reference_export_router(settings: Settings, get_db: Callable[..., Asyn
 #: `test_reference_payload_fingerprint.py`가 실패한다. 새 helper 모듈을 builder에서 부르면 여기에 넣는다.
 PAYLOAD_CODE = (sys.modules[__name__], _export_addresses_module, _rail_station_mapping_module, _time_utils_module,
                 _reference_artifacts_module, _reference_export_revision_module)
-PAYLOAD_PAGE_MODELS = (BusTerminalExportPage, FerryPortExportPage, RailStationExportPage, ParkingCurrentExportPage)
+PAYLOAD_PAGE_MODELS = (BusTerminalExportPage, FerryPortExportPage, RailStationExportPage)
 
 #: 본문 코드 지문. import 때 한 번 계산한다 — 입력 revision namespace에 RELEASE_SHA 대신 들어간다. 이 모듈 전체가
 #: 들어가므로 조회 경로(ETag·cursor·envelope) 변경도 새 namespace·새 handle이 된다(더 무효화되는 쪽이 안전하다).

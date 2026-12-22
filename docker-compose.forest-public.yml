@@ -1,0 +1,55 @@
+name: kor-travel-forest-public
+
+# 기존 Forest CURRENT/core/admin과 별개인 공개 fuel 쌍이다.
+# DB/Python/Dagster/수집·migration 역할과 운영 비밀 env_file은 추가하지 않는다.
+services:
+  forest-public-api-gateway:
+    image: "${FOREST_PUBLIC_APP_GATEWAY_IMAGE:?set the verified fuel gateway image}"
+    build:
+      context: .
+      dockerfile: deploy/forest-public/Dockerfile.gateway
+      args:
+        RELEASE_SHA: "${FOREST_PUBLIC_APP_RELEASE_SHA:?set the canonical source revision}"
+    restart: unless-stopped
+    network_mode: host
+    mem_limit: 64m
+    memswap_limit: 65m
+    environment:
+      FOREST_PUBLIC_APP_API_PORT: "${FOREST_PUBLIC_APP_API_PORT:-12307}"
+    healthcheck:
+      test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:${FOREST_PUBLIC_APP_API_PORT:-12307}/health"]
+      interval: 45s
+      timeout: 5s
+      retries: 5
+
+  forest-public-web:
+    image: "${FOREST_PUBLIC_APP_WEB_IMAGE:?set the verified fuel public UI image}"
+    build:
+      context: .
+      dockerfile: packages/kor-travel-forest-admin/frontend/Dockerfile
+      args:
+        FOREST_ADMIN_RELEASE_SHA: "${FOREST_PUBLIC_APP_RELEASE_SHA:?set the canonical source revision}"
+        NEXT_PUBLIC_FOREST_DAGSTER_URL: "${NEXT_PUBLIC_FOREST_DAGSTER_URL:-https://dagster.digitie.mywire.org}"
+        NEXT_PUBLIC_VWORLD_API_KEY: "${NEXT_PUBLIC_VWORLD_API_KEY:?set the VWorld browser key}"
+    restart: unless-stopped
+    network_mode: host
+    mem_limit: 512m
+    memswap_limit: 513m
+    environment:
+      FOREST_UI_MODE: public
+      FUEL_REFRESH_INTERNAL_URL: "${FUEL_REFRESH_INTERNAL_URL:-}"
+      FUEL_REFRESH_INTERNAL_TOKEN: "${FUEL_REFRESH_INTERNAL_TOKEN:-}"
+      FUEL_REFRESH_PUBLIC_ORIGIN: "${FUEL_REFRESH_PUBLIC_ORIGIN:-}"
+      BACKEND_INTERNAL_URL: "http://127.0.0.1:${FOREST_PUBLIC_APP_API_PORT:-12307}"
+      FOREST_UI_PUBLIC_ORIGIN: "https://forest-public.digitie.mywire.org"
+      FOREST_PUBLIC_APP_WEB_PORT: "${FOREST_PUBLIC_APP_WEB_PORT:-12308}"
+    command: ["sh", "-c", "npm run start -- --hostname 0.0.0.0 --port ${FOREST_PUBLIC_APP_WEB_PORT:-12308}"]
+    depends_on:
+      forest-public-api-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:${FOREST_PUBLIC_APP_WEB_PORT:-12308}/"]
+      interval: 45s
+      timeout: 5s
+      retries: 5
+      start_period: 20s

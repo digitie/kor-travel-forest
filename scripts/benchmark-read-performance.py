@@ -43,7 +43,7 @@ def main():
     from fastapi.testclient import TestClient
     from sqlalchemy import event, insert
     from test_read_performance import seed_places
-    settings = Settings(database_url=url, seed_sample_data=True, enable_scheduler=False,
+    settings = Settings(database_url=url, enable_scheduler=False,
                         data_go_kr_service_key=None, use_sample_client_when_no_key=True)
     app = create_app(settings)
     with TestClient(app) as candidate:
@@ -70,7 +70,7 @@ def main():
         module = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = module
         spec.loader.exec_module(module)
-        baseline_app = module.create_app(settings.model_copy(update={"seed_sample_data": False}))
+        baseline_app = module.create_app(settings)
         baseline_app.add_middleware(ReadTimingMiddleware)
         samples, bodies = [], {}
         with TestClient(baseline_app) as baseline:

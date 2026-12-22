@@ -24,10 +24,9 @@ def _client(tmp_path: Path, *, required: bool) -> TestClient:
     backup_dir.mkdir(exist_ok=True)
     return TestClient(create_app(Settings(
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'roles.sqlite3'}",
-        seed_sample_data=False, enable_scheduler=False, data_go_kr_service_key=None,
+        enable_scheduler=False, data_go_kr_service_key=None,
         use_sample_client_when_no_key=True, airport_codes_csv="GMP", backup_dir=str(backup_dir),
         forest_admin_write_token=TOKEN, forest_admin_roles_required=required, ops_telemetry_enabled=False,
-        manual_collect_enabled=False,
     )))
 
 
@@ -52,7 +51,6 @@ def _headers(roles: str | None) -> dict[str, str]:
     ("PATCH", "/v1/admin/settings", "admin"),
     ("POST", "/v1/admin/backups/restore", "admin"),
     ("POST", "/v1/admin/backups", "operator"),
-    ("POST", "/v1/admin/collect", "operator"),
     ("POST", "/v1/forest/admin/place-locations", "operator"),
     ("POST", "/v1/forest/admin/rail-station-mappings/automatic", "operator"),
     ("POST", "/v1/ops/actions", "operator"),
@@ -129,7 +127,6 @@ MATRIX = [
     ("GET", f"/v1/admin/backups/{BACKUP_FILE}", "admin"),
     ("GET", "/v1/forest/admin/address-refresh", "viewer"),
     ("PATCH", "/v1/admin/settings", "admin"),
-    ("POST", "/v1/admin/collect", "operator"),
     ("POST", "/v1/admin/backups/restore", "admin"),
     ("POST", "/v1/forest/admin/place-locations", "operator"),
     ("POST", "/v1/ops/actions", "operator"),

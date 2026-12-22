@@ -200,9 +200,8 @@ for (const type of ["express", "intercity"]) test(`한국 자정 이후 ${type} 
 
 for (const status of ["upstream_error", "rate_limited", "config_error", "disabled"]) test(`항공편 ${status}를 정상 빈 시간표로 표시하지 않는다`, async ({ page }) => {
   await page.route("**/forest/features/places?kind=airport**", (route) => route.fulfill({ json: { items: [{ id: 1, provider_id: "CJJ", kind: "airport", source: "airport", name: "청주공항", line_names: [], prices: [], facilities: [], longitude: null, latitude: null, updated_at: new Date().toISOString() }] } }));
-  await page.route("**/parking/current?**", (route) => route.fulfill({ json: { items: [] } }));
   await page.route("**/flights/status?**", (route) => route.fulfill({ json: { status, error_message: "provider_failed", items: [] } }));
-  // 공항을 고르면(공항이 하나면 기본 선택) 주차·항공편을 자동 조회한다.
+  // 공항을 고르면(공항이 하나면 기본 선택) 항공편을 자동 조회한다.
   await page.goto("/flights");
   await expect(page.getByRole("combobox", { name: "공항", exact: true }).locator("option:checked")).toHaveText("청주공항");
   const flights = page.locator("#airport-flights");

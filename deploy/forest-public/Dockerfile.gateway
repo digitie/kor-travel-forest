@@ -1,0 +1,14 @@
+# 베이스: common 권장안 §3·§5.3 nginx 안정 줄(1.30) alpine + multi-arch index digest(amd64·arm64 포함, 2026-12-19 확인).
+# scripts/gateway-probe.py의 NGINX_IMAGE와 같은 값이어야 한다.
+FROM nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+
+# Python/DB/수집기 없이 이미 검증된 fuel reader 경로만 전달한다.
+ENV FOREST_PUBLIC_APP_API_PORT=12307
+COPY --chmod=0644 deploy/forest-public/api-gateway.conf.template /etc/nginx/templates/default.conf.template
+
+ARG RELEASE_SHA=unknown
+ENV RELEASE_SHA=${RELEASE_SHA}
+LABEL org.opencontainers.image.revision=$RELEASE_SHA
+LABEL org.opencontainers.image.source="https://github.com/digitie/kor-travel-forest"
+
+EXPOSE 12307

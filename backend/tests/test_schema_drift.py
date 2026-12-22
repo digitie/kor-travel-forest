@@ -152,7 +152,7 @@ def _bus(terminal_id: str, name: str) -> BusTerminalReference:
 
 
 def _place_settings(tmp_path: Path, name: str) -> Settings:
-    return Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / name}", seed_sample_data=False,
+    return Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / name}", 
                     place_location_collection_enabled=True, vworld_api_key="test-key")
 
 
@@ -215,7 +215,7 @@ def test_drift_on_two_targets_fails_the_run_and_spares_their_backoff(tmp_path: P
 
 
 def test_source_wide_drift_does_not_push_a_target_into_long_backoff(tmp_path: Path) -> None:
-    settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'backoff.sqlite3'}", seed_sample_data=False)
+    settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'backoff.sqlite3'}")
     engine, factory = create_engine_and_session_factory(settings.database_url)
 
     async def receipts(session, endpoint: str, error: str) -> RawApiResponse:
@@ -392,7 +392,7 @@ def test_komsa_drift_is_counted_without_failing_the_maritime_refresh(tmp_path: P
         async def get_port_calls(self, **_kwargs):
             raise KrexSchemaDriftError(f"port call 응답: lat(lat) 없음 serviceKey={SECRET}")
 
-    settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'komsa.sqlite3'}", seed_sample_data=False,
+    settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'komsa.sqlite3'}", 
                         maritime_reference_collection_enabled=True, port_guideline_collection_enabled=False,
                         data_go_kr_service_key=SECRET)
     engine, factory = create_engine_and_session_factory(settings.database_url)
@@ -536,29 +536,3 @@ def test_rest_area_run_and_state_record_drift_with_keys_masked(export_client) ->
         assert text.startswith("KrexSchemaDriftError: 0615 svarNm 없음")
         assert SECRET not in text and quote(SECRET, safe="") not in text
 
-
-def test_public_parking_run_and_state_record_drift_with_keys_masked(client) -> None:
-    from app.models import ForestCollectionState
-    from app.services.public_parking_collection import SOURCE, PublicParkingCollectionService
-
-    settings = client.app.state.settings.model_copy(update={
-        "public_parking_collection_enabled": True, "data_go_kr_service_key": SECRET})
-
-    async def iterate(**_):
-        raise KrexSchemaDriftError(f"parking file: prkplceNo 없음 {SECRET} {quote(SECRET, safe='')}")
-        yield  # pragma: no cover
-
-    async def close():
-        pass
-
-    factory = lambda **_: SimpleNamespace(parking=SimpleNamespace(iter_file_pages=iterate), aclose=close)  # noqa: E731
-
-    async def collect():
-        async with client.app.state.session_factory() as session:
-            result = await PublicParkingCollectionService(settings, client_factory=factory).collect(session)
-            assert result["status"] == "failed"
-            run_row = await session.scalar(select(CollectionRun).order_by(CollectionRun.id.desc()))
-            state = await session.scalar(select(ForestCollectionState).where(ForestCollectionState.source == SOURCE))
-            for text in (run_row.error_message, state.last_error):
-                assert "prkplceNo" in text and SECRET not in text and quote(SECRET, safe="") not in text
-    asyncio.run(collect())

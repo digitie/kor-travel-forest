@@ -68,10 +68,10 @@ type PublicFuelSummary = NonNullable<Parameters<typeof FuelViewportSummary>[0]["
 
 type PlaceResponse = { fuel_regions?: FuelRegion[]; fuel_statistics?: FuelViewportStatistics[]; fuel_viewport_sigungu?: FuelViewportSigungu[]; fuel_viewport_sigungu_total?: number; fuel_center_sigungu?: FuelCenterSigungu | null; items: Place[]; total: number; truncated: boolean; clustered?: boolean; kind_totals?: Partial<Record<PlaceKind, number>>; clusters?: MapCluster[]; available_sources?: string[]; fuel_prices_stale?: boolean; fuel_prices_last_refreshed_at?: string | null };
 const FUEL_PRODUCTS = ["B027", "D047", "B034", "C004", "K015"] as const;
-const KINDS: PlaceKind[] = ["fuel_station", "rail_station", "ferry_port", "bus_terminal", "airport", "rest_area", "highway_incident", "public_parking_lot"];
-type MapMode = "all" | "forest" | "fuel" | "parking";
-const REFERENCE_LIST_KINDS = new Set<string>(["ferry_port", "bus_terminal", "public_parking_lot"]);
-const FOREST_KINDS: PlaceKind[] = ["rail_station", "ferry_port", "bus_terminal", "airport", "rest_area", "highway_incident", "public_parking_lot"];
+const KINDS: PlaceKind[] = ["fuel_station", "rail_station", "ferry_port", "bus_terminal", "airport", "rest_area", "highway_incident"];
+type MapMode = "all" | "forest" | "fuel";
+const REFERENCE_LIST_KINDS = new Set<string>(["ferry_port", "bus_terminal"]);
+const FOREST_KINDS: PlaceKind[] = ["rail_station", "ferry_port", "bus_terminal", "airport", "rest_area", "highway_incident"];
 const MAP_CLUSTER_CACHE_TTL_MS = 20_000;
 const MAP_CLUSTER_CACHE_MAX = 8;
 const DEFAULT_VIEWPORT: Viewport = { min_longitude: "124", min_latitude: "32", max_longitude: "132", max_latitude: "39" };
@@ -367,7 +367,7 @@ function currentFuelRegions(loaded: { rows: FuelRegion[]; zoom?: number }, isPub
   const liveZoom = live ? live.zoom : settledZoom;
   return publicFuelRegionBucket(liveZoom) === publicFuelRegionBucket(loaded.zoom) ? loaded.rows : NO_FUEL_REGIONS;
 }
-const MODE_KINDS: Record<MapMode, PlaceKind[]> = { all: KINDS, forest: FOREST_KINDS, fuel: ["fuel_station"], parking: ["public_parking_lot"] };
+const MODE_KINDS: Record<MapMode, PlaceKind[]> = { all: KINDS, forest: FOREST_KINDS, fuel: ["fuel_station"], };
 const mapAllowedKinds = (mode: MapMode) => MODE_KINDS[mode];
 const mapKindParameter = (mode: MapMode) => mode === "fuel" ? "kind" : "kinds";
 
@@ -1022,7 +1022,7 @@ function isFuelDetailTabStop(element: HTMLElement) {
 function MapSearchFilters({ filterSummary, query, selectedSources, products, kinds, allowedKinds, filtersExpanded, setFiltersExpanded, filterTrigger, toolbar, mode, setKinds, setSelected, controlId, queryInput, setQuery, setSelectedSources, sources, setProducts }: Pick<ReturnType<typeof useForestMap>, "query" | "selectedSources" | "products" | "kinds" | "allowedKinds" | "filtersExpanded" | "setFiltersExpanded" | "filterTrigger" | "setKinds" | "setSelected" | "controlId" | "queryInput" | "setQuery" | "setSelectedSources" | "sources" | "setProducts"> & Pick<NonNullable<Parameters<typeof ForestMap>[0]>, "filterSummary" | "toolbar" | "mode">) {
   return (<MapFilterPanel label={filterSummary ?? ([query, selectedSources.length ? `${selectedSources.length}개 출처` : "", products.map(fuelProductLabel).join("·"), kinds.length !== allowedKinds.length ? `${kinds.length}종류` : ""].filter(Boolean).join(" · ") || "지도 필터")} expanded={filtersExpanded} onExpandedChange={setFiltersExpanded} triggerRef={filterTrigger}>
     {toolbar ?? <MapFilterBar>
-      {mode !== "fuel" && mode !== "parking" ? <MapKindFilter ariaLabel={mode === "forest" ? "교통 종류" : "장소 종류"} options={allowedKinds.map((kind) => ({ value: kind, label: placeKindLabel(kind), icon: <PlaceIcon kind={kind} /> }))} value={kinds} onToggle={(value) => { const kind = value as PlaceKind; setKinds((previous) => previous.includes(kind) ? previous.filter((entry) => entry !== kind) : [...previous, kind]); setSelected(null); }} /> : null}
+      {mode !== "fuel" ? <MapKindFilter ariaLabel={mode === "forest" ? "교통 종류" : "장소 종류"} options={allowedKinds.map((kind) => ({ value: kind, label: placeKindLabel(kind), icon: <PlaceIcon kind={kind} /> }))} value={kinds} onToggle={(value) => { const kind = value as PlaceKind; setKinds((previous) => previous.includes(kind) ? previous.filter((entry) => entry !== kind) : [...previous, kind]); setSelected(null); }} /> : null}
       <MapSearchFields
         searchId={`${controlId}-query`}
         sourceId={`${controlId}-source`}
@@ -1239,7 +1239,7 @@ function MapResultTabs({ mapViewport, view, listCount, listPlaces, items, listFe
   const count = view === "list" ? listCount ?? ((listPlaces ? items.length : 0) + listFeatureCount) : mapFeatureCount + (serverClustered ? serverTotal : visiblePoints.length);
   const partialCount = listCount ?? ((listPlaces ? items.length : 0) + listFeatureCount);
   const partial = partialListKinds.map(kind => {
-    const searchable = kind === "ferry_port" || kind === "bus_terminal" || kind === "public_parking_lot";
+    const searchable = kind === "ferry_port" || kind === "bus_terminal";
     return placeKindLabel(kind) + " 최대 " + (searchable && searchQuery.trim() ? 5000 : perKindLimit).toLocaleString("ko-KR") + "건";
   }).join(" · ");
   return <MapViewTabs ariaLabel="장소 보기" viewport={mapViewport} count={count} status={pending.length ? <span className="kt-map-count">{retrying ? "다시 조회 중…" : "조회 중…"}</span> : partialListKinds.length ? <span className="inline-flex items-center gap-1"><span className="kt-map-count">{partialCount.toLocaleString("ko-KR")}건 표시</span><InfoButton label="목록 일부 표시">일부 결과만 조회했습니다. {partial}. 검색 조건을 좁혀 주세요.</InfoButton></span> : undefined} />;

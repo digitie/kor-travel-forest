@@ -1,7 +1,7 @@
 /* Hallmark · redesign(관리 화면 다듬기) · genre: editorial-utilitarian · design-system: design.md · designed-as-app
  *
  * 관리 화면 공통 시각 규칙. 셸 루트의 `.ktt-admin`(components/admin-shell.tsx) 아래에만 건다.
- * 공개 유가 화면(FOREST_UI_MODE=fuel, /public)은 셸 클래스가 없어 영향을 받지 않는다.
+ * 공개 유가 화면(FOREST_UI_MODE=public, /public)은 셸 클래스가 없어 영향을 받지 않는다.
  * 색은 forest-palette.css의 토큰 이름만 쓴다(새 색·인라인 색 값 금지). 장식 모션은 없다.
  *
  * `admin` 레이어는 utilities 다음이다(globals.css 첫 줄). 공용 패키지(@kor-travel/ui)의 유틸 클래스를
@@ -91,11 +91,11 @@
      네이티브 select·date 입력은 접근성을 위해 그대로 두고 모양만 맞춘다. */
   /* 본문과 관리 화면의 대화상자·팝오버(body 아래 portal)에 같은 규칙을 건다. 공개 유가 화면에는
      .ktt-admin이 없어 body:has(.ktt-admin)도 맞지 않는다. 링크 모양 버튼(variant=link)은 높이를 두지 않는다. */
-  :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) [data-slot="button"][data-size="default"]:not([data-variant="link"], .kt-map-workspace *, .parking-admin *) {
+  :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) [data-slot="button"][data-size="default"]:not([data-variant="link"], .kt-map-workspace *) {
     height: var(--control-h);
     padding-inline: 0.875rem;
   }
-  :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) [data-slot="button"][data-size="sm"]:not([data-variant="link"], .kt-map-workspace *, .parking-admin *) {
+  :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) [data-slot="button"][data-size="sm"]:not([data-variant="link"], .kt-map-workspace *) {
     height: var(--control-h-sm);
   }
 
@@ -104,7 +104,7 @@
     [data-slot="native-select"],
     select,
     input:is([type="search"], [type="text"], [type="date"], [type="datetime-local"], [type="time"], [type="number"])
-  ):not(.kt-map-workspace *, .parking-admin *, [data-slot="ops-dashboard"] *, [data-size="sm"]) {
+  ):not(.kt-map-workspace *, [data-slot="ops-dashboard"] *, [data-size="sm"]) {
     height: var(--control-h);
     min-height: var(--control-h);
     border: 1px solid var(--control-line);
@@ -114,14 +114,14 @@
     font-size: var(--text-sm);
     line-height: 1.5;
   }
-  :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) :is(select, input:is([type="search"], [type="text"], [type="date"], [type="datetime-local"], [type="time"], [type="number"])):not([data-slot], .kt-map-workspace *, .parking-admin *) {
+  :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) :is(select, input:is([type="search"], [type="text"], [type="date"], [type="datetime-local"], [type="time"], [type="number"])):not([data-slot], .kt-map-workspace *) {
     padding-inline: 0.75rem;
   }
   /* 네이티브 select는 화살표 자리를 남긴다(공용 native-select는 자체 아이콘이 있다). */
-  :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) select:not([data-slot], .kt-map-workspace *, .parking-admin *) {
+  :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) select:not([data-slot], .kt-map-workspace *) {
     padding-right: 2rem;
   }
-  :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) :is([data-slot="input"], [data-slot="native-select"], select, input):not(.parking-admin *):disabled {
+  :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) :is([data-slot="input"], [data-slot="native-select"], select, input):disabled {
     background-color: var(--surface-subtle);
     color: var(--text-tertiary);
   }
@@ -129,7 +129,7 @@
     color: var(--text-tertiary);
   }
 
-  :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) [data-slot="select-trigger"]:not(.kt-map-workspace *, .parking-admin *) {
+  :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) [data-slot="select-trigger"]:not(.kt-map-workspace *) {
     height: var(--control-h);
     min-height: var(--control-h);
     border-color: var(--control-line);
@@ -186,7 +186,7 @@
   }
 
   /* 페이지 본문(지도 작업면 밖)의 공용 필터 바도 같은 36px 줄에 맞춘다. */
-  .ktt-admin main .kt-map-filter-field:not(.kt-map-workspace *, .parking-admin *) {
+  .ktt-admin main .kt-map-filter-field:not(.kt-map-workspace *) {
     flex-basis: 13rem;
     width: 13rem;
   }
@@ -199,7 +199,7 @@
 
   /* 터치 44px: 아이콘 크기 버튼(칩 해제 등 size=icon*)과 링크 모양 버튼은 제외한다(정사각형·글줄이 늘어나지 않게). */
   @media (pointer: coarse) {
-    :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) :is([data-slot="button"]:not([data-size^="icon"], [data-variant="link"]), [data-slot="input"], [data-slot="native-select"], select, input:not([type="checkbox"], [type="radio"])):not(.parking-admin *) {
+    :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) :is([data-slot="button"]:not([data-size^="icon"], [data-variant="link"]), [data-slot="input"], [data-slot="native-select"], select, input:not([type="checkbox"], [type="radio"])) {
       min-height: 2.75rem;
     }
   }
@@ -297,9 +297,9 @@
 
 /* 공용 map-controls.css의 필터 칸 select·검색 입력(30px)은 레이어 밖이라 여기서 덮는다.
    지도 작업면 밖 페이지 본문에서만 다른 컨트롤과 같은 36px·본문 글자 크기로 맞춘다. */
-.ktt-admin main .kt-map-filter-field:not(.kt-map-workspace *, .parking-admin *) :is(select, input[type="search"]) { height: var(--control-h); min-height: var(--control-h); font-size: var(--text-sm); }
+.ktt-admin main .kt-map-filter-field:not(.kt-map-workspace *) :is(select, input[type="search"]) { height: var(--control-h); min-height: var(--control-h); font-size: var(--text-sm); }
 @media (pointer: coarse) {
-  .ktt-admin main .kt-map-filter-field:not(.kt-map-workspace *, .parking-admin *) :is(select, input[type="search"]) { min-height: 2.75rem; }
+  .ktt-admin main .kt-map-filter-field:not(.kt-map-workspace *) :is(select, input[type="search"]) { min-height: 2.75rem; }
 }
 
 /* ── 관리 화면 도메인 목록·탭(레이어 밖 globals 규칙 위에 `.ktt-admin`으로만 건다) ─────────── */

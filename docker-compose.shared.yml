@@ -31,12 +31,11 @@ x-dagster-shared-environment: &dagster-shared-environment
 
 # Map current 플래그와 수집 범위. API(`backend`)와 code-server가 이 앵커 하나를 함께 병합해 **같은 정본**을 읽는다.
 # 플래그가 code-server에만 있으면 수집기는 Map 모드로 바뀌는데 API의 `/v1/service/exports/*`는 계속 503이다.
-# 주차·교통 export의 scope hash도 프로세스마다 이 값으로 따로 계산하므로 기본값까지 같아야 API가 head를 찾는다.
+# 교통 export의 scope hash도 프로세스마다 이 값으로 따로 계산하므로 기본값까지 같아야 API가 head를 찾는다.
 x-forest-scope-environment: &forest-scope-environment
   OPS_TELEMETRY_ENABLED: "${OPS_TELEMETRY_ENABLED:-false}"
   FOREST_MAP_CURRENT_ENABLED: "${FOREST_MAP_CURRENT_ENABLED:-false}"
   AIRPORT_CODES_CSV: "${AIRPORT_CODES_CSV:-CJJ,CJU,GMP,HIN,ICN,KUV,KWJ,MWX,PUS,RSU,TAE,USN,WJU}"
-  ENABLE_INCHEON_COLLECTION: "${ENABLE_INCHEON_COLLECTION:-true}"
   FOREST_ROUTE_NOS_CSV: "${FOREST_ROUTE_NOS_CSV:-}"
   FOREST_CONZONE_IDS_CSV: "${FOREST_CONZONE_IDS_CSV:-}"
 
@@ -47,13 +46,10 @@ x-dagster-execution-environment: &dagster-execution-environment
   DATABASE_URL: "${DATABASE_URL:?set the application database DSN}"
   SCHEDULER_MODE: dagster
   ENABLE_SCHEDULER: "true"
-  SEED_SAMPLE_DATA: "false"
   USE_SAMPLE_CLIENT_WHEN_NO_KEY: "false"
   APP_TIMEZONE: "${APP_TIMEZONE:-Asia/Seoul}"
   API_TIMEOUT_SECONDS: "${API_TIMEOUT_SECONDS:-15}"
   UPSTREAM_RATE_LIMIT_BACKOFF_SECONDS: "${UPSTREAM_RATE_LIMIT_BACKOFF_SECONDS:-3600}"
-  ENABLE_INCHEON_FEE_COLLECTION: "${ENABLE_INCHEON_FEE_COLLECTION:-false}"
-  ENABLE_FEE_COLLECTION: "${ENABLE_FEE_COLLECTION:-false}"
   DATA_GO_KR_SERVICE_KEY: "${DATA_GO_KR_SERVICE_KEY:-}"
   VWORLD_API_KEY: "${VWORLD_API_KEY:-}"
   PLACE_LOCATION_COLLECTION_ENABLED: "${PLACE_LOCATION_COLLECTION_ENABLED:-false}"
@@ -386,21 +382,6 @@ services:
       DAGSTER_UI_PASSWORD: "${DAGSTER_UI_PASSWORD:?set the Dagster gateway password}"
     networks: !reset []
     ports: !reset []
-
-  frontend:
-    # 상주 peak와 worker 여유를 둔 초기 한도; 실제 Opinet 수용은 별도 기록한다.
-    mem_limit: 384m
-    memswap_limit: 385m
-    network_mode: host
-    networks: !reset []
-    ports: !reset []
-    command: ["./node_modules/.bin/next", "start", "--hostname", "0.0.0.0", "--port", "${PUBLIC_WEB_PORT:-12303}"]
-    environment:
-      BACKEND_INTERNAL_URL: "http://127.0.0.1:${PUBLIC_API_PORT:-12302}"
-    # Node 인터프리터를 점검마다 띄우지 않는다(H1). runner 이미지에 넣은 curl을 backend와 같은 argv로 부른다 —
-    # 옛 `node -e` probe와 같은 판정(strict 2xx·redirect 비추종·1MiB 상한·전체 4초).
-    healthcheck:
-      test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:${PUBLIC_WEB_PORT:-12303}/"]
 
 networks:
   kor-travel-forest-net:

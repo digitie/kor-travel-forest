@@ -24,6 +24,7 @@ from app.models import ForestCollectionState
 from app.services.forest_collection import (
     HIGHWAY_FETCH_TIMEOUT_SECONDS, HIGHWAY_TICK_SLACK, INCIDENT_SOURCE, TRAFFIC_SOURCE, ForestCollectionService,
 )
+from app.services.reference_export_preparation import COLLECTION_TAIL_PREPARE_BUDGET_SECONDS
 from test_forest_collection import FakeForestProvider, build_settings
 
 FIVE_MINUTES = 300
@@ -54,26 +55,24 @@ STEP_START_ALLOWANCE_SECONDS = 120
 
 
 def test_realtime_ops_never_squeeze_each_other() -> None:
-    """두 수집 op의 실제 deadline(상한 − 여유) 합 + step 기동 여유가 run 예산 안이다 — 앞 op가 상한까지 걸려도 뒤 op의
-    deadline이 깎이지 않는다(2026-12-11 적대 리뷰 P1: 깎인 고속도로 deadline이 claim 예약을 19분까지 남겼다)."""
+    """고속도로 deadline(상한 − 여유)과 본문 준비 예산·step 기동 여유의 합이 run 예산 안이다 — 수집이 상한까지 걸려도 준비가
+    깎이지 않는다(2026-12-11 적대 리뷰 P1: 깎인 고속도로 deadline이 claim 예약을 19분까지 남겼다)."""
     run = defs.job_max_runtime_seconds(defs.REALTIME_COLLECTION_JOB)
     margin = defs.RUN_DEADLINE_MARGIN_SECONDS
     ops = sum(cap - margin for cap in defs.OP_MAX_RUNTIME_SECONDS.values())
-    assert ops + STEP_START_ALLOWANCE_SECONDS + margin <= run
+    assert ops + COLLECTION_TAIL_PREPARE_BUDGET_SECONDS + STEP_START_ALLOWANCE_SECONDS + margin <= run
 
 
-def test_highway_runs_first_with_its_full_deadline_and_airport_after_it() -> None:
+def test_highway_runs_first_with_its_full_deadline_and_prepare_after_it() -> None:
     order = [node.name for node in defs.realtime_collection_job.graph.nodes]
-    assert set(order) == {"collect_highway_forest", "collect_airport_parking", "prepare_reference_exports"}
+    assert set(order) == {"collect_highway_forest", "prepare_reference_exports"}
     run = str(defs.job_max_runtime_seconds(defs.REALTIME_COLLECTION_JOB))
-    highway, airport = defs.OP_MAX_RUNTIME_SECONDS["collect_highway_forest"], defs.OP_MAX_RUNTIME_SECONDS["collect_airport_parking"]
+    highway = defs.OP_MAX_RUNTIME_SECONDS["collect_highway_forest"]
     margin = defs.RUN_DEADLINE_MARGIN_SECONDS
     # 고속도로(먼저): step 기동이 늦어도 자기 상한 그대로 — claim 예약 창(2x120+900초)과 같아 시간 초과로 끝나도 예약이 남지 않는다.
     first = _deadline(_Instance(time.time() - STEP_START_ALLOWANCE_SECONDS, run), highway)
     assert first == highway - margin == 2 * HIGHWAY_FETCH_TIMEOUT_SECONDS + 900
-    # 공항(뒤): 고속도로가 상한까지 걸린 뒤에도 자기 상한 그대로(초 단위 시계 오차만 허용).
-    after = _deadline(_Instance(time.time() - STEP_START_ALLOWANCE_SECONDS - (highway - margin), run), airport)
-    assert after >= airport - margin - 1
+
 
 
 def test_long_period_jobs_keep_the_four_hour_cap() -> None:

@@ -337,15 +337,14 @@ async def test_stale_five_minute_triggers_only_flag_old_last_starts(test_setting
     try:
         now = now_utc()
         assert await stale_five_minute_triggers(factory, now=now) == []  # 새 DB는 판단하지 않는다.
-        airport, highway = FIVE_MINUTE_TRIGGERS
+        highway, = FIVE_MINUTE_TRIGGERS
         await _add_runs(factory, [
-            {"started_at": now - timedelta(minutes=40), "status": "success", "trigger": airport},
-            {"started_at": now - timedelta(minutes=25), "status": "skipped", "trigger": airport},
-            {"started_at": now - timedelta(minutes=3), "status": "running", "trigger": highway},
+            {"started_at": now - timedelta(minutes=40), "status": "success", "trigger": highway},
+            {"started_at": now - timedelta(minutes=25), "status": "skipped", "trigger": highway},
             # 다른 job의 새 행은 5분 수집의 신선도를 대신하지 않는다.
             {"started_at": now, "status": "success", "trigger": "forest_dagster_fuel"},
         ])
-        assert await stale_five_minute_triggers(factory, now=now) == [(airport, 25)]
+        assert await stale_five_minute_triggers(factory, now=now) == [(highway, 25)]
         assert await stale_five_minute_triggers(factory, now=now - timedelta(minutes=10)) == []
         assert COLLECTION_STALE_AFTER == timedelta(minutes=20)
     finally:
@@ -616,7 +615,6 @@ async def test_five_minute_triggers_match_what_ops_and_services_store(monkeypatc
 
     from dagster import DagsterInstance
 
-    from app.services.collection import CollectionService
     from app.services.forest_collection import ForestCollectionService
 
     engine, factory = await _database(test_settings)
@@ -633,16 +631,13 @@ async def test_five_minute_triggers_match_what_ops_and_services_store(monkeypatc
 
         def run_jobs():
             with DagsterInstance.ephemeral() as instance:
-                # 두 원천이 한 run에서 고속도로 → 공항 순서로 실행된다.
                 assert dagster_definitions.realtime_collection_job.execute_in_process(instance=instance).success
 
         await asyncio.to_thread(run_jobs)
-        (highway_trigger, scope), (airport_trigger, _) = captured
+        (highway_trigger, scope), = captured
         assert scope == "highway"
 
         disabled = test_settings.model_copy(update={"forest_collection_enabled": False})
-        async with factory() as session:
-            await CollectionService(test_settings).collect(session, trigger=airport_trigger)
         service = ForestCollectionService(disabled)
         try:
             async with factory() as session:

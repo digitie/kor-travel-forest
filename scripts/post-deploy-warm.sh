@@ -6,7 +6,7 @@
 #   - Odroid 정본인 Manager v2(`ktdctl service-release apply-core-candidate forest ... --confirm`)가 게시에 성공하면
 #     승인된 `--source-sha`의 이 스크립트를 자동으로 부른다(kor-travel-docker-manager#651, 상한 600초, 결과는 JSON
 #     `post_deploy_warm`). 운영자가 일정·sensor를 아직 복원하기 전이므로, 본문 재사용(`reused`)이면 몇 초지만 지문이
-#     바뀐 배포는 최대 약 8분 주차 수집 공백이 늘어난다 — 소유자 결정(2026-11-25)으로 자동 실행을 기본으로 받아들였다.
+#     바뀐 배포는 최대 약 8분 실시간 수집 공백이 늘어난다 — 소유자 결정(2026-11-25)으로 자동 실행을 기본으로 받아들였다.
 #     빼려면 `--skip-post-deploy-warm`을 넘기고 복원 뒤 운영자가 직접 부른다.
 #   - legacy `deploy-prod*.sh`(배포 스크립트 안, lock·일정 STOPPED 동안)는 부르지 않는다.
 #   - 두 번 불러도 해롭지 않다(두 번째는 `reused`).

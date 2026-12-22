@@ -6,15 +6,6 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-    inputs:
-      e2e_base_url:
-        description: "배포가 끝난 뒤 검증할 운영 URL"
-        required: true
-        type: string
-      expected_release_sha:
-        description: "운영 health endpoint가 반환해야 하는 배포 commit SHA"
-        required: true
-        type: string
 
 # 같은 PR의 이전 실행은 새 push가 오면 취소한다(계정 공용 runner 대기열 절약). main push·수동 실행은 취소하지 않는다.
 concurrency:
@@ -29,23 +20,23 @@ jobs:
     with:
       common-ref: b9239dac55388d343a9cc60bafeac1540fd4e40b
       frontends: >-
-        [{"package":"frontend/package.json","lock":"frontend/package-lock.json","workspace":"","profile":"web"},{"package":"packages/kor-travel-forest-admin/frontend/package.json","lock":"packages/kor-travel-forest-admin/frontend/package-lock.json","workspace":"","profile":"web"}]
+        [{"package":"packages/kor-travel-forest-admin/frontend/package.json","lock":"packages/kor-travel-forest-admin/frontend/package-lock.json","workspace":"","profile":"web"}]
       toolchain-manifests: '[]'
       node-dockerfiles: >-
-        ["frontend/Dockerfile","packages/kor-travel-forest-admin/frontend/Dockerfile"]
+        ["packages/kor-travel-forest-admin/frontend/Dockerfile"]
 
-  fuel-mcp-ui:
+  forest-mcp-ui:
     runs-on: ubuntu-24.04
     defaults:
       run:
-        working-directory: packages/kor-travel-fuel-mcp-ui
+        working-directory: packages/kor-travel-forest-mcp-ui
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "26.13.1"
           cache: npm
-          cache-dependency-path: packages/kor-travel-fuel-mcp-ui/package-lock.json
+          cache-dependency-path: packages/kor-travel-forest-mcp-ui/package-lock.json
       - uses: actions/checkout@v4
         with:
           repository: digitie/kor-travel-common
@@ -59,8 +50,8 @@ jobs:
       - name: Verify MCP UI toolchain and actual Node builder
         working-directory: .
         run: |
-          node packages/kor-travel-fuel-mcp-ui/project-node-builder.mjs > .fuel-ui.Dockerfile
-          node .common-ui-policy/tools/check_node_toolchain.mjs --root . --registry .common-ui-policy/versions.json --manifest packages/kor-travel-fuel-mcp-ui/package.json --dockerfile .fuel-ui.Dockerfile
+          node packages/kor-travel-forest-mcp-ui/project-node-builder.mjs > .fuel-ui.Dockerfile
+          node .common-ui-policy/tools/check_node_toolchain.mjs --root . --registry .common-ui-policy/versions.json --manifest packages/kor-travel-forest-mcp-ui/package.json --dockerfile .fuel-ui.Dockerfile
           rm .fuel-ui.Dockerfile
       - run: npm ci --engine-strict --no-audit --no-fund
       - run: npm run type-check && npm test && npm run build
@@ -68,7 +59,7 @@ jobs:
       - run: node node_modules/@playwright/test/cli.js test
       - uses: actions/upload-artifact@v4
         with:
-          name: fuel-mcp-ui
+          name: forest-mcp-ui
           path: backend/app/fuel_widget/index.html
           retention-days: 3
 
@@ -99,7 +90,7 @@ jobs:
 
   backend-tests:
     name: backend-tests (${{ matrix.shard }}/4)
-    needs: [changes, fuel-mcp-ui]
+    needs: [changes, forest-mcp-ui]
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -134,7 +125,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: fuel-mcp-ui
+          name: forest-mcp-ui
           path: backend/app/fuel_widget
       # 버리는 CI 데이터라 내구성 보장을 끈다. 서비스 컨테이너는 서버 인자를 못 받으므로 ALTER SYSTEM + reload로 건다
       # (셋 다 재시작 없이 바뀌는 설정이다). 운영·로컬 compose 설정은 건드리지 않는다.
@@ -248,7 +239,7 @@ jobs:
           retention-days: 30
 
   gateway-probe:
-    # 공개·export gateway(12301)·공개 유가 gateway(12307) template을 운영 이미지 entrypoint로 렌더링해
+    # 공개·export gateway(12301)·공개 웹 gateway(12307) template을 운영 이미지 entrypoint로 렌더링해
     # nginx -t와 loopback stub upstream 동작 시험을 한다(scripts/gateway-probe.py). 네트워크는 이미지 pull만 쓴다.
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -257,30 +248,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 scripts/gateway-probe.py
-
-  frontend:
-    needs: common-policy
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "26.13.1"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: node --test ../scripts/verify-web-runtime.test.cjs
-      - run: |
-          npm install --global npm@12.0.1
-          npm ci --engine-strict
-      - run: npm run check:dependencies
-      - run: npm run doctor
-      - run: npm run lint
-      - run: npm run type-check
-      - run: npm test
-      - run: npm run build
 
   forest-admin:
     needs: common-policy
@@ -295,6 +262,7 @@ jobs:
           node-version: "26.13.1"
           cache: npm
           cache-dependency-path: packages/kor-travel-forest-admin/frontend/package-lock.json
+      - run: node --test ../../../scripts/verify-web-runtime.test.cjs
       - run: |
           npm install --global npm@12.0.1
           npm ci --engine-strict
@@ -305,28 +273,3 @@ jobs:
       - run: npm run type-check
       - run: npm run test
       - run: npm run build
-
-  live-e2e:
-    needs: common-policy
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: frontend
-    env:
-      E2E_BASE_URL: ${{ inputs.e2e_base_url }}
-      EXPECTED_RELEASE_SHA: ${{ inputs.expected_release_sha }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "26.13.1"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: |
-          npm install --global npm@12.0.1
-          npm ci --engine-strict
-      - run: npm run check:dependencies
-      - run: npm run doctor
-      - run: npm run e2e:install
-      - run: npm run test:e2e

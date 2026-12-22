@@ -6,7 +6,6 @@ COPY packages/kor-travel-forest-admin/frontend/package.json \
      packages/kor-travel-forest-admin/frontend/package-lock.json ./
 COPY packages/kor-travel-forest-admin/frontend/vendor ./vendor
 COPY packages/kor-travel-forest-admin/frontend/.npmrc ./.npmrc
-COPY frontend/src /frontend/src
 RUN --mount=type=cache,id=kor-travel-web-npm-v2,target=/root/.npm,sharing=locked \
     npm install --global npm@12.0.1 \
     && npm ci --engine-strict --prefer-offline --no-audit --no-fund
@@ -18,7 +17,6 @@ COPY packages/kor-travel-forest-admin/frontend/package.json \
      packages/kor-travel-forest-admin/frontend/package-lock.json ./
 COPY packages/kor-travel-forest-admin/frontend/vendor ./vendor
 COPY packages/kor-travel-forest-admin/frontend/.npmrc ./.npmrc
-COPY frontend/src /frontend/src
 RUN --mount=type=cache,id=kor-travel-web-npm-v2,target=/root/.npm,sharing=locked \
     npm install --global npm@12.0.1 \
     && npm ci --engine-strict --prefer-offline --no-audit --no-fund

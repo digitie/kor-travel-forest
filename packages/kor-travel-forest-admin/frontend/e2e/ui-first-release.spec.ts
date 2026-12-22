@@ -67,17 +67,15 @@ for (const width of [320, 375, 414, 768, 1440]) test(`운영 홈·노선 중심 
   await expect(stationButton).toBeFocused();
 });
 
-test("공항은 주차·항공편을 자동 조회하고 이후 편부터 표시", async ({ page }) => {
+test("공항은 항공편을 자동 조회하고 이후 편부터 표시", async ({ page }) => {
   test.setTimeout(90_000); test.skip(!password, "로그인 암호 필요"); await login(page);
   await page.route("**/forest/features/places?**", (route) => route.fulfill({ json: { items: [airport] } }));
-  await page.route("**/parking/current?**", (route) => route.fulfill({ json: { items: [{ parking_lot_id: 1, parking_lot_name: "국내선 주차장", available_spaces: 52, total_spaces: 100, observed_at: now() }] } }));
   await page.route("**/flights/status?**", (route) => route.fulfill({ json: { status: "success", items: [{ flight_number: "FUTURE101", direction: "arrival", origin_airport: "PUS", destination_airport: "GMP", scheduled_at: new Date(Date.now() + 3600_000).toISOString(), estimated_at: null }, { flight_number: "PAST999", direction: "arrival", origin_airport: "PUS", destination_airport: "GMP", scheduled_at: new Date(Date.now() - 3600_000).toISOString(), estimated_at: null }] } }));
   await page.goto("/flights");
   // SectionCard 설명은 map 구성대로 제목 아래 문장으로 보인다(도움말 대화상자 아님).
   await expect(page.getByText(/공항 선택 시 자동 조회합니다/)).toBeVisible();
   await expect(page.getByText("FUTURE101", { exact: false })).toBeVisible();
   await expect(page.getByText("PAST999", { exact: false })).toHaveCount(0);
-  await expect(page.getByText("52", { exact: true }).first()).toBeVisible();
   await page.getByLabel("지금 이후만").uncheck();
   await expect(page.getByText("PAST999", { exact: false })).toBeVisible();
 });
@@ -85,21 +83,19 @@ test("공항은 주차·항공편을 자동 조회하고 이후 편부터 표시
 for (const failure of [false, true]) test(`공항 목록 ${failure ? "실패" : "빈 응답"}에서 하위 조회를 기다리지 않는다`, async ({page}) => {
   test.skip(!password, "로그인 암호 필요"); await login(page);
   const requests: string[] = [];
-  page.on("request", (request) => { if (/parking\/current|flights\/status/.test(request.url())) requests.push(request.url()); });
+  page.on("request", (request) => { if (/flights\/status/.test(request.url())) requests.push(request.url()); });
   await page.route("**/forest/features/places?**", (route) => failure ? route.fulfill({status: 502, json: {detail: "오류"}}) : route.fulfill({json: {items: []}}));
   await page.goto("/flights");
   await expect(page.getByText(failure ? "공항 목록을 확인하지 못했습니다." : "저장된 공항이 없습니다.", {exact: true}).first()).toBeVisible();
-  await expect(page.getByText("주차 현황을 확인하는 중입니다…", {exact: true})).toHaveCount(0);
   await expect(page.getByText("항공편을 확인하는 중입니다…", {exact: true})).toHaveCount(0);
   expect(requests).toEqual([]);
 });
 
-test("공항 주차 조회 실패 후 KPI가 조회 중으로 남지 않는다", async ({page}) => {
+test("항공편 조회 실패를 조회 중으로 남기지 않는다", async ({page}) => {
   test.skip(!password, "로그인 암호 필요"); await login(page);
   await page.route("**/forest/features/places?**", (route) => route.fulfill({json: {items: [airport]}}));
-  await page.route("**/parking/current?**", (route) => route.fulfill({status: 502, json: {detail: "오류"}}));
-  await page.route("**/flights/status?**", (route) => route.fulfill({json: {status: "success", items: []}}));
+  await page.route("**/flights/status?**", (route) => route.fulfill({status: 502, json: {detail: "오류"}}));
   await page.goto("/flights");
-  await expect(page.getByText("조회 실패", {exact: true})).toBeVisible();
-  await expect(page.getByText("조회 중", {exact: true})).toHaveCount(0);
+  await expect(page.getByText("항공편 정보를 불러오지 못했습니다.", {exact: true})).toBeVisible();
+  await expect(page.getByText("항공편을 확인하는 중입니다…", {exact: true})).toHaveCount(0);
 });

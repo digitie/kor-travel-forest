@@ -14,9 +14,6 @@ beforeEach(() => {
 test.each([
   ["/", "/"],
   ["/map", "/map"],
-  ["/ev-stations", "/ev-stations"],
-  ["/parking-lots", "/parking-lots"],
-  ["/parking", "/parking"],
   ["/map/place/1", "/map"],
   ["/fuel", "/fuel"],
   ["/rail/mapping", "/rail/mapping"],

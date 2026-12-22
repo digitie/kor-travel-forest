@@ -1,6 +1,6 @@
 """예외 경로 로그의 키 가림(적대 리뷰 LOW, 2026-10-05).
 
-scheduler tick이나 `/v1/admin/collect` route가 예외를 내면 traceback이 `str(exc)` 원문을 싣는다.
+scheduler tick이나 route가 예외를 내면 traceback이 `str(exc)` 원문을 싣는다.
 원문에는 serviceKey가 들어갈 수 있다(httpx 오류의 URL 등). route 예외는 Starlette
 ServerErrorMiddleware가 다시 던지고 uvicorn이 `uvicorn.error` logger로 남긴다 — 그래서 검사는
 그 logger와 scheduler의 logger에 실제로 남는 글자를 본다.
@@ -17,7 +17,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from app.core.config import Settings
-from app.main import _run_scheduler, _run_forest_scheduler, create_app
+from app.main import _run_forest_scheduler, create_app
 
 _SECRET_KEY = "RAW+KEY/abc=="
 _LEAKY = f"401 for url 'https://apis.data.go.kr/x?serviceKey=RAW%2BKEY%2Fabc%3D%3D&a=1' key={_SECRET_KEY}"
@@ -30,7 +30,6 @@ def _secret_free(text: str) -> bool:
 def _settings(tmp_path) -> Settings:
     return Settings(
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'crash.sqlite3'}",
-        seed_sample_data=False,
         enable_scheduler=False,
         data_go_kr_service_key=_SECRET_KEY,
     )
@@ -40,14 +39,7 @@ class _StopLoop(BaseException):
     """scheduler 루프를 첫 tick 뒤에 끝낸다(`except Exception`에 걸리지 않게 BaseException)."""
 
 
-@pytest.mark.parametrize(
-    ("runner", "service_attr", "message"),
-    [
-        (_run_scheduler, "collection_service", "scheduler tick failed"),
-        (_run_forest_scheduler, "forest_collection_service", "forest scheduler tick failed"),
-    ],
-)
-def test_scheduler_tick_failure_log_is_redacted(tmp_path, caplog, runner, service_attr, message) -> None:
+def test_scheduler_tick_failure_log_is_redacted(tmp_path, caplog) -> None:
     settings = _settings(tmp_path)
     create_app(settings)
     session = SimpleNamespace(rollback=AsyncMock())
@@ -58,22 +50,22 @@ def test_scheduler_tick_failure_log_is_redacted(tmp_path, caplog, runner, servic
 
     service = SimpleNamespace(collect=AsyncMock(side_effect=RuntimeError(_LEAKY)))
     app = SimpleNamespace(
-        state=SimpleNamespace(session_factory=session_factory, settings=settings, **{service_attr: service})
+        state=SimpleNamespace(session_factory=session_factory, settings=settings, forest_collection_service=service)
     )
 
     with patch("app.main.asyncio.sleep", AsyncMock(side_effect=_StopLoop)):
         with caplog.at_level(logging.ERROR, logger="app.main"):
             with pytest.raises(_StopLoop):
-                asyncio.run(runner(app))
+                asyncio.run(_run_forest_scheduler(app))
 
     text = caplog.text
-    assert message in text, text
+    assert "forest scheduler tick failed" in text, text
     assert "RuntimeError" in text and "serviceKey=<redacted>" in text, text
     assert _secret_free(text), text
 
 
 def test_uncaught_route_exception_log_is_redacted(tmp_path, caplog) -> None:
-    """route 예외(`/v1/admin/collect` 포함 모든 route)가 uvicorn 앞까지 다시 던져지는 것을 확인하고,
+    """route 예외가 uvicorn 앞까지 다시 던져지는 것을 확인하고,
     uvicorn이 남기는 그대로 남긴다."""
     from fastapi.testclient import TestClient
 

@@ -76,7 +76,7 @@ def test_kakao_collection_persists_only_verified_coordinates_and_reuses_receipts
     monkeypatch.setattr("app.services.kakao_place_locations.asyncio.sleep", no_sleep)
     FakeKakaoClient.calls = []
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'kakao.sqlite3'}",
-                        seed_sample_data=False, kakao_place_collection_enabled=True,
+                        kakao_place_collection_enabled=True,
                         kakao_rest_api_key="test-key")
     engine, factory = create_engine_and_session_factory(settings.database_url)
 
@@ -117,7 +117,7 @@ def test_kakao_quota_stops_before_second_call(tmp_path: Path, monkeypatch) -> No
     monkeypatch.setattr("app.services.kakao_place_locations.asyncio.sleep", no_sleep)
     FakeKakaoClient.calls = []
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'quota.sqlite3'}",
-                        seed_sample_data=False, kakao_place_collection_enabled=True,
+                        kakao_place_collection_enabled=True,
                         kakao_rest_api_key="test-key", kakao_place_max_calls_per_day=1)
     engine, factory = create_engine_and_session_factory(settings.database_url)
 
@@ -149,7 +149,7 @@ def test_kakao_incomplete_and_quota_error_never_persist_coordinates(
 
     monkeypatch.setattr("app.services.kakao_place_locations.asyncio.sleep", no_sleep)
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'incomplete.sqlite3'}",
-                        seed_sample_data=False, kakao_place_collection_enabled=True,
+                        kakao_place_collection_enabled=True,
                         kakao_rest_api_key="test-key")
     engine, factory = create_engine_and_session_factory(settings.database_url)
 
@@ -186,7 +186,7 @@ def test_kakao_429_cools_down_the_key_across_runs(tmp_path: Path, monkeypatch) -
     FakeKakaoClient.calls = []
     FakeKakaoClient.status_code = 429
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'cooldown.sqlite3'}",
-                        seed_sample_data=False, kakao_place_collection_enabled=True,
+                        kakao_place_collection_enabled=True,
                         kakao_rest_api_key="test-key")
     engine, factory = create_engine_and_session_factory(settings.database_url)
 
@@ -226,7 +226,7 @@ def test_kakao_city_correction_bypasses_old_receipt(tmp_path: Path, monkeypatch)
     monkeypatch.setattr("app.services.kakao_place_locations.asyncio.sleep", no_sleep)
     FakeKakaoClient.calls = []
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'city.sqlite3'}",
-                        seed_sample_data=False, kakao_place_collection_enabled=True,
+                        kakao_place_collection_enabled=True,
                         kakao_rest_api_key="test-key")
     engine, factory = create_engine_and_session_factory(settings.database_url)
 
@@ -256,7 +256,7 @@ def test_kakao_auth_recovery_can_retry_without_waiting_a_day(tmp_path: Path, mon
     monkeypatch.setattr("app.services.kakao_place_locations.asyncio.sleep", no_sleep)
     FakeKakaoClient.calls = []
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'auth.sqlite3'}",
-                        seed_sample_data=False, kakao_place_collection_enabled=True,
+                        kakao_place_collection_enabled=True,
                         kakao_rest_api_key="test-key")
     engine, factory = create_engine_and_session_factory(settings.database_url)
 
@@ -303,7 +303,7 @@ def test_kakao_failed_target_waits_exponentially_like_vworld(tmp_path: Path, mon
     monkeypatch.setattr("app.services.kakao_place_locations.asyncio.sleep", no_sleep)
     FakeKakaoClient.calls = []
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'backoff.sqlite3'}",
-                        seed_sample_data=False, kakao_place_collection_enabled=True,
+                        kakao_place_collection_enabled=True,
                         kakao_rest_api_key="test-key")
     engine, factory = create_engine_and_session_factory(settings.database_url)
 
@@ -358,7 +358,7 @@ def test_kakao_schema_drift_is_recorded_as_failed_receipt(tmp_path: Path, monkey
 
     monkeypatch.setattr("app.services.kakao_place_locations.asyncio.sleep", no_sleep)
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'drift.sqlite3'}",
-                        seed_sample_data=False, kakao_place_collection_enabled=True,
+                        kakao_place_collection_enabled=True,
                         kakao_rest_api_key="test-key")
     engine, factory = create_engine_and_session_factory(settings.database_url)
 
@@ -404,7 +404,7 @@ def test_kakao_failed_receipt_keeps_http_status_and_hides_key(tmp_path: Path, mo
     monkeypatch.setattr("app.services.kakao_place_locations.asyncio.sleep", no_sleep)
     FakeKakaoClient.status_code = 403
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'forbidden.sqlite3'}",
-                        seed_sample_data=False, kakao_place_collection_enabled=True,
+                        kakao_place_collection_enabled=True,
                         kakao_rest_api_key="secret-kakao-key")
     engine, factory = create_engine_and_session_factory(settings.database_url)
 
@@ -444,7 +444,7 @@ def test_kakao_quota_body_code_is_stored_as_429_and_cools_down(tmp_path: Path, m
 
     monkeypatch.setattr("app.services.kakao_place_locations.asyncio.sleep", no_sleep)
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'quota-body.sqlite3'}",
-                        seed_sample_data=False, kakao_place_collection_enabled=True,
+                        kakao_place_collection_enabled=True,
                         kakao_rest_api_key="test-key")
     engine, factory = create_engine_and_session_factory(settings.database_url)
 

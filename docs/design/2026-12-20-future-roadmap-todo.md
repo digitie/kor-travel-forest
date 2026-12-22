@@ -12,32 +12,8 @@
 
 | # | 항목 | 공공데이터 / 원천 | 현행 구현 상태 (`main` 기준) | `python-*-api` 매핑 | 핵심 설계 포인트 |
 |---|---|---|---|---|---|
-| 1 | 전기차 충전소 + `ev.digitie.mywire.org` | `15076352` (한국환경공단) | 미구현 (`fuel` 패턴 참조 가능) | 미존재 → **일단 내장** (추후 `python-keco-ev-api` 또는 `python-datagokr-api` 검토) | **일 트래픽 최대 1,000건** 제약 대응(증분 상태 폴링·정적/동적 분리), `fuel` 아키텍처 복제 |
 | 2 | 전국 졸음쉼터 추가 & `map`/`pinvi` export | `ex.co.kr` (한국도로공사) | 휴게소(`rest_area_references`, `0011`/`0051`/`0068`) **기구축** | `python-krex-api` 확장 대상 | 휴게소 export에 `facility_type` (`service_area`=휴게소 / `rest_area`=졸음쉼터) 구분 추가, `map`/`pinvi` 마커 분기 |
-| 3 | 주차장 정보 강화 | `15134478`(시설정보) + `15099883`(실시간 주차정보) | 공영주차장(`public_parking_lots`, `0041`)·공항 실시간(`parking_current`, `0033`) **기구축** | `python-datagokr-api` 확장 대상 | `public_parking_lots` 다중 `source` 병합·매칭 키 설계, 실시간 가용면수 확장 |
 | 4 | 배 노선 기능 강화 | KOMSA `15142301`/`15142302`/`15142304` + `komsa.or.kr/kor/sub07_0207.do` | 항구·시간표·참조 export(`0009`/`0013`/`0035`, `ferry_reference_routes.py`) **기구축** | `python-kric-api` (`DataGoKrMaritimeClient`) 확장 또는 별도 KOMSA 모듈 검토 | 실시간 운항상태·통제사유 + **내일의 운항예보(`15131259`/`15144520`)·여객선 제원(`15142290`)** 보강 |
-
----
-
-## 1. 전기차 충전소 정보 추가 & `ev.digitie.mywire.org` 유사 서비스
-
-### 원천 조사
-- **데이터셋**: `한국환경공단_전기자동차 충전소 정보` (`https://www.data.go.kr/data/15076352/openapi.do`)
-- **제공 내용**: 전국 전기차 충전소 위치(WGS84), 충전기 타입(DC차데모·AC완속·DC콤보 등), 출력(kW), 운영기관·연락처, **실시간 충전기 상태**(통신이상·충전대기·충전중·운영중지·점검중 등).
-- **핵심 제약**: **일 트래픽 최대 1,000건** (공공데이터포털 기본 할당량 기준).
-
-### 현행 참고 자산 (`fuel`)
-- `kor-travel-forest`에는 이미 주유소(`fuel`) 수집·통계·MCP·read model generation 아키텍처가 완비되어 있다(`0018_fuel_latest_prices.py` ~ `0060_fuel_points_station_id.py`, `docs/fuel-mcp.md`, `docs/fuel-statistics.md`).
-
-### TODO 및 설계 시 참고·보강 사항
-- [ ] **일 1,000건 트래픽 예산 설계 (가장 중요)**:
-  - 전국 충전기 전체 조회(`getChargerInfo`, `numOfRows=9999`)는 충전기 수 증가로 페이지 수가 커질 수 있으므로, **정적 마스터(충전소/충전기 메타)**는 일 1~2회 전체 동기화하고, **동적 상태(`getChargerStatus`, `period` 분 단위 증분 조회)**로 변경분만 수집해 일 1,000건 한도 내에서 실시간성을 극대화하는 구조 검토.
-  - 일일 호출 카운터·서킷브레이커(예: 900건 도달 시 비필수 폴링 중단) 필수.
-- [ ] **충전소 단위 집계 모델**: 원천 API는 충전기(`chgerId`) 단위 행을 반환하므로, 지도/UI 표출용 **충전소(`statId`) 단위 요약(급속/완속 총 대수, 현재 가용 대수, 최고 출력)** read model 설계 필요.
-- [ ] **별도 서비스 노출 (`ev.digitie.mywire.org`)**:
-  - `fuel.digitie.mywire.org`와 동일한 패턴으로 별도 서브도메인/프론트·MCP·통계 제공.
-  - 추후 주차장(`public_parking_lots`)과 공간 매칭하면 "주차장 + 전기차 충전 가능 여부" 통합 표시 가능.
-- [ ] **라이브러리 매핑**: 현재 전용 `python-*-api`가 없으므로 우선 `kor-travel-forest` 내부 클라이언트로 구현 후 안정화 시 `python-datagokr-api` 또는 별도 패키지 분리 검토.
 
 ---
 
@@ -55,27 +31,6 @@
 - [ ] **`map` / `pinvi` 연동 요구사항 (후속 협업 항목)**:
   - 휴게소 보기 화면/레이어에서 휴게소와 졸음쉼터를 **모두 표시**하되, `facility_type`에 따라 **서로 다른 마커/아이콘**으로 시각적으로 구분한다.
   - 필터(전체 / 휴게소만 / 졸음쉼터만) 추가 여부도 UI 설계 시 함께 검토한다.
-
----
-
-## 3. 주차장 정보 강화 (`15134478` + `15099883`)
-
-### 원천 조사
-1. **`15134478` — 한국교통안전공단_주차장시설정보** (`https://www.data.go.kr/data/15134478/fileData.do`)
-   - 주차정보시스템 연계 전국 주차장 시설 정보(주소, 위경도, 총 주차면수, 내부 시설물 등). 파일데이터 + 공공데이터포털 Open API(odcloud) 제공 여부 및 갱신 주기 확인 필요.
-2. **`15099883` — 한국교통안전공단_주차정보 제공 API** (`https://www.data.go.kr/data/15099883/openapi.do`)
-   - 주차장 시설 정보, 운영 정보, **실시간 주차 가능 대수**를 JSON/XML Open API로 제공.
-
-### 현행 구현 상태
-- `kor-travel-forest`는 이미 `public_parking_lots`(`0041`, `source` + `source_key` 유니크 제약)와 `parking_current`(`0033`, `docs/map-parking-current-export.md`)를 보유하고 있다.
-- 현재 `python-datagokr-api`는 전국 공영주차장 표준데이터(`parking`)를 지원하며, 공항 주차장은 `python-krairport-api`를 통해 실시간 수집 중이다.
-
-### TODO 및 설계 시 참고·보강 사항
-- [ ] **기존 전국 주차장 표준데이터와의 중복·병합(Deduplication) 전략**:
-  - `15134478`(시설정보)과 기존 전국주차장표준데이터(`public_parking_lots`) 간 공통 키(주차장 관리번호/주소+좌표 근접 매칭)를 조사해 중복 마커가 생기지 않도록 통합 또는 우선순위 규칙 수립.
-- [ ] **정적(`15134478`) + 동적(`15099883`) 조합 파이프라인**:
-  - `15134478`로 시설·요금·운영 메타를 보강하고, `15099883`으로 공항 외 일반 연계 주차장의 **실시간 잔여면수**를 기존 `parking_current` export 계약에 확장할 수 있는지 검토.
-- [ ] **라이브러리 매핑**: `python-datagokr-api`에 두 데이터셋 클라이언트를 추가하는 것을 1순위로 검토(임시 내장 후 이관 가능).
 
 ---
 

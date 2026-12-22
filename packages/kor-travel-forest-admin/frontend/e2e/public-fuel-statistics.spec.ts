@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { isolatePublicFuel, openFuelMapTools } from "./public-fuel-isolation";
 
-// 공개 유가 지역별 통계(/statistics, FOREST_UI_MODE=fuel 서버)를 격리 응답으로 검사한다. 유가 BFF는 page.route가 대신한다.
+// 공개 유가 지역별 통계(/statistics, FOREST_UI_MODE=public 서버)를 격리 응답으로 검사한다. 유가 BFF는 page.route가 대신한다.
 const generated = "2026-11-27T00:31:44Z";
 const item = (scope_key: string, label: string, product_code = "B027") => ({ scope_key, label, product_code, generated_at: generated,
   station_count: 10200, average_price: 1853.72, minimum_price: 1736, maximum_price: 2549, price_spread: 813, standard_deviation: 40, saving_50l: 5000,
@@ -25,7 +25,7 @@ function trend(search: URLSearchParams) {
 async function routeFuel(page: Page, history: (route: Route, search: URLSearchParams) => Promise<void> = (route, search) => route.fulfill({ json: trend(search) })) {
   const requests: URLSearchParams[] = [];
   await isolatePublicFuel(page);
-  await page.route("**/api/public/fuel/statistics?*", (route) => {
+  await page.route("**/api/public/forest/statistics?*", (route) => {
     const search = new URL(route.request().url()).searchParams;
     const scope = search.get("scope");
     const product = search.get("product_code") ?? "B027";
@@ -33,7 +33,7 @@ async function routeFuel(page: Page, history: (route: Route, search: URLSearchPa
       : scope === "highway" ? [item('["0010"]', "경부선")] : scope === "highways" ? (product === "B034" ? [] : [item("all", "고속도로 전체")]) : [item("all", "전국")];
     return route.fulfill({ json: statistics(items.map(row => ({ ...row, product_code: product }))) });
   });
-  await page.route("**/api/public/fuel/statistics/history?*", (route) => {
+  await page.route("**/api/public/forest/statistics/history?*", (route) => {
     const search = new URL(route.request().url()).searchParams; requests.push(search);
     return history(route, search);
   });
@@ -43,7 +43,7 @@ async function routeFuel(page: Page, history: (route: Route, search: URLSearchPa
 const noHorizontalScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
 test.beforeEach(async () => {
-  test.skip(process.env.E2E_PUBLIC_FUEL !== "true", "공개 유가(FOREST_UI_MODE=fuel) 격리 UI 테스트");
+  test.skip(process.env.E2E_PUBLIC_FUEL !== "true", "공개 유가(FOREST_UI_MODE=public) 격리 UI 테스트");
 });
 
 for (const width of [390, 1440]) {
@@ -139,7 +139,7 @@ test("고속도로에 없는 유종(고급유)은 휘발유로 바꾸고 알린�
 test("공개 지도에서 지역별 통계로 가고 다시 지도로 돌아온다", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await routeFuel(page);
-  await page.route("**/api/public/fuel/places?*", (route) => route.fulfill({ json: {
+  await page.route("**/api/public/forest/places?*", (route) => route.fulfill({ json: {
     items: [], total: 0, truncated: false, clustered: false, available_sources: [], fuel_statistics: [],
     fuel_prices_stale: false, fuel_prices_last_refreshed_at: generated } }));
   await page.goto("/");
@@ -158,7 +158,7 @@ test("공개 지도에서 지역별 통계로 가고 다시 지도로 돌아온�
 test("뒤로 가기로 돌아와도 고른 조건이 남고, 지도에서 왔으면 '유가 지도'가 지도를 그대로 돌려준다", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await routeFuel(page);
-  await page.route("**/api/public/fuel/places?*", (route) => route.fulfill({ json: {
+  await page.route("**/api/public/forest/places?*", (route) => route.fulfill({ json: {
     items: [], total: 0, truncated: false, clustered: false, available_sources: [], fuel_statistics: [],
     fuel_prices_stale: false, fuel_prices_last_refreshed_at: generated } }));
   await page.goto("/statistics");
@@ -186,7 +186,7 @@ test("최저가 주유소 '지도에서 보기'는 그 주유소 둘레를 확�
   await page.setViewportSize({ width: 390, height: 844 });
   await routeFuel(page);
   const zooms: string[] = [];
-  await page.route("**/api/public/fuel/places?*", (route) => {
+  await page.route("**/api/public/forest/places?*", (route) => {
     zooms.push(new URL(route.request().url()).searchParams.get("zoom") ?? "");
     return route.fulfill({ json: { items: [], total: 0, truncated: false, clustered: false, available_sources: [], fuel_statistics: [],
       fuel_prices_stale: false, fuel_prices_last_refreshed_at: generated } });
@@ -201,7 +201,7 @@ test("통계에서 고른 유종으로 지도를 연다 — 저장한 유종 선
   await page.setViewportSize({ width: 390, height: 844 });
   await routeFuel(page);
   const products: string[] = [];
-  await page.route("**/api/public/fuel/places?*", (route) => {
+  await page.route("**/api/public/forest/places?*", (route) => {
     products.push(new URL(route.request().url()).searchParams.get("product_codes") ?? "");
     return route.fulfill({ json: { items: [], total: 0, truncated: false, clustered: false, available_sources: [], fuel_statistics: [],
       fuel_prices_stale: false, fuel_prices_last_refreshed_at: generated } });
@@ -261,7 +261,7 @@ test("고속도로에서 고른 노선에 그 유종이 없으면 전체 노선 
 test("320px 통계에서 연 유종 표시는 조건 수 표시와 함께 유종·필터 한 줄 안에 들어간다", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   await routeFuel(page);
-  await page.route("**/api/public/fuel/places?*", (route) => route.fulfill({ json: {
+  await page.route("**/api/public/forest/places?*", (route) => route.fulfill({ json: {
     items: [], total: 0, truncated: false, clustered: false, available_sources: [], fuel_statistics: [],
     fuel_prices_stale: false, fuel_prices_last_refreshed_at: generated } }));
   await page.addInitScript(() => {

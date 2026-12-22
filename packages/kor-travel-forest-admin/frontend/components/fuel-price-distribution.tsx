@@ -18,7 +18,7 @@ import {
   type FuelProductGrade, type FuelRegionChip, type FuelSigunguDistribution,
 } from "@/lib/fuel-price-distribution";
 
-// 공개 유가(FOREST_UI_MODE=fuel) 전용. 관리 화면은 이 파일을 쓰지 않는다(publicFuel 조건에서만 렌더).
+// 공개 유가(FOREST_UI_MODE=public) 전용. 관리 화면은 이 파일을 쓰지 않는다(publicFuel 조건에서만 렌더).
 const Chart = lazy(() => import("./fuel-distribution-chart"));
 type Loader = <T>(path: string, signal?: AbortSignal) => Promise<T>;
 const scopeShort: Record<string, string> = { nationwide: "전국" };

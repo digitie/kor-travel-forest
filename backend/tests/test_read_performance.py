@@ -16,12 +16,10 @@ async def seed_places(session, count=3, raw=None):
     from app.models import (
         BusTerminalReference,
         FerryPort,
-        PublicParkingLot,
         RailStationReference,
         RestAreaReference,
         ForestCollectionState,
     )
-    from app.public_parking_routes import SOURCE
     from app.services.rest_area_collection import REST_AREA_SOURCE
     from sqlalchemy import insert
     now = now_utc()
@@ -42,10 +40,6 @@ async def seed_places(session, count=3, raw=None):
         # 지도는 휴게소 현재 세대(마지막 성공 수집에서 본 행)만 낸다 — 실제 원천·상태 행으로 심는다.
         (RestAreaReference, [dict(common, source=REST_AREA_SOURCE, identity_key=f"rest-{i}", name=f"휴게소-{i}",
                                  route_name="노선", has_gas_station=True) for i in range(count)]),
-        (PublicParkingLot, [{"source": SOURCE, "source_key": f"parking-{i}", "provider_id": f"공영-{i}",
-                                "name": f"주차장-{i}", "longitude": 127.2, "latitude": 37.6, "capacity": 100,
-                                "fee_info": "무료", "opening_hours_json": {}, "raw_json": raw,
-                                "created_at": now, "last_seen_at": now} for i in range(count)]),
     ]:
         await session.execute(insert(model), values)
     incidents = []
@@ -58,7 +52,6 @@ async def seed_places(session, count=3, raw=None):
             incident_type="공사", point_name=f"돌발-{i}", raw_item_json=raw,
         ))
     await seed_incident_history(session, incidents)
-    session.add(ForestCollectionState(source=SOURCE, last_success_at=now, updated_at=now))
     session.add(ForestCollectionState(source=REST_AREA_SOURCE, last_success_at=now, updated_at=now))
 
 

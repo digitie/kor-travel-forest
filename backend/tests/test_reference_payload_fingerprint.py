@@ -64,9 +64,9 @@ def test_builder_source_change_changes_fingerprint(monkeypatch):
 
 
 def test_production_builder_and_address_code_change_fingerprint(monkeypatch):
-    """bus/ferry/rail/parking builder·export_admin_addresses 모듈의 소스가 지문에 들어간다."""
+    """bus/ferry/rail builder·export_admin_addresses 모듈의 소스가 지문에 들어간다."""
     kwargs = dict(code=(refs._bus_payload_batches, refs._ferry_payload_batches, refs._rail_payload_batches,
-                        refs._parking_payload_batches, refs._export_addresses_module),
+                        refs._export_addresses_module),
                   page_models=(), constant_modules=(), distributions=())
     base = fp.payload_code_fingerprint(**kwargs)
     original = fp._source

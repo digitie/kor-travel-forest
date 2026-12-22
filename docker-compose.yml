@@ -19,15 +19,7 @@ services:
       RELEASE_SHA: "${RELEASE_SHA:-unknown}"
       RUN_DB_MIGRATIONS: "${RUN_DB_MIGRATIONS:-true}"
       ENABLE_SCHEDULER: "${ENABLE_SCHEDULER:-false}"
-      ENABLE_MANUAL_COLLECT: "${ENABLE_MANUAL_COLLECT:-false}"
-      SCHEDULER_SAFETY_BUFFER_SECONDS: "${SCHEDULER_SAFETY_BUFFER_SECONDS:-120}"
-      SEED_SAMPLE_DATA: "${SEED_SAMPLE_DATA:-true}"
       USE_SAMPLE_CLIENT_WHEN_NO_KEY: "${USE_SAMPLE_CLIENT_WHEN_NO_KEY:-true}"
-      ENABLE_INCHEON_COLLECTION: "${ENABLE_INCHEON_COLLECTION:-true}"
-      ENABLE_INCHEON_FEE_COLLECTION: "${ENABLE_INCHEON_FEE_COLLECTION:-false}"
-      ENABLE_FEE_COLLECTION: "${ENABLE_FEE_COLLECTION:-false}"
-      COLLECT_INTERVAL_SECONDS: "${COLLECT_INTERVAL_SECONDS:-300}"
-      MANUAL_COLLECT_MIN_INTERVAL_SECONDS: "${MANUAL_COLLECT_MIN_INTERVAL_SECONDS:-300}"
       UPSTREAM_RATE_LIMIT_BACKOFF_SECONDS: "${UPSTREAM_RATE_LIMIT_BACKOFF_SECONDS:-3600}"
       API_TIMEOUT_SECONDS: "${API_TIMEOUT_SECONDS:-15}"
       HOLIDAY_CACHE_SECONDS: "${HOLIDAY_CACHE_SECONDS:-86400}"
@@ -38,8 +30,6 @@ services:
       ENABLE_API_DOCS: "${ENABLE_API_DOCS:-true}"
       APP_TIMEZONE: "${APP_TIMEZONE:-Asia/Seoul}"
       DATA_GO_KR_SERVICE_KEY: "${DATA_GO_KR_SERVICE_KEY:-}"
-      PUBLIC_PARKING_COLLECTION_ENABLED: "${PUBLIC_PARKING_COLLECTION_ENABLED:-false}"
-      PUBLIC_PARKING_SERVICE_KEY: "${PUBLIC_PARKING_SERVICE_KEY:-}"
       KAKAO_REST_API_KEY: "${KAKAO_REST_API_KEY:-}"
       ADDRESS_REFRESH_AUTO_ENABLED: "${ADDRESS_REFRESH_AUTO_ENABLED:-true}"
       ADDRESS_REFRESH_BATCH_SIZE: "${ADDRESS_REFRESH_BATCH_SIZE:-50}"
@@ -113,32 +103,6 @@ services:
       - "${PUBLIC_API_PORT:-14001}:8000"
     healthcheck:
       test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:8000/health"]
-      interval: 30s
-      timeout: 5s
-      retries: 10
-      start_period: 20s
-
-  frontend:
-    build:
-      context: .
-      dockerfile: frontend/Dockerfile
-      args:
-        NEXT_PUBLIC_API_BASE_URL: "${NEXT_PUBLIC_API_BASE_URL:-}"
-        NEXT_PUBLIC_API_PORT: "${NEXT_PUBLIC_API_PORT:-8000}"
-    restart: unless-stopped
-    environment:
-      BACKEND_INTERNAL_URL: "${BACKEND_INTERNAL_URL:-http://backend:8000}"
-      BACKEND_PROXY_TIMEOUT_MS: "${BACKEND_PROXY_TIMEOUT_MS:-10000}"
-      BACKEND_PROXY_BODY_TIMEOUT_MS: "${BACKEND_PROXY_BODY_TIMEOUT_MS:-10000}"
-    depends_on:
-      backend:
-        condition: service_healthy
-    networks:
-      - kor-travel-forest-net
-    ports:
-      - "${PUBLIC_WEB_PORT:-14002}:3000"
-    healthcheck:
-      test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:3000/"]
       interval: 30s
       timeout: 5s
       retries: 10

@@ -12,13 +12,6 @@
       "fixture": "highway-traffic-current.json"
     },
     {
-      "path": "/v1/service/exports/parking/current",
-      "status": 200,
-      "content_encoding": "gzip",
-      "etag": "W/\"23a99bd1dd49c8c1fb1b862ab6ab0dbeee8a462bfd275d5436fd4b7ab4d73b3e\"",
-      "fixture": "parking-current.json"
-    },
-    {
       "path": "/v1/service/exports/bus-terminals",
       "status": 200,
       "content_encoding": "gzip",

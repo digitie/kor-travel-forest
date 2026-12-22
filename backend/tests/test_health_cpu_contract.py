@@ -30,7 +30,6 @@ def _services(filename: str) -> dict:
     [
         ("docker-compose.yml", "backend", ("30s", "5s", 10, "20s", None)),
         ("docker-compose.db.yml", "postgres", ("15s", "5s", 20, "10s", None)),
-        ("docker-compose.yml", "frontend", ("30s", "5s", 10, "20s", None)),
         ("docker-compose.shared.yml", "dagster-code-server", ("90s", "10s", 5, "600s", "5s")),
         ("docker-compose.shared.yml", "dagster-webserver", ("45s", "5s", 8, "30s", None)),
         ("docker-compose.shared.yml", "dagster-daemon", ("360s", "60s", 2, "60s", "15s")),
@@ -85,7 +84,7 @@ def test_app_sources_are_byte_compiled_after_the_final_copy():
     assert "compileall" not in dockerfile
     assert "ENV PYTHONDONTWRITEBYTECODE=1" in dockerfile
     assert dockerfile.index("COPY backend /app") < dockerfile.index(step)
-    assert dockerfile.index("COPY --from=fuel-mcp-ui /ui/backend/app/fuel_widget/index.html /app/app/") < dockerfile.index(step)
+    assert dockerfile.index("COPY --from=forest-mcp-ui /ui/backend/app/fuel_widget/index.html /app/app/") < dockerfile.index(step)
     assert dockerfile.index(step) < dockerfile.index('ENTRYPOINT ["/entrypoint.sh"]')
 
 

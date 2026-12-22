@@ -10,10 +10,7 @@ from app.services.fuel_statistics import (
 from app.schemas import AddressRefreshSummary
 
 import asyncio
-import base64
-import binascii
 import hashlib
-import hmac
 import json
 import logging
 import secrets
@@ -22,15 +19,12 @@ from collections import OrderedDict
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 from contextlib import suppress
-from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, timedelta
 from functools import wraps
 from http import HTTPStatus
 from math import isfinite
-from time import monotonic
 from types import SimpleNamespace
 from typing import Any, Literal
-from zoneinfo import ZoneInfo
 
 from anyio import CapacityLimiter, WouldBlock
 
@@ -44,10 +38,9 @@ from kortravelcommon.validation import safe_validation_errors
 from kortravelcommon.web.security_headers import apply_security_headers
 from pydantic_core import to_json
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from sqlalchemy import DateTime, Integer, and_, bindparam, case, exists, func, or_, select, text as sql_text, true, union_all
+from sqlalchemy import exists, func, or_, select, union_all
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from sqlalchemy.orm import selectinload
 from datagokr import DataGoKrClient
 from datagokr.exceptions import ApiErrorResponse
 from kric import DataGoKrMaritimeClient, KricRateLimitError, parse_station_file_facilities
@@ -59,14 +52,14 @@ from app.core.conditional import matches_export_etag
 from app.core.config import Settings, get_settings
 from app.core.read_timing import ReadTimingMiddleware
 from app.core.export_guard import ExportTransientDbMiddleware
-from app.core.problems import SERVICE_EXPORT_PATH_PREFIX, CodedHTTPException, problem_body
+from app.core.problems import SERVICE_EXPORT_PATH_PREFIX, problem_body
 from kortravelcommon.web.problems import ProblemException
 from app.services.highway_incidents import MAP_INCIDENT_WINDOW, current_incidents, incident_history
 from app.services.rest_area_collection import rest_area_hours
 from app.services.place_map_reads import current_rest_area_conditions, place_queries, read_place_plans, place_sources
 from app.services import runtime_settings
 from app.services.schema_drift import provider_secrets, run_error_message
-from app.core.time_utils import align_to_interval, ensure_tz, now_utc, serialize_utc, to_seoul
+from app.core.time_utils import now_utc, serialize_utc, to_seoul
 from app.db.ops_console_restore import reset_restored_ledger
 from app.services.current_projection import active, effective_rows, fuel_rows, price_version, projected_rows
 from app.services.forest_valkey import open_store
@@ -86,14 +79,10 @@ from app.services.fuel_area_catalog import build_fuel_area_catalog_router
 from app.services.fuel_station_filters import FuelStationFilters, fuel_station_filter_params, resolve_price_ceiling
 from app.services.fuel_manual_refresh import build_fuel_manual_refresh_router
 from app.services.fuel_refresh_prices import effective_fuel_prices, fuel_viewport_conditions, has_visible_fuel_product
-from app.services.parking_history_cache import (
-    BoundedHistoryResponse, ParkingHistoryReadCache, direct_fallback_is_heavy, render_direct_history,
-)
 from app.models import (
     Airport,
     BusTerminalReference,
     BusTimetableSnapshot,
-    CollectionRun,
     FuelStation,
     FerryPort,
     FerryTimetableSnapshot,
@@ -101,16 +90,10 @@ from app.models import (
     HighwayTrafficSnapshot,
     KricStationCode,
     KricStationMappingRegistry,
-    ParkingLot,
-    PublicParkingLot,
-    ParkingSnapshot,
-    RawApiResponse,
     RailStationReference,
     RestAreaReference,
 )
-from app.ev_stations import ev_router
 from app.mobility import mobility_router
-from app.public_parking_routes import build_public_parking_router, current_parking_conditions
 from app.schemas import (
     AirportSummary,
     BackupFile,
@@ -121,13 +104,6 @@ from app.schemas import (
     BusConnectionsResponse,
     BusTimetableItem,
     BusTimetableResponse,
-    CollectionSummary,
-    CollectionRunStatus,
-    CollectorStatusResponse,
-    DashboardAnalyticsResponse,
-    DashboardBootstrapResponse,
-    FeeCalculationRequest,
-    FeeCalculationResponse,
     FerryOperationItem,
     FerryOperationResponse,
     FerryStoredTimetableResponse,
@@ -150,8 +126,6 @@ from app.schemas import (
     HighwayTrafficResponse,
     HighwayTrafficStatistics,
     HolidayItemSummary,
-    HolidayPatternItem,
-    HolidayPatternResponse,
     HolidaySummaryResponse,
     ManualPlaceLocationRequest,
     KricStationMappingCode,
@@ -162,18 +136,7 @@ from app.schemas import (
     KricAutomaticMappingPreview,
     KricAutomaticMappingApplyRequest,
     KricAutomaticMappingApplyResponse,
-    HourlyBucket,
-    ParkingCurrentResponse,
-    ParkingOutlookResponse,
-    ParkingHistoryResponse,
-    ParkingLotSummary,
     ProviderStatusResponse,
-    ParkingTimeSeriesResponse,
-    ThresholdEvent,
-    ThresholdInsightsResponse,
-    ThresholdDateHistoryItem,
-    ThresholdWeekdayTime,
-    TimeSeriesPoint,
     ForestCollectorStatus,
     ForestPlaceMapItem,
     ForestPlaceMapCluster,
@@ -184,8 +147,6 @@ from app.schemas import (
     RailTimetableResponse,
     MetroStationCatalog,
     RailDepartureSummaryResponse,
-    WeekdayBucket,
-    WeekdayHourlyPattern,
 )
 from app.services.fuel_map import FUEL_FACILITY_LABELS, fuel_map_items_statement
 from app.services import export_references, place_map_cache
@@ -195,18 +156,6 @@ from app.services.place_map_admission import PlaceMapGate, place_map_admission, 
 from app.services.rail_catalog import metro_station_catalog
 from app.services.reference_export_preparation import warm_reference_revisions
 from app.services.startup_warmup import run_startup_warmup
-from app.services.analytics import (
-    SpecialDayHourAggregate,
-    build_special_day_patterns_from_aggregates,
-    special_day_hour_aggregates,
-    build_threshold_insights,
-    build_hourly_buckets,
-    build_time_series,
-    build_weekday_buckets,
-    build_weekday_hour_patterns,
-    deduplicate_snapshots,
-    detect_threshold_events,
-)
 from app.services.provider_status import provider_status
 from app.services.rail_station_mapping import (
     AutomaticMappingConflict,
@@ -225,34 +174,10 @@ from app.services.rail_station_mapping import (
 )
 from app.services.bus_timetable_storage import save_bus_timetable, stored_bus_timetable
 from app.services.rail_timetable import HOLIDAY_FALLBACK_DESCRIPTION, stored_rail_timetables
-from app.services.parking_outlook import parking_outlook
-from app.services.parking_status import latest_parking_statuses
 from app.services.forest_map_clusters import (
     cluster_cell,
     coordinate_cluster_select,
     viewport_cluster_grid_size,
-)
-from app.services.analytics_cache import (
-    DEFAULT_THRESHOLD_EVENTS_DAYS,
-    DEFAULT_THRESHOLD_EVENTS_LIMIT,
-    DEFAULT_THRESHOLD_INSIGHTS_DAYS,
-    DEFAULT_THRESHOLD_INSIGHTS_INTERVAL_MINUTES,
-    DEFAULT_TIMESERIES_DAYS,
-    DEFAULT_TIMESERIES_FUTURE_HOURS,
-    DEFAULT_TIMESERIES_INTERVAL_MINUTES,
-    DEFAULT_WEEKDAY_HOUR_DAYS,
-    METRIC_THRESHOLD_EVENTS,
-    METRIC_THRESHOLD_INSIGHTS,
-    METRIC_TIMESERIES,
-    METRIC_WEEKDAY_HOUR,
-    aggregate_special_day_hours,
-    analytics_generation_is_fresh,
-    snapshot_source_fingerprint,
-    compact_rows_with_references,
-    load_cached_analytics,
-    load_compact_analytics_rows,
-    load_compact_analytics_snapshots,
-    refresh_default_analytics_cache,
 )
 from app.services.backup_restore import (
     backup_path_for_download,
@@ -262,17 +187,14 @@ from app.services.backup_restore import (
     restore_backup,
     save_uploaded_backup,
 )
-from app.services.collection import AIRPORT_RUN_FILTER, CollectionService, is_upstream_rate_limit_error
-from app.services.fee_rules import quote_parking_fee
 from app.services.flight_status import FLIGHT_DATE_WINDOW_DAYS, FlightStatusService, sanitize_upstream_error
 from app.services.holidays import (
-    HolidayItem,
     HolidayService,
     WEEKDAY_LABELS as HOLIDAY_WEEKDAY_LABELS,
     collapse_holidays_by_date,
     format_holiday_sentence,
 )
-from app.services.sample_data import seed_sample_database
+from app.services.airports import ensure_airports
 from app.services.forest_statistics import (
     ForestStatisticsPartials,
     fuel_price_statistics_rows,
@@ -326,26 +248,19 @@ class _RedactExceptionLogFilter(logging.Filter):
 _REDACTED_EXCEPTION_LOGGERS = (__name__, "uvicorn.error")
 
 
-def _ev_log_target(target: str) -> str:
-    path = target.partition("?")[0].rstrip("/")
-    stations = "/v1/forest/ev/stations"
-    if path.startswith("/v1/service/forest/"):
+def _log_target(target: str) -> str:
+    """로그에 남길 요청 대상. 내부 서비스 경로는 자원 식별자·질의를 남기지 않는다."""
+    if target.partition("?")[0].startswith("/v1/service/forest/"):
         return "/v1/service/forest/{resource}"
-    if path.startswith(stations + "/"):
-        return stations + "/{station_id}"
-    if path in (
-        stations, "/v1/forest/mobility/ev", "/v1/service/exports/mobility/ev", "/v1/service/exports/ev-stations",
-    ):
-        return path
     return target
 
 
-def _redact_ev_access_target(record: logging.LogRecord) -> bool:
+def _redact_access_target(record: logging.LogRecord) -> bool:
     # Uvicorn의 h11·httptools는 접근 로그의 세 번째 인자로 경로와 질의를 함께 전달한다.
     args = record.args
     if not isinstance(args, tuple) or len(args) != 5 or not isinstance(args[2], str):
         return True
-    target = _ev_log_target(args[2])
+    target = _log_target(args[2])
     if target != args[2]:
         record.args = (*args[:2], target, *args[3:])
     return True
@@ -368,24 +283,6 @@ def _install_exception_log_redaction(settings: Settings) -> None:
             target.removeFilter(existing)
         target.addFilter(_RedactExceptionLogFilter(secrets_to_hide))
 
-# T-036: 과거 자료 조회의 명시적 start_date/end_date 범위 상한(일). 관측 데이터는
-# 삭제 정책 없이 전체 보존되므로 상한이 없으면 임의로 큰 범위가 무거운 시계열
-# 버킷 계산(interval_minutes=10 기준 1년이면 5만 버킷 이상)을 유발할 수 있다.
-# 같은 엔드포인트의 상대(`days`, 최대 30일) 조회보다 3배 넓다 - 상대 조회는 기본
-# 캐시를 계속 갱신하며 자주 호출되지만, 명시적 범위 조회는 캐시를 타지 않는
-# 일회성 히스토리 조회라 더 넓은 상한을 허용해도 상시 부하로 이어지지 않는다
-# (threshold_insights의 기존 90일 상한과 동일한 값).
-MAX_TIMESERIES_RANGE_DAYS = 90
-MAX_DASHBOARD_SOURCE_MEMO_ENTRIES = 128
-# 대시보드 묶음이 캐시가 없을 때 한 번 읽는 원본 기간. 네 기본 분석 기간을 모두 덮는다.
-DASHBOARD_SOURCE_WINDOW = max(
-    timedelta(days=DEFAULT_THRESHOLD_EVENTS_DAYS),
-    timedelta(days=DEFAULT_THRESHOLD_INSIGHTS_DAYS, minutes=DEFAULT_THRESHOLD_INSIGHTS_INTERVAL_MINUTES),
-    timedelta(days=DEFAULT_WEEKDAY_HOUR_DAYS),
-    timedelta(days=DEFAULT_TIMESERIES_DAYS, minutes=DEFAULT_TIMESERIES_INTERVAL_MINUTES),
-)
-# /v1/admin/* 중 관리자 토큰 없이 열린 경로(공개 대시보드 읽기 전용 상태). 나머지는 모두 토큰 필요.
-PUBLIC_ADMIN_PATHS = frozenset({"/v1/admin/collector-status"})
 # 관리자 토큰 미들웨어가 닫는 경로 접두어. /v1/forest/admin/*은 관리자 BFF 전용 좌표 보정 경로다.
 # /v1/ops/*는 공용 운영 콘솔(`app/core/ops_live.py`) — HTTP는 관리 BFF 전용이다. WS `/v1/ops/live`는 HTTP 미들웨어를
 # 지나지 않고 `Origin` 허용 목록 + ticket으로 닫힌다(공개 gateway도 그 한 경로만 연다).
@@ -395,18 +292,6 @@ ADMIN_FORBIDDEN_DETAIL = "이 작업을 할 수 있는 관리 역할이 없습�
 MAX_FOREST_STATISTICS_CACHE_ENTRIES = 128
 #: 관리자 설정의 키 교체로 다시 만든 서비스의 옛 인스턴스를 닫기 전 기다리는 시간(진행 중 요청 몫).
 RETIRED_SERVICE_GRACE_SECONDS = 120
-
-
-@dataclass(frozen=True, slots=True)
-class DashboardSourceMetrics:
-    """대시보드 묶음의 원본 기반 네 분석(캐시가 없을 때 한 번에 계산한 값)."""
-
-    threshold_events: list[ThresholdEvent]
-    threshold_insights: ThresholdInsightsResponse
-    weekday_hour_patterns: list[WeekdayHourlyPattern]
-    time_series: ParkingTimeSeriesResponse
-    #: 원본을 읽기 전 시각(memo 재사용 기준과 같다). 화면의 "분석 기준 시각"에 쓴다.
-    generated_at: datetime
 
 
 def cached_forest_statistics(handler):
@@ -492,27 +377,16 @@ def cached_forest_statistics(handler):
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     resolved_settings = settings or get_settings()
-    logging.getLogger("uvicorn.access").addFilter(_redact_ev_access_target)
+    logging.getLogger("uvicorn.access").addFilter(_redact_access_target)
     _install_exception_log_redaction(resolved_settings)
     engine, session_factory = create_engine_and_session_factory(resolved_settings.database_url)
     fuel_mcp_http = fuel_mcp_gate = None
     if resolved_settings.forest_fuel_mcp_enabled:
         from app.fuel_mcp import build_fuel_mcp
         _, fuel_mcp_http, fuel_mcp_gate = build_fuel_mcp(resolved_settings, session_factory)
-    history_read_cache = (
-        ParkingHistoryReadCache(session_factory)
-        if engine.dialect.name == "postgresql" and not resolved_settings.seed_sample_data else None
-    )
-    # 배포·프로세스 재시작 뒤에도 발급한 페이지 커서가 유효해야 한다. 운영 DB
-    # 접속 문자열의 비공개 자격증명으로 도메인 분리된 서명 키를 파생한다.
     # 운영 콘솔 실시간 채널·Dagster 브리지(PR②). 설정이 없으면 live는 꺼진 채 경로만 있다(OpenAPI 고정).
     ops_runtime = ops_live.OpsRuntime(resolved_settings, fallback_engine=engine)
     ops_api = ops_rest.OpsRest(ops_runtime)
-    history_cursor_secret = hmac.new(
-        resolved_settings.database_url.encode(),
-        b"kor-travel-forest/parking-history-cursor/v1", hashlib.sha256,
-    ).digest()
-
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # 운영 콘솔 관측 기록(요청·호출·로그)을 가장 먼저 열고 가장 나중에 닫는다 — 기동·종료 중 경고도 남는다.
@@ -540,7 +414,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 and hasattr(app.state, "holiday_service")):
             # 진행 중인 요청은 옛 서비스로 끝낸다. 옛 비행편 서비스는 유예 뒤 닫는다.
             retire_later(app, app.state.flight_status_service.aclose)
-            app.state.collection_service = CollectionService(resolved_settings)
             app.state.flight_status_service = FlightStatusService(resolved_settings)
             app.state.holiday_service = HolidayService(resolved_settings)
         if ((changed & {"kex_ex_api_key", "data_go_kr_service_key"} or withheld_flipped)
@@ -585,7 +458,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.engine = engine
         app.state.session_factory = session_factory
         app.state.settings = resolved_settings
-        app.state.collection_service = CollectionService(resolved_settings)
+        # 백업·복원은 한 번에 하나만 돈다.
+        app.state.maintenance_lock = asyncio.Lock()
         app.state.forest_collection_service = ForestCollectionService(resolved_settings)
         app.state.flight_status_service = FlightStatusService(resolved_settings)
         app.state.holiday_service = HolidayService(resolved_settings)
@@ -630,36 +504,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "enabled" if gate.admin_lane_enabled else "disabled", gate.max_waiting, gate.admin_max_waiting,
             gate.deadline_seconds,
         )
-        app.state.scheduler_task = None
         app.state.forest_scheduler_task = None
         app.state.fuel_scheduler_task = None
-        app.state.history_cache_task = None
 
-        if (resolved_settings.seed_sample_data and app.state.collection_service.client_mode == "sample"
-                and not runtime_settings.withheld(resolved_settings)):
-            async with session_factory() as session:
-                await seed_sample_database(session)
-                await refresh_default_analytics_cache(session, resolved_settings)
-                await session.commit()
-        elif resolved_settings.seed_sample_data:
-            logger.info("sample seeding skipped because client_mode=%s", app.state.collection_service.client_mode)
-
-        def start_history_cache() -> None:
-            # 전체 이력 조회가 느리거나 DB 읽기가 잠겨도 readiness를 막지 않는다.
-            # 채우기 전에는 기존 직접 SQL 경로를 사용한다. 기동 warmup 뒤(최대 30초)에 시작한다.
-            if history_read_cache is not None and app.state.history_cache_task is None:
-                app.state.history_cache_task = asyncio.create_task(history_read_cache.run())
+        # 공항은 원천 수집이 없는 정적 기준정보다(krairport 번들). 지도·공항 목록이 읽는 행을 기동 때 맞춘다.
+        async with session_factory() as session:
+            await ensure_airports(session, resolved_settings.supported_airport_codes)
+            await session.commit()
 
         if resolved_settings.enable_scheduler and resolved_settings.scheduler_mode == "in_process":
-            logger.info(
-                "scheduler enabled effective_interval_seconds=%s configured_interval_seconds=%s client_mode=%s sources=%s airports=%s",
-                resolved_settings.effective_collect_interval_seconds,
-                resolved_settings.collect_interval_seconds,
-                app.state.collection_service.client_mode,
-                ",".join(app.state.collection_service.enabled_sources),
-                ",".join(resolved_settings.supported_airport_codes),
-            )
-            app.state.scheduler_task = asyncio.create_task(_run_scheduler(app))
             if app.state.forest_collection_service.enabled:
                 app.state.forest_scheduler_task = asyncio.create_task(_run_forest_scheduler(app, "highway"))
                 if OPINET_SOURCE in app.state.forest_collection_service.enabled_sources:
@@ -676,8 +529,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     stack.push_async_callback(app.state.forest_store.aclose)
                 if fuel_mcp_http is not None:
                     await stack.enter_async_context(fuel_mcp_http.router.lifespan_context(fuel_mcp_http))
-                # yield 전에는 기다리지 않는다(task만 만든다 — 포트 개방을 늦추지 않는다). 풀 채우기 → 철도·여객선 지문 →
-                # 주차 이력 캐시 순서다. 입력 revision은 RELEASE_SHA가 아니라 본문 코드 지문을 쓰므로(ADR-016) RELEASE_SHA
+                # yield 전에는 기다리지 않는다(task만 만든다 — 포트 개방을 늦추지 않는다). 풀 채우기 → 철도·여객선 지문
+                # 순서다. 입력 revision은 RELEASE_SHA가 아니라 본문 코드 지문을 쓰므로(ADR-016) RELEASE_SHA
                 # 없이 띄운 컨테이너도 데운다. 지문을 만들 수 없는 배포(소스 없음)만 건너뛴다.
                 if engine.dialect.name == "postgresql":
                     reference_identity = (resolved_settings.forest_map_current_enabled
@@ -688,7 +541,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                             (lambda: warm_reference_revisions(session_factory, settings=resolved_settings))
                             if reference_identity else None
                         ),
-                        start_history_cache=start_history_cache if history_read_cache is not None else None,
                     ))
                 yield
         finally:
@@ -704,16 +556,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 startup_warmup_task.cancel()
                 with suppress(asyncio.CancelledError):
                     await startup_warmup_task
-            history_cache_task = app.state.history_cache_task
-            if history_cache_task is not None:
-                history_cache_task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await history_cache_task
-            scheduler_task = app.state.scheduler_task
-            if scheduler_task is not None:
-                scheduler_task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await scheduler_task
             forest_tasks = (app.state.forest_scheduler_task, app.state.fuel_scheduler_task)
             for task in forest_tasks:
                 if task is not None:
@@ -746,14 +588,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def problem_json_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
         # RFC 7807 (ADR-005): every error response uses the same shape,
         # regardless of which route raised it. `detail` is kept so existing
-        # clients reading `payload.detail` (frontend/src/lib/api.ts) still work.
+        # clients reading `payload.detail` still work.
         # `code`는 CodedHTTPException에만 있는 가산 확장이다(ADR-013 개정 2026-11-24). 없으면 본문이 예전과 같다.
         # 공용 `ProblemException`(앱 `CodedHTTPException`·`secret_key_missing_problem()` 등)의 `code`를 싣는다.
         code = exc.code if isinstance(exc, ProblemException) else None
         if code is not None:
             # 503 사유가 응답 detail에만 있고 로그에는 status만 남던 문제(감사 T23-10).
             logger.warning("problem response status=%s code=%s path=%s detail=%s",
-                           exc.status_code, code, _ev_log_target(request.url.path), exc.detail)
+                           exc.status_code, code, _log_target(request.url.path), exc.detail)
         return JSONResponse(
             status_code=exc.status_code,
             content=problem_body(status=exc.status_code, title=HTTPStatus(exc.status_code).phrase,
@@ -817,8 +659,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["Content-Type"],
     )
 
-    # 2026-10-02 사고(ADR-012): /v1/admin/backups*가 인증 없이 공개됐다. collector-status(공개
-    # 대시보드 읽기 전용)를 뺀 모든 /v1/admin/*·/v1/forest/admin/* 경로는 관리자 토큰을 요구한다.
+    # 2026-10-02 사고(ADR-012): /v1/admin/backups*가 인증 없이 공개됐다.
+    # 모든 /v1/admin/*·/v1/forest/admin/* 경로는 관리자 토큰을 요구한다.
     # 라우트 의존성이 정본이고, 이 미들웨어는 본문 검증(422)·복원 업로드 spool·DB 세션보다 먼저 같은
     # 판정으로 닫는다. scope path는 라우팅이 쓰는 것과 같은 디코드된 경로다.
     def admin_token_valid(request: Request) -> bool:
@@ -842,7 +684,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if (resolved_settings.prometheus_metrics_enabled and request.method == "GET"
                 and path == f"{ops_live.OPS_PREFIX}/metrics" and "authorization" in request.headers):
             return await call_next(request)
-        if path.lower().startswith(ADMIN_PATH_PREFIXES) and path.rstrip("/") not in PUBLIC_ADMIN_PATHS:
+        if path.lower().startswith(ADMIN_PATH_PREFIXES):
             if not admin_token_valid(request):
                 return JSONResponse(
                     status_code=404,
@@ -943,21 +785,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ("/v1/forest/features/places", "get", "504"):
                 "장소 지도 시한(기본 25초) 초과. 계산을 취소했다. 범위를 좁히거나 Retry-After 초 뒤 다시 조회한다.",
         }
-        for code in ("429", "504"):
-            retry_after_errors[("/v1/forest/ev/stations", "get", code)] = retry_after_errors[
-                ("/v1/forest/features/places", "get", code)
-            ]
         retry_after_header = {
             "description": "다시 조회하기 전에 기다릴 초",
             "schema": {"type": "integer", "minimum": 0},
         }
         documented_errors = {
             ("/v1/forest/fuel/nearby", "post"): (400, 429),
-            ("/v1/parking/analytics/timeseries", "get"): (400,),
             ("/v1/holidays/summary", "get"): (400,),
             ("/v1/flights/status", "get"): (400,),
-            ("/v1/fees/calculate", "post"): (404,),
-            ("/v1/admin/collect", "post"): (404, 409, 429, 502),
             ("/v1/admin/backups", "get"): (404,),
             ("/v1/admin/backups", "post"): (404, 503),
             ("/v1/admin/backups/{filename}", "get"): (400, 404),
@@ -976,11 +811,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ("/v1/forest/rail/departures", "get"): (404,),
             ("/v1/forest/admin/rail-station-mappings/automatic", "get"): (404, 409, 503),
             ("/v1/forest/admin/rail-station-mappings/automatic", "post"): (404, 409, 503),
-            ("/v1/forest/ev/stations", "get"): (409, 429, 503, 504),
-            ("/v1/forest/ev/stations/{station_id}", "get"): (404, 409, 503),
             # 내부 서비스 export는 토큰·접속 주소가 맞지 않으면 경로를 숨기고(404), 근거 수집이
             # 이력 없음·실패·stale이면 503이다(ADR-013).
-            ("/v1/service/exports/ev-stations", "get"): (404, 409, 503),
             ("/v1/service/exports/fuel-stations", "get"): (404, 503),
             ("/v1/service/exports/rest-areas", "get"): (404, 503),
             ("/v1/service/exports/rest-area-fuel-prices", "get"): (404, 503),
@@ -988,7 +820,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ("/v1/service/exports/highway-incidents/active", "get"): (404, 503),
             # 일시 DB 불가(pool·접속·PG 기동 중)는 export 경로에서 503 TRANSIENT_DB다(ADR-013 개정 2026-11-24).
             ("/v1/service/exports/airports", "get"): (404, 503),
-            ("/v1/service/exports/parking-lots", "get"): (404, 503),
             ("/v1/service/exports/mobility/{dataset}", "get"): (404, 503),
         }
         components["ServiceExportProblemDetails"] = {
@@ -1010,7 +841,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     continue
                 codes = [code for code in operation["responses"] if str(code).startswith(("4", "5"))]
                 codes.extend(str(code) for code in documented_errors.get((path, method), ()))
-                if (path.startswith(("/v1/admin/", "/v1/forest/admin/")) and path not in PUBLIC_ADMIN_PATHS
+                if (path.startswith(("/v1/admin/", "/v1/forest/admin/"))
                         and admin_roles.required_role(method, path) is not None):
                     codes.append("403")  # 관리 역할 부족(`app/core/admin_roles.py`)
                 codes.append("500")
@@ -1082,9 +913,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 session.info["forest_store"] = app.state.forest_store
             yield session
 
-    def get_collection_service(request: Request) -> CollectionService:
-        return request.app.state.collection_service
-
     def get_flight_status_service(request: Request) -> FlightStatusService:
         return request.app.state.flight_status_service
 
@@ -1103,7 +931,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/health", response_model=HealthResponse)
     async def health(session: AsyncSession = Depends(get_db)) -> HealthResponse:
         probe = await bounded_probe(
-            lambda: session.scalar(select(exists().select_from(ParkingSnapshot)))
+            lambda: session.scalar(select(exists().select_from(Airport)))
         )
         if isinstance(probe, ProbeFailure):
             # 기존 500 problem 응답을 유지하고 DB 원문은 전달하지 않는다.
@@ -1363,33 +1191,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @router.get("/airports", response_model=list[AirportSummary])
     async def airports(session: AsyncSession = Depends(get_db)) -> list[AirportSummary]:
         result = await session.execute(
-            select(Airport).options(selectinload(Airport.parking_lots)).order_by(Airport.code)
+            select(Airport).order_by(Airport.code)
         )
-        airports = result.scalars().all()
-        payload: list[AirportSummary] = []
-        for airport in airports:
-            lots = sorted(airport.parking_lots, key=lambda parking_lot: parking_lot.name)
-            payload.append(
-                AirportSummary(
-                    code=airport.code,
-                    name_ko=airport.name_ko,
-                    name_en=airport.name_en,
-                    source=airport.source,
-                    parking_lots=[
-                        ParkingLotSummary(
-                            id=lot.id,
-                            source_lot_id=lot.source_lot_id,
-                            legacy_source_lot_id=lot.legacy_source_lot_id,
-                            name=lot.name,
-                            terminal=lot.terminal,
-                            category=lot.category,
-                            is_active=lot.is_active,
-                        )
-                        for lot in lots
-                    ],
-                )
-            )
-        return payload
+        return [
+            AirportSummary(code=airport.code, name_ko=airport.name_ko, name_en=airport.name_en, source=airport.source)
+            for airport in result.scalars()
+        ]
 
     @router.get("/forest/highways/traffic", response_model=HighwayTrafficResponse)
     async def forest_highway_traffic(
@@ -1710,7 +1517,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # 붙이므로 backend가 받은 값이 곧 적용 값이다. 클라이언트는 요청한 값과 비교해 상한에 묶였는지 안다.
         # 낮은 축척 요약(clustered=true)은 limit을 쓰지 않으므로 붙이지 않는다.
         applied_limit_headers = {PLACES_LIMIT_APPLIED_HEADER: str(limit)}
-        supported = {"fuel_station", "rail_station", "ferry_port", "bus_terminal", "airport", "rest_area", "highway_incident", "public_parking_lot"}
+        supported = {"fuel_station", "rail_station", "ferry_port", "bus_terminal", "airport", "rest_area", "highway_incident"}
         def filter_values(single: str | None, multiple: str | None, maximum: int, length: int) -> list[str]:
             if multiple is None:
                 return [single] if single else []
@@ -1807,12 +1614,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     FerryPort: [FerryPort.port_name, FerryPort.port_id],
                     BusTerminalReference: [BusTerminalReference.terminal_name, BusTerminalReference.terminal_id, BusTerminalReference.city_name],
                     RestAreaReference: [RestAreaReference.name, RestAreaReference.route_name],
-                    PublicParkingLot: [PublicParkingLot.name, PublicParkingLot.road_address, PublicParkingLot.land_address],
                     HighwayIncidentSnapshot: [HighwayIncidentSnapshot.point_name, HighwayIncidentSnapshot.route_no, HighwayIncidentSnapshot.route_name, HighwayIncidentSnapshot.message],
                 }[model]
                 conditions.append(or_(*(field.icontains(query.strip(), autoescape=True) for field in fields)))
-            if model is PublicParkingLot:
-                conditions.extend(current_parking_conditions())
             if model is RestAreaReference:
                 conditions.extend(current_rest_area_conditions())
             if model is FuelStation and selected_products:
@@ -1867,7 +1671,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "ferry_port": FerryPort,
                 "bus_terminal": BusTerminalReference,
                 "rest_area": RestAreaReference,
-                "public_parking_lot": PublicParkingLot,
             }
             cluster_queries = []
             for requested_kind in requested_kinds:
@@ -1963,7 +1766,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "fuel_station": FuelStation, "rail_station": RailStationReference,
                     "ferry_port": FerryPort, "bus_terminal": BusTerminalReference,
                     "airport": Airport, "rest_area": RestAreaReference,
-                    "public_parking_lot": PublicParkingLot,
                     "highway_incident": HighwayIncidentSnapshot,
                 }
                 available_sources = await place_sources(session, requested_kinds, source_models)
@@ -2095,25 +1897,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     manual_location_revision=((port.raw_item_json or {}).get("_manual_location") or {}).get("revision") if port.location_source == "admin_manual" else None,
                     location_point_count=port.location_point_count,
                 ))
-        if "public_parking_lot" in requested_kinds:
-            conditions = coordinate_conditions(PublicParkingLot)
-            count = await count_places("public_parking_lot", select(func.count()).select_from(PublicParkingLot).where(*conditions))
-            kind_totals["public_parking_lot"] = count
-            total += count
-            rows = await rows_places("public_parking_lot", select(
-                PublicParkingLot.id, PublicParkingLot.source, PublicParkingLot.provider_id,
-                PublicParkingLot.name, PublicParkingLot.longitude, PublicParkingLot.latitude,
-                PublicParkingLot.road_address, PublicParkingLot.land_address, PublicParkingLot.phone,
-                PublicParkingLot.capacity, PublicParkingLot.fee_info, PublicParkingLot.last_seen_at,
-            ).where(*conditions).order_by(PublicParkingLot.id).limit(per_kind_limit))
-            for row in rows:
-                items.append(dict(
-                    id=row.id, kind="public_parking_lot", source=row.source, provider_id=row.provider_id,
-                    name=row.name, longitude=row.longitude, latitude=row.latitude,
-                    subtitle=row.road_address or row.land_address, address=row.road_address or row.land_address,
-                    phone=row.phone, parking_capacity=row.capacity, parking_fee_info=row.fee_info,
-                    updated_at=serialize_utc(row.last_seen_at),
-                ))
         if "rest_area" in requested_kinds:
             conditions = coordinate_conditions(RestAreaReference)
             kind_totals["rest_area"] = await count_places("rest_area", select(func.count()).select_from(RestAreaReference).where(*conditions))
@@ -2187,7 +1970,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             total += kind_totals["airport"]
             items.extend(airport_items[:per_kind_limit])
         visible_items = items[:limit]
-        source_models = {"fuel_station": FuelStation, "rail_station": RailStationReference, "ferry_port": FerryPort, "bus_terminal": BusTerminalReference, "airport": Airport, "rest_area": RestAreaReference, "highway_incident": HighwayIncidentSnapshot, "public_parking_lot": PublicParkingLot}
+        source_models = {"fuel_station": FuelStation, "rail_station": RailStationReference, "ferry_port": FerryPort, "bus_terminal": BusTerminalReference, "airport": Airport, "rest_area": RestAreaReference, "highway_incident": HighwayIncidentSnapshot}
         available_sources: set[str] = set()
         if include_sources:
             available_sources = await place_sources(session, requested_kinds, source_models)
@@ -2801,387 +2584,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         return response
 
-    @router.get("/parking/current", response_model=ParkingCurrentResponse)
-    async def parking_current(
-        airport_code: str | None = Query(default=None),
-        session: AsyncSession = Depends(get_db),
-    ) -> ParkingCurrentResponse:
-        airport_id: int | None = None
-        if airport_code:
-            airport_id = await session.scalar(select(Airport.id).where(Airport.code == airport_code.upper()))
-            if airport_id is None:
-                return ParkingCurrentResponse(generated_at=now_utc(), items=[])
-        return ParkingCurrentResponse(generated_at=now_utc(), items=await latest_parking_statuses(session, airport_id))
-
-    @router.get("/parking/outlook", response_model=ParkingOutlookResponse)
-    async def parking_arrival_outlook(
-        airport_code: str = Query(min_length=3, max_length=10),
-        arrival_at: datetime | None = Query(default=None),
-        days: int = Query(default=28, ge=7, le=60),
-        session: AsyncSession = Depends(get_db),
-    ) -> ParkingOutlookResponse:
-        arrival = arrival_at or now_utc()
-        if arrival.tzinfo is None or arrival.utcoffset() is None:
-            raise HTTPException(status_code=422, detail="입차 예정 시각에 시간대를 포함해 주세요.")
-        airport = await session.scalar(select(Airport).where(Airport.code == airport_code.upper()))
-        if airport is None:
-            raise HTTPException(status_code=404, detail="저장된 공항을 찾을 수 없습니다.")
-        return await parking_outlook(session, airport, arrival, days)
-
-    @router.get("/parking/history", response_model=ParkingHistoryResponse)
-    async def parking_history(
-        request: Request,
-        airport_code: str | None = Query(default=None),
-        parking_lot_id: int | None = Query(default=None),
-        days: int = Query(default=3, ge=1, le=30),
-        limit: int | None = Query(default=None, ge=1, le=1000),
-        cursor: str | None = Query(default=None, max_length=200),
-        session: AsyncSession = Depends(get_db),
-    ) -> ParkingHistoryResponse:
-        page_limit = limit or 1000
-        request_time = now_utc()
-        cutoff = request_time - timedelta(days=days)
-        normalized_airport_code = airport_code.upper() if airport_code else None
-        cursor_key: tuple[datetime, int] | None = None
-        snapshot_max_id: int | None = None
-        if cursor is not None:
-            if limit is None:
-                raise HTTPException(status_code=422, detail="커서 조회에는 limit이 필요합니다")
-            try:
-                decoded = base64.b64decode(cursor + "=" * (-len(cursor) % 4), altchars=b"-_", validate=True)
-                value = json.loads(decoded)
-                if (not isinstance(value, list) or len(value) != 8
-                        or not isinstance(value[0], str) or not isinstance(value[1], str)
-                        or type(value[2]) is not int or value[2] <= 0
-                        or value[3] != normalized_airport_code or value[4] != parking_lot_id
-                        or value[5] != days or type(value[6]) is not int or value[6] <= 0
-                        or not isinstance(value[7], str)):
-                    raise ValueError("invalid cursor payload")
-                signed = json.dumps(value[:7], separators=(",", ":")).encode()
-                expected = base64.urlsafe_b64encode(
-                    hmac.new(history_cursor_secret, signed, hashlib.sha256).digest()[:16]
-                ).decode().rstrip("=")
-                if not hmac.compare_digest(expected, value[7]):
-                    raise ValueError("invalid cursor signature")
-                cutoff = datetime.fromisoformat(value[0].replace("Z", "+00:00"))
-                cursor_time = datetime.fromisoformat(value[1].replace("Z", "+00:00"))
-                if cutoff.tzinfo is None or cursor_time.tzinfo is None:
-                    raise ValueError("cursor times must have timezones")
-                if (cutoff < request_time - timedelta(days=days + 1)
-                        or cutoff > request_time or cursor_time < cutoff):
-                    raise ValueError("cursor time outside the permitted window")
-                cursor_key = (cursor_time, value[2])
-                snapshot_max_id = value[6]
-            except (ValueError, UnicodeDecodeError, binascii.Error) as exc:
-                raise HTTPException(status_code=422, detail="유효하지 않은 이력 커서입니다") from exc
-
-        def next_cursor(observed_at: datetime, lot_id: int) -> str:
-            payload = [
-                cutoff.isoformat(), serialize_utc(observed_at).isoformat(), lot_id,
-                normalized_airport_code, parking_lot_id, days, snapshot_max_id,
-            ]
-            signed = json.dumps(payload, separators=(",", ":")).encode()
-            payload.append(base64.urlsafe_b64encode(
-                hmac.new(history_cursor_secret, signed, hashlib.sha256).digest()[:16]
-            ).decode().rstrip("="))
-            raw = json.dumps(payload, separators=(",", ":"))
-            return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
-
-        conditions = [ParkingSnapshot.observed_at >= cutoff]
-        if limit is not None:
-            if snapshot_max_id is None:
-                snapshot_max_id = await session.scalar(select(func.max(ParkingSnapshot.id))) or 0
-            conditions.append(ParkingSnapshot.id <= snapshot_max_id)
-        if parking_lot_id:
-            conditions.append(ParkingSnapshot.parking_lot_id == parking_lot_id)
-        elif airport_code:
-            if session.bind.dialect.name == "postgresql" and limit is None:
-                # 캐시 적중/전송 슬롯 대기 중에는 DB 연결을 점유하지 않는다.
-                # fallback SQL에서만 이 서브쿼리를 실행한다.
-                conditions.append(ParkingSnapshot.airport_id == select(Airport.id).where(
-                    Airport.code == normalized_airport_code
-                ).scalar_subquery())
-            else:
-                airport = await session.scalar(select(Airport).where(Airport.code == normalized_airport_code))
-                if airport is None:
-                    return ParkingHistoryResponse(items=[])
-                conditions.append(ParkingSnapshot.airport_id == airport.id)
-
-        if session.bind.dialect.name == "postgresql":
-            if limit is None:
-                delivery_semaphore = history_read_cache.delivery_semaphore if history_read_cache else None
-                if delivery_semaphore is not None:
-                    await delivery_semaphore.acquire()
-                abandoned = False
-                try:
-                    accept_encoding = request.headers.get("accept-encoding", "")
-                    # 대기 중 캐시가 교체·만료될 수 있으므로 슬롯 획득 뒤에 다시 판정한다.
-                    cached = history_read_cache.usable_snapshot(cutoff) if history_read_cache else None
-                    if cached is None:
-                        # 긴 공항·전체 범위의 직접 SQL은 프로세스에서 한 번에 하나만 실행한다. 기다리는
-                        # 동안 캐시가 게시·재확인되면 바로 그 캐시로 응답한다. 주차장 하나·짧은 기간은
-                        # 기존처럼 전송 슬롯 안에서 바로 돈다.
-                        serial = history_read_cache is not None and direct_fallback_is_heavy(parking_lot_id, days)
-                        if serial:
-                            cached = await history_read_cache.acquire_direct_fallback(cutoff)
-                        if cached is None:
-                            try:
-                                # 기다리는 동안 떠난 요청(프록시 헤더 대기 한도·닫힌 탭)은 전체 조회를 하지 않는다.
-                                if serial and await request.is_disconnected():
-                                    abandoned = True
-                                else:
-                                    # 기존 전체·오래된 순서 계약을 단일 DISTINCT ON으로 보존한다.
-                                    body, headers = await render_direct_history(
-                                        session, *conditions, accept_encoding=accept_encoding,
-                                    )
-                                    headers["X-Parking-History-Cache"] = "miss"
-                            finally:
-                                if serial:
-                                    history_read_cache.release_direct_fallback()
-                    if cached is not None:
-                        checked_at = history_read_cache.validated_at_utc
-                        body, headers = await history_read_cache.response_body(
-                            cached, cutoff, normalized_airport_code, parking_lot_id, accept_encoding,
-                        )
-                        headers["X-Parking-History-Cache"] = "hit"
-                        if checked_at is not None:
-                            headers["X-Parking-History-Checked-At"] = serialize_utc(checked_at).isoformat()
-                except BaseException:
-                    if delivery_semaphore is not None:
-                        delivery_semaphore.release()
-                    raise
-                if abandoned:
-                    if delivery_semaphore is not None:
-                        delivery_semaphore.release()
-                    # 받을 클라이언트가 없다. 접근 로그에서 구분되게 nginx 관례의 499를 쓴다.
-                    return Response(status_code=499)
-                if delivery_semaphore is not None:
-                    return BoundedHistoryResponse(
-                        content=body, headers=headers, media_type="application/json",
-                        delivery_semaphore=delivery_semaphore,
-                    )
-                return Response(content=body, headers=headers, media_type="application/json")
-            # 먼저 인덱스 순서로 중복 없는 관측 키만 한 페이지 읽는다. 30일 전체
-            # 이력을 window/sort한 뒤 JSON 수십 MB를 보내는 비용을 피한다.
-            keys = select(
-                ParkingSnapshot.observed_at.label("observed_at"),
-                ParkingSnapshot.parking_lot_id.label("parking_lot_id"),
-            ).where(*conditions)
-            if cursor_key is not None:
-                keys = keys.where(or_(
-                    ParkingSnapshot.observed_at < cursor_key[0],
-                    and_(ParkingSnapshot.observed_at == cursor_key[0],
-                         ParkingSnapshot.parking_lot_id < cursor_key[1]),
-                ))
-            keys = (keys.distinct()
-                    .order_by(ParkingSnapshot.observed_at.desc(), ParkingSnapshot.parking_lot_id.desc()))
-            keys = keys.limit(page_limit + 1)
-            keys = keys.cte("history_keys")
-            latest = (select(
-                ParkingSnapshot.airport_id.label("airport_id"),
-                ParkingSnapshot.occupied_spaces.label("occupied_spaces"),
-                ParkingSnapshot.total_spaces.label("total_spaces"),
-                ParkingSnapshot.available_spaces.label("available_spaces"),
-            ).where(
-                ParkingSnapshot.observed_at == keys.c.observed_at,
-                ParkingSnapshot.parking_lot_id == keys.c.parking_lot_id,
-                ParkingSnapshot.id <= snapshot_max_id,
-            ).order_by(
-                case((func.left(ParkingSnapshot.source, 10) == "migration_", 1), else_=0),
-                ParkingSnapshot.collected_at.desc(), ParkingSnapshot.id.desc(),
-            ).limit(1).lateral())
-            rows = (await session.execute(
-                select(keys.c.observed_at, keys.c.parking_lot_id, Airport.code,
-                       latest.c.occupied_spaces, latest.c.total_spaces, latest.c.available_spaces)
-                .select_from(keys)
-                .join(latest, true()).join(Airport, Airport.id == latest.c.airport_id)
-                .order_by(keys.c.observed_at.desc(), keys.c.parking_lot_id.desc())
-            )).all()
-            has_more = len(rows) > page_limit
-            rows = rows[:page_limit]
-            items = [
-                {"airport_code": row.code, "parking_lot_id": row.parking_lot_id,
-                 "observed_at": serialize_utc(row.observed_at),
-                 "occupied_spaces": row.occupied_spaces,
-                 "total_spaces": row.total_spaces,
-                 "available_spaces": row.available_spaces}
-                for row in rows
-            ]
-            page_cursor = next_cursor(rows[-1].observed_at, rows[-1].parking_lot_id) if has_more else None
-            return Response(content=to_json({"items": items, "next_cursor": page_cursor}), media_type="application/json")
-
-        query = select(ParkingSnapshot).where(*conditions).order_by(ParkingSnapshot.observed_at.desc())
-        snapshots = deduplicate_snapshots((await session.execute(query)).scalars().all())
-        snapshots.sort(key=lambda row: (serialize_utc(row.observed_at), row.parking_lot_id), reverse=True)
-        if cursor_key is not None:
-            snapshots = [row for row in snapshots
-                         if (serialize_utc(row.observed_at), row.parking_lot_id) < cursor_key]
-        has_more = limit is not None and len(snapshots) > page_limit
-        page = snapshots[:page_limit] if limit is not None else snapshots
-        if limit is None:
-            page.reverse()
-        airport_codes = dict((await session.execute(select(Airport.id, Airport.code))).all())
-        return ParkingHistoryResponse(
-            items=[
-                {
-                    "airport_code": airport_codes[snapshot.airport_id],
-                    "parking_lot_id": snapshot.parking_lot_id,
-                    "observed_at": serialize_utc(snapshot.observed_at),
-                    "occupied_spaces": snapshot.occupied_spaces,
-                    "total_spaces": snapshot.total_spaces,
-                    "available_spaces": snapshot.available_spaces,
-                }
-                for snapshot in page
-            ],
-            next_cursor=next_cursor(page[-1].observed_at, page[-1].parking_lot_id)
-            if has_more else None,
-        )
-
-    @router.get("/parking/analytics/by-hour", response_model=list[HourlyBucket])
-    async def parking_by_hour(
-        airport_code: str | None = Query(default=None),
-        parking_lot_id: int | None = Query(default=None),
-        days: int = Query(default=14, ge=1, le=60),
-        session: AsyncSession = Depends(get_db),
-    ) -> list[HourlyBucket]:
-        snapshots = await _load_snapshots(session, airport_code, parking_lot_id, days)
-        return [HourlyBucket(**bucket) for bucket in build_hourly_buckets(snapshots)]
-
-    @router.get("/parking/analytics/by-weekday", response_model=list[WeekdayBucket])
-    async def parking_by_weekday(
-        airport_code: str | None = Query(default=None),
-        parking_lot_id: int | None = Query(default=None),
-        days: int = Query(default=14, ge=1, le=60),
-        session: AsyncSession = Depends(get_db),
-    ) -> list[WeekdayBucket]:
-        snapshots = await _load_snapshots(session, airport_code, parking_lot_id, days)
-        return [WeekdayBucket(**bucket) for bucket in build_weekday_buckets(snapshots)]
-
-    @router.get("/parking/analytics/by-weekday-hour", response_model=list[WeekdayHourlyPattern])
-    async def parking_by_weekday_hour(
-        airport_code: str | None = Query(default=None),
-        parking_lot_id: int | None = Query(default=None),
-        days: int = Query(default=14, ge=1, le=60),
-        session: AsyncSession = Depends(get_db),
-    ) -> list[WeekdayHourlyPattern]:
-        if airport_code and days == DEFAULT_WEEKDAY_HOUR_DAYS:
-            cached = await load_cached_analytics(
-                session,
-                metric=METRIC_WEEKDAY_HOUR,
-                airport_code=airport_code,
-                parking_lot_id=parking_lot_id,
-                days=days,
-            )
-            if cached is not None:
-                return [WeekdayHourlyPattern(**pattern) for pattern in cached]
-
-        snapshots = await _load_snapshots(session, airport_code, parking_lot_id, days)
-        return _weekday_hour_items(snapshots)
-
-    @router.get(
-        "/parking/analytics/timeseries",
-        response_model=ParkingTimeSeriesResponse,
-        description=(
-            "상대 조회(`days`)와 명시적 범위 조회(`start_date`+`end_date`)는 상호배타적이다. "
-            "start_date/end_date를 지정하면 days와 future_hours는 무시되고(future_hours=0으로 "
-            "고정) airport_code 또는 parking_lot_id가 필요하며, 최대 90일까지 조회할 수 있다. "
-            "범위 조회의 기본 간격은 10분이며, 긴 범위는 interval_minutes로 해상도를 선택할 수 있다."
-        ),
-    )
-    async def parking_time_series(
-        airport_code: str | None = Query(default=None),
-        parking_lot_id: int | None = Query(default=None),
-        days: int = Query(default=7, ge=1, le=30),
-        interval_minutes: int = Query(default=DEFAULT_TIMESERIES_INTERVAL_MINUTES, ge=10, le=60,
-            description="생략 시 상대·날짜 범위 모두 10분. 명시값은 그대로 적용한다."),
-        future_hours: int = Query(default=0, ge=0, le=12),
-        session: AsyncSession = Depends(get_db),
-        start_date: str | None = Query(default=None, description="명시적 범위 조회 시작일(YYYY-MM-DD). end_date와 함께 지정한다. 지정 시 days/future_hours는 무시된다."),
-        end_date: str | None = Query(default=None, description="명시적 범위 조회 종료일(YYYY-MM-DD). start_date와 함께 지정한다."),
-    ) -> ParkingTimeSeriesResponse:
-        # T-036: 명시적 과거 날짜범위 조회. days와 상호배타적이며 지정 시 이쪽이 우선한다.
-        if start_date or end_date:
-            if not (start_date and end_date):
-                raise HTTPException(status_code=400, detail="start_date와 end_date는 함께 지정해야 합니다.")
-            if not airport_code and not parking_lot_id:
-                raise HTTPException(
-                    status_code=400,
-                    detail="start_date/end_date 조회는 airport_code 또는 parking_lot_id가 필요합니다.",
-                )
-            resolved_start = _parse_local_date_query(start_date, "start_date")
-            resolved_end = _parse_local_date_query(end_date, "end_date")
-            if resolved_end < resolved_start:
-                raise HTTPException(status_code=400, detail="end_date는 start_date보다 빠를 수 없습니다.")
-            span_days = (resolved_end - resolved_start).days + 1
-            if span_days > MAX_TIMESERIES_RANGE_DAYS:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"조회 기간은 최대 {MAX_TIMESERIES_RANGE_DAYS}일까지 가능합니다.",
-                )
-            # Anchor bucket placement on the *requested* end of range, not on whichever
-            # snapshot happens to be latest - otherwise a trailing collection gap (a
-            # maintenance-window restore, an upstream rate-limit block, or simply asking
-            # for "today" before end of day) silently shifts the whole window backward
-            # while start_date/end_date below keep claiming the originally-requested range.
-            tz = ZoneInfo(resolved_settings.app_timezone)
-            range_end_exclusive_local = datetime.combine(resolved_end, time.min, tzinfo=tz) + timedelta(days=1)
-            anchor_at = range_end_exclusive_local - timedelta(minutes=interval_minutes)
-            if session.bind.dialect.name == "postgresql":
-                points = await _aggregate_timeseries_between_local_dates(
-                    session, airport_code, parking_lot_id, resolved_start, resolved_end,
-                    span_days, interval_minutes, anchor_at,
-                )
-            else:
-                snapshots = await _load_timeseries_snapshots_between_local_dates(
-                    session, airport_code, parking_lot_id, resolved_start, resolved_end
-                )
-                points = build_time_series(
-                    snapshots, days=span_days, interval_minutes=interval_minutes,
-                    future_hours=0, tz_name=resolved_settings.app_timezone,
-                    anchor_at=anchor_at,
-                )
-            result = ParkingTimeSeriesResponse(
-                generated_at=now_utc(),
-                airport_code=airport_code.upper() if airport_code else None,
-                parking_lot_id=parking_lot_id,
-                days=span_days,
-                interval_minutes=interval_minutes,
-                future_hours=0,
-                start_date=resolved_start.isoformat(),
-                end_date=resolved_end.isoformat(),
-                items=[TimeSeriesPoint(**point) for point in points],
-            )
-            return Response(content=result.model_dump_json(), media_type="application/json")
-
-        if (
-            airport_code
-            and days == DEFAULT_TIMESERIES_DAYS
-            and interval_minutes == DEFAULT_TIMESERIES_INTERVAL_MINUTES
-            and future_hours == DEFAULT_TIMESERIES_FUTURE_HOURS
-        ):
-            cached = await load_cached_analytics(
-                session,
-                metric=METRIC_TIMESERIES,
-                airport_code=airport_code,
-                parking_lot_id=parking_lot_id,
-                days=days,
-                interval_minutes=interval_minutes,
-                future_hours=future_hours,
-            )
-            if cached is not None:
-                return ParkingTimeSeriesResponse(**cached)
-
-        snapshots = await _load_timeseries_snapshots(
-            session,
-            airport_code,
-            parking_lot_id,
-            days,
-            buffer_minutes=interval_minutes,
-        )
-        return _relative_time_series_response(
-            snapshots, airport_code, parking_lot_id, days, interval_minutes, future_hours,
-        )
-
     @router.get("/holidays/summary", response_model=HolidaySummaryResponse)
     async def holiday_summary(
         start_date: str | None = Query(default=None),
@@ -3209,37 +2611,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             items=summary_items,
         )
 
-    @router.get("/parking/analytics/holiday-patterns", response_model=HolidayPatternResponse)
-    async def holiday_patterns(
-        airport_code: str | None = Query(default=None),
-        parking_lot_id: int | None = Query(default=None),
-        limit: int = Query(default=8, ge=1, le=16),
-        session: AsyncSession = Depends(get_db),
-        service: HolidayService = Depends(get_holiday_service),
-    ) -> HolidayPatternResponse:
-        today = to_seoul(now_utc()).date()
-        lookback_days = max(90, limit * 14)
-        holiday_result = await service.get_holidays(today - timedelta(days=lookback_days), today)
-        holiday_items = collapse_holidays_by_date(holiday_result.items)
-        special_days = _build_recent_special_days(today, holiday_items, limit)
-        aggregates: dict[tuple[date, int], SpecialDayHourAggregate] = {}
-        if special_days:
-            local_dates = [local_date for local_date, _name, _day_type in special_days]
-            aggregates = await _aggregate_special_day_hours(session, airport_code, parking_lot_id, local_dates, today)
-
-        return HolidayPatternResponse(
-            generated_at=now_utc(),
-            airport_code=airport_code.upper() if airport_code else None,
-            parking_lot_id=parking_lot_id,
-            source=holiday_result.source,
-            status=holiday_result.status,
-            error_message=holiday_result.error_message,
-            items=[
-                HolidayPatternItem(**pattern)
-                for pattern in build_special_day_patterns_from_aggregates(aggregates, special_days)
-            ],
-        )
-
     @router.get("/flights/status", response_model=FlightStatusResponse)
     async def flight_status(
         airport_code: str = Query(..., min_length=3, max_length=3),
@@ -3260,249 +2631,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         return FlightStatusResponse(**await service.get_status(airport_code, query_date))
 
-    @router.get("/parking/analytics/threshold-events", response_model=list[ThresholdEvent])
-    async def threshold_events(
-        airport_code: str | None = Query(default=None),
-        parking_lot_id: int | None = Query(default=None),
-        days: int = Query(default=14, ge=1, le=60),
-        limit: int = Query(default=20, ge=1, le=100),
-        session: AsyncSession = Depends(get_db),
-    ) -> list[ThresholdEvent]:
-        if airport_code and days == DEFAULT_THRESHOLD_EVENTS_DAYS and limit == DEFAULT_THRESHOLD_EVENTS_LIMIT:
-            cached = await load_cached_analytics(
-                session,
-                metric=METRIC_THRESHOLD_EVENTS,
-                airport_code=airport_code,
-                parking_lot_id=parking_lot_id,
-                days=days,
-                limit=limit,
-            )
-            if cached is not None:
-                return [ThresholdEvent(**event) for event in cached]
-
-        rows = await _load_snapshot_rows(session, airport_code, parking_lot_id, days)
-        return _threshold_event_items(rows, limit)
-
-    @router.get("/parking/analytics/threshold-insights", response_model=ThresholdInsightsResponse)
-    async def threshold_insights(
-        airport_code: str | None = Query(default=None),
-        parking_lot_id: int | None = Query(default=None),
-        days: int = Query(default=21, ge=3, le=90),
-        interval_minutes: int = Query(default=10, ge=10, le=60),
-        session: AsyncSession = Depends(get_db),
-    ) -> ThresholdInsightsResponse:
-        if (
-            airport_code
-            and days == DEFAULT_THRESHOLD_INSIGHTS_DAYS
-            and interval_minutes == DEFAULT_THRESHOLD_INSIGHTS_INTERVAL_MINUTES
-        ):
-            cached = await load_cached_analytics(
-                session,
-                metric=METRIC_THRESHOLD_INSIGHTS,
-                airport_code=airport_code,
-                parking_lot_id=parking_lot_id,
-                days=days,
-                interval_minutes=interval_minutes,
-            )
-            if cached is not None:
-                return ThresholdInsightsResponse(**cached)
-
-        snapshots = await _load_snapshots(
-            session,
-            airport_code,
-            parking_lot_id,
-            days,
-            buffer_minutes=interval_minutes,
-        )
-        return _threshold_insights_response(snapshots, airport_code, parking_lot_id, days, interval_minutes)
-
-    # 각 분석 route의 원본 계산. 단독 route와 대시보드 묶음이 같은 함수로 같은 응답을 만든다.
-    def _weekday_hour_items(snapshots: list[Any]) -> list[WeekdayHourlyPattern]:
-        return [WeekdayHourlyPattern(**pattern) for pattern in build_weekday_hour_patterns(snapshots)]
-
-    def _relative_time_series_response(
-        snapshots: list[Any], airport_code: str | None, parking_lot_id: int | None,
-        days: int, interval_minutes: int, future_hours: int,
-    ) -> ParkingTimeSeriesResponse:
-        return ParkingTimeSeriesResponse(
-            generated_at=now_utc(),
-            airport_code=airport_code.upper() if airport_code else None,
-            parking_lot_id=parking_lot_id,
-            days=days,
-            interval_minutes=interval_minutes,
-            future_hours=future_hours,
-            items=[
-                TimeSeriesPoint(**point)
-                for point in build_time_series(
-                    snapshots,
-                    days=days,
-                    interval_minutes=interval_minutes,
-                    future_hours=future_hours,
-                    tz_name=resolved_settings.app_timezone,
-                )
-            ],
-        )
-
-    def _threshold_event_items(rows: list[tuple[Any, Any, Any]], limit: int) -> list[ThresholdEvent]:
-        return [
-            ThresholdEvent(**{**event, "crossed_at": serialize_utc(event["crossed_at"])})
-            for event in detect_threshold_events(rows, limit=limit)
-        ]
-
-    def _threshold_insights_response(
-        snapshots: list[Any], airport_code: str | None, parking_lot_id: int | None,
-        days: int, interval_minutes: int,
-    ) -> ThresholdInsightsResponse:
-        points = build_time_series(
-            snapshots,
-            days=days,
-            interval_minutes=interval_minutes,
-            tz_name=resolved_settings.app_timezone,
-        )
-        insights = build_threshold_insights(
-            points,
-            tz_name=resolved_settings.app_timezone,
-        )
-        return ThresholdInsightsResponse(
-            generated_at=now_utc(),
-            airport_code=airport_code.upper() if airport_code else None,
-            parking_lot_id=parking_lot_id,
-            days=days,
-            interval_minutes=interval_minutes,
-            weekday_items=[ThresholdWeekdayTime(**item) for item in insights["weekday_items"]],
-            history_items=[
-                ThresholdDateHistoryItem(
-                    **{**item, "crossed_at": serialize_utc(item["crossed_at"])}
-                )
-                for item in insights["history_items"]
-            ],
-        )
-
-    @router.post("/fees/calculate", response_model=FeeCalculationResponse)
-    async def calculate_fees(
-        payload: FeeCalculationRequest,
-        session: AsyncSession = Depends(get_db),
-        holiday_service: HolidayService = Depends(get_holiday_service),
-    ) -> FeeCalculationResponse:
-        airport = await session.scalar(select(Airport).where(Airport.code == payload.airport_code.upper()))
-        if airport is None:
-            raise HTTPException(status_code=404, detail="지원하지 않는 공항입니다.")
-
-        lot = None
-        if payload.parking_lot_id is not None:
-            lot = await session.scalar(
-                select(ParkingLot).where(
-                    ParkingLot.id == payload.parking_lot_id,
-                    ParkingLot.airport_id == airport.id,
-                )
-            )
-            if lot is None:
-                raise HTTPException(status_code=404, detail="해당 공항의 주차장을 찾지 못했습니다.")
-
-        return await quote_parking_fee(session, airport, lot, payload, resolved_settings, holiday_service)
-
-    @router.post("/admin/collect", response_model=CollectionSummary, dependencies=[Depends(require_admin_token)])
-    async def admin_collect(
-        session: AsyncSession = Depends(get_db),
-        service: CollectionService = Depends(get_collection_service),
-    ) -> CollectionSummary:
-        if not resolved_settings.manual_collect_enabled:
-            raise HTTPException(status_code=404, detail="수동 수집 endpoint가 비활성화되어 있습니다.")
-        rate_limit_state = await service.get_upstream_rate_limit_state(session)
-        can_collect_incheon = resolved_settings.enable_incheon_collection or resolved_settings.enable_incheon_fee_collection
-        if rate_limit_state.is_blocked and rate_limit_state.blocked_until is not None and not can_collect_incheon:
-            blocked_until_kst = to_seoul(rate_limit_state.blocked_until).strftime("%Y-%m-%d %H:%M:%S KST")
-            raise HTTPException(
-                status_code=429,
-                detail=(
-                    "공공데이터 API 요청 한도에 도달해 현재 수집을 잠시 멈췄습니다. "
-                    f"{blocked_until_kst} 이후에 다시 시도해 주세요."
-                ),
-            )
-
-        latest_snapshot = await _load_latest_snapshot_metadata(session)
-        latest_collected_at = latest_snapshot["collected_at"]
-        cooldown = timedelta(seconds=resolved_settings.manual_collect_min_interval_seconds)
-        if latest_collected_at is not None:
-            normalized_collected_at = serialize_utc(latest_collected_at)
-            available_at = normalized_collected_at + cooldown
-            if now_utc() < available_at:
-                latest_collected_at_kst = to_seoul(normalized_collected_at).strftime("%Y-%m-%d %H:%M:%S KST")
-                available_at_kst = to_seoul(available_at).strftime("%Y-%m-%d %H:%M:%S KST")
-                raise HTTPException(
-                    status_code=409,
-                    detail=(
-                        f"마지막 업데이트 시각이 {latest_collected_at_kst} 입니다. "
-                        f"{resolved_settings.manual_collect_min_interval_seconds // 60}분이 지나지 않아 "
-                        f"{available_at_kst} 이후에 다시 실행할 수 있습니다."
-                    ),
-                )
-        summary = await service.collect(session, trigger="manual")
-        if summary["snapshot_count"] > 0:
-            await refresh_default_analytics_cache(session, resolved_settings)
-            await session.commit()
-        if summary["status"] == "failed":
-            rate_limit_state = await service.get_upstream_rate_limit_state(session)
-            if rate_limit_state.is_blocked and rate_limit_state.blocked_until is not None:
-                blocked_until_kst = to_seoul(rate_limit_state.blocked_until).strftime("%Y-%m-%d %H:%M:%S KST")
-                raise HTTPException(
-                    status_code=429,
-                    detail=(
-                        "공공데이터 API 요청 한도에 도달해 현재 수집을 잠시 멈췄습니다. "
-                        f"{blocked_until_kst} 이후에 다시 시도해 주세요."
-                    ),
-                )
-            raise HTTPException(
-                status_code=502,
-                detail=summary["errors"][0] if summary["errors"] else "수집 실행에 실패했습니다.",
-            )
-        return CollectionSummary(**summary)
-
-    @router.get("/admin/collector-status", response_model=CollectorStatusResponse)
-    async def admin_collector_status(
-        session: AsyncSession = Depends(get_db),
-        service: CollectionService = Depends(get_collection_service),
-    ) -> CollectorStatusResponse:
-        recent_runs = await _load_collection_run_statuses(session, limit=5)
-        last_run = recent_runs[0] if recent_runs else None
-        latest_snapshot = await _load_latest_snapshot_metadata(session)
-        latest_observed_at = latest_snapshot["observed_at"]
-        latest_collected_at = latest_snapshot["collected_at"]
-        earliest_observed_at = latest_snapshot["earliest_observed_at"]
-        manual_collect_available_at = None
-        manual_collect_blocked = False
-        rate_limit_state = await service.get_upstream_rate_limit_state(session)
-
-        if latest_collected_at is not None:
-            manual_collect_available_at = serialize_utc(latest_collected_at) + timedelta(
-                seconds=resolved_settings.manual_collect_min_interval_seconds
-            )
-            manual_collect_blocked = now_utc() < manual_collect_available_at
-
-        return CollectorStatusResponse(
-            scheduler_enabled=resolved_settings.enable_scheduler,
-            collect_interval_seconds=resolved_settings.collect_interval_seconds,
-            effective_collect_interval_seconds=resolved_settings.effective_collect_interval_seconds,
-            scheduler_safety_buffer_seconds=resolved_settings.scheduler_safety_buffer_seconds,
-            manual_collect_enabled=resolved_settings.manual_collect_enabled,
-            manual_collect_min_interval_seconds=resolved_settings.manual_collect_min_interval_seconds,
-            client_mode=service.client_mode,
-            enabled_sources=service.enabled_sources,
-            data_go_kr_service_key_configured=bool(resolved_settings.data_go_kr_service_key),
-            supported_airport_codes=resolved_settings.supported_airport_codes,
-            latest_snapshot_observed_at=serialize_utc(latest_observed_at) if latest_observed_at else None,
-            latest_snapshot_collected_at=serialize_utc(latest_collected_at) if latest_collected_at else None,
-            earliest_snapshot_observed_at=serialize_utc(earliest_observed_at) if earliest_observed_at else None,
-            manual_collect_available_at=manual_collect_available_at,
-            manual_collect_blocked=manual_collect_blocked,
-            upstream_rate_limited=rate_limit_state.is_blocked,
-            upstream_rate_limited_until=(
-                serialize_utc(rate_limit_state.blocked_until) if rate_limit_state.blocked_until else None
-            ),
-            last_run=last_run,
-            recent_runs=recent_runs,
-        )
-
     @router.get("/admin/backups", response_model=BackupListResponse, dependencies=[Depends(require_admin_token)])
     async def admin_backups() -> BackupListResponse:
         items = await list_backups(resolved_settings.backup_dir)
@@ -3511,10 +2639,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     @router.post("/admin/backups", response_model=BackupFile, status_code=201, dependencies=[Depends(require_admin_token)])
-    async def admin_create_backup(
-        service: CollectionService = Depends(get_collection_service),
-    ) -> BackupFile:
-        async with service.operation_lock:
+    async def admin_create_backup(request: Request) -> BackupFile:
+        async with request.app.state.maintenance_lock:
             try:
                 item = await create_backup(
                     resolved_settings.backup_dir,
@@ -3541,7 +2667,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def admin_restore_backup(
         request: Request,
         file: UploadFile = File(...),
-        service: CollectionService = Depends(get_collection_service),
     ) -> BackupRestoreResponse:
         if not file.filename or not file.filename.lower().endswith(".dump"):
             raise HTTPException(status_code=400, detail=".dump 형식의 PostgreSQL 백업만 복원할 수 있습니다.")
@@ -3550,7 +2675,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 status_code=409,
                 detail="수집 scheduler가 실행 중입니다. 5분 데이터 연속성을 위해 유지보수 창에서 scheduler를 중지한 뒤 복원하세요.",
             )
-        async with service.operation_lock:
+        async with request.app.state.maintenance_lock:
             uploaded = None
             try:
                 pre_restore = await create_backup(
@@ -3578,6 +2703,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 request.app.state.forest_statistics_partials = ForestStatisticsPartials()
                 request.app.state.forest_statistics_cache.clear()
                 await reset_restored_ledger(engine)
+                async with session_factory() as session:
+                    await ensure_airports(session, resolved_settings.supported_airport_codes)
+                    await session.commit()
             except FileNotFoundError as exc:
                 raise HTTPException(status_code=404, detail="업로드한 백업 파일을 찾지 못했습니다.") from exc
             except (RuntimeError, ValueError) as exc:
@@ -3599,486 +2727,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ),
         )
 
-    @router.get("/dashboard/bootstrap", response_model=DashboardBootstrapResponse)
-    async def dashboard_bootstrap(
-        airport_code: str | None = Query(default=None),
-        session: AsyncSession = Depends(get_db),
-        collection_service: CollectionService = Depends(get_collection_service),
-        holiday_service: HolidayService = Depends(get_holiday_service),
-    ) -> DashboardBootstrapResponse:
-        """Return the first-paint payload in one request instead of four N+1 calls."""
-
-        return DashboardBootstrapResponse(
-            airports=await airports(session),
-            current=await parking_current(airport_code, session),
-            collector=await admin_collector_status(session, collection_service),
-            holidays=await holiday_summary(None, None, holiday_service),
-        )
-
-    @router.get("/dashboard/analytics", response_model=DashboardAnalyticsResponse)
-    async def dashboard_analytics(
-        response: Response,
-        airport_code: str = Query(..., min_length=3, max_length=3),
-        parking_lot_id: int | None = Query(default=None),
-        session: AsyncSession = Depends(get_db),
-        holiday_service: HolidayService = Depends(get_holiday_service),
-    ) -> DashboardAnalyticsResponse:
-        """Return the database-backed analytics together; flight data stays isolated."""
-
-        # 네 기본 분석은 단독 route와 같은 캐시를 먼저 쓴다. 캐시가 없거나 낡으면(수집 직후 갱신 전)
-        # 각 분석이 원본을 따로 읽지 않고 `_dashboard_source_metrics`가 한 번 읽어 계산한다.
-        # 수집 직후(사전집계 갱신 전)에도 원본 계산으로 떨어지지 않게 갱신 대기 중인 직전 사전집계를 생성 시각과 함께
-        # 낸다(`DASHBOARD_REFRESH_GRACE`). 사전집계는 공항 수집 job이 수집 commit 직후 다시 만든다(미리 데우기).
-        served: set[str] = set()
-        generated: list[datetime] = []
-        cached_events = await load_cached_analytics(
-            session, metric=METRIC_THRESHOLD_EVENTS, airport_code=airport_code, parking_lot_id=parking_lot_id,
-            days=DEFAULT_THRESHOLD_EVENTS_DAYS, limit=DEFAULT_THRESHOLD_EVENTS_LIMIT, refresh_grace=True, served=served, generated=generated,
-        )
-        cached_insights = await load_cached_analytics(
-            session, metric=METRIC_THRESHOLD_INSIGHTS, airport_code=airport_code, parking_lot_id=parking_lot_id,
-            days=DEFAULT_THRESHOLD_INSIGHTS_DAYS, interval_minutes=DEFAULT_THRESHOLD_INSIGHTS_INTERVAL_MINUTES,
-            refresh_grace=True, served=served, generated=generated,
-        )
-        cached_weekday = await load_cached_analytics(
-            session, metric=METRIC_WEEKDAY_HOUR, airport_code=airport_code, parking_lot_id=parking_lot_id,
-            days=DEFAULT_WEEKDAY_HOUR_DAYS, refresh_grace=True, served=served, generated=generated,
-        )
-        cached_series = await load_cached_analytics(
-            session, metric=METRIC_TIMESERIES, airport_code=airport_code, parking_lot_id=parking_lot_id,
-            days=DEFAULT_TIMESERIES_DAYS, interval_minutes=DEFAULT_TIMESERIES_INTERVAL_MINUTES,
-            future_hours=DEFAULT_TIMESERIES_FUTURE_HOURS, refresh_grace=True, served=served, generated=generated,
-        )
-        computed: DashboardSourceMetrics | None = None
-        if None in (cached_events, cached_insights, cached_weekday, cached_series):
-            computed = await _dashboard_source_metrics(session, airport_code, parking_lot_id)
-        # 운영 측정에서 경로를 구분한다(사전집계·원본 계산/memo·섞임). 값 계약은 바뀌지 않는다.
-        response.headers["X-Analytics-Source"] = (
-            ("cache-grace" if "grace" in served else "cache") if computed is None
-            else "source" if all(item is None for item in (cached_events, cached_insights, cached_weekday, cached_series))
-            else "mixed")
-        events = ([ThresholdEvent(**event) for event in cached_events]
-                  if cached_events is not None else computed.threshold_events)
-        insights = (ThresholdInsightsResponse(**cached_insights)
-                    if cached_insights is not None else computed.threshold_insights)
-        weekday = ([WeekdayHourlyPattern(**pattern) for pattern in cached_weekday]
-                   if cached_weekday is not None else computed.weekday_hour_patterns)
-        series = (ParkingTimeSeriesResponse(**cached_series)
-                  if cached_series is not None else computed.time_series)
-        # 화면의 "기준 시각": 낸 네 분석 중 가장 오래된 생성 시각. 사전집계를 유예로 내면 수집보다 늦을 수 있다
-        # (갱신 실패 시 최대 `DASHBOARD_REFRESH_GRACE`, 새 적재가 없으면 `DASHBOARD_STALE_CACHE_MAX_AGE`).
-        if computed is not None:
-            generated.append(serialize_utc(computed.generated_at))
-        analytics_generated_at = min(generated) if generated else None
-        # 화면이 늦음을 서버 시계로 판정하게 나이를 함께 낸다(브라우저 시계가 틀려도 판정이 뒤집히지 않는다).
-        analytics_age_seconds = (
-            max(0, int((now_utc() - analytics_generated_at).total_seconds())) if analytics_generated_at else None
-        )
-
-        return DashboardAnalyticsResponse(
-            threshold_events=events,
-            threshold_insights=insights,
-            weekday_hour_patterns=weekday,
-            holiday_patterns=await holiday_patterns(
-                airport_code,
-                parking_lot_id,
-                8,
-                session,
-                holiday_service,
-            ),
-            time_series=series,
-            analytics_generated_at=analytics_generated_at,
-            analytics_age_seconds=analytics_age_seconds,
-        )
-
-    # 단일 uvicorn 프로세스의 대시보드 원본 계산 결과. DB 캐시와 같은 재사용 조건(생성 10분 이내,
-    # 이후 적재된 같은 범위 관측 없음)을 매 요청 확인한다. 수집 직후 DB 캐시가 다시 쓰이기 전에
-    # 60초 주기 재조회·여러 이용자가 같은 범위를 반복 계산하지 않게 한다.
-    dashboard_source_memo: OrderedDict[
-        tuple[str, int | None], tuple[datetime, tuple[int, ...], DashboardSourceMetrics]
-    ] = OrderedDict()
-    dashboard_source_locks: dict[tuple[str, int | None], SimpleNamespace] = {}
-
-    async def _dashboard_source_metrics(
-        session: AsyncSession, airport_code: str, parking_lot_id: int | None,
-    ) -> DashboardSourceMetrics:
-        key = (airport_code.upper(), parking_lot_id)
-
-        async def fresh_memo() -> DashboardSourceMetrics | None:
-            memo = dashboard_source_memo.get(key)
-            # 원본 읽기와 같은 범위로 무효화한다: 주차장을 주면 공항과 무관하게 그 주차장 관측을 읽는다.
-            # 수집 commit 전에 찍힌 collected_at은 생성 시각보다 이를 수 있어 원본 지문도 같아야 한다.
-            if memo is None or not await analytics_generation_is_fresh(
-                session, airport_code=None if parking_lot_id else airport_code,
-                parking_lot_id=parking_lot_id or None, generated_at=memo[0],
-            ) or await snapshot_source_fingerprint(session) != memo[1]:
-                return None
-            dashboard_source_memo.move_to_end(key)
-            return memo[2]
-
-        if (memo := await fresh_memo()) is not None:
-            return memo
-        # 같은 범위의 동시 계산은 하나로 합친다. 대기자가 남은 lock은 지우지 않는다.
-        entry = dashboard_source_locks.setdefault(key, SimpleNamespace(lock=asyncio.Lock(), users=0))
-        entry.users += 1
-        try:
-            async with entry.lock:
-                if (memo := await fresh_memo()) is not None:
-                    return memo
-                # 원본 첫 조회 전 시각이 재사용 기준이다(이후 적재분은 다음 요청에서 무효화).
-                generated_at = now_utc()
-                fingerprint = await snapshot_source_fingerprint(session)
-                computed = await _compute_dashboard_source_metrics(
-                    session, airport_code, parking_lot_id, generated_at,
-                )
-                dashboard_source_memo[key] = (generated_at, fingerprint, computed)
-                dashboard_source_memo.move_to_end(key)
-                while len(dashboard_source_memo) > MAX_DASHBOARD_SOURCE_MEMO_ENTRIES:
-                    dashboard_source_memo.popitem(last=False)
-                return computed
-        finally:
-            entry.users -= 1
-            if entry.users == 0:
-                dashboard_source_locks.pop(key, None)
-
-    async def _compute_dashboard_source_metrics(
-        session: AsyncSession, airport_code: str, parking_lot_id: int | None, now: datetime,
-    ) -> DashboardSourceMetrics:
-        """가장 긴 기간(21일+10분)을 한 번 읽고 각 route와 같은 기간으로 잘라 같은 계산 함수로 만든다.
-
-        기간 경계는 각 route의 SQL 조건과 같은 `observed_at >= cutoff`다. 중복 제거는 같은 관측 시각
-        단위라 먼저 넓게 읽고 잘라도 결과가 같다.
-        """
-        snapshots = await _load_snapshots_since(
-            session, airport_code, parking_lot_id, now - DASHBOARD_SOURCE_WINDOW,
-        )
-        references = await _reference_maps(session)
-
-        def window(days: int, minutes: int = 0) -> list[Any]:
-            cutoff = now - timedelta(days=days, minutes=minutes)
-            return [snapshot for snapshot in snapshots if ensure_tz(snapshot.observed_at, "UTC") >= cutoff]
-
-        # 원본 읽기(DB)는 위에서 끝냈다. 계산(ICN 21일 수만 행)은 event loop 밖 thread에서 한다 — 계산 동안 같은
-        # 프로세스의 다른 요청(다른 공항 대시보드, 현재값)이 통째로 막히지 않게 한다(운영 2026-11-24: ICN 계산 중 GMP도 504).
-        return await asyncio.to_thread(lambda: DashboardSourceMetrics(
-            threshold_events=_threshold_event_items(
-                _attach_references(window(DEFAULT_THRESHOLD_EVENTS_DAYS), references),
-                DEFAULT_THRESHOLD_EVENTS_LIMIT,
-            ),
-            threshold_insights=_threshold_insights_response(
-                window(DEFAULT_THRESHOLD_INSIGHTS_DAYS, DEFAULT_THRESHOLD_INSIGHTS_INTERVAL_MINUTES),
-                airport_code, parking_lot_id,
-                DEFAULT_THRESHOLD_INSIGHTS_DAYS, DEFAULT_THRESHOLD_INSIGHTS_INTERVAL_MINUTES,
-            ),
-            weekday_hour_patterns=_weekday_hour_items(window(DEFAULT_WEEKDAY_HOUR_DAYS)),
-            time_series=_relative_time_series_response(
-                window(DEFAULT_TIMESERIES_DAYS, DEFAULT_TIMESERIES_INTERVAL_MINUTES),
-                airport_code, parking_lot_id, DEFAULT_TIMESERIES_DAYS,
-                DEFAULT_TIMESERIES_INTERVAL_MINUTES, DEFAULT_TIMESERIES_FUTURE_HOURS,
-            ),
-            generated_at=now,
-        ))
-
-    async def _reference_maps(session: AsyncSession) -> tuple[dict[int, str], dict[int, Any]]:
-        lot_names = dict((await session.execute(select(ParkingLot.id, ParkingLot.name))).tuples().all())
-        airports = {row.id: row for row in (await session.execute(
-            select(Airport.id, Airport.code, Airport.name_ko))).all()}
-        return lot_names, airports
-
-    def _attach_references(snapshots: list[Any], references: tuple[dict[int, str], dict[int, Any]]) -> list[tuple[Any, Any, Any]]:
-        lot_names, airports = references
-        return compact_rows_with_references(
-            (snapshot, lot_names[snapshot.parking_lot_id], airports[snapshot.airport_id].code,
-             airports[snapshot.airport_id].name_ko)
-            for snapshot in snapshots
-            if snapshot.parking_lot_id in lot_names and snapshot.airport_id in airports
-        )
-
-    async def _load_snapshots(
-        session: AsyncSession,
-        airport_code: str | None,
-        parking_lot_id: int | None,
-        days: int,
-        buffer_minutes: int = 0,
-    ) -> list[ParkingSnapshot]:
-        cutoff = now_utc() - timedelta(days=days, minutes=buffer_minutes)
-        return await _load_snapshots_since(session, airport_code, parking_lot_id, cutoff)
-
-    async def _load_snapshots_since(
-        session: AsyncSession,
-        airport_code: str | None,
-        parking_lot_id: int | None,
-        cutoff: datetime,
-    ) -> list[ParkingSnapshot]:
-        conditions = [ParkingSnapshot.observed_at >= cutoff]
-
-        if parking_lot_id:
-            conditions.append(ParkingSnapshot.parking_lot_id == parking_lot_id)
-        elif airport_code:
-            airport = await session.scalar(select(Airport).where(Airport.code == airport_code.upper()))
-            if airport is None:
-                return []
-            conditions.append(ParkingSnapshot.airport_id == airport.id)
-
-        return await load_compact_analytics_snapshots(session, conditions)
-
-    async def _load_snapshots_between_local_dates(
-        session: AsyncSession,
-        airport_code: str | None,
-        parking_lot_id: int | None,
-        start_date: date,
-        end_date: date,
-    ) -> list[ParkingSnapshot]:
-        tz = ZoneInfo(resolved_settings.app_timezone)
-        start_at = datetime.combine(start_date, time.min, tzinfo=tz).astimezone(ZoneInfo("UTC"))
-        end_at = (datetime.combine(end_date, time.min, tzinfo=tz) + timedelta(days=1)).astimezone(ZoneInfo("UTC"))
-        query = select(ParkingSnapshot).where(
-            ParkingSnapshot.observed_at >= start_at,
-            ParkingSnapshot.observed_at < end_at,
-        )
-
-        if parking_lot_id:
-            query = query.where(ParkingSnapshot.parking_lot_id == parking_lot_id)
-        elif airport_code:
-            airport = await session.scalar(select(Airport).where(Airport.code == airport_code.upper()))
-            if airport is None:
-                return []
-            query = query.where(ParkingSnapshot.airport_id == airport.id)
-
-        return deduplicate_snapshots((await session.execute(query)).scalars().all())
-
-    async def _load_compact_timeseries_snapshots(
-        session: AsyncSession,
-        conditions: list[Any],
-    ) -> list[ParkingSnapshot]:
-        return await load_compact_analytics_snapshots(session, conditions)
-
-    async def _load_timeseries_snapshots_between_local_dates(
-        session: AsyncSession,
-        airport_code: str | None,
-        parking_lot_id: int | None,
-        start_date: date,
-        end_date: date,
-    ) -> list[ParkingSnapshot]:
-        tz = ZoneInfo(resolved_settings.app_timezone)
-        start_at = datetime.combine(start_date, time.min, tzinfo=tz).astimezone(UTC)
-        end_at = (datetime.combine(end_date, time.min, tzinfo=tz) + timedelta(days=1)).astimezone(UTC)
-        conditions = [ParkingSnapshot.observed_at >= start_at, ParkingSnapshot.observed_at < end_at]
-        if parking_lot_id:
-            conditions.append(ParkingSnapshot.parking_lot_id == parking_lot_id)
-        elif airport_code:
-            airport = await session.scalar(select(Airport).where(Airport.code == airport_code.upper()))
-            if airport is None:
-                return []
-            conditions.append(ParkingSnapshot.airport_id == airport.id)
-        return await _load_compact_timeseries_snapshots(session, conditions)
-
-    async def _aggregate_timeseries_between_local_dates(
-        session: AsyncSession,
-        airport_code: str | None,
-        parking_lot_id: int | None,
-        start_date: date,
-        end_date: date,
-        days: int,
-        interval_minutes: int,
-        anchor_at: datetime,
-    ) -> list[dict[str, int | datetime]]:
-        tz = ZoneInfo(resolved_settings.app_timezone)
-        start_at = datetime.combine(start_date, time.min, tzinfo=tz).astimezone(UTC)
-        end_at = (datetime.combine(end_date, time.min, tzinfo=tz) + timedelta(days=1)).astimezone(UTC)
-        if parking_lot_id:
-            scope_condition_sql = "p.parking_lot_id = :lot_id"
-            lot_id = parking_lot_id
-            scope_condition = ParkingSnapshot.parking_lot_id == parking_lot_id
-        else:
-            airport = await session.scalar(select(Airport).where(Airport.code == airport_code.upper()))
-            if airport is None:
-                return []
-            scope_condition_sql = "p.airport_id = :airport_id"
-            lot_id = None
-            scope_condition = ParkingSnapshot.airport_id == airport.id
-        has_snapshot = await session.scalar(select(ParkingSnapshot.id).where(
-            scope_condition, ParkingSnapshot.observed_at >= start_at,
-            ParkingSnapshot.observed_at < end_at,
-        ).limit(1))
-        if has_snapshot is None:
-            return []
-        bucket_count = max(1, days * 24 * 60 // interval_minutes)
-        aligned = align_to_interval(anchor_at, interval_minutes, resolved_settings.app_timezone)
-        bucket_start = aligned - timedelta(minutes=interval_minutes * (bucket_count - 1))
-        # 날짜 범위의 원본을 한 번 훑어 관측을 해당 bucket에 배정한다. 버킷×주차장
-        # LATERAL 반복 탐색은 90일·10분 요청에서 12,960번의 빈 구간까지 조회해
-        # 느려진다. 정각 관측은 기존 양끝 포함 구간과 같도록 다음 버킷에도
-        # 후보로 넣고, DISTINCT ON은 같은 버킷의 최신 관측·live 우선순위를 보존한다.
-        statement = sql_text(f"""
-            WITH scoped AS MATERIALIZED (
-                SELECT p.parking_lot_id, p.observed_at, p.source,
-                       p.collected_at, p.id, p.available_spaces,
-                       p.occupied_spaces, p.total_spaces,
-                       date_bin(:interval_minutes * interval '1 minute',
-                                p.observed_at - interval '1 microsecond',
-                                :bucket_start)
-                         + :interval_minutes * interval '1 minute' AS bucket_at
-                FROM parking_snapshots AS p
-                WHERE {scope_condition_sql}
-                  AND p.observed_at >= :start_at AND p.observed_at < :end_at
-            ), chosen AS MATERIALIZED (
-                SELECT DISTINCT ON (p.parking_lot_id, assigned.bucket_at)
-                       p.parking_lot_id, assigned.bucket_at,
-                       p.available_spaces, p.occupied_spaces, p.total_spaces
-                FROM scoped AS p
-                CROSS JOIN LATERAL (VALUES
-                    (p.bucket_at),
-                    (CASE WHEN p.observed_at = p.bucket_at
-                          THEN p.bucket_at + :interval_minutes * interval '1 minute'
-                          ELSE NULL END)
-                ) AS assigned(bucket_at)
-                WHERE assigned.bucket_at IS NOT NULL
-                ORDER BY p.parking_lot_id, assigned.bucket_at, p.observed_at DESC,
-                         CASE WHEN left(p.source, 10) = 'migration_' THEN 1 ELSE 0 END,
-                         p.collected_at DESC, p.id DESC
-            )
-            SELECT b.bucket_at,
-                   COALESCE(SUM(c.available_spaces), 0)::integer AS available_spaces,
-                   COALESCE(SUM(c.occupied_spaces), 0)::integer AS occupied_spaces,
-                   COALESCE(SUM(c.total_spaces), 0)::integer AS total_spaces,
-                   COUNT(c.parking_lot_id)::integer AS lot_observations
-            FROM (SELECT :bucket_start + n * :interval_minutes * interval '1 minute' AS bucket_at
-                  FROM generate_series(0, :bucket_count - 1) AS n) AS b
-            LEFT JOIN chosen AS c ON c.bucket_at = b.bucket_at
-            GROUP BY b.bucket_at
-            ORDER BY b.bucket_at
-        """).bindparams(
-            bindparam("bucket_start", type_=DateTime(timezone=True)),
-            bindparam("start_at", type_=DateTime(timezone=True)),
-            bindparam("end_at", type_=DateTime(timezone=True)),
-            bindparam("interval_minutes", type_=Integer),
-            bindparam("bucket_count", type_=Integer),
-        )
-        params = {"bucket_start": bucket_start, "start_at": start_at, "end_at": end_at,
-                  "interval_minutes": interval_minutes, "bucket_count": bucket_count,
-                  "lot_id": lot_id, "airport_id": airport.id if not parking_lot_id else None}
-        rows = (await session.execute(statement, params)).mappings().all()
-        return [dict(row) for row in rows]
-
-    async def _load_timeseries_snapshots(
-        session: AsyncSession,
-        airport_code: str | None,
-        parking_lot_id: int | None,
-        days: int,
-        buffer_minutes: int = 0,
-    ) -> list[ParkingSnapshot]:
-        conditions = [ParkingSnapshot.observed_at >= now_utc() - timedelta(days=days, minutes=buffer_minutes)]
-        if parking_lot_id:
-            conditions.append(ParkingSnapshot.parking_lot_id == parking_lot_id)
-        elif airport_code:
-            airport = await session.scalar(select(Airport).where(Airport.code == airport_code.upper()))
-            if airport is None:
-                return []
-            conditions.append(ParkingSnapshot.airport_id == airport.id)
-        return await _load_compact_timeseries_snapshots(session, conditions)
-
-    # 지난 특수일의 시각별 요약은 거의 바뀌지 않는다. 대시보드 60초 재조회·여러 이용자가 같은 집계(운영 ARM ICN 수 초)를
-    # 반복하지 않게 지난 날짜분만 짧게 보관하고, 오늘(현지, 주말·공휴일)은 매번 집계해 합친다.
-    special_day_memo: OrderedDict[tuple[str | None, int | None, tuple[date, ...]], tuple[float, dict]] = OrderedDict()
-    SPECIAL_DAY_MEMO_SECONDS = 300
-
-    async def _aggregate_special_day_hours(
-        session: AsyncSession,
-        airport_code: str | None,
-        parking_lot_id: int | None,
-        local_dates: list[date],
-        today: date,
-    ) -> dict[tuple[date, int], SpecialDayHourAggregate]:
-        # `today`는 호출자(holiday_patterns)가 특수일 목록을 만든 날짜다 — 따로 재면 자정 경계에서 어제가 지난 날짜로 보관될 수 있다.
-        past_dates = [local_date for local_date in local_dates if local_date != today]
-        result: dict[tuple[date, int], SpecialDayHourAggregate] = {}
-        if past_dates:
-            key = (airport_code.upper() if airport_code else None, parking_lot_id, tuple(past_dates))
-            cached = special_day_memo.get(key)
-            if cached is not None and monotonic() - cached[0] < SPECIAL_DAY_MEMO_SECONDS:
-                special_day_memo.move_to_end(key)
-                past = cached[1]
-            else:
-                past = await _aggregate_special_day_hours_uncached(session, airport_code, parking_lot_id, past_dates)
-                special_day_memo[key] = (monotonic(), past)
-                special_day_memo.move_to_end(key)
-                while len(special_day_memo) > MAX_DASHBOARD_SOURCE_MEMO_ENTRIES:
-                    special_day_memo.popitem(last=False)
-            result.update(past)
-        if today in local_dates:
-            # (날짜, 시) 키라 지난 날짜분과 겹치지 않는다.
-            result.update(await _aggregate_special_day_hours_uncached(session, airport_code, parking_lot_id, [today]))
-        return result
-
-    async def _aggregate_special_day_hours_uncached(
-        session: AsyncSession,
-        airport_code: str | None,
-        parking_lot_id: int | None,
-        local_dates: list[date],
-    ) -> dict[tuple[date, int], SpecialDayHourAggregate]:
-        """특수일 패턴의 시각별 표본 요약. PostgreSQL은 DB에서 집계해 날짜×24행만 받는다."""
-        if session.bind.dialect.name == "postgresql":
-            conditions = await _special_day_conditions(session, airport_code, parking_lot_id, local_dates)
-            if conditions is None:
-                return {}
-            return await aggregate_special_day_hours(session, conditions, resolved_settings.app_timezone)
-        snapshots = await _load_snapshots_on_local_dates(session, airport_code, parking_lot_id, local_dates)
-        special_days = [(local_date, "", "") for local_date in local_dates]
-        return special_day_hour_aggregates(snapshots, special_days, tz_name=resolved_settings.app_timezone)
-
-    async def _special_day_conditions(
-        session: AsyncSession,
-        airport_code: str | None,
-        parking_lot_id: int | None,
-        local_dates: list[date],
-    ) -> list[Any] | None:
-        """특수일 현지 날짜 구간과 범위 조건. 범위 공항이 없으면 None이다."""
-        if not local_dates:
-            return None
-        tz = ZoneInfo(resolved_settings.app_timezone)
-        day_ranges = []
-        for local_date in sorted(set(local_dates)):
-            start_local = datetime.combine(local_date, time.min, tzinfo=tz)
-            start_at = start_local.astimezone(UTC)
-            end_at = (start_local + timedelta(days=1)).astimezone(UTC)
-            day_ranges.append(and_(ParkingSnapshot.observed_at >= start_at, ParkingSnapshot.observed_at < end_at))
-        conditions = [or_(*day_ranges)]
-        if parking_lot_id:
-            conditions.append(ParkingSnapshot.parking_lot_id == parking_lot_id)
-        elif airport_code:
-            airport = await session.scalar(select(Airport).where(Airport.code == airport_code.upper()))
-            if airport is None:
-                return None
-            conditions.append(ParkingSnapshot.airport_id == airport.id)
-        return conditions
-
-    async def _load_snapshots_on_local_dates(
-        session: AsyncSession,
-        airport_code: str | None,
-        parking_lot_id: int | None,
-        local_dates: list[date],
-    ) -> list[ParkingSnapshot]:
-        """공휴일 패턴에 필요한 날짜만 읽어 날짜 사이의 수주치 관측 적재를 피한다."""
-        conditions = await _special_day_conditions(session, airport_code, parking_lot_id, local_dates)
-        if conditions is None:
-            return []
-        return await load_compact_analytics_snapshots(session, conditions)
-
-    async def _load_snapshot_rows(
-        session: AsyncSession,
-        airport_code: str | None,
-        parking_lot_id: int | None,
-        days: int,
-    ) -> list[tuple[ParkingSnapshot, ParkingLot, Airport]]:
-        cutoff = now_utc() - timedelta(days=days)
-        conditions = [ParkingSnapshot.observed_at >= cutoff]
-        if parking_lot_id:
-            conditions.append(ParkingSnapshot.parking_lot_id == parking_lot_id)
-        elif airport_code:
-            conditions.append(Airport.code == airport_code.upper())
-        return await load_compact_analytics_rows(session, conditions)
-
     # `/health` stays unversioned (kor-travel-map convention: health/version are
     # fixed, everything else is versioned). All other routes live under `/v1`
     # (ADR-005) -- a clean-cut, no legacy unprefixed alias.
@@ -4087,9 +2735,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         resolved_settings, get_db, require_admin_token,
         lambda: refresh_provider_keys_safely(app, force=True),
     ), prefix="/v1")
-    app.include_router(ev_router(get_db), prefix="/v1/forest")
     app.include_router(mobility_router(get_db), prefix="/v1/forest")
-    app.include_router(build_public_parking_router(get_db), prefix="/v1")
     app.include_router(build_general_rail_router(get_db), prefix="/v1")
     app.include_router(build_ferry_reference_router(get_db), prefix="/v1")
     app.include_router(build_highway_map_router(), prefix="/v1")
@@ -4133,64 +2779,6 @@ def _build_holiday_summary_item(local_date: date, name: str) -> HolidayItemSumma
     )
 
 
-def _build_recent_special_days(
-    today: date,
-    holiday_items: list[HolidayItem],
-    limit: int,
-) -> list[tuple[date, str, str]]:
-    holiday_names = {item.local_date: item.name for item in holiday_items}
-    special_days: list[tuple[date, str, str]] = []
-    cursor = today
-    while len(special_days) < limit:
-        if cursor in holiday_names:
-            special_days.append((cursor, holiday_names[cursor], "holiday"))
-        elif cursor.weekday() == 5:
-            special_days.append((cursor, "토요일", "saturday"))
-        elif cursor.weekday() == 6:
-            special_days.append((cursor, "일요일", "sunday"))
-        cursor -= timedelta(days=1)
-    return special_days
-
-
-async def _run_scheduler(app: FastAPI) -> None:
-    session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
-    service: CollectionService = app.state.collection_service
-    settings: Settings = app.state.settings
-
-    loop = asyncio.get_running_loop()
-    next_deadline = loop.time()
-    while True:
-        async with session_factory() as session:
-            try:
-                summary = await service.collect(session, trigger="scheduler")
-                logger.info(
-                    "scheduler tick completed run_id=%s status=%s client_mode=%s raw=%s snapshots=%s fee_rules=%s",
-                    summary["collection_run_id"],
-                    summary["status"],
-                    summary["client_mode"],
-                    summary["raw_response_count"],
-                    summary["snapshot_count"],
-                    summary["fee_rule_count"],
-                )
-                if summary["snapshot_count"] > 0:
-                    refreshed = await refresh_default_analytics_cache(session, settings)
-                    await session.commit()
-                    logger.info("analytics cache refreshed scopes=%s", refreshed)
-            except Exception:
-                await session.rollback()
-                logger.exception("scheduler tick failed")
-        next_deadline += settings.effective_collect_interval_seconds
-        delay = next_deadline - loop.time()
-        if delay < 0:
-            logger.warning(
-                "scheduler collection overran interval by %.1f seconds; starting next tick immediately",
-                -delay,
-            )
-            next_deadline = loop.time()
-            delay = 0
-        await asyncio.sleep(delay)
-
-
 async def _run_forest_scheduler(app: FastAPI, scope: CollectionScope = "highway") -> None:
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
     service: ForestCollectionService = app.state.forest_collection_service
@@ -4220,94 +2808,6 @@ async def _run_forest_scheduler(app: FastAPI, scope: CollectionScope = "highway"
                 await session.rollback()
                 logger.exception("forest scheduler tick failed")
         await asyncio.sleep(delay)
-
-
-def _public_run_error(message: str | None) -> str | None:
-    """공개 collector-status에는 예외 원문(URL·키·SQL) 대신 안정된 오류 코드만 낸다.
-
-    원문은 collection_runs.error_message와 수집 로그에만 남는다(/v1/forest/collector-status의
-    "collection_failed"와 같은 규약).
-    """
-    if not message:
-        return None
-    if is_upstream_rate_limit_error(message):
-        return "upstream_rate_limited"
-    from app.services.forest_collection import _public_error_marker
-
-    # 무효 원천 행만 격리한 부분 성공(유효 행 저장)은 `rows_isolated`로 실패와 구분한다.
-    return _public_error_marker(message)
-
-
-async def _load_collection_run_statuses(
-    session: AsyncSession,
-    limit: int = 5,
-) -> list[CollectionRunStatus]:
-    runs = (
-        await session.execute(
-            select(CollectionRun)
-            .where(AIRPORT_RUN_FILTER)
-            .order_by(CollectionRun.started_at.desc(), CollectionRun.id.desc())
-            .limit(limit)
-        )
-    ).scalars().all()
-    if not runs:
-        return []
-
-    run_ids = [run.id for run in runs]
-    raw_counts = {
-        collection_run_id: count
-        for collection_run_id, count in (
-            await session.execute(
-                select(RawApiResponse.collection_run_id, func.count(RawApiResponse.id))
-                .where(RawApiResponse.collection_run_id.in_(run_ids))
-                .group_by(RawApiResponse.collection_run_id)
-            )
-        ).all()
-    }
-    snapshot_counts = {
-        collection_run_id: count
-        for collection_run_id, count in (
-            await session.execute(
-                select(ParkingSnapshot.collection_run_id, func.count(ParkingSnapshot.id))
-                .where(ParkingSnapshot.collection_run_id.in_(run_ids))
-                .group_by(ParkingSnapshot.collection_run_id)
-            )
-        ).all()
-    }
-
-    return [
-        CollectionRunStatus(
-            id=run.id,
-            started_at=serialize_utc(run.started_at),
-            finished_at=serialize_utc(run.finished_at) if run.finished_at else None,
-            status=run.status,
-            trigger=run.trigger,
-            error_message=_public_run_error(run.error_message),
-            raw_response_count=raw_counts.get(run.id, 0),
-            snapshot_count=snapshot_counts.get(run.id, 0),
-        )
-        for run in runs
-    ]
-
-
-async def _load_latest_snapshot_metadata(session: AsyncSession) -> dict[str, object | None]:
-    # Polled every 15s by every open tab (admin/collector-status) - one round trip for
-    # all three aggregates instead of three, Postgres computes each via its own
-    # min/max-over-index scan regardless.
-    row = (
-        await session.execute(
-            select(
-                func.max(ParkingSnapshot.observed_at),
-                func.max(ParkingSnapshot.collected_at),
-                func.min(ParkingSnapshot.observed_at),
-            )
-        )
-    ).one()
-    return {
-        "observed_at": row[0],
-        "collected_at": row[1],
-        "earliest_observed_at": row[2],
-    }
 
 
 app = create_app()

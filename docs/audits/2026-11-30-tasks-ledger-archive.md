@@ -134,7 +134,7 @@
   `UPDATE forest_collection_states`와 `kt_places_revision` 문맥의 lock timeout이 0건인지 1주 확인. [journal](../journal.md) 2026-11-24.
 
 - [ ] **PARKING-ARCHIVE-SCHEDULE-20261124 / 배포 뒤 확인** — 소유자 결정(2026-11-24)으로 보관 **적재만** 주 1회(월 05:10 KST) 자동,
-  정리·원본 삭제는 수동. [parking-retention](../architecture/parking-retention.md) "1단계 의도와 주 1회 자동 적재". **남은 것**: 배포 뒤
+  정리·원본 삭제는 수동. [parking-retention](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/architecture/parking-retention.md) "1단계 의도와 주 1회 자동 적재". **남은 것**: 배포 뒤
   첫 월요일 run의 `stop_reason`·`batches`·`max_batch_seconds`·`oldest_pending_at`(밀린 분량을 몇 주에 따라잡는지)과 그 시간 공항 run
   지연·관측 공백 확인. 배치(하루치)가 평균 약 34초를 넘거나 매주 부분 완료면 주기(매일)나 미보관 탐색 시작점 watermark(탐색 비용이
   보관 이력에 비례)를 정한다. 후속(소유자·Manager):
@@ -214,7 +214,7 @@
 
 ## 2026-11-13 — 주차 line 차트 후속
 
-- [ ] **T-PARKING-LINES-MERGE-20261113** — history/daily line 전환의 부모 CI/두 독립 리뷰/머지. 6e0의 코드·양 앱 정적 검사·순차 WSL/Docker각21·1440/375 fixture를 보존한다. 22888 통합과 공통 표2곳 보정은 새 공통 guard/타입·변경 검사·WSL/Docker각2로 확인했으며 부모 우선 작업 완료 뒤 CI/리뷰/머지가 남았다. 운영 수용은 별도다. [근거](../reports/2026-11-13-parking-lines.md).
+- [ ] **T-PARKING-LINES-MERGE-20261113** — history/daily line 전환의 부모 CI/두 독립 리뷰/머지. 6e0의 코드·양 앱 정적 검사·순차 WSL/Docker각21·1440/375 fixture를 보존한다. 22888 통합과 공통 표2곳 보정은 새 공통 guard/타입·변경 검사·WSL/Docker각2로 확인했으며 부모 우선 작업 완료 뒤 CI/리뷰/머지가 남았다. 운영 수용은 별도다. [근거](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-11-13-parking-lines.md).
 
 ## 2026-11-13 — 통합 상태 정정
 
@@ -374,12 +374,12 @@ T-PARKING-OWNER-01·T-READ-PERF-01은 [완료 목록](../tasks-done.md)에 이�
   독립 리뷰의0037 downgrade 경쟁 P1은 실제 RED2 3FAIL→최소 잠금 보완의 WSL12/Docker12PASS로 확인했다.
   d733 CI는 SUCCESS였으나 RR/SERIALIZABLE의 추가P1을 실제6건으로 재현해 최소 격리 guard를 보완했다.
   새 WSL21/Docker21 PASS와 이전 결과를 분리하며 새 정확 head CI·두 증분 리뷰와 결합 리뷰는 남는다.
-  [격리 보완](../reports/2026-10-28-parking-0037-isolation-guard.md). 162/163 내부 reader/DB 입력은
+  [격리 보완](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-10-28-parking-0037-isolation-guard.md). 162/163 내부 reader/DB 입력은
   실제 API/cold/cache/bundle/outlook/history/current/Map export에 미연결이다.
-  [0037 경합·검증 경계](../reports/2026-10-28-parking-0037-downgrade-lock.md).
+  [0037 경합·검증 경계](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-10-28-parking-0037-downgrade-lock.md).
 - [ ] 운영 backfill/완전 coverage·동일schema 구dump 복원 보호·raw48h/cursor410·해상도·검산 후
   bounded prune와 자연 실행 수용을 마치기 전 원본48시간·통계영구 완료로 옮기지 않는다.
-  prune OFF·운영 삭제 0이다(적재 job은 2026-11-24부터 주 1회 정기 실행 — PARKING-ARCHIVE-SCHEDULE-20261124). [현행 감사](../reports/2026-10-28-parking-retention-resume.md).
+  prune OFF·운영 삭제 0이다(적재 job은 2026-11-24부터 주 1회 정기 실행 — PARKING-ARCHIVE-SCHEDULE-20261124). [현행 감사](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-10-28-parking-retention-resume.md).
 
 아래 항목의 과거 “회수 중/리뷰 미완”은 작성 당시 이력이며 현재 수용은 이 절과 감사 보고서가 정본이다.
 
@@ -426,8 +426,8 @@ T-PARKING-OWNER-01·T-READ-PERF-01은 [완료 목록](../tasks-done.md)에 이�
   첫2B 내부 pattern reader의 DB 없는11순수 회귀는 WSL/Docker actual0·독립wait0이다. 실제 API/cache/bundle·DB 조회·리뷰는 미완이다.
   모든 분석/전망/현재/Map export 읽기 전환, 원본 history48시간·커서/해상도/coverage,
   원본 검산 후 정리·보류 상태·백업/참조·자연 실행 수용 전에는 완료로 옮기지 않는다.
-  [설계와 단계](../architecture/parking-retention.md), [검증 원장](../reports/2026-10-27-parking-statistics-archive.md).
-  [2A 저장 보완](../architecture/parking-archive-coverage.md), [실제 경로와 반례18개](../reports/2026-10-28-parking-reader-transition-review.md).
+  [설계와 단계](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/architecture/parking-retention.md), [검증 원장](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-10-27-parking-statistics-archive.md).
+  [2A 저장 보완](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/architecture/parking-archive-coverage.md), [실제 경로와 반례18개](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-10-28-parking-reader-transition-review.md).
 
 ## 2026-10-27 — 공식 배포 자식 handoff
 
@@ -490,18 +490,18 @@ T-PARKING-OWNER-01·T-READ-PERF-01은 [완료 목록](../tasks-done.md)에 이�
   기존 Dagster 경로에서 current5/cache80 불일치를 정상·부분 성공으로 재현하고 원본 commit 뒤 갱신·신선도 검증을
   적용한 PR134는 main `f5f96ef`에 머지했다. 소스별 전체/집중 검증·CI·두 코드 리뷰는 완료했으나 운영 자연5분 tick의
   원본/run/cache/API 시각·값 대조는 미완이다. 성능·공식 요금·Firefox 첫 opening UNKNOWN/실기기 확인도
-  [통합 인계](../reports/2026-10-26-parking-admin-integration-acceptance.md)에 남겼다. [복구 검증 원장](../reports/2026-10-25-parking-analytics-refresh.md).
+  [통합 인계](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-10-26-parking-admin-integration-acceptance.md)에 남겼다. [복구 검증 원장](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-10-25-parking-analytics-refresh.md).
   10월27일 자연 job SUCCESS와14공항44개·김포 기본 캐시0→24행을 확인했으나,
   분석 순차 계산 약9분이5분 주기를 넘고 최초 모바일 분석은504였다. 새 관측·신선도·성능 수용 뒤 닫는다.
   이후 엄격한 두 관측에서는 자연 run3023·새 적재·기본 캐시24행의 시각과 watermark 갱신이 통과했다.
   파생 구간 약395초로5분 주기 초과가 남아 이 task 전체를 닫지 않는다.
-  [실제 배포·수용 기록](../reports/2026-10-26-parking-production-rollout.md).
+  [실제 배포·수용 기록](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-10-26-parking-production-rollout.md).
   #144/3691에서는 baseline 뒤 자연 두 실행과 새 김포10개·기본24cache·6범위 갱신을 수용했다.
   실제 cron은5분이다. 첫 모바일 주차 UI·HTTP 값/응답 성능과 CPU/RSS 효과는 별도 미완이며,
   analytics ready와 flight 대기 분리 후보를 남긴다. [최신 수용](../reports/2026-10-27-integrated-production-rollout.md).
   별도 최초 모바일200/12.971초·후속Firefox0.876초, 이후 네 run의 원본 저장→종료105.370/86.421/95.672/87.484초와
   전공항14/58범위/232행의 최신 원본 반영도 확인했다. 콜드 지연과 늦은 비행편 응답 UI 후속이 남아 전체 task는 열어 둔다.
-  [추가 검증·현재 한계](../reports/2026-10-27-parking-cache-rollout.md).
+  [추가 검증·현재 한계](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-10-27-parking-cache-rollout.md).
   앞 문단들은 PR134/144 당시의 수용·미완 이력이다. 이후 PR147/4d 운영 뒤 자연 예약 SUCCESS3개·
   김포 새15행/6범위24cache 갱신, 최종14공항/58범위/232행의
   TTL과 최신 원본 반영을 함께 수용했다. 중간 TTL유효·3181세대 반영 상태에서 최신3182세대를 반영한 공항0/14도 보존했다.

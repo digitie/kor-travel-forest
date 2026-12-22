@@ -21,7 +21,7 @@ export async function publicFuelGet<T>(path: string, signal?: AbortSignal): Prom
   if (!/^(places|stations|statistics|statistics\/history|price-distribution|area-catalog|region-boundary|health|stations\/[1-9][0-9]*\/price-history)$/.test(operation)) {
     throw new TransportError("허용되지 않은 유가 조회입니다.", 404, 0);
   }
-  const response = await fetch(`/api/public/fuel/${operation}${query ? `?${query}` : ""}`, {
+  const response = await fetch(`/api/public/forest/${operation}${query ? `?${query}` : ""}`, {
     cache: "no-store", credentials: "omit", signal,
   });
   if (!response.ok) {
@@ -54,7 +54,7 @@ const fuelRefreshResponse = z.object({
 });
 
 export async function refreshPublicFuel(target: FuelRefreshRequest) {
-  const response = await fetch("/api/public/fuel/refresh", {
+  const response = await fetch("/api/public/forest/refresh", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(target),
