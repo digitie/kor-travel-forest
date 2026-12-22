@@ -1,7 +1,7 @@
 # kor-travel-forest
 
 숲·산 데이터(자연휴양림, 숲길 코스와 지점)를 provider 라이브러리로 수집해 PostgreSQL에 저장하고, Map에 내부 export로
-제공하는 서비스다. 관리 화면에서 수집 상태와 자료를 본다. 아직 배포된 적이 없고 공개 웹은 없다.
+제공하는 서비스다. 관리 화면에서 수집 상태와 자료를 본다. 2026-12-23에 처음 배포했다. 공개 지도는 만들었지만 아직 띄우지 않았다.
 
 [`kor-travel-transport`](https://github.com/digitie/kor-travel-transport)를 `bc721730`에서 복사해 만들었다. 교통·유가 기능은 모두
 지웠다. 옛 이력은 transport 저장소와 이 저장소의 가져오기 커밋에서 볼 수 있다.
