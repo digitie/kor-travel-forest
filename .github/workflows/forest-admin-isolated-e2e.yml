@@ -13,8 +13,17 @@ on:
     branches: [main]
     paths:
       - "packages/kor-travel-forest-admin/frontend/**"
-      - "backend/app/core/ops*.py"
-      - "backend/alembic/versions/**"
+      - "backend/app/main.py"
+      - "backend/app/models.py"
+      - "backend/app/core/**"
+      - "backend/app/db/**"
+      - "backend/alembic/**"
+      - "backend/alembic.ini"
+      - "backend/pyproject.toml"
+      - "backend/uv.lock"
+      - "deploy/healthcheck-curl/**"
+      - "scripts/verify-web-runtime.cjs"
+      - ".dockerignore"
       - ".github/workflows/forest-admin-isolated-e2e.yml"
       - "scripts/ci/backend_ci.py"
   workflow_dispatch:
@@ -148,23 +157,53 @@ jobs:
           path: packages/kor-travel-forest-admin/frontend/test-results/
           retention-days: 3
 
+  admin-image:
+    # 배포할 Dockerfile로 실제 이미지를 만들어 띄운다. standalone에서 빠진 파일은 빌드나 단위 시험으로는 드러나지 않는다.
+    needs: e2e-changes
+    if: needs.e2e-changes.outputs.e2e == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      IMAGE: forest-admin-web:ci
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the production image
+        run: |
+          docker build --platform linux/amd64 --file packages/kor-travel-forest-admin/frontend/Dockerfile \
+            --build-arg FOREST_ADMIN_RELEASE_SHA="$GITHUB_SHA" \
+            --build-arg NEXT_PUBLIC_VWORLD_API_KEY=forest-layout-local-fixture --tag "$IMAGE" .
+      - name: Verify the image contents
+        run: docker run --rm --network none --entrypoint node "$IMAGE" /app/verify-web-runtime.cjs forest-admin-web "$GITHUB_SHA"
+      - name: Start the image
+        run: |
+          docker run --detach --name forest-admin-web --publish 127.0.0.1:12405:12405 "$IMAGE"
+          for _ in $(seq 1 30); do
+            if curl -sf -o /dev/null http://127.0.0.1:12405/login; then exit 0; fi
+            sleep 1
+          done
+          docker logs forest-admin-web
+          exit 1
+
   isolated-e2e:
     # 필수 검사로 쓰는 집계다. 이름을 바꾸면 병합이 막힌다(docs/runbooks/branch-protection.md).
-    needs: [e2e-changes, e2e-shards]
+    needs: [e2e-changes, e2e-shards, admin-image]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require shards unless not affected
+      - name: Require shards and image unless not affected
         env:
           CHANGES: ${{ needs.e2e-changes.result }}
           AFFECTED: ${{ needs.e2e-changes.outputs.e2e }}
           SHARDS: ${{ needs.e2e-shards.result }}
+          IMAGE: ${{ needs.admin-image.result }}
         run: |
-          echo "changes=$CHANGES affected=$AFFECTED shards=$SHARDS"
+          echo "changes=$CHANGES affected=$AFFECTED shards=$SHARDS image=$IMAGE"
           test "$CHANGES" = "success"
           case "$AFFECTED" in
-            true) test "$SHARDS" = "success" ;;
-            false) test "$SHARDS" = "skipped" ;;
+            true) test "$SHARDS" = "success" && test "$IMAGE" = "success" ;;
+            false) test "$SHARDS" = "skipped" && test "$IMAGE" = "skipped" ;;
             *) exit 1 ;;
           esac

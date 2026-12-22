@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import importlib.util
+import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -11,6 +13,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 E2E = "forest-admin-isolated-e2e.yml"
+ADMIN = ROOT / "packages/kor-travel-forest-admin/frontend"
 
 #: 검사 이름 → workflow 파일. 재사용 workflow의 검사는 `작업 이름 / with.name`이다. ruleset과 함께 바꾼다(docs/runbooks/branch-protection.md).
 REQUIRED = {
@@ -55,12 +58,76 @@ def test_admin_check_fails_when_the_common_policy_fails():
     assert first["run"] == 'test "$POLICY" = "success"' and "if" not in first and "continue-on-error" not in first
 
 
+def commands(job: dict) -> list[str]:
+    return [step["run"].strip() for step in job["steps"] if "run" in step]
+
+
+@pytest.mark.parametrize("workflow", sorted(set(REQUIRED.values())))
+def test_no_step_hides_a_failure(workflow):
+    """실패를 삼키는 설정이 하나라도 들어오면 필수 검사가 초록으로 남는다."""
+    for name, job in load(workflow)["jobs"].items():
+        assert "continue-on-error" not in job, name
+        for step in job.get("steps", []):
+            assert "continue-on-error" not in step, (name, step)
+            assert not re.search(r"\|\|\s*(true|:|exit 0)|set \+e", step.get("run", "")), (name, step)
+
+
+def test_admin_check_runs_every_stage():
+    job = load("ci.yml")["jobs"]["forest-admin"]
+    assert commands(job)[1:] == [
+        "node --test ../../../scripts/verify-web-runtime.test.cjs",
+        "npm install --global npm@12.0.1\nnpm ci --engine-strict",
+        "npm run check:dependencies", "npm run doctor", "npm run lint", "npm run type-check", "npm run test", "npm run build",
+    ]
+    assert not [step for step in job["steps"] if "if" in step]
+
+
+def test_e2e_shards_run_every_spec():
+    job = load(E2E)["jobs"]["e2e-shards"]
+    assert job["name"] == "isolated-e2e (${{ matrix.shard }}/2)"
+    assert job["strategy"] == {"fail-fast": False, "matrix": {"shard": [1, 2]}}
+    steps = {step["run"]: step.get("if") for step in job["steps"] if "run" in step}
+    assert steps["npm run test:e2e -- --workers 2 --shard ${{ matrix.shard }}/2"] is None
+    assert steps["bash scripts/test-ops-cutover.sh"] == "${{ matrix.shard == 1 && !cancelled() }}"
+    scripts = json.loads((ADMIN / "package.json").read_text(encoding="utf-8"))["scripts"]
+    assert scripts["test:e2e"] == "playwright test"
+
+
+def test_image_job_checks_the_deployed_dockerfile():
+    build, verify, start = commands(load(E2E)["jobs"]["admin-image"])
+    assert "docker build" in build and "packages/kor-travel-forest-admin/frontend/Dockerfile" in build
+    assert "/app/verify-web-runtime.cjs forest-admin-web" in verify and "--entrypoint node" in verify
+    assert "docker run" in start and "/login" in start and start.endswith("exit 1")
+
+
+def test_e2e_jobs_follow_the_classifier():
+    """판정을 고정값으로 바꾸면 시험이 늘 건너뛰어진다."""
+    jobs = load(E2E)["jobs"]
+    changes = jobs["e2e-changes"]
+    assert "if" not in changes and changes["outputs"] == {"e2e": "${{ steps.classify.outputs.e2e }}"}
+    (classify,) = commands(changes)
+    assert "python3 scripts/ci/backend_ci.py e2e-changes --base HEAD^1 --head HEAD" in classify
+    assert "e2e=false" not in classify
+    for name in ("e2e-shards", "admin-image"):
+        assert jobs[name]["needs"] == "e2e-changes" and jobs[name]["if"] == "needs.e2e-changes.outputs.e2e == 'true'"
+    aggregate = jobs["isolated-e2e"]
+    assert set(aggregate["needs"]) == set(jobs) - {"isolated-e2e"}
+    assert aggregate["steps"][0]["env"] == {
+        "CHANGES": "${{ needs.e2e-changes.result }}", "AFFECTED": "${{ needs.e2e-changes.outputs.e2e }}",
+        "SHARDS": "${{ needs.e2e-shards.result }}", "IMAGE": "${{ needs.admin-image.result }}",
+    }
+
+
 @pytest.mark.parametrize(("path", "expected"), [
     ("packages/kor-travel-forest-admin/frontend/app/layout.tsx", True),
     ("backend/app/core/ops_live.py", True),
     ("backend/alembic/versions/0001_initial.py", True),
     (".github/workflows/forest-admin-isolated-e2e.yml", True),
     ("scripts/ci/backend_ci.py", True),
+    ("backend/app/main.py", True),
+    ("backend/app/db/session.py", True),
+    ("backend/uv.lock", True),
+    ("scripts/verify-web-runtime.cjs", True),
     ("backend/app/services/trail_points.py", False),
     ("docs/tasks.md", False),
 ])
@@ -73,17 +140,21 @@ def test_e2e_push_paths_match_the_classifier():
     assert [path.replace("/**", "/*") for path in paths] == list(backend_ci.E2E_PATTERNS)
 
 
-@pytest.mark.parametrize(("changes", "affected", "shards", "passed"), [
-    ("success", "true", "success", True),
-    ("success", "false", "skipped", True),
-    ("success", "true", "failure", False),
-    ("success", "true", "skipped", False),
-    ("success", "true", "cancelled", False),
-    ("failure", "", "skipped", False),
-    ("success", "", "skipped", False),
+@pytest.mark.parametrize(("changes", "affected", "shards", "image", "passed"), [
+    ("success", "true", "success", "success", True),
+    ("success", "false", "skipped", "skipped", True),
+    ("success", "true", "failure", "success", False),
+    ("success", "true", "success", "failure", False),
+    ("success", "true", "skipped", "success", False),
+    ("success", "true", "success", "skipped", False),
+    ("success", "true", "cancelled", "success", False),
+    ("success", "false", "skipped", "failure", False),
+    ("failure", "", "skipped", "skipped", False),
+    ("success", "", "skipped", "skipped", False),
 ])
-def test_e2e_aggregate(changes, affected, shards, passed):
+def test_e2e_aggregate(changes, affected, shards, image, passed):
     script = load(E2E)["jobs"]["isolated-e2e"]["steps"][0]["run"]
     result = subprocess.run(["bash", "-e", "-c", script], capture_output=True, check=False,
-                            env={"PATH": "/usr/bin:/bin", "CHANGES": changes, "AFFECTED": affected, "SHARDS": shards})
+                            env={"PATH": "/usr/bin:/bin", "CHANGES": changes, "AFFECTED": affected,
+                                 "SHARDS": shards, "IMAGE": image})
     assert (result.returncode == 0) is passed
