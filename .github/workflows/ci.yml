@@ -16,9 +16,9 @@ jobs:
   common-policy:
     permissions:
       contents: read
-    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@6604e3148d28987c6712d1e9cb601577635c1d5d
+    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@124cf2b68d60969329fafa3fa20aacffb6b4f0f7
     with:
-      common-ref: 6604e3148d28987c6712d1e9cb601577635c1d5d
+      common-ref: 124cf2b68d60969329fafa3fa20aacffb6b4f0f7
       frontends: >-
         [{"package":"packages/kor-travel-forest-admin/frontend/package.json","lock":"packages/kor-travel-forest-admin/frontend/package-lock.json","workspace":"","profile":"web"}]
       toolchain-manifests: '[]'
@@ -98,7 +98,7 @@ jobs:
             -c "ALTER SYSTEM SET fsync = off" -c "ALTER SYSTEM SET synchronous_commit = off" \
             -c "ALTER SYSTEM SET full_page_writes = off" -c "SELECT pg_reload_conf()"
           actual="$(docker exec "$PG_CONTAINER" psql -U kor_travel_forest -d kor_travel_forest_test -Atc \
-            "SELECT string_agg(name || '=' || setting, ',' ORDER BY name) FROM pg_settings
+            "SELECT string_agg(concat(name, '=', setting), ',' ORDER BY name) FROM pg_settings
              WHERE name IN ('fsync', 'synchronous_commit', 'full_page_writes')")"
           echo "$actual"
           test "$actual" = "fsync=off,full_page_writes=off,synchronous_commit=off"
@@ -110,7 +110,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: digitie/kor-travel-common
-          ref: 6604e3148d28987c6712d1e9cb601577635c1d5d
+          ref: 124cf2b68d60969329fafa3fa20aacffb6b4f0f7
           fetch-depth: 0
           path: .common-python-policy
           persist-credentials: false
@@ -211,12 +211,19 @@ jobs:
       - run: python3 scripts/gateway-probe.py
 
   forest-admin:
+    # GitHub는 앞 작업이 실패해 건너뛴 필수 검사를 성공으로 친다. 늘 돌고 첫 단계에서 정책 결과를 본다.
     needs: common-policy
+    if: always()
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: packages/kor-travel-forest-admin/frontend
     steps:
+      - name: Require common policy
+        working-directory: .
+        env:
+          POLICY: ${{ needs.common-policy.result }}
+        run: test "$POLICY" = "success"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:

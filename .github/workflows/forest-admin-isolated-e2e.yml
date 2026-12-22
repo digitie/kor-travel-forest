@@ -1,24 +1,31 @@
 name: Forest admin isolated E2E
 
 # 응답을 page.route로 모의하는 격리 회귀(playwright.config.ts, LIVE_SPECS 제외)를 PR마다 돌린다.
-# 운영에 닿지 않는다: 화면은 이 runner의 `next start`(127.0.0.1)만 열고, playwright.config.ts가 loopback이 아닌
+# 운영에 닿지 않는다: 화면은 이 runner의 `server.js`(127.0.0.1)만 열고, playwright.config.ts가 loopback이 아닌
 # E2E_BASE_URL을 거부하며, 서버 쪽 BFF upstream은 모두 닫힌 loopback 포트(127.0.0.1:9)로 둔다. 비밀값은 쓰지 않는다.
 # 첫 shard의 Ops 전환 시험도 격리 PostgreSQL·API와 loopback Dagster fixture만 사용한다.
 # 배포 수용(live) 검사는 forest-admin-live-e2e.yml(workflow_dispatch)이 따로 맡는다.
+# PR에서는 경로로 workflow를 거르지 않는다. 거르면 검사가 아예 생기지 않아 필수 검사로 쓸 수 없다. 대신 `e2e-changes`가 판정하고, 집계
+# `isolated-e2e`는 늘 끝난다. push의 경로 목록은 scripts/ci/backend_ci.py의 `E2E_PATTERNS`와 같다(시험이 비교한다).
 on:
   pull_request:
-    paths:
-      - "packages/kor-travel-forest-admin/frontend/**"
-      - "backend/app/core/ops*.py"
-      - "backend/alembic/versions/**"
-      - ".github/workflows/forest-admin-isolated-e2e.yml"
   push:
     branches: [main]
     paths:
       - "packages/kor-travel-forest-admin/frontend/**"
-      - "backend/app/core/ops*.py"
-      - "backend/alembic/versions/**"
+      - "backend/app/main.py"
+      - "backend/app/models.py"
+      - "backend/app/core/**"
+      - "backend/app/db/**"
+      - "backend/alembic/**"
+      - "backend/alembic.ini"
+      - "backend/pyproject.toml"
+      - "backend/uv.lock"
+      - "deploy/healthcheck-curl/**"
+      - "scripts/verify-web-runtime.cjs"
+      - ".dockerignore"
       - ".github/workflows/forest-admin-isolated-e2e.yml"
+      - "scripts/ci/backend_ci.py"
   workflow_dispatch:
 
 permissions:
@@ -29,8 +36,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  isolated-e2e:
+  e2e-changes:
+    # push와 수동 실행은 늘 시험한다. 판정이 실패하면 집계가 실패한다.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      e2e: ${{ steps.classify.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # PR의 HEAD는 base(HEAD^1)와 PR을 합친 commit이다. 그 차이가 PR의 실제 변경이다.
+          fetch-depth: 2
+          persist-credentials: false
+      - id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$(git rev-list --parents -n 1 HEAD | wc -w)" = "3" ]; then
+            python3 scripts/ci/backend_ci.py e2e-changes --base HEAD^1 --head HEAD
+          else
+            echo "e2e=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  e2e-shards:
     name: isolated-e2e (${{ matrix.shard }}/2)
+    needs: e2e-changes
+    if: needs.e2e-changes.outputs.e2e == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -49,7 +80,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      # 로그인 암호·세션 비밀은 실행마다 무작위로 만든다(운영값과 무관, 이 runner의 next start에만 쓴다).
+      # 로그인 암호·세션 비밀은 실행마다 무작위로 만든다(운영값과 무관, 이 runner의 server.js에만 쓴다).
       # 관리자 자격증명 키를 workflow에 평문으로 두지 않는다(backend/tests/test_no_plaintext_admin_credentials.py).
       - name: Generate per-run dummy login
         working-directory: .
@@ -125,3 +156,54 @@ jobs:
           name: forest-admin-isolated-e2e-${{ matrix.shard }}
           path: packages/kor-travel-forest-admin/frontend/test-results/
           retention-days: 3
+
+  admin-image:
+    # 배포할 Dockerfile로 실제 이미지를 만들어 띄운다. standalone에서 빠진 파일은 빌드나 단위 시험으로는 드러나지 않는다.
+    needs: e2e-changes
+    if: needs.e2e-changes.outputs.e2e == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      IMAGE: forest-admin-web:ci
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the production image
+        run: |
+          docker build --platform linux/amd64 --file packages/kor-travel-forest-admin/frontend/Dockerfile \
+            --build-arg FOREST_ADMIN_RELEASE_SHA="$GITHUB_SHA" \
+            --build-arg NEXT_PUBLIC_VWORLD_API_KEY=forest-layout-local-fixture --tag "$IMAGE" .
+      - name: Verify the image contents
+        run: docker run --rm --network none --entrypoint node "$IMAGE" /app/verify-web-runtime.cjs forest-admin-web "$GITHUB_SHA"
+      - name: Start the image
+        run: |
+          docker run --detach --name forest-admin-web --publish 127.0.0.1:12405:12405 "$IMAGE"
+          for _ in $(seq 1 30); do
+            if curl -sf -o /dev/null http://127.0.0.1:12405/login; then exit 0; fi
+            sleep 1
+          done
+          docker logs forest-admin-web
+          exit 1
+
+  isolated-e2e:
+    # 필수 검사로 쓰는 집계다. 이름을 바꾸면 병합이 막힌다(docs/runbooks/branch-protection.md).
+    needs: [e2e-changes, e2e-shards, admin-image]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require shards and image unless not affected
+        env:
+          CHANGES: ${{ needs.e2e-changes.result }}
+          AFFECTED: ${{ needs.e2e-changes.outputs.e2e }}
+          SHARDS: ${{ needs.e2e-shards.result }}
+          IMAGE: ${{ needs.admin-image.result }}
+        run: |
+          echo "changes=$CHANGES affected=$AFFECTED shards=$SHARDS image=$IMAGE"
+          test "$CHANGES" = "success"
+          case "$AFFECTED" in
+            true) test "$SHARDS" = "success" && test "$IMAGE" = "success" ;;
+            false) test "$SHARDS" = "skipped" && test "$IMAGE" = "skipped" ;;
+            *) exit 1 ;;
+          esac

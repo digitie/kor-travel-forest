@@ -44,7 +44,7 @@ backend_pid=$!
 cd "$admin_root"
 node e2e/fixtures/ops-cutover-dagster.mjs >"$test_dir/dagster.log" 2>&1 &
 fixture_pid=$!
-node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 12551 >"$test_dir/next.log" 2>&1 &
+PORT=12551 node scripts/start-standalone.mjs >"$test_dir/next.log" 2>&1 &
 next_pid=$!
 
 for i in {1..45}; do

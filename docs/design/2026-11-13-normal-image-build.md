@@ -43,14 +43,25 @@ API gateway는 nginx 공식 이미지에 저장소의 설정 파일을 붙여 �
 - 캐시를 오래됐다는 이유만으로 지우지 않는다. 다른 저장소의 빌드도 같은 캐시를 쓴다.
 - 이미지를 파일로 옮겨도 캐시는 따라가지 않는다.
 
+## 화면 이미지에 들어가는 것
+
+실행에 쓰는 파일만 넣는다. `next.config.ts`의 `output: "standalone"`이 추린 서버(`server.js`와 필요한 패키지), `.next/static`, `public`이다. npm 설치와
+빌드 도구는 들어가지 않는다. 컨테이너는 `node server.js`로 뜨고 주소와 포트는 `HOSTNAME`, `PORT`로 받는다.
+
+- 공용 비밀번호 모듈 두 개(`@kor-travel/ui`의 `admin-password`, `admin-password-rotation`)는 파일 그대로 남긴다. Manager의 `ktdctl ui-password prepare`가
+  배포할 이미지 안에서 직접 불러온다. 설정은 `next.config.ts`의 `outputFileTracingIncludes`다.
+- 이미지는 builder CPU에서 만든 JavaScript만 담는다. native 모듈이 섞이면 아래 확인이 거절한다.
+- 시험과 로컬 확인의 `npm run start`도 같은 `server.js`를 띄운다(`scripts/start-standalone.mjs`).
+
 ## 화면 이미지의 권한
 
 - 실행 사용자는 `node`다([ADR-017](../adr/017-web-production-runner-non-root.md)). 앱 파일은 root 소유라 실행 중에 바꿀 수 없다.
-- 쓸 수 있는 곳은 `/app/.next`와 `/home/node`의 캐시, 비밀번호 볼륨뿐이다.
+- 쓸 수 있는 곳은 `/app/.next/cache`와 비밀번호 볼륨뿐이다.
 - 이미지마다 아래로 확인한다. 사용자를 바꾸거나 폴더를 붙이지 않고 실행해야 한다.
 
 ```bash
 docker run --rm --network none --entrypoint node <이미지 ID> /app/verify-web-runtime.cjs forest-admin-web <커밋 40자>
 ```
 
-이 확인은 파일과 권한만 본다. 로그인과 화면은 [시험 실행](../runbooks/testing.md)의 e2e로 본다.
+이 확인은 파일, 권한, 빌드 도구가 남았는지, 비밀번호 모듈을 불러올 수 있는지만 본다. CI의 `admin-image`가 관리 화면에 영향을 주는 PR마다
+이미지를 만들어 이 확인을 돌리고, 띄워서 로그인 화면이 열리는지 본다. 로그인과 화면은 [시험 실행](../runbooks/testing.md)의 e2e로 본다.
