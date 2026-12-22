@@ -877,7 +877,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         apply_security_headers(
             response,
             path=request.url.path,
-            secure_forest=request.headers.get("x-forwarded-proto", request.url.scheme) == "https",
+            secure_transport=request.headers.get("x-forwarded-proto", request.url.scheme) == "https",
             csp=None,
             extra={"Permissions-Policy": "camera=(), microphone=(), geolocation=()"},
         )
