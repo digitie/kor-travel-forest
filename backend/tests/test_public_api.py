@@ -305,6 +305,18 @@ def test_public_reads_take_turns(monkeypatch):
     assert most == public_api.MAX_READING == 2
 
 
+def test_every_public_database_read_waits_for_its_turn(client, monkeypatch):
+    """차례가 나지 않으면 장소와 산길은 503으로 답하고, 메모리에 있는 목록은 그대로 나온다."""
+    monkeypatch.setattr(public_api, "MAX_READING", 0)
+    monkeypatch.setattr(public_api, "READ_SECONDS", 0.05)
+    with TestClient(create_app(client.app.state.settings), client=("127.0.0.1", 50000)) as full:
+        found = full.get(f"/v1/public/map?bbox={AREA}&zoom=9")
+        trail = next(item for item in found.json()["items"] if item["kind"] == "trail")
+        assert found.status_code == 200
+        assert full.get("/v1/public/places/00000000-0000-0000-0000-000000000000").status_code == 503
+        assert full.get(f"/v1/public/trails/{trail['id']}").status_code == 503
+
+
 @pytest.mark.parametrize("query", ["map", "map?bbox=1,2,3&zoom=9", "map?bbox=nan,1,2,3&zoom=9", f"map?bbox={AREA}&zoom=99",
                                    f"map?bbox={AREA}&zoom=9&kinds=secret", "search?q=가", "search?q=%20%20가", "places/북한산"])
 def test_bad_requests_are_refused(client, query):

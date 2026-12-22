@@ -23,7 +23,8 @@ from sqlalchemy import select
 from app.db.session import create_engine_and_session_factory, init_database
 from app.models import ForestCollectionState, PlaceId, SourceFeature
 from app.services.collection_failures import (
-    PROVIDER_UNAVAILABLE, ChangedSourceFeatureSetError, ShrunkSourceFeatureSetError, SourceFileError, failure_code, is_transient)
+    PROVIDER_UNAVAILABLE, ChangedSourceFeatureSetError, IncompleteSourceCollectionError, ShrunkSourceFeatureSetError, SourceFileError,
+    failure_code, is_transient)
 from app.services.forest_places import select_arboretums, select_welfare
 from app.services.national_parks import facility_id, select_facilities, select_geosites, select_shelters
 from app.services.place_ids import forest_place_id
@@ -269,6 +270,75 @@ def test_renumbered_source_is_refused(test_settings, run_db):
         # 이름만 바뀌거나, 위치만 고치거나, 가까이서 둘 다 바뀐 것은 받는다.
         fine = [center(0, "새이름", 35.0), center(1, names[1], 36.5), center(2, "다른이름", 35.201), *before[3:]]
         assert (await collect_records(session, test_settings, CENTERS, fine))["changed"] == 3
+    run_db(body)
+
+
+@pytest.mark.parametrize(("key", "names"), [
+    ("knps_restrooms", ["간이화장실"] * 8),
+    ("knps_campgrounds", ["야영장"] * 8),
+    (CENTERS, [f"{index}번 탐방안내소" for index in range(8)]),
+])
+def test_shifted_numbers_are_refused_even_when_places_look_alike(test_settings, run_db, key, names):
+    """하나를 빼고 번호를 당겼다. 이름이 모두 같거나 2km 안에 모여 있어 이름과 거리만으로는 드러나지 않는다."""
+    before = [center(index, name, 35.0 + index * 0.005) for index, name in enumerate(names)]
+    shifted = [center(index, name, 35.0 + (index + 1) * 0.005) for index, name in enumerate(names[1:])]
+
+    async def body(session):
+        await collect_records(session, test_settings, key, before)
+        kept = await snapshot(session)
+        with pytest.raises(ChangedSourceFeatureSetError, match=r"식별자 7개\(0, 1, 2 등\)가"):
+            await collect_records(session, test_settings, key, shifted)
+        assert await snapshot(session) == kept
+        with pytest.raises(ChangedSourceFeatureSetError, match=r"식별자 1개\(3\)가"):  # 하나만 물려받아도 거절한다.
+            await collect_records(session, test_settings, key, [*before[:3], center(3, names[4], 35.02), *before[5:]])
+        # 빈 자리로 옮긴 것은 위치를 고친 것이다.
+        assert (await collect_records(session, test_settings, key, [center(0, names[0], 35.0025), *before[1:]]))["changed"] == 1
+    run_db(body)
+
+
+def test_places_side_by_side_may_trade_numbers(test_settings, run_db):
+    """50m 안에서는 번호가 바뀌어도 같은 곳을 가리킨다."""
+    async def body(session):
+        near = [center(index, "간이화장실", latitude) for index, latitude in enumerate((35.0, 35.0003, 35.1))]
+        await collect_records(session, test_settings, "knps_restrooms", near)
+        traded = [center(0, "간이화장실", 35.0003), center(1, "간이화장실", 35.0), near[2]]
+        assert (await collect_records(session, test_settings, "knps_restrooms", traded))["changed"] == 2
+    run_db(body)
+
+
+def test_a_single_item_is_never_lost_without_a_reason(test_settings, run_db):
+    """작은 집합에 두는 여유가 전부를 잃게 하지 않는다."""
+    async def body(session):
+        await collect_records(session, test_settings, CENTERS, [center(1, "하나", 35.0)])
+        kept = await snapshot(session)
+        with pytest.raises(ShrunkSourceFeatureSetError, match="1건 중 1건이 .*, 1\\)"):
+            await collect_records(session, test_settings, CENTERS, [center(2, "둘", 36.0)])
+        with pytest.raises(ChangedSourceFeatureSetError, match="1건 중 1건이 비었습니다.*, 1\\)"):
+            await collect_records(session, test_settings, CENTERS, [center(1, "하나", None), center(2, "둘", 36.0)])
+        assert await snapshot(session) == kept
+    run_db(body)
+
+
+def test_every_refused_subset_is_reported_at_once(test_settings, run_db):
+    """자료 번호가 여럿이면 첫 거절에서 멈추지 않는다. 문제를 한 번에 본다."""
+    answers = {subset: [center(index, f"{index}번", 35.0 + index) for index in range(3)] for subset in ("가", "나", "다")}
+
+    async def fetch(context):
+        return Fetched(answers[context.subset])
+
+    async def body(session):
+        spec = replace(DATASETS[CENTERS], fetch=fetch, subsets={subset: subset for subset in answers},
+                       select=lambda items, context: Selection(tuple(
+                           replace(row, source_entity_id=f"{context.subset}{row.source_entity_id}") for row in items), len(items)))
+        service = SourceFeatureCollectionService(test_settings, spec)
+        await service.collect(session)
+        kept = await snapshot(session)
+        answers["가"], answers["나"] = [], [center(9, "딴 곳", 37.0)]
+        with pytest.raises(IncompleteSourceCollectionError) as caught:
+            await service.collect(session)
+        assert set(caught.value.failures) == {"가", "나"} and await snapshot(session) == kept
+        state = await session.scalar(select(ForestCollectionState))
+        assert "저장할 항목이 없습니다" in state.last_error and "이유 없이 사라졌습니다" in state.last_error
     run_db(body)
 
 

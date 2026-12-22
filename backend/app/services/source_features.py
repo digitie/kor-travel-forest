@@ -18,7 +18,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from collections import defaultdict
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 from hashlib import sha256
@@ -74,6 +75,8 @@ logger = logging.getLogger(__name__)
 FETCH_RETRY_POLICY = RetryPolicy(max_attempts=4, base_seconds=15, cap_seconds=300, max_retry_after_seconds=600)
 #: 작은 집합에서 한 번에 사라져도 되는 수. 큰 집합은 설정의 비율로 본다.
 SMALL_SET_LOSSES = 2
+#: 같은 곳으로 보는 거리. 이보다 멀리 옮겨 다른 식별자의 자리와 이름을 물려받으면 번호가 다시 매겨진 것이다.
+SAME_PLACE_M = 50.0
 #: 비면 지도에서 사라지는 값과 이름. 채움률 검사의 차단 설정과 관계없이 늘 확인한다.
 POSITION_FIELDS = {"latitude": "위도", "longitude": "경도", "geometry_wkb": "도형"}
 #: 한 번에 보내는 행 수. 코스 도형이 커서 나눠 쓴다.
@@ -351,26 +354,49 @@ def _allowed_losses(count: int, ratio: float) -> float:
     return max(count * ratio, min(SMALL_SET_LOSSES, count - 1))
 
 
+def _some(keys: Iterable[str]) -> str:
+    """거절 문구에 적을 식별자. 세 개까지 적는다."""
+    listed = list(keys)
+    return ", ".join(listed[:3]) + (" 등" if len(listed) > 3 else "")
+
+
 def _refuse_changed_places(label: str, stored: Mapping[str, Any], records: Sequence[SourceFeatureRecord]) -> None:
     """같은 식별자가 다른 장소를 가리키면 거절한다. 원천이 번호를 다시 매긴 것이다.
 
-    그대로 저장하면 이미 알린 장소 번호가 다른 곳을 가리킨다. 이름만 바뀌었거나 위치만 고친 것은 받는다. 은퇴한 항목도 번호가 남아 있어 함께 본다.
+    그대로 저장하면 이미 알린 장소 번호가 다른 곳을 가리킨다. 은퇴한 항목도 번호가 남아 있어 함께 본다. 아래 둘 가운데 하나면 다른 장소다.
+
+    - 이름이 다르고 `SAME_ID_DISTANCE_M`보다 멀리 옮겼다. 이름만 바뀌었거나 위치만 고친 것은 받는다.
+    - `SAME_PLACE_M`보다 멀리 옮겨 다른 식별자가 있던 자리와 이름을 그대로 물려받았다. `간이화장실`처럼 이름이 같은 곳이 많은 자료는 이것으로만 드러난다.
     """
-    moved = 0
+    def spot(item: Any) -> tuple[str, float, float]:
+        return name_key(item.name), round(item.latitude, 6), round(item.longitude, 6)
+
+    held: dict[tuple[str, float, float], set[str]] = defaultdict(set)
+    for key, row in stored.items():
+        if None not in (row.latitude, row.longitude):
+            held[spot(row)].add(key)
+    changed = []
     for record in records:
-        row = stored.get(record.source_entity_id)
-        if row is None or None in (row.latitude, row.longitude, record.latitude, record.longitude) or name_key(row.name) == name_key(record.name):
+        key = record.source_entity_id
+        row = stored.get(key)
+        if row is None or None in (row.latitude, row.longitude, record.latitude, record.longitude):
             continue
-        moved += haversine_meters((row.latitude, row.longitude), (record.latitude, record.longitude)) > SAME_ID_DISTANCE_M
-    if moved:
+        apart = haversine_meters((row.latitude, row.longitude), (record.latitude, record.longitude))
+        renamed = name_key(row.name) != name_key(record.name)
+        if (renamed and apart > SAME_ID_DISTANCE_M) or (apart > SAME_PLACE_M and held.get(spot(record), set()) - {key}):
+            changed.append(key)
+    if changed:
         raise ChangedSourceFeatureSetError(
-            f"{label}: 원천 식별자 {moved}개가 이름도 위치도 다른 장소를 가리킵니다. 직전 집합을 유지합니다")
+            f"{label}: 원천 식별자 {len(changed)}개({_some(changed)})가 직전과 다른 장소를 가리킵니다. 직전 집합을 유지합니다")
 
 
 def _refuse_lost_positions(
     label: str, dataset: SourceDataset, active: Sequence[Any], records: Sequence[SourceFeatureRecord], ratio: float,
 ) -> None:
-    """위치나 도형이 모두 비었거나 있던 것이 크게 줄면 거절한다. 채움률 검사와 달리 설정으로 끄지 못한다."""
+    """위치나 도형이 모두 비었거나 있던 것이 크게 줄면 거절한다.
+
+    채움률 검사의 차단 설정과 관계없이 본다. 일부가 빈 것은 축소 검사와 같은 비율을 쓰고, 모두 빈 것은 비율을 올려도 받지 않는다.
+    """
     present = {record.source_entity_id: record for record in records}
     for name, title in POSITION_FIELDS.items():
         if name not in dataset.completeness_fields:
@@ -379,10 +405,10 @@ def _refuse_lost_positions(
             raise ChangedSourceFeatureSetError(f"{label}: 받은 {len(records)}건의 {title} 값이 모두 비었습니다. 직전 집합을 유지합니다")
         had = [row.source_entity_id for row in active if row.source_entity_id in present
                and (row.has_geometry if name == "geometry_wkb" else getattr(row, name) is not None)]
-        lost = sum(getattr(present[key], name) is None for key in had)
-        if lost > _allowed_losses(len(had), ratio):
+        lost = sorted(key for key in had if getattr(present[key], name) is None)
+        if len(lost) > _allowed_losses(len(had), ratio):
             raise ChangedSourceFeatureSetError(
-                f"{label}: {title} 값이 있던 {len(had)}건 중 {lost}건이 비었습니다(상한 {ratio:.0%}). 직전 집합을 유지합니다")
+                f"{label}: {title} 값이 있던 {len(had)}건 중 {len(lost)}건이 비었습니다(상한 {ratio:.0%}, {_some(lost)}). 직전 집합을 유지합니다")
 
 
 async def replace_source_features(
@@ -407,12 +433,12 @@ async def replace_source_features(
     active = {key for key, row in stored.items() if row.retired_at is None}
     present = {record.source_entity_id for record in selection.records}
     absent = active - present
-    explained = sum(selection.explains_absent(key, present) for key in absent)
-    unexplained = len(absent) - explained
-    if unexplained > _allowed_losses(len(active), max_absent_ratio):
+    unexplained = sorted(key for key in absent if not selection.explains_absent(key, present))
+    explained = len(absent) - len(unexplained)
+    if len(unexplained) > _allowed_losses(len(active), max_absent_ratio):
         raise ShrunkSourceFeatureSetError(
-            f"{label}: 직전 {len(active)}건 중 {unexplained}건이 이유 없이 사라졌습니다"
-            f"(상한 {max_absent_ratio:.0%}). 직전 집합을 유지합니다")
+            f"{label}: 직전 {len(active)}건 중 {len(unexplained)}건이 이유 없이 사라졌습니다"
+            f"(상한 {max_absent_ratio:.0%}, {_some(unexplained)}). 직전 집합을 유지합니다")
     _refuse_changed_places(label, stored, selection.records)
     _refuse_lost_positions(label, dataset, [row for row in stored.values() if row.retired_at is None], selection.records, max_absent_ratio)
 
