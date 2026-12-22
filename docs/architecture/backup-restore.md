@@ -29,7 +29,7 @@ gateway는 이 경로를 열지 않고 관리 화면에도 백업 메뉴가 없�
 
 ## 운영 백업
 
-자동 백업은 없다(소유자 결정 2026-12-23). 수집으로 다시 받을 수 있는 자료라 필요할 때 손으로만 뜬다. 배포 전에도 따로 뜨지 않는다.
+자동 백업은 없다. 수집으로 다시 받을 수 있는 자료라 필요할 때 손으로만 뜬다. 배포 전에도 따로 뜨지 않는다.
 명령은 Manager의 [forest 등록 문서](https://github.com/digitie/kor-travel-docker-manager/blob/main/docs/forest-onboarding.md) 4절 9번에 있다. 요점은 다음과 같다.
 
 ```bash
@@ -37,7 +37,6 @@ ktdctl db-backup create forest              # 옛 백업을 지우지 않는다
 ktdctl db-backup rehearse-restore forest    # 임시 DB에 복원해 보고 그 DB는 지운다
 ```
 
-복원 시험은 1분 남짓 디스크를 많이 쓴다. 수집이나 배포, 다른 앱의 백업과 겹치지 않는 때에 한다.
-2026-12-23에 세 데이터셋을 모두 받은 DB로 확인했다. 백업은 약 59MB에 7초, 복원은 75초 걸렸다.
+복원 시험은 수집이나 배포와 겹치지 않는 때에 한다.
 
 백업 파일은 Git에 넣지 않는다.
