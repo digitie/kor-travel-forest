@@ -329,6 +329,8 @@ def test_public_identity_rules_are_fixed():
         "krforest_arboretums": "2019-12-24", "knps_visitor_centers": "2014-12-19", "knps_restrooms": "2014-12-19",
         "knps_campgrounds": "2014-12-19", "knps_shelters": "2023-09-28", "knps_geosites": "2024-09-23", "knps_trails": "2017-09-28",
         "knps_protected_areas": "2016-12-31", "krforest_mountain_trails": "2016-12-31", "krforest_dulle_trails": "2012-10-10"}
+    # 이용허락범위가 적혀 있지 않은 자료라 포털, 제공기관, 자료 이름을 모두 적는다.
+    assert DATASETS["krforest_recreation_forests"].attribution == "공공데이터포털(자치단체 제공) 전국휴양림표준데이터"
     assert {key: (spec.attribution, spec.source_url) for key, spec in DATASETS.items() if key in FIXTURE} == {
         "krforest_arboretums": ("산림청 휴양림·수목원 위치도", "https://www.forest.go.kr/kfsweb/kfi/kfs/trail/huyang.do?mn=NKFS_06_08_02"),
         "krforest_welfare": ("한국산림복지진흥원 소속기관 현황", PORTAL.format("15061976")),

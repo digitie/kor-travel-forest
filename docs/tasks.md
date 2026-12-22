@@ -13,9 +13,6 @@
   실패한 페이지부터 받는다([숲·산 원천 수집](architecture/forest-sources.md)).
 - [ ] **FOREST-LANDSLIDE-LIVE / P2 / Forest** — 산사태 예보를 한 번 받아 실제 API의 건수와 형식을 확인한다. 수집기는 저장된 원천 행으로만 확인했다. **일정을 켜기 전에 소유자
   확인을 받는다.** 하루 약 66번을 부르며, 소유자가 승인한 호출(숲길 지점, 한 달 약 33번)에 들어 있지 않다([호출 수](architecture/forest-sources.md#산사태-예보)).
-- [ ] **FOREST-SQLITE-PAGE-AGE / P3 / Forest** — SQLite로 돌리면 `test_collection_guarantees.py`의
-  `test_finished_subset_is_checked_against_the_source_before_reuse` 3건이 실패한다. `main`(`fcc83ff`)도 같다. 시험이 SQL에서 날짜를 빼는 방식이 SQLite에서 다르게 동작한다.
-  PostgreSQL과 CI에서는 통과한다. 시각을 Python에서 계산해 넣게 고친다.
 - [ ] **FOREST-SCRIPT-PAGE / P3 / Forest** — HTTP 200으로 `<script>`만 오는 응답도 일시 오류로 다룰지 정한다. 지금은 `<html>`이나 `<!doctype html>`로 시작하는
   본문만 다시 받고, 나머지는 원천 형식 변경으로 멈춘다. 실제로 온 응답을 보고 정한다.
 - [ ] **FOREST-MANAGER-NAMES / P1 / Manager** — 숲·산 이전 PR을 배포하기 전에 늘어나는 일정 12개와 센서 12개의 이름을 Manager가 허용하게 한다
@@ -32,7 +29,6 @@
   - [ ] 위의 `FOREST-MANAGER-NAMES`를 끝낸다.
 - [ ] **FOREST-PLACE-RENAME / P2 / Forest** — 이름이 바뀌면 장소 번호가 끊기는 자료(수목원, 산림복지, 대피소, 지질명소, 탐방로)의 새 항목에 옛 번호를 잇는 절차를 만든다.
   PinVi를 연결하기 전에 필요하다.
-- [ ] **FOREST-FORESTS-TERMS / P2 / Forest** — 전국휴양림표준데이터의 이용허락범위를 제공기관에 확인한다. 공개 지도를 띄우기 전에 필요하다([이용 조건](architecture/forest-sources.md#이용-조건)).
 - [ ] **FOREST-COMMON-UX-PALETTE / P3 / Common·Forest** — `consumer_adoption.py`에 색 파일을 지정하는 옵션을 더한다. common #308과 #310이 병합된 뒤에 한다. 그 뒤
   `common-adoption.yml`이 `ux_lint.py`를 직접 부르는 단계를 지운다.
 - [ ] **FOREST-COMMON-MAP-PARTS / P3 / Common·Forest** — 공개 지도의 부품 가운데 [후보](design/2026-12-22-forest-public-map.md#공용으로-올릴-후보)를 common에 올릴지 정한다.

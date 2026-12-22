@@ -235,7 +235,7 @@ Map `d2e269f3e`의 `providers/travel_content.py`에서 옮겼다. 내려받기�
 
 | 자료 | 확인한 곳 | 이용허락범위 | 공개 지도 |
 |---|---|---|---|
-| 전국휴양림표준데이터 | [15013111](https://www.data.go.kr/data/15013111/standard.do) | **확인하지 못했다.** 페이지에 값이 없고 포털의 안내로 가는 링크만 있다 | 공개 |
+| 전국휴양림표준데이터 | [15013111](https://www.data.go.kr/data/15013111/standard.do) | 이용허락범위 표시 없음(2026-12-23 확인). 페이지에 값이 없고 포털의 안내로 가는 링크만 있다. 화면에는 출처(공공데이터포털, 제공기관, 자료 이름)만 적는다 | 공개 |
 | 휴양림·수목원 위치도 | [15041973](https://www.data.go.kr/data/15041973/fileData.do) | 제한 없음. 파일은 산림청 누리집에서 받는다 | 공개 |
 | 산림복지진흥원 소속 기관 | [15061976](https://www.data.go.kr/data/15061976/fileData.do) | 제한 없음 | 공개 |
 | 탐방안내소, 화장실, 야영장 | [15003445](https://www.data.go.kr/data/15003445/fileData.do), [15003468](https://www.data.go.kr/data/15003468/fileData.do), [15003469](https://www.data.go.kr/data/15003469/fileData.do) | 제한 없음 | 공개 |
