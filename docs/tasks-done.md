@@ -2,6 +2,10 @@
 
 새것부터 적는다. 규칙은 [tasks-rule.md](tasks-rule.md)에 있다.
 
+## 2026-12-22 — 공용 등록부 이름
+
+- [x] **FOREST-COMMON-CONSUMER** — kor-travel-common이 forest를 소비자로 등록했다(UI 1.8.0). 채택 검사와 메뉴 색이 forest 이름을 쓴다.
+
 ## 2026-12-22 — 원본 서비스의 기록 삭제
 
 - [x] **FOREST-HISTORY-PURGE** — 원본 서비스에서 복사해 온 작업 기록, 완료 목록, 보고서, 리뷰, 조사, 한 줄 안내 문서를 지웠다(소유자 승인). 기록 규칙 검사 하나를 잠시 끄고 지운 뒤 다시 켰다.

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, Literal
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -59,6 +59,8 @@ class Fetched:
 
     items: Any
     provenance: Mapping[str, Any] = field(default_factory=dict)
+    #: 앞 실행이 받아 둔 것을 다시 썼으면 그중 가장 먼저 받은 시각.
+    received_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

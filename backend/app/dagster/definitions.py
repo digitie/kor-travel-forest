@@ -418,8 +418,9 @@ _stopped_schedule = schedule_factory(
 
 
 #: 진행 로그를 Dagster 실행 화면으로 넘기는 logger. 공용 실행 worker는 root 수준이 WARNING이라 그냥 두면 보이지 않는다.
-PROGRESS_LOGGERS = ("app.services.source_features", "app.services.trail_points")
-#: 자동 재실행을 예약한 실행의 tag. 값은 다시 실행할 시각(epoch 초)이다.
+PROGRESS_LOGGERS = ("app.services.source_features", "app.services.trail_points", "app.services.provider_transport")
+#: 자동 재실행을 예약한 실행의 tag. 값은 `다시 실행할 시각(epoch 초):예약한 실행 ID`다. Dagster 화면에서 다시 실행하면 tag가 새 실행에
+#: 물려지므로, 실행 ID가 자기 것일 때만 예약으로 본다.
 RERUN_AT_TAG = "kortravelforest/rerun_at"
 #: 이 실행이 몇 번째 자동 재실행인가.
 RERUN_ATTEMPT_TAG = "kortravelforest/rerun_attempt"
@@ -439,7 +440,8 @@ def _plan_rerun(context, error: BaseException) -> None:
         attempt = _rerun_attempt(context.run.tags)
         if delay is None or attempt >= RERUN_LIMIT:
             return
-        context.instance.add_run_tags(context.run_id, {RERUN_AT_TAG: str(int(time.time() + delay.total_seconds()))})
+        context.instance.add_run_tags(context.run_id, {
+            RERUN_AT_TAG: f"{int(time.time() + delay.total_seconds())}:{context.run_id}"})
         context.log.warning("%d시간 뒤 자동으로 다시 실행합니다(%d/%d). 정규 일정과 재실행 센서가 켜져 있어야 합니다.",
                             round(delay.total_seconds() / 3600), attempt + 1, RERUN_LIMIT)
     except Exception:  # noqa: BLE001 — 예약 실패가 원래 실패를 가리지 않는다.
@@ -500,8 +502,9 @@ def collection_rerun(context):
         runs = context.instance.get_runs(filters=RunsFilter(job_name=name, tags={PROJECT_TAG: "forest"}), limit=1)
         if not runs or runs[0].status != DagsterRunStatus.FAILURE:
             continue
-        due, attempt = runs[0].tags.get(RERUN_AT_TAG, ""), _rerun_attempt(runs[0].tags)
-        if not (due.isascii() and due.isdecimal()) or time.time() < int(due) or attempt >= RERUN_LIMIT:
+        due, _, planned_by = runs[0].tags.get(RERUN_AT_TAG, "").partition(":")
+        attempt = _rerun_attempt(runs[0].tags)
+        if planned_by != runs[0].run_id or not (due.isascii() and due.isdecimal()) or time.time() < int(due) or attempt >= RERUN_LIMIT:
             continue
         if not regular_schedule_running(context.instance, schedule_name=schedule.name, location_name="kor-travel-forest",
                                         default_running=False):

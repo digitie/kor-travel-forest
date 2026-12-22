@@ -1,0 +1,2 @@
+# 운영에 배포한 migration 파일. 손으로 고치지 않는다. 배포한 뒤 `python3 scripts/ci/deployed_migrations.py record <배포한 커밋>`이 더한다.
+# 여기 적힌 파일은 고치거나 지울 수 없고, 적힌 줄도 지울 수 없다(CI). 첫 배포 전이라 아직 비어 있다.

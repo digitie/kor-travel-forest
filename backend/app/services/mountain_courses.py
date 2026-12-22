@@ -15,6 +15,7 @@ import httpx
 from krmount import MountClient, Track, iter_gpx
 
 from app.services.collection_failures import SourceFileError
+from app.services.provider_transport import ProviderTransport
 from app.services.source_feature_identity import make_payload_hash
 from app.services.source_feature_types import FetchContext, Fetched, SelectContext, Selection, SourceFeatureRecord
 from app.services.source_geometry import encode_lines, in_korea, length_meters
@@ -36,7 +37,7 @@ async def fetch_courses(context: FetchContext, *, transport: httpx.AsyncBaseTran
     subset = str(context.subset)
 
     async def download() -> Fetched:
-        async with MountClient(transport=transport) as client:
+        async with MountClient(transport=ProviderTransport(transport)) as client:
             try:
                 file = await client.current_file(subset)
                 content = await client.download(subset, file=file)

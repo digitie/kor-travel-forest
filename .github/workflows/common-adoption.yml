@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: digitie/kor-travel-common
-          ref: b9239dac55388d343a9cc60bafeac1540fd4e40b
+          ref: 6604e3148d28987c6712d1e9cb601577635c1d5d
           path: common
           persist-credentials: false
       - name: Check Common adoption
@@ -35,23 +35,23 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           cd consumer && python3 -IB ../common/tools/consumer_adoption.py --base "$BASE" \
-          --repo kor-travel-transport --app packages/kor-travel-forest-admin/frontend \
+          --repo kor-travel-forest --app packages/kor-travel-forest-admin/frontend \
           --lock npm packages/kor-travel-forest-admin/frontend/package-lock.json root \
           --lock uv backend/uv.lock backend \
           --palette packages/kor-travel-forest-admin/frontend/app/forest-palette.css light text-primary text-secondary surface-page \
           --ux packages/kor-travel-forest-admin/frontend
 
   migrations:
-    uses: digitie/kor-travel-common/.github/workflows/alembic-check.yml@b9239dac55388d343a9cc60bafeac1540fd4e40b
+    uses: digitie/kor-travel-common/.github/workflows/alembic-check.yml@6604e3148d28987c6712d1e9cb601577635c1d5d
     with:
       name: migration-contract
-      common-ref: b9239dac55388d343a9cc60bafeac1540fd4e40b
+      common-ref: 6604e3148d28987c6712d1e9cb601577635c1d5d
 
   docs:
-    uses: digitie/kor-travel-common/.github/workflows/docs-check.yml@b9239dac55388d343a9cc60bafeac1540fd4e40b
+    uses: digitie/kor-travel-common/.github/workflows/docs-check.yml@6604e3148d28987c6712d1e9cb601577635c1d5d
     with:
       name: documentation-policy
-      common-ref: b9239dac55388d343a9cc60bafeac1540fd4e40b
+      common-ref: 6604e3148d28987c6712d1e9cb601577635c1d5d
       # The step above runs Common's link validator with the journal fold location.
       link-check: false
       redaction-scope: docs

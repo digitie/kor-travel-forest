@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { BackDismissRoot } from "@kor-travel/ui/back-dismiss";
 
 import { AdminShell } from "@/components/admin-shell";
 import { ConfirmDialogProvider } from "@/components/confirm-dialog";
@@ -18,6 +19,8 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
   return (
     <html lang="ko" className="font-sans">
       <body>
+        {/* 라우터보다 먼저 연결돼야 뒤로 가기가 로그 상세를 닫는다. */}
+        <BackDismissRoot />
         <ConfirmDialogProvider>
           <AdminShell>{children}</AdminShell>
         </ConfirmDialogProvider>

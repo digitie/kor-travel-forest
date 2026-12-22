@@ -8,7 +8,7 @@
 2. 한 transaction을 연다. 자료마다 0건이거나 이유를 모르는 부재가 상한을 넘으면 실패다. 일부만 받은 결과로 기존 항목을 내리지
    않는다.
 3. 새 항목을 넣고, 바뀐 항목의 개정 번호를 올리고, 사라진 항목에 `retired_at`을 적는다.
-4. 필드 채움률을 판정하고 마지막 성공 시각과 함께 확정한다.
+4. 필드 채움률을 판정하고 마지막 성공 시각과 함께 확정한다. 앞 실행이 받아 둔 것을 다시 썼으면 그것을 받은 시각을 적는다.
 
 어느 단계에서 실패해도 활성 집합은 마지막 성공 수집 그대로다. 내보내기(`app/service_exports.py`)가 이 약속에 기댄다.
 """
@@ -19,6 +19,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable, Iterator, Sequence
+from dataclasses import replace
 from datetime import datetime, timedelta
 from hashlib import sha256
 from typing import Any
@@ -37,6 +38,7 @@ from app.services.collection_failures import (
     failure_code,
     is_transient,
 )
+from app.services.fetch_pages import forget_saved_pages
 from app.services.field_completeness import CompletenessSpec, record_field_completeness
 from app.services.collection_state import get_or_create_state
 from app.services.mountain_courses import COURSE_SUBSETS, fetch_courses, select_courses
@@ -45,6 +47,7 @@ from app.services.schema_drift import provider_secrets, run_error_message
 from app.services.source_feature_identity import make_payload_hash
 from app.services.source_feature_types import (
     FetchContext,
+    Fetched,
     SelectContext,
     Selection,
     SourceDataset,
@@ -212,7 +215,7 @@ class SourceFeatureCollectionService:
                 "source_feature_fetch_retry source=%s attempt=%d wait_seconds=%.0f error=%s status=%s",
                 self.dataset.key, attempt, wait, type(exc).__name__, getattr(exc, "status_code", None)))
 
-    async def _load(self, session: AsyncSession, subset: str | None) -> tuple[Selection, dict[str, Any]]:
+    async def _load(self, session: AsyncSession, subset: str | None) -> tuple[Selection, Fetched]:
         """자료 하나를 끝까지 받고 고른다. 저장하지 않는다."""
         dataset = self.dataset
         fetched = await dataset.fetch(FetchContext(
@@ -223,7 +226,8 @@ class SourceFeatureCollectionService:
             SourceFeature.attributes_json["is_representative"].as_boolean().is_(True)))).all())
         await session.rollback()
         selection = await asyncio.to_thread(dataset.select, fetched.items, SelectContext(subset, representatives))
-        return selection, dict(fetched.provenance)
+        # 받은 행은 버린다. 뒤에서 쓰는 것은 출처와 받은 시각뿐이다.
+        return selection, replace(fetched, items=None)
 
     def _raise_if_incomplete(self, failures: dict[str | None, Exception]) -> None:
         """실패가 하나라도 있으면 올린다. 자료가 하나뿐이면 그 원인을 그대로 올린다."""
@@ -240,12 +244,12 @@ class SourceFeatureCollectionService:
             {str(subset): exc for subset, exc in failures.items()})
 
     async def _replace_all(
-        self, session: AsyncSession, loaded: dict[str | None, tuple[Selection, dict[str, Any]]], collected_at: datetime,
+        self, session: AsyncSession, loaded: dict[str | None, tuple[Selection, Fetched]], collected_at: datetime,
     ) -> dict[str | None, dict[str, Any]]:
         """받은 자료를 모두 바꾼다. 하나라도 거절되면 올리고, 부른 쪽이 transaction을 되돌린다."""
         results: dict[str | None, dict[str, Any]] = {}
         refused: dict[str | None, Exception] = {}
-        for subset, (selection, provenance) in loaded.items():
+        for subset, (selection, fetched) in loaded.items():
             try:
                 counts = await replace_source_features(
                     session, self.dataset, selection, collected_at, subset=subset,
@@ -253,7 +257,8 @@ class SourceFeatureCollectionService:
             except (ShrunkSourceFeatureSetError, EmptySourceFeatureSetError) as exc:
                 refused[subset] = exc
                 continue
-            results[subset] = {**counts, "excluded": dict(selection.excluded), "cleared": dict(selection.cleared), **provenance}
+            results[subset] = {**counts, "excluded": dict(selection.excluded), "cleared": dict(selection.cleared),
+                               **fetched.provenance}
         self._raise_if_incomplete(refused)
         return results
 
@@ -268,7 +273,7 @@ class SourceFeatureCollectionService:
         run_id = run.id
         collected_at = now_utc()
         try:
-            loaded: dict[str | None, tuple[Selection, dict[str, Any]]] = {}
+            loaded: dict[str | None, tuple[Selection, Fetched]] = {}
             failures: dict[str | None, Exception] = {}
             for subset in dataset.subsets or (None,):
                 try:
@@ -277,7 +282,11 @@ class SourceFeatureCollectionService:
                     await session.rollback()
                     failures[subset] = exc
             self._raise_if_incomplete(failures)
+            # 뒤에서 이 집합을 거절해도 다음 실행은 새로 받는다.
+            await forget_saved_pages(session, dataset.key)
             results = await self._replace_all(session, loaded, collected_at)
+            # 자료를 받은 시각보다 새것으로 적지 않는다. 항목의 시각은 이 실행이 원천과 맞춰 본 시각이다.
+            received_at = min([collected_at, *(item.received_at for _selection, item in loaded.values() if item.received_at)])
             totals = {name: sum(result[name] for result in results.values())
                       for name in ("received", "stored", "added", "changed", "retired", "retired_explained")}
             completeness = await record_field_completeness(
@@ -289,11 +298,11 @@ class SourceFeatureCollectionService:
             summary = {**totals, **details, **completeness.summary()}
             session.add(RawApiResponse(
                 collection_run_id=run_id, source=dataset.key, endpoint=dataset.source_url, request_params_json=None,
-                status_code=200, body_text=json.dumps(summary, sort_keys=True, ensure_ascii=False), received_at=collected_at,
+                status_code=200, body_text=json.dumps(summary, sort_keys=True, ensure_ascii=False), received_at=received_at,
                 parse_status="success", parse_error=None,
             ))
             state = await get_or_create_state(session, dataset.key)
-            state.last_success_at = collected_at
+            state.last_success_at = received_at
             state.last_error = state.last_error_code = None
             state.updated_at = now_utc()
             finished = await session.get(CollectionRun, run_id)

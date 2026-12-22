@@ -24,9 +24,12 @@ test("다른 탭에서 역할이 바뀌면 점검 결과를 지우고 조회 역
   await screen.findByText(/이전 응답/);
   role = "viewer";
   await act(async () => { window.dispatchEvent(new Event("focus")); });
-  await waitFor(() => expect(screen.queryByText("연결 검사")).toBeNull());
+  // 역할을 다시 묻는 동안에는 둘 다 없다. 조회 역할의 화면이 돌아온 것까지 기다린다.
+  await waitFor(() => {
+    expect(screen.queryByText("연결 검사")).toBeNull();
+    expect(screen.getByText("GET /v1/forest/providers")).toBeTruthy();
+  });
   expect(screen.queryByText(/이전 응답/)).toBeNull();
-  expect(screen.getByText("GET /v1/forest/providers")).toBeTruthy();
   await act(async () => { window.dispatchEvent(new Event("kor-travel-forest:admin-logout")); });
   expect(screen.queryByText("GET /v1/forest/providers")).toBeNull();
 });

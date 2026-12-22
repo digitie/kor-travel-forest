@@ -1,13 +1,13 @@
 {
   "schema": "kor-travel-common.consumer-manifest.v1",
-  "repo": "kor-travel-transport",
+  "repo": "kor-travel-forest",
   "app": "packages/kor-travel-forest-admin/frontend",
   "tokens": {
-    "version": "1.7.3",
+    "version": "1.8.0",
     "override": null
   },
   "ui": {
-    "version": "1.7.3"
+    "version": "1.8.0"
   },
   "python": {
     "version": "1.10.0"

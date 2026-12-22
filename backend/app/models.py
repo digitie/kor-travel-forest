@@ -197,7 +197,7 @@ class SourceFeature(Base):
 
 
 class SourceFetchPage(Base):
-    """아직 끝나지 않은 수집이 받아 둔 응답 페이지. 다음 실행이 이어서 쓰고, 끝까지 받으면 지운다. 마지막 페이지는 저장하지 않는다."""
+    """아직 끝나지 않은 수집이 받아 둔 응답 페이지. 다음 실행이 이어서 쓰고, 모든 자료를 끝까지 받으면 지운다."""
 
     __tablename__ = "source_fetch_pages"
 
