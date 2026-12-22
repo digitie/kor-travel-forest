@@ -126,6 +126,6 @@ Map의 전체 ETL이나 자동 주기를 대신하는 검증은 아니다.
 
 전환 후 WSL Chromium1243 UI34/34 PASS(0 FAIL/0 NOT_RUN)를 확인했다.
 시각은2026-10-18T23:18:18.858Z~23:18:43.998Z이며 다섯 역할의 lifecycle과 daemon OFF가
-유지됐다. [공개 배포·소비자·UI 증거](../audits/2026-10-19-forest90-deployment.json)를
+유지됐다. 공개 배포·소비자·UI 증거를
 따른다. 이 수용 기록을 PR #90에 포함한다. 5role 메모리 정책과 실제 Opinet 전체 수집,
 자동 daemon·장시간 수용을 완료로 확대하지 않는다.

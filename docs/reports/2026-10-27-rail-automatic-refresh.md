@@ -2,7 +2,7 @@
 
 `codex/rail-automatic-refresh`의 backend 전용 변경이다. PR149의 matcher 개선을 재사용하되,
 기존 비어 있지 않은 자동 배열을 실제로 재계산하는 별도 관리자 경로를 추가한다.
-[설계·요청/응답 계약](../design/2026-10-27-rail-automatic-refresh.md)을 따른다.
+설계·요청/응답 계약을 따른다.
 
 ## 최신 main 통합과 손상된 저장 대상의 경계 보강
 

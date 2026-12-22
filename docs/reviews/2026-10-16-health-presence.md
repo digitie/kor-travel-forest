@@ -55,5 +55,5 @@ EXISTS는 ActualRows1×ActualLoops1와 shared hit1이었다. 상위 노드의 bu
 
 | 원문 | SHA256 |
 |---|---|
-|[독립 리뷰 A](evidence/2026-10-16-health-presence-review-a.md)|8a55727cc52b147d3192bcc4eac6192f0983053d5eb872410f0e07db0c1deb3a|
-|[독립 리뷰 C](evidence/2026-10-16-health-presence-review-c.md)|56ac1b2ca97ad6ff23c1ccd5bc3dcfb50b9d1544168057a85890f25abf4fcd35|
+|독립 리뷰 A|8a55727cc52b147d3192bcc4eac6192f0983053d5eb872410f0e07db0c1deb3a|
+|독립 리뷰 C|56ac1b2ca97ad6ff23c1ccd5bc3dcfb50b9d1544168057a85890f25abf4fcd35|

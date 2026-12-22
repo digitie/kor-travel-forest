@@ -46,7 +46,7 @@ Forest 소비 계약24개도 WSL SQLite/PG18와 Docker PG18에서 각각 통과�
 
 ## 화면·통계 보완과 현재 한계
 
-- [유가 정산](2026-11-13-fuel-statistics-reported-regressions.md): 동결된 현재 전국/고속도로 전체
+- 유가 정산: 동결된 현재 전국/고속도로 전체
   세대의 완전한 point를 검산해 구 Top10을 읽기 전용 보완한다. 과거 지역 membership은 없으므로
   현재 주소로 추정하지 않으며 불완전 순위·과거 누락 극값을 미제공으로 남긴다.
 - [공항 분석 정산](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-11-13-airport-analytics-refresh-regression.md): 보이는 화면의60초/복귀

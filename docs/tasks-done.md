@@ -33,7 +33,7 @@ transport의 0002~0075 단계가 이 저장소에 없으므로 그 단계의 배
 
 ## 2026-12-12 — 돌발 사건 PR #383 인계 후속
 
-- [x] **INCIDENT-IDENTITY-SERIESNM 인계 문서·시험** — [ADR-020](adr/020-highway-incident-identity.md), 이관
+- [x] **INCIDENT-IDENTITY-SERIESNM 인계 문서·시험** — ADR-020, 이관
   런북·OpenAPI 갱신, 사건/상태 회귀 및 PostgreSQL 이관 시험, Map 파서·상태·Feature 자연키 동등성 확인.
   운영 반영과 두 0064 revision의 순서는 [진행 항목](tasks.md)에 남긴다.
 
@@ -69,7 +69,7 @@ gateway 로그, 앱 DB read-only transaction)과 공개 GET으로 확인했다. 
 ## 2026-11-30 — tasks.md 정리
 
 tasks.md의 열린 체크박스 163개를 판정했다(완료 26·폐기 43·유지 94 → 새 원장에서 묶어 줄임). 근거가 없으면 유지했다.
-옛 본문 원문은 [보관본](audits/2026-11-30-tasks-ledger-archive.md)에 있다. 한 줄 = ID/제목 — 판정 — 근거.
+옛 본문 원문은 보관본에 있다. 한 줄 = ID/제목 — 판정 — 근거.
 
 이미 `[x]`였으나 tasks-done에 없던 항목(이동만):
 
@@ -204,7 +204,7 @@ tasks.md의 열린 체크박스 163개를 판정했다(완료 26·폐기 43·유
   JIT A/B(Codex): 계획 비용 약 204 < `jit_above_cost` 100000이라 `JIT:` 절 자체가 없다 — JIT 가설 기각. collation 진단에서 한글
   `scope_key` 230개 정렬 노드가 기본 `en_US.utf8` 0.56~1.96초, `COLLATE "C"`는 쿼리 전체 43ms → PR FUEL-SIGUNGU-COLLATION. 배포 뒤 같은 공개 GET을 다시 잰다.
   운영 collation 진단(2026-11-28, 직접 읽기 전용): 한글 키 정렬 기본 11.7초 대 C 0.44초로 원인 재확인. 다른 느린 유가 문장 2개는
-  진단 시점 0.14·0.43초 — 큰 평균의 원인(부하 겹침·캐시·generic plan)은 미확인([점검](audits/2026-11-28-hangul-collation.md#6-운영-결과2026-11-28-읽기-전용)).
+  진단 시점 0.14·0.43초 — 큰 평균의 원인(부하 겹침·캐시·generic plan)은 미확인(점검).
   **완료(2026-11-29)**: ea1c871d(#311 COLLATE "C") 배포 뒤 공개 GET 5회 — 시군구 B027 0.56~0.93초(첫 회 1.85초)·D047 0.51~0.67초·
   K015 0.44~0.75초(중앙값 0.61·0.59·0.50초), 시도 0.23~0.63초. 기본 범주 "강원특별자치도 강릉시", 230개 코드포인트 순. 배포 뒤 backend
   `slow_request route=/forest/fuel/statistics`는 2건(기동 직후 3.9초, 측정 첫 회 1.2초)뿐이다.
@@ -567,9 +567,9 @@ tasks.md의 열린 체크박스 163개를 판정했다(완료 26·폐기 43·유
 
 ## 2026-10-19 — T-TRN-02·04 현재 운영 계약 수용
 
-- [x] T-TRN-02: PR86의 실제 ARM 관리자 이미지14e8c212·빌드276.24초·canonical URL2/옛 URL0/같은 chunk2를 회수했다. PR90 후 같은 이미지의 UI34도 PASS다. [번들 근거](audits/2026-10-19-admin-bundle-acceptance.md).
+- [x] T-TRN-02: PR86의 실제 ARM 관리자 이미지14e8c212·빌드276.24초·canonical URL2/옛 URL0/같은 chunk2를 회수했다. PR90 후 같은 이미지의 UI34도 PASS다. 번들 근거.
 - [x] T-TRN-04: 실제 ARM backend 빌드/설치37파일·Chromium 렌더, Manager main397a91 정본 대조, 양 호스트 active0·Odroid location 정상·n150 Forest 부재와 Map 실제 소비자GET/UI 수용을 연결해 ADR014를 accepted로 정산했다.
-- 최초 load-error→정상 전환 순간의 원문은 미회수이며 현재 정상 상태로 대체해 역사적 PASS를 주장하지 않는다. daemon OFF·사용자 HAProxy 설정을 유지했고 별도 실 Opinet/메모리 정책은 T-TRN-05로 남긴다. [현재 상태](current-state.md), [Manager 대조](audits/2026-10-19-manager-contract-alignment.md).
+- 최초 load-error→정상 전환 순간의 원문은 미회수이며 현재 정상 상태로 대체해 역사적 PASS를 주장하지 않는다. daemon OFF·사용자 HAProxy 설정을 유지했고 별도 실 Opinet/메모리 정책은 T-TRN-05로 남긴다. [현재 상태](current-state.md), Manager 대조.
 
 
 ## 2026-10-19 — T-TRN-03a 운영 호스트 규칙 정렬
@@ -1148,7 +1148,7 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
 
 ### `T-029` — `flight_status.py`를 `python-krairport-api`(krairport) client로 전환
 
-- [ADR-004](adr/004-krairport-provider-library.md)의 마지막 남은
+- ADR-004의 마지막 남은
   범위(비행편)를 완료했다. `LiveFlightStatusClient`를 `KrairportFlightStatusClient`로
   교체했다.
 - KAC ODCloud(`FlightStatusListDTL`)는 krairport의 다른 KAC 서비스(`openapi.airport.co.kr`)와
@@ -1263,7 +1263,7 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
 
 ### `T-030` — 주차 현황·주차요금 수집을 `python-krairport-api`로 전환
 
-- [ADR-004](adr/004-krairport-provider-library.md) 범위를
+- ADR-004 범위를
   비행편에서 주차 현황/요금까지 확장하고, KAC/IIAC 주차현황(`15056803`/`15095047`)과 KAC
   주차요금(`15038474`)이 krairport의 기존 raw-item escape hatch로 정확히 대체됨을 소스
   코드 대조(`krairport/providers/{kac,iiac}.py`)로 확인했다. IIAC 주차요금(`15095053`)은
@@ -1344,7 +1344,7 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
   테이블·역할·외부 경계·Provider API 세부 원칙처럼 `kortravelmap` 패키지·PostGIS·
   멀티패키지 구조에 종속된 내용은 가져오지 않았다.
 - `python-krairport-api`(`krairport`, `F:\dev\python-krairport-api`)를 비행편 데이터
-  provider 라이브러리로 채택하기로 결정했다([ADR-004](adr/004-krairport-provider-library.md)).
+  provider 라이브러리로 채택하기로 결정했다(ADR-004).
   현재 `backend/app/services/flight_status.py`는 KAC/IIAC API를 `httpx`로 직접
   재구현하고 있어 이 결정과 어긋난다 — 실제 마이그레이션은 `docs/tasks.md`의 `T-029`로
   등록했고 아직 시작하지 않았다. `AGENTS.md`에 "Provider 라이브러리 사용 원칙" 절을

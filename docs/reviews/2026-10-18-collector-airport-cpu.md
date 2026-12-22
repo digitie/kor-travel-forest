@@ -19,12 +19,12 @@ exit0,846 PASS/10 SKIP/6 warnings,1846.29초다. ARM 후보 이미지의 집중 
 ## 국소 실측
 
 WSL SQLite RAM DB의 1,000관측/3공항 기준·후보 각3회 결과는
-[WSL 원시 표본](../audits/2026-10-18-airport-helper-ab.json)에 있다.
+WSL 원시 표본에 있다.
 CPU 중앙값1227.9→543.9ms(55.7% 감소), RSS 중앙값55424→55408KiB다.
 양쪽 매 관측 flush를 동일 적용해 다음 lot SELECT의 autoflush를 모사한다.
 
 Odroid ARM64 격리 컨테이너의 같은 fixture 각3회는
-[ARM 원시 표본](../audits/2026-10-18-airport-helper-arm-ab.json)에 보존했다.
+ARM 원시 표본에 보존했다.
 SQLAlchemy2.1.5, Dagster1.13.24, 소스파일37개 대조 결과가 포함된다.
 
 | 항목 | 기준 중앙값 | 후보 중앙값 |
@@ -77,7 +77,7 @@ CPU 국소 감소율은49.2%다. RSS는 사실상 동일하므로 메모리 개�
   results-r3/focused-r4.xml을 보존했다. JUnit ID 대조로 원래 실패7개 모두
   이 재검증 PASS에 포함됨을 확인했다.
 
-[최종 범위 대조 증거](../audits/2026-10-18-airport-docker-verification.json)는
+최종 범위 대조 증거는
 동일 image ID, e487 소스605개 hash, 설치 의존성 pin과 환경값 유지,
 선택한 시험 범위, 임시 파일시스템과 실행 병렬성의 차이를 기록한다.
 전체 r3는 pytest-xdist -n2 --dist loadfile이며 r4는 xdist 없는 직렬 실행이다.

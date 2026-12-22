@@ -22,7 +22,12 @@ export async function openIsolatedMenuPage(page: Page, baseURL: string | undefin
   }]);
   await page.route("https://api.vworld.kr/**", (route) => route.abort());
   await page.route((url) => url.origin === origin && url.pathname.startsWith("/api/forest/"), (route) => {
-    return route.fulfill({ json: { items: [], total: 0, next_cursor: null } });
+    const dataset = new URL(route.request().url()).pathname.split("/source-features/")[1];
+    // 목록 화면은 실제 계약의 빈 응답을 받아야 오류 화면이 아니라 필터와 빈 목록을 그린다.
+    return route.fulfill({ json: dataset
+      ? { dataset, title: "빈 목록", attribution: "시험", source_url: "https://example.invalid/", last_success_at: null,
+        last_attempt_failed: false, total: 0, regions: [], subsets: {}, items: [] }
+      : { items: [] } });
   });
   await page.goto(target.href);
 }

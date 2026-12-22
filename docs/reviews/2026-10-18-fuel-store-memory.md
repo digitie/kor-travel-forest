@@ -36,7 +36,7 @@ DB 문장 수60과 DBwall에는 준비용 CollectionRun INSERT1개가 포함된�
 기존 대량 이력이 없는 빈 DB 표본이며 전체 운영 job·idle 절감 증명이 아니다.
 
 6회 모두 주유소·가격·최신가격의 전체 열 DB digest가 일치했고 같은 snapshot
-재저장 삽입 수는0/0이었다. 원문은 [측정 JSON](../audits/2026-10-18-fuel-memory-ab.json).
+재저장 삽입 수는0/0이었다. 원문은 측정 JSON.
 기존 집중54 PASS/2 SKIP와 실제 가격 INSERT 뒤 timeout→rollback→동일 snapshot
 재시도1 PASS를 확인했다. 재시도에서 provider는 한 번만 호출한다.
 최초 사용한 보조 venv에는 datagokr가 없어 pytest 테스트 모음을 불러오는 단계에서 실패했고, 전체
@@ -56,7 +56,7 @@ Docker는610개 후보 파일의 manifest와 실제 import 경로·설치 의존
 네트워크/Docker socket 없이 read-only 소스와 충분한 공간의 별도 임시 디렉터리를 썼다.
 Ruff 별도 검사에서 기존 main 진단은 남아 있다. 같은 config의 기준19/후보18건,
 코드·메시지 기준 새 진단0건이다. 무관한 기존 코드는 이번 변경에 섞어 수정하지 않았다.
-[검증 증거](../audits/2026-10-18-fuel-memory-verification.json)를 참고한다.
+검증 증거를 참고한다.
 
 ARM 격리 실측 6회와 아래 배포·live UI 수용을 완료했다.
 전체 provider 수집·장시간 안정성 수용까지 완료한 것으로 표시하지 않는다.
@@ -100,7 +100,7 @@ services/forest_collection.py 하나다. 실제 데이터 호출 없이 WSL과 �
 운영 배포/UI 검증을 대신하지 않는다. 전체 provider job·idle·PG 메모리 감소는 미입증이다.
 
 원문과 개별 case 경로·반복 값·검증 결과는
-[ARM 6회 증거](../audits/2026-10-18-fuel-memory-arm.json)에 포함한다.
+ARM 6회 증거에 포함한다.
 로컬 원문 JSONL SHA256은 ARM 증거의 raw_log_sha256 필드가 정본이다.
 최초 r1의 사전 경로 판정 실패와 r2의 성공을 합쳐 단일 무실패 실행으로 표시하지 않는다.
 

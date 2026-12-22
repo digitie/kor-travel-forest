@@ -14,7 +14,7 @@
   source head나 공급자 자료를 새로 수집하는 job은 아니다. 원20 instigator 목록은 바꾸지 않는다.
 - migration0042는 가산 변경이다. 기존 NULL FK snapshot/항목은 그대로 읽고, 기존 cursor 만료도 유지한다.
 
-[ADR-016](../adr/016-reference-export-artifact-lifetime.md)에 수명·동시성·GC 경계를 기록했다.
+ADR-016에 수명·동시성·GC 경계를 기록했다.
 
 ## 검증
 

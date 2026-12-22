@@ -45,7 +45,7 @@ NOTSET를 실제 gRPC health server 회귀 PASS로 세지 않는다. DockerCLI�
 
 구 소스 신규 회귀10 FAIL/6 PASS, 최초 UI build 외부 node_modules symlink 거절, Docker1GiB 시험 실패는 보존했다.
 후속 own복사 UI build 성공과 용량 조건만 보정한7개 성공을 원 실패와 구분한다.
-최종 증거 commit의 CI는 별도로 확인한다. [원문 manifest](evidence/2026-10-16-health-bytecode-manifest.md).
+최종 증거 commit의 CI는 별도로 확인한다. 원문 manifest.
 
 ARM mergedsource 이미지·실제 pyc/magic/UID readability·cold health·배포 provenance·live API/UI·CPU 인과 비교는 **NOT_RUN**이다.
 네 파일의 main matching만으로 전체 운영 이미지 HEAD를 단정하지 않는다. PR81의 cadence/Common41/Opinet 변경을 포함하지 않는다.

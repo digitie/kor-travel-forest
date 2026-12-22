@@ -10,9 +10,9 @@
 | 구분 | 정확한 상태 |
 | --- | --- |
 | 항공편 수정 [PR147](https://github.com/digitie/kor-travel-transport/pull/147) | 검토 소스 `95f86b2d6d93f3655dbd79af9001ac5869fb8536`, 직접 CI 6개 SUCCESS·두 독립 최종 소스 PASS 후 merge `4d49610b2083fd0a30bc5e6afcca0036889044d4`. 이 merge를 실제 배포했다. |
-| 이번 배포의 변경 | 기존 6초 뒤에도 같은 항공편 응답을 기다려 늦은 성공을 표시한다. 자동 재시도 GET 없이 30초 상한·선택/효과 폐기 경계를 지킨다. 분석 콜드 CPU·DB·수집 변경이 아니다. [원인·제품 검증](2026-10-27-flight-late-success.md). |
+| 이번 배포의 변경 | 기존 6초 뒤에도 같은 항공편 응답을 기다려 늦은 성공을 표시한다. 자동 재시도 GET 없이 30초 상한·선택/효과 폐기 경계를 지킨다. 분석 콜드 CPU·DB·수집 변경이 아니다. 원인·제품 검증. |
 | 유가 UI [PR150](https://github.com/digitie/kor-travel-transport/pull/150) | 최종 소스 `19e35fd1e5f30c3ba69c2b82434b6c236748150b`, 10:02 UTC merge main `a15e08b3103c6e4afd7adf3c34b924c60b38a38b`. UI와 history 타입의 두 파일만 바뀌며 **운영 미포함**이다. |
-| PR150 검증 범위 | WSL·Docker 관리자 291개/타입/린트/빌드, 375/1440 fixture, 두 독립 최종 SOURCE PASS와 PR workflow `40479092885` 전체 SUCCESS를 확인했다. 동일 HEAD의 별도 push workflow `40479086710`에는 마지막 backend 1개가 당시 pending이었다. 모든 workflow 6개가 성공했다고 합치지 않는다. [날짜·모집단·fixture 한계](2026-10-27-fuel-history-comparison.md). |
+| PR150 검증 범위 | WSL·Docker 관리자 291개/타입/린트/빌드, 375/1440 fixture, 두 독립 최종 SOURCE PASS와 PR workflow `40479092885` 전체 SUCCESS를 확인했다. 동일 HEAD의 별도 push workflow `40479086710`에는 마지막 backend 1개가 당시 pending이었다. 모든 workflow 6개가 성공했다고 합치지 않는다. 날짜·모집단·fixture 한계. |
 | 철도 별칭 [PR149](https://github.com/digitie/kor-travel-transport/pull/149) | exact `536a3288b13d83e03a2f9fc15086d32df8b74094`는 WSL1314통과/2건너뜀·Docker1310통과/6건너뜀 exit0, 794파일 불일치0, CI 두 run의6개 SUCCESS·두 독립 최종 SOURCE 재확인 뒤10:14 UTC merge `ca59458b3276a9f80284c3e086f902fa66e5e64f`를 완료했다. 이 main은 PR150/a15도 포함하지만 **149·150 모두 운영 미포함**이다. FK·저장 시간표 전체 수용과 구분한다. |
 | 별도 자동 참조 갱신 | provider 없는 preview/apply는 별도 WT에서 설계·순수 core 개발 중이며 운영 실행0이다. PR149의 소스 머지나 이번 배포로 완료 처리하지 않는다. |
 
