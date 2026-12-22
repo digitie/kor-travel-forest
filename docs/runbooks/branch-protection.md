@@ -1,84 +1,44 @@
-# branch-protection — GitHub 브랜치 보호 설정
+# main 병합 규칙
 
-`digitie/parking-radar`가 정본 레포로 확정된 뒤(2026-08-23, 2026-09-06 `digitie/kor-travel-airport`로
-개명, 이후 `digitie/kor-travel-forest`로 개명) 확인한 결과, `main`은 아직 **branch protection이 전혀 설정되어 있지 않다**
-(`gh api repos/digitie/kor-travel-airport/branches/main/protection`
-→ `404 Branch not protected`). 이 문서는 실제로 설정해야 할 값과 확인 명령을 남긴다.
+`main`에는 GitHub ruleset `main-required-checks`가 켜져 있다. 아래 검사가 모두 성공해야 병합된다. 관리자도 건너뛸 수 없다.
 
-## 전제
+## 필수 검사
 
-- 레포 admin 권한 필요.
-- 모든 변경은 `codex/*` feature branch → Draft PR → CI green → 리뷰 → merge로만 `main`에
-  들어간다(`AGENTS.md`, `CLAUDE.md` §3). 긴급 수정도 예외를 두지 않는다.
-- 단일 운영자(1인)라도 PR 화면에서 diff/check를 한 번 더 육안 확인한 뒤 머지한다. GitHub는
-  작성자 본인의 approval을 required approval로 세지 않을 수 있으므로, 1인 운영으로
-  self-merge가 필요하면 아래 "admin bypass" 항목을 켤지 여부를 명시적으로 정하고
-  그 결정을 이 문서와 `docs/journal.d/<브랜치>.md`에 남긴다.
+| 검사 이름 | workflow | 막는 것 |
+|---|---|---|
+| `changes` | `ci.yml` | 이미 배포한 migration 파일을 고침. 백엔드 시험을 돌릴지도 여기서 정한다 |
+| `backend` | `ci.yml` | 백엔드 시험 실패, 일부 시험 누락 |
+| `gateway-probe` | `ci.yml` | 바깥에 열면 안 되는 경로가 열림, gateway 설정 오류 |
+| `forest-admin` | `ci.yml` | 관리 화면의 형식·단위 시험·빌드 실패. 공용 프런트엔드 정책(`common-policy`)이 실패해도 막힌다 |
+| `dependencies` | `common-adoption.yml` | common과 다른 버전이나 고친 복사본 |
+| `migrations / migration-contract` | `common-adoption.yml` | migration 규칙 위반 |
+| `docs / documentation-policy` | `common-adoption.yml` | 문서 규칙 위반, 문서에 남은 비밀값 |
 
-## 설정 위치
+`isolated-e2e`(관리 화면 시험의 집계)도 필수로 쓸 수 있게 만들었다. ruleset에는 아직 없다.
 
-GitHub → `digitie/kor-travel-forest` → Settings → Branches → Branch protection rules
-(또는 신형 Rulesets) → branch name pattern = `main`
+## 지킬 것
 
-## 켜야 할 항목
+- **이름을 바꾸지 않는다.** ruleset은 이름으로 찾는다. 작업 이름, 재사용 workflow에 넘기는 `name`을 바꾸면 옛 이름의 검사를 끝없이 기다려 모든 PR이 막힌다.
+  꼭 바꿔야 하면 ruleset을 먼저 고친다.
+- **PR에서 workflow를 경로로 거르지 않는다.** `paths`에 걸리지 않은 PR에는 검사가 생기지 않아 역시 막힌다. 대신 판정 작업이 바뀐 경로를 보고, 집계 작업이
+  늘 결과를 낸다. `backend`와 `isolated-e2e`가 이 방식이다.
+- **필수 검사가 건너뛰어지게 두지 않는다.** GitHub는 건너뛴 작업을 성공으로 친다. 앞 작업(`needs`)이 있는 필수 검사는 `if: always()`로 늘 돌고, 앞 작업의
+  결과를 스스로 확인한다.
+- **나눠 도는 작업은 집계만 필수로 둔다.** `backend-tests (1/4)`나 `isolated-e2e (1/2)`는 건너뛸 때가 있고 개수도 바뀐다. 집계는 판정이 실패하거나 하나라도
+  성공하지 못하면 실패한다.
 
-| 항목 | 값 |
-|---|---|
-| Require a pull request before merging | enabled |
-| Required approvals | 1 (1인 운영이면 admin bypass로 대체 검토) |
-| Dismiss stale PR approvals on new commits | enabled |
-| Require status checks to pass before merging | enabled |
-| Require branches to be up to date before merging | enabled |
-| Restrict deletions | enabled |
-| Do not allow force pushes | enabled |
-| Do not allow bypassing the above settings | 1인 운영 bypass가 필요 없을 때만 enabled |
+이름과 조건은 `backend/tests/test_required_checks.py`가 확인한다. 필수 검사를 더하거나 빼면 ruleset, 이 표, 이 시험을 함께 고친다.
 
-## Required status checks
+## 병합 순서
 
-`.github/workflows/ci.yml` 기준 required로 둘 job이다. `common-policy`는 재사용 workflow라 check 이름이
-`common-policy / guard (...)`로 나온다. 아래 이름 그대로 required로 등록한다.
+1. 기능 브랜치에서 draft PR을 연다. `main`에 직접 push하지 않는다. 급한 수정도 같다.
+2. 필수가 아닌 검사도 모두 통과했는지 본다. 자동으로 막지는 않는다.
+3. 리뷰의 `P0`와 `P1`을 모두 고친 뒤 병합한다.
 
-```
-common-policy / guard (packages/kor-travel-forest-admin/frontend/package.json, packages/kor-travel-forest-admin/frontend/package-lock.json, web)
-backend
-forest-admin
-forest-mcp-ui
-gateway-probe
-```
-
-`backend`는 2026-12-17부터 집계 job이다. 실제 pytest는 `backend-tests (1/4)`~`(4/4)` shard가 나눠 돌리고,
-`backend`가 모든 shard 성공·시험 합집합(누락·중복 없음)·경로 판정 검증을 요구한다. PR이 backend 영향 경로를
-바꾸지 않으면(`scripts/ci/backend_ci.py changes`, 프런트엔드·문서 일부) shard는 건너뛰고 `backend`는 성공으로
-끝난다. 그래서 required에는 shard 이름이 아니라 `backend`만 둔다(shard는 건너뛰면 `skipped`로 보고된다).
-
-`gateway-probe`는 12401·12407 gateway template을 운영 이미지로 렌더링해 `nginx -t`와 stub 동작 시험을 한다
-(`scripts/gateway-probe.py`, [요청 소요 시간 로그 읽기](request-timing-logs.md#ci-검증-gateway-probe)). 약 30초다.
-
-위 목록은 등록할 때의 기준이고, 실제 등록은 저장소 소유자가 한다.
-
-## Merge 정책
-
-- 기본 merge 방식: Squash and merge.
-- 머지 후 feature branch 자동 삭제.
-- `git push origin main`은 운영자도 사용하지 않는다. 긴급 수정도 단명 브랜치 + PR로 처리한다.
-
-## 확인 명령
+## 확인
 
 ```bash
-gh pr checks <PR_NUMBER> --repo digitie/kor-travel-forest
-gh pr view <PR_NUMBER> --repo digitie/kor-travel-forest --json mergeStateStatus,statusCheckRollup,reviewDecision
-gh api repos/digitie/kor-travel-forest/branches/main/protection
+gh pr checks <PR 번호> --repo digitie/kor-travel-forest
+gh api repos/digitie/kor-travel-forest/rulesets --jq '.[] | [.id, .name, .enforcement] | @tsv'
+gh api repos/digitie/kor-travel-forest/rulesets/<id> --jq '.rules[].parameters.required_status_checks[].context'
 ```
-
-마지막 명령의 `required_status_checks.contexts`에 위 목록(`backend`/`forest-admin`/`gateway-probe`/
-`live-e2e`/`common-policy / guard (...)`)이 실제로 들어있는지 확인한다.
-
-## 체크리스트
-
-- [ ] branch protection rule 대상이 `main`인지
-- [ ] PR 필수 + required approval 1 (또는 명시적 admin bypass 결정 기록)
-- [ ] `backend`/`forest-admin`/`gateway-probe`/`common-policy / guard (...)` required status check 등록
-- [ ] branch up-to-date 요구 설정
-- [ ] force-push 차단, branch 삭제 제한
-- [ ] `digitie/airport-parking-radar`(구 레포)는 더 이상 정본이 아님을 이 레포의 README나
-      pinned 안내로 남길지 결정
