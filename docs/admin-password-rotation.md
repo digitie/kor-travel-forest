@@ -41,7 +41,8 @@ FOREST_UI_PASSWORD='pbkdf2_sha256$600000$...$...'
 `scripts/deploy-forest-admin-prod.sh`는 해시 형식을 먼저 보고, 컨테이너를 바꾸기 직전에 `ktdctl ui-password gate forest`로 볼륨, 저장소 파일, 계정,
 이미지 기능을 확인한다. 통과가 아니면 배포하지 않는다.
 
-**3. 배포 뒤 확인하고 바꾼다.** 첫 비밀번호로 로그인하고, 설정 화면에서 바로 바꾼다. 새 비밀번호로는 로그인되고 이전 비밀번호로는 안 되는지 본다.
+**3. 배포 뒤 확인하고 바꾼다.** 로그인한 뒤 `GET /api/auth/password`의 본문에 `version`이 있고 `state`가 없는지 본다.
+`"state": "unconfigured"`면 저장소 경로가 빠졌고 `"state": "read_only"`면 저장소에 쓸 수 없다. 둘 다 상태 코드는 200이다. 확인되면 설정 화면에서 첫 비밀번호를 바로 바꾼다. 새 비밀번호로는 로그인되고 이전 비밀번호로는 안 되는지 본다.
 CI의 실환경 시험이 쓰는 Actions secret `FOREST_ADMIN_E2E_PASSWORD`도 새 비밀번호로 바꾼다.
 
 첫 변경 뒤에는 `FOREST_UI_PASSWORD`를 쓰지 않는다. `ktdctl ui-password retire-initial forest --confirm`으로 버릴 해시로 바꿔 둔다.
@@ -54,7 +55,7 @@ CI의 실환경 시험이 쓰는 Actions secret `FOREST_ADMIN_E2E_PASSWORD`도 �
 - 10분 안에 틀린 시도가 5번이면 429다. 로그인 시도 제한은 따로 센다([관리 화면](architecture/forest-admin.md#로그인)).
 - 두 사람이 동시에 바꾸면 한쪽은 409다. 화면을 새로 고치고 다시 한다.
 - 이미 로그인한 세션은 유지된다. 모두 내보내려면 `FOREST_UI_SESSION_SECRET`을 바꾸고 다시 띄운다.
-- API는 `GET /api/auth/password`(현재 버전)와 `POST /api/auth/password`(`current_password`, `new_password`, `expected_version`)다.
+- API는 `GET /api/auth/password`(현재 버전과 준비 상태)와 `POST /api/auth/password`(`current_password`, `new_password`, `expected_version`)다.
 
 ## 백업과 복구
 
