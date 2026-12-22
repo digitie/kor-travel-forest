@@ -168,8 +168,8 @@
 
 /* maplibre의 CSS는 layer 밖에 있어 layer 안의 규칙을 이긴다. 지도 출처의 자리는 여기서 정한다. */
 .shell .maplibregl-ctrl-attrib { font-size: 11px; }
-/* 휴대폰에서는 시트 바로 위, 내 위치 단추의 반대쪽에 둔다. */
-.shell .maplibregl-ctrl-bottom-right { right: auto; left: 0; bottom: var(--sheet); }
+/* 휴대폰에서는 시트 바로 위, 내 위치 단추의 반대쪽에 둔다. 표식이 덮지 않게 한다. */
+.shell .maplibregl-ctrl-bottom-right { z-index: 5; right: auto; left: 0; bottom: var(--sheet); }
 .shell[data-detail] .maplibregl-ctrl-bottom-right { bottom: var(--kt-detail-peek); }
 @media (min-width: 64rem), (min-width: 37.5rem) and (max-height: 30rem) {
   .shell .maplibregl-ctrl-bottom-right, .shell[data-detail] .maplibregl-ctrl-bottom-right { right: 0; left: auto; bottom: 0; }

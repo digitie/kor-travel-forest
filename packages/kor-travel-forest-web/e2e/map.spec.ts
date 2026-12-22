@@ -253,6 +253,22 @@ for (const [width, height, text] of [[360, 740, 100], [375, 667, 100], [390, 844
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
 
+test("표식이 지도 출처를 덮지 않는다", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await mock(page);
+  await open(page);
+  const credit = page.locator(".maplibregl-ctrl-attrib"), pin = page.getByRole("button", { name: /^가평숲자연휴양림/ }).and(markers(page));
+  await expect(pin).toBeVisible();
+  const box = (await credit.boundingBox())!;
+  // 표식을 출처 글자 위로 옮겨 놓고 누가 위에 있는지 본다.
+  await page.evaluate(([x, y]) => {
+    const map = (document.querySelector(".maplibregl-map") as unknown as { _maplibreMap: { project(at: number[]): { x: number; y: number }; panBy(by: number[], options: object): void } })._maplibreMap;
+    const at = map.project([127.4, 37.8]);
+    map.panBy([at.x - x, at.y - y], { animate: false });
+  }, [box.x + 60, box.y + box.height / 2]);
+  expect(await page.evaluate(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest(".maplibregl-ctrl-attrib")), [box.x + 60, box.y + box.height / 2])).toBe(true);
+});
+
 test("가로로 눕힌 휴대폰은 패널과 지도를 나란히 둔다", async ({ page }) => {
   await page.setViewportSize({ width: 667, height: 375 });
   await mock(page);

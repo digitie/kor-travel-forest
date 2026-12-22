@@ -58,8 +58,8 @@ function MapLink({ listInset, coverInset, camera, onSeen }: { listInset: number;
     if ("bounds" in camera) {
       const [west, south, east, north] = camera.bounds;
       const small = map.getContainer().clientWidth < 700, side = small ? 24 : 60;
-      // 왼쪽에는 출발점 옆의 "출발" 글자가 들어갈 자리를 더 둔다.
-      map.fitBounds([[west, south], [east, north]], { animate, maxZoom: 15, padding: { top: small && coverInset ? 80 : side, left: Math.max(side, 56), right: side, bottom: coverInset + side } });
+      // 왼쪽에는 출발점 옆의 "출발" 글자가, 시트가 없으면 오른쪽에 내 위치 단추가 들어갈 자리를 둔다.
+      map.fitBounds([[west, south], [east, north]], { animate, maxZoom: 15, padding: { top: small && coverInset ? 80 : side, left: Math.max(side, 56), right: coverInset ? side : 72, bottom: coverInset + side } });
     } else {
       map.easeTo({ center: camera.center, zoom: Math.max(map.getZoom(), camera.minZoom), offset: [0, -coverInset / 2], animate });
     }
