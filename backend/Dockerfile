@@ -24,7 +24,7 @@ RUN npm run type-check && npm run build
 FROM scratch AS forest-mcp-ui-export
 COPY --from=forest-mcp-ui /ui/backend/app/fuel_widget/index.html /index.html
 
-FROM ghcr.io/astral-sh/uv:0.11.21@sha256:ff07b86af50d4d9391d9daf4ff89ce427bc544f9aae87057e69a1cc0aa369946 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
 # ── builder: 컴파일러·헤더·git은 여기에만 둔다(권장안 §6.1). 결과(/opt/venv)만 runtime으로 복사한다. ──
 FROM python:3.12-slim-trixie@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS python-builder
