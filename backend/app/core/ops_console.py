@@ -95,7 +95,7 @@ OPERATION_MAX_CHARS = 160
 
 _log = logging.getLogger("app.ops_console")
 
-# 이 프로세스가 기록을 쓰는 engine(API: lifespan이 연 작은 engine, run worker: run_telemetry가 연 작은 engine).
+# 이 프로세스가 기록을 쓰는 engine(API: 운영 콘솔이 함께 쓰는 engine, run worker: run_telemetry가 연 작은 engine).
 _engine: AsyncEngine | None = None
 # 설정에서 가져온 원천 키·토큰 문자열(호출 URL·로그 message에서 한 번 더 지운다 — common 규칙 뒤 backstop).
 _secret_values: tuple[str, ...] = ()
@@ -881,17 +881,19 @@ def ops_engine(database_url: str, *, application_name: str, pool_size: int = 1, 
 
 
 def telemetry_engine(database_url: str) -> AsyncEngine:
-    """관측 기록 전용 작은 engine(1+1)."""
-    return ops_engine(database_url, application_name="kor-travel-forest-ops")
+    """수집 실행의 관측 기록 전용 engine. 기록은 차례로 저장하므로 연결 하나면 된다."""
+    return ops_engine(database_url, application_name="kor-travel-forest-ops", max_overflow=0)
 
 
 @contextlib.asynccontextmanager
-async def api_lifespan(settings: Any) -> AsyncIterator[None]:
-    """API 프로세스: 세 큐와 보존 삭제 loop의 수명. 관측이 꺼졌으면 아무것도 하지 않는다."""
-    if not enabled_for(settings):
+async def api_lifespan(settings: Any, engine: AsyncEngine | None) -> AsyncIterator[None]:
+    """API 프로세스: 세 큐와 보존 삭제 loop의 수명. 관측이 꺼졌으면 아무것도 하지 않는다.
+
+    `engine`은 운영 콘솔이 함께 쓰는 것이고 닫는 일은 부른 쪽이 맡는다.
+    """
+    if engine is None or not enabled_for(settings):
         yield
         return
-    engine = telemetry_engine(str(settings.database_url))
     _start_writers(engine, settings)
     stop = asyncio.Event()
     interval = float(settings.ops_purge_interval_seconds)
@@ -904,10 +906,7 @@ async def api_lifespan(settings: Any) -> AsyncIterator[None]:
         if purge_task is not None:
             purge_task.cancel()
             await asyncio.gather(purge_task, return_exceptions=True)
-        try:
-            await _stop_writers()
-        finally:
-            await engine.dispose()
+        await _stop_writers()
 
 
 @contextlib.asynccontextmanager

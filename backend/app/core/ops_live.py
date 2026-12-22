@@ -75,9 +75,10 @@ MIN_TICKET_KEY_BYTES = 32
 TELEMETRY_TOPICS = ("log.tail", "action")
 #: 브리지가 켜졌을 때만 내는 topic.
 BRIDGE_TOPICS = ("dagster.run", "dagster.step", "dagster.run_log", "failure.signature")
-#: hub·브리지 전용 pool — 재전송 동시(2) + tailer + ticket claim·hello + 브리지 fenced transaction.
-LIVE_POOL_SIZE = 3
-LIVE_MAX_OVERFLOW = 2
+#: API 프로세스의 운영 콘솔 전용 pool. 기록 저장, 실시간 채널, 브리지, 운영 조회가 함께 쓴다. 관리자 한두 명이 보는
+#: 화면이라 최대 4개면 된다. 브리지 leader 세션 하나는 따로 연다(접속 예산: docs/runbooks/deployment.md).
+OPS_POOL_SIZE = 2
+OPS_MAX_OVERFLOW = 2
 LIVE_LIMITS = LiveLimits(replay_concurrency=2)
 #: 복원으로 원장이 바뀌었는지(ledger_id) 보는 주기 — 열린 연결이 있을 때만 읽는다.
 
@@ -174,9 +175,9 @@ class OpsRuntime:
         self.bridge_wanted = bridge_enabled(settings)
         self.topics = produced_topics(settings)
         self.engine: AsyncEngine | None = (
-            ops_console.ops_engine(str(settings.database_url), application_name="kor-travel-forest-ops-live",
-                                   pool_size=LIVE_POOL_SIZE, max_overflow=LIVE_MAX_OVERFLOW)
-            if self.live or self.bridge_wanted else None
+            ops_console.ops_engine(str(settings.database_url), application_name="kor-travel-forest-ops",
+                                   pool_size=OPS_POOL_SIZE, max_overflow=OPS_MAX_OVERFLOW)
+            if self.live or self.bridge_wanted or ops_console.enabled_for(settings) else None
         )
         keys = ticket_keys(settings)
         self.hub = LiveHub(
@@ -220,6 +221,9 @@ class OpsRuntime:
         if self.live:
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(self.hub.shutdown(), timeout=5)
+
+    async def aclose(self) -> None:
+        """함께 쓰는 engine을 닫는다. 기록 저장까지 끝난 뒤 마지막에 부른다."""
         if self.engine is not None:
             await self.engine.dispose()
 

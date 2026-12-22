@@ -488,7 +488,7 @@ class OpsBridge:
     def __init__(
         self, settings: Settings, *, engine: AsyncEngine, hub: LiveHub | None = None
     ) -> None:
-        """`engine`은 운영 기록 전용 작은 엔진(telemetry와 같은 것)을 함께 쓴다."""
+        """`engine`은 운영 콘솔이 함께 쓰는 것이다."""
         self.settings = settings
         self.engine = engine
         url = _graphql_url(settings.ops_dagster_graphql_url)

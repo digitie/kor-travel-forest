@@ -127,8 +127,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # 운영 콘솔 관측 기록(요청·호출·로그)을 가장 먼저 열고 가장 나중에 닫는다 — 기동·종료 중 경고도 남는다.
         # 실시간 hub·브리지는 그 안쪽 — 종료 때 앱보다 나중, 관측 기록보다 먼저 닫는다.
-        async with (ops_console.api_lifespan(resolved_settings), ops_live.ops_lifespan(ops_runtime),
-                    aclosing(ops_api), _app_lifespan(app)):
+        # 셋이 함께 쓰는 engine은 가장 바깥에서 닫는다.
+        async with (aclosing(ops_runtime), ops_console.api_lifespan(resolved_settings, ops_runtime.engine),
+                    ops_live.ops_lifespan(ops_runtime), aclosing(ops_api), _app_lifespan(app)):
             yield
 
     async def refresh_provider_keys(app: FastAPI, *, force: bool) -> None:

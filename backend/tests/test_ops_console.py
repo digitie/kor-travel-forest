@@ -481,7 +481,7 @@ def test_postgres_telemetry_round_trip() -> None:
         try:
             async with engine.begin() as conn:
                 before = await conn.scalar(text("SELECT coalesce(max(seq), 0) FROM ops_console.ops_event"))
-            async with ops_console.api_lifespan(settings):
+            async with ops_console.api_lifespan(settings, engine):
                 transport = httpx.AsyncHTTPTransport()
                 transport._pool = _FakePool()  # type: ignore[assignment]
                 async with httpx.AsyncClient(transport=transport) as client:
@@ -644,3 +644,17 @@ def test_real_archive_must_match_running_schema(tmp_path: Path) -> None:
     _require_restore_revision(archive, ALEMBIC_HEAD, 10)
     with pytest.raises(ValueError, match="DB 리비전"):
         _require_restore_revision(archive, "0000_other", 10)
+
+
+def test_api_ops_console_shares_one_small_engine() -> None:
+    """기록·실시간 채널·브리지·운영 조회가 engine 하나를 나눠 쓴다. 엔진을 더 만들면 DB 접속 예산을 넘는다."""
+    from app.core import ops_live, ops_rest
+
+    settings = Settings(_env_file=None, database_url="postgresql://user:pw@127.0.0.1:1/x", ops_telemetry_enabled=True,
+                        ops_bridge_enabled=True)
+    runtime = ops_live.OpsRuntime(settings, fallback_engine=MagicMock())
+    assert runtime.engine is not None
+    assert (runtime.engine.pool.size(), runtime.engine.pool._max_overflow) == (2, 2)
+    assert ops_rest.OpsRest(runtime).engine is runtime.engine
+    run = ops_console.telemetry_engine("postgresql://user:pw@127.0.0.1:1/x")
+    assert (run.pool.size(), run.pool._max_overflow) == (1, 0)

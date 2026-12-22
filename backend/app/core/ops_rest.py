@@ -210,8 +210,7 @@ class OpsRest:
         self.enabled = ops_console.enabled_for(runtime.settings)
         self.app = runtime.settings.kt_ops_app
         db_url = str(runtime.settings.database_url)
-        self.engine = (ops_console.ops_engine(db_url, application_name="kor-travel-forest-ops-rest",
-                                              pool_size=3, max_overflow=2) if self.enabled else None)
+        self.engine = runtime.engine if self.enabled else None
         self.resources = ResourceReader(self.engine, runtime.settings) if self.engine is not None else None
         self.dagster = OpsDagster(runtime.settings.ops_dagster_location, runtime.settings.ops_dagster_graphql_url)
         def key(purpose: str) -> bytes:
@@ -220,11 +219,7 @@ class OpsRest:
         self.actions = ForestActions(self.engine, self.dagster, key=key("action-fingerprint")) if self.engine else None
 
     async def aclose(self) -> None:
-        try:
-            await self.dagster.aclose()
-        finally:
-            if self.engine is not None:
-                await self.engine.dispose()
+        await self.dagster.aclose()
 
     def job_key(self, name: str) -> str:
         return f"{self.dagster.location}:{name}"
