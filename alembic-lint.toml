@@ -1,0 +1,7 @@
+version = 1
+alembic_root = "backend/alembic"
+versions = ["backend/alembic/versions"]
+width = 32
+single_head = true
+scan = ["backend/alembic", "backend/app", "backend/tests", "scripts", "tests"]
+require_path_literals = false

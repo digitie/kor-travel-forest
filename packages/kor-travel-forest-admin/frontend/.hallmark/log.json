@@ -1,0 +1,25 @@
+[
+  {
+    "date": "2026-09-28",
+    "macrostructure": "Workbench",
+    "theme": "Weather c25642099 실제 구현의 밝은 레일·파란 강조색",
+    "scope": "app",
+    "enrichment": "none",
+    "brief": "사용자 지정 참조로 외형 일치화. 모바일 로그아웃과 교통 정보 위계는 유지."
+  },
+  {
+    "date": "2026-09-28",
+    "macrostructure": "Workbench",
+    "theme": "기존 forest·Weather 구조 재사용",
+    "scope": "app",
+    "enrichment": "none",
+    "brief": "우측 장소 출도착 상세·간결한 마커·밀도 기반 묶음·Weather형 Dagster 표"
+  },
+  {
+    "date": "2026-09-27",
+    "macrostructure": "Workbench",
+    "theme": "기존 forest 청록색·map/weather 참조",
+    "enrichment": "none",
+    "brief": "여행지 검색·지도·운항 비교와 제공자 수집 상태 분리"
+  }
+]

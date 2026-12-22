@@ -1,0 +1,63 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kor-travel-forest-backend"
+version = "0.1.0"
+description = "Integrated domestic travel forest data API"
+requires-python = ">=3.12"
+dependencies = [
+  "kor-travel-common[dagster,ops,reverse-address,secrets,web] @ git+https://github.com/digitie/kor-travel-common.git@dae61aeb842829ba0107a42c097574122fa2cfeb#subdirectory=packages/py/kor-travel-common",
+  "aiosqlite>=0.22,<1.0",
+  "alembic==1.20.1",
+  "asyncpg==0.32.0",
+  "brotli>=1.1,<2.0",
+  # Dagster 계열은 공용 Dagster 제어 평면의 호스트(Manager `docker/dagster-host`, 1.13.24)와 **같은 버전**으로 고정한다.
+  # 공용 webserver는 code-server의 dagster가 호스트보다 높으면 unhealthy가 되고(전 테넌트), 배포·전환 스크립트는
+  # 다르면 멈춘다. 호스트를 올릴 때 함께 올린다(uv.lock도).
+  "dagster==1.13.24",
+  "dagster-postgres==0.29.24",
+  "dagster-webserver==1.13.24",
+  "fastapi==0.165.0",
+  "httpx==0.28.1",
+  "mcp==2.3.0",
+  "python-datagokr-api @ git+https://github.com/digitie/python-datagokr-api@15663cd1d3db64ddd52d0ba6776b4aeeb72a127e",
+  "python-kasi-api @ git+https://github.com/digitie/python-kasi-api@132ff7c26a924d04bf762f2141c0e236b3c55b87",
+  "python-krairport-api @ git+https://github.com/digitie/python-krairport-api@3c371d3cc2fb9c7f5c209611d63de32fe382bd54",
+  "python-krits-api @ git+https://github.com/digitie/python-krits-api@417e3d5dc1a897f770e9c832eb39d8ff9c40e92a",
+  "python-kric-api @ git+https://github.com/digitie/python-kric-api@51cf8f77d12467feb5aa1d9d18e815350e32a818",
+  "python-krex-api @ git+https://github.com/digitie/python-krex-api@9ef46801ecff3009082bbddf4037130820a1ab94",
+  "python-opinet-api[browser] @ git+https://github.com/digitie/python-opinet-api@f7b7c3f994ac6e44e6af5f10d66d2e8fc4883d95",
+  # 카카오 로컬 키워드 검색(HTTP·파싱·형식 변경 감지). digitie/python-places-api#1 머지 뒤 main 커밋.
+  "python-places-api @ git+https://github.com/digitie/python-places-api@2863c2bc379b7b3995358b823161ae22706dc89c",
+  "python-vworld-api @ git+https://github.com/digitie/python-vworld-api@f38411a5ef5e7ad72090d3bc74ef04d34f56cc20",
+  "redis==8.2.1",
+  "python-vadahub-api @ git+https://github.com/digitie/python-vadahub-api@f4dbb0e754467d2f132b7aacdc8fe7c4dd6ffad7",
+  "python-multipart>=0.0.32,<1.0",
+  "pydantic==2.14.4",
+  "pydantic-core==2.50.5",
+  "pydantic-settings==2.16.3",
+  "psycopg2-binary>=2.9,<3.0",
+  "sqlalchemy==2.1.9",
+  "uvicorn[standard]==0.54.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "anyio>=4.14,<5.0",
+  "pytest>=9.1,<10.0",
+  "pytest-asyncio>=1.4,<2.0",
+  "pytest-cov>=7.1,<8.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["app*"]
+
+[tool.setuptools.package-data]
+app = ["fuel_widget/*.html"]

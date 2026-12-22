@@ -1,0 +1,52 @@
+name: kor-travel-forest-ev
+
+# 기존 Forest CURRENT/core/admin과 별개인 공개 ev 쌍이다.
+# DB/Python/Dagster/수집·migration 역할과 운영 비밀 env_file은 추가하지 않는다.
+services:
+  ev-api-gateway:
+    image: "${FOREST_EV_GATEWAY_IMAGE:?set the verified ev gateway image}"
+    build:
+      context: .
+      dockerfile: deploy/forest-ev/Dockerfile.gateway
+      args:
+        RELEASE_SHA: "${FOREST_EV_RELEASE_SHA:?set the canonical source revision}"
+    restart: unless-stopped
+    network_mode: host
+    mem_limit: 64m
+    memswap_limit: 65m
+    environment:
+      FOREST_EV_API_PORT: "12309"
+    healthcheck:
+      test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:12309/health"]
+      interval: 45s
+      timeout: 5s
+      retries: 5
+
+  ev-web:
+    image: "${FOREST_EV_WEB_IMAGE:?set the verified ev public UI image}"
+    build:
+      context: .
+      dockerfile: packages/kor-travel-forest-admin/frontend/Dockerfile
+      args:
+        FOREST_ADMIN_RELEASE_SHA: "${FOREST_EV_RELEASE_SHA:?set the canonical source revision}"
+        NEXT_PUBLIC_FOREST_DAGSTER_URL: "${NEXT_PUBLIC_FOREST_DAGSTER_URL:-https://dagster.digitie.mywire.org}"
+        NEXT_PUBLIC_VWORLD_API_KEY: "${NEXT_PUBLIC_VWORLD_API_KEY:?set the VWorld browser key}"
+    restart: unless-stopped
+    network_mode: host
+    mem_limit: 512m
+    memswap_limit: 513m
+    environment:
+      FOREST_UI_MODE: ev
+      BACKEND_INTERNAL_URL: "http://127.0.0.1:12309"
+      FOREST_UI_PUBLIC_ORIGIN: "https://ev.digitie.mywire.org"
+      FOREST_EV_WEB_PORT: "12310"
+    command: ["npm", "run", "start", "--", "--hostname", "0.0.0.0", "--port", "12310"]
+    depends_on:
+      ev-api-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:12310/"]
+      interval: 45s
+      timeout: 5s
+      retries: 5
+      start_period: 20s

@@ -1,0 +1,43 @@
+{
+  "scope": "Forest86 formal FULL post-fix r2; both independent lenses; original r1 preserved",
+  "base": "61a566dee0b1cc40f858652c0683883c26e56411",
+  "head": "8c89e1a72d92b54865bb0f2db553c1c2cfe17561",
+  "path": "/home/digitie/dev/kor-travel-forest-codex-reverse-address-20261018",
+  "created_utc": "2026-10-18T03:30:00.558951+00:00",
+  "request": "VWorld primary/Kakao fallback, six calendar month automatic reverse address refresh/Admin manual queue; source/coords preserved, no Geo dependency, shared Common engine, bounded memory and reliable failure/recovery",
+  "common_pin": "c067a7f6a11b106931a73cd7465503d90e54d976",
+  "acceptance": [
+    "Read-only source union valid-coord fuel/bus/ferry/rail/rest area; sidecar derived addresses only Admin/API, ordinary source/map fields unchanged",
+    "Native own-location address job/sensor; calendar six-month scheduling and manual failure resume with AUTO off; daemon OFF",
+    "Auth/CSRF/fixed job scope/body/deadlines, bounded summaries, single Node process submission guard with explicit distributed exactly-once limit",
+    "Migration0025/lineage/OpenAPI/TS/config/compose share correct pin/page-retries-required pending callbacks",
+    "No source/provider implementation copies; sequential batch50/time budget/owner lease/backoff/cursor wrap/cache"
+  ],
+  "root_checks": [
+    "Exact-head pull_request39092813701 SUCCESS: PostgreSQL backend full, migration/OpenAPI/frontend/Admin test/type/build. Duplicate push39092810095 backend still IN_PROGRESS, explicitly not PASS and must finish before merge. live-e2e workflow2 SKIP not PASS.",
+    "8c89 WSL focused21 PASS; two legacy ferry regression tests2 FAIL atf8 -> PASS; actual owned PostgreSQL17/Commonc067 source drill PASS (legacy excluded, manual/NULL retained, old derived hidden, source unchanged).",
+    "8c89 actual product Docker rebuild sha256:e2cd4f04d5043bf9625c2a98bd15b4b425eb2dd4b7f8dc71265d2db1a18b180a focused21 PASS, network none/2CPU2GiB.",
+    "8c89 fresh loopback API/native Dagster fixture + unchanged compiled Admin UI13 PASS (both viewports combined); provider injected; owned queued1 canceled and fixture processes5 stopped. Daemon OFF.",
+    "Historical f8 both full CI846 PASS/2 SKIP; full Docker835 PASS13 SKIP is6a functional baseline only, not8c89. UI files unchanged6a->8c89, Admin Docker211/type/build proof belongs unchanged frontend.",
+    "Common39 and Weather111/112 merged with independent two source PASS/CI/UI. Changed Forest MD7/targets47/0bad links; whole docs baseline6bad links in unchanged files retained."
+  ],
+  "evidence": [
+    "reverse-address-final-ui26-verification-20261018.json SHA256 fcc89310e250b1828fc65a9151a8ebf92160aa72096bbb734a8790a616702e5e",
+    "reverse-address-forest-final-docker-verification-20261018.json SHA256 8d068bd19fe3e9ddef6d0f9ae81a1f29b3a93c73feac49862a0a7b43afd84465",
+    "reverse-address-forest-legacy-verification-20261018.json SHA256 ab836d6d3afad71660aef86ff27fbeb5bd18a0bb986922965b4646e9fbcaa6bc",
+    "forest-address-8c-ci-39092813701.json",
+    "/tmp/forest-address-8c-ci-backend.log"
+  ],
+  "constraints": [
+    "Read-only immutable Git object / owned temp fixture only; other agents present, no edit/revert source/index/branch",
+    "No actual credentials/providers/production/SSH/Docker/daemon operations",
+    "No peer new report until both final; historical Common/Weather reports may be read as dependency context, not substitute Forest formal review",
+    "Production migration/provider/UI/deploy/collector CPU-RSS NOT_RUN; collector optimization follows all Track1/2 completion per user; daemon OFF. Read-only/no-ops constraint here applies reviewer only and does not revoke root existing deploy/merge delegation."
+  ],
+  "previous_head": "f8e5dd06f8bfe478fdb57785e70b2304958333ad",
+  "post_fix_focus": [
+    "Original B T86-B-P2-01 legacy guideline ferry invalid coordinate exclusion throughout shared selection/page/retries/summary/sample, preserving NULL/admin_manual",
+    "Original A nonblocking P3 guide count13 per app both viewports combined",
+    "Whole base61a->8c89 delta, not only final9-file patch; tests/evidence/history truthful, existing source/import/schema/public export preserved"
+  ]
+}

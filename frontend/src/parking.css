@@ -1,0 +1,1570 @@
+/* 공개 앱과 관리자 공항 주차장 화면이 함께 쓰는 주차 뷰 스타일.
+   경계는 `@scope`가 아니라 CSS nesting wrapper다. `@scope`를 모르는 브라우저(Safari 17.4 미만, Firefox 146 미만,
+   Chromium 118 미만)는 at-rule 블록 전체를 버리고, Lightning CSS는 `@scope`를 내려 주지 않는다. nesting은 빌드
+   대상에 맞춰 `:where(.parking-radar) <selector>`로 평탄화된다. `:where()`는 특이도 0이라 `@scope` 때와 같은
+   특이도를 지켜, 관리자 `.parking-admin` override(0,2,0)가 `.lot-card p` 같은 규칙에 계속 이긴다
+   (`parking-css.test.ts`가 재도입을 막는다). */
+:where(.parking-radar) {
+[data-slot="tabs-content"][hidden] { display: none !important; }
+button,
+input,
+select {
+  font: inherit;
+}
+
+.page-shell {
+  width: min(1200px, calc(100% - 32px));
+  margin: 0 auto;
+}
+
+.page-header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 20px 0 12px;
+}
+
+.page-header h1 {
+  margin: 0;
+  font-size: clamp(1.15rem, 1.7vw, 1.4rem);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: 0;
+}
+
+.hero-text,
+.section-hint,
+.panel-head p,
+.notice,
+.lot-card p,
+.lot-table td span,
+.stamp {
+  color: var(--muted-foreground);
+}
+
+.metric-card,
+.panel-surface,
+.table-surface,
+.lot-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow);
+}
+
+.metric-card {
+  padding: 18px;
+}
+
+.metric-card span,
+.field span {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 0.9rem;
+}
+
+.metric-card strong,
+.quote-total strong {
+  display: block;
+  margin-top: 6px;
+  font-size: 1.8rem;
+  line-height: 1;
+}
+
+.field {
+  display: grid;
+  gap: 8px;
+}
+
+.input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--input-border);
+  background: var(--input-bg);
+  color: var(--ink);
+}
+
+.button {
+  min-height: 46px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--button-bg);
+  color: var(--button-ink);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.button:not(:disabled):hover,
+.text-button:not(:disabled):hover,
+.backup-panel-trigger:hover {
+  filter: brightness(0.96);
+}
+
+.button:not(:disabled):active,
+.text-button:not(:disabled):active,
+.backup-panel-trigger:active {
+  transform: translateY(1px);
+}
+
+.button:disabled {
+  opacity: 0.64;
+  cursor: wait;
+}
+
+.button.secondary {
+  align-self: end;
+  background: var(--ink);
+}
+
+:where(button, input, select, summary, a):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  box-shadow: var(--shadow-focus);
+}
+
+.action-stack {
+  display: grid;
+  gap: 10px;
+  align-self: end;
+}
+
+.status-header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 18px 0 14px;
+}
+
+.status-meta {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--muted-foreground);
+  font-size: 0.9rem;
+}
+
+.holiday-sentence {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.detail-ribbon {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-bottom: 16px;
+}
+
+.detail-card {
+  min-width: 0;
+}
+
+.detail-card strong {
+  font-size: 1.35rem;
+  word-break: keep-all;
+}
+
+.detail-card small {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted-foreground);
+  font-size: 0.82rem;
+}
+
+/* Tailwind Preflight가 h1~h6의 font-size/font-weight를 inherit로 리셋하므로
+ * (shadcn/ui 도입, T-033) 기존 브라우저 기본값(h2=1.5em bold, h3=1.17em bold)을
+ * 명시적으로 복원한다 — 그러지 않으면 패널 제목이 본문과 같은 굵기/크기로 보인다. */
+.status-header h2 {
+  margin: 0;
+  font-size: 1.5em;
+  font-weight: 700;
+}
+
+.panel-head h3,
+.lot-card h3 {
+  margin: 0;
+  font-size: 1.17em;
+  font-weight: 700;
+}
+
+.table-surface,
+.panel-surface,
+.lot-card {
+  padding: 18px;
+}
+
+.lot-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.lot-table th,
+.lot-table td {
+  padding: 14px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.lot-table th {
+  font-size: 0.88rem;
+  color: var(--muted-foreground);
+}
+
+.lot-table td strong,
+.threshold-list strong,
+.spark-bar strong {
+  display: block;
+}
+
+.lot-table td span {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.92rem;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 88px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  background: rgba(31, 37, 48, 0.08);
+  color: var(--ink);
+}
+
+.tone-full,
+.tone-critical {
+  background: var(--color-tone-critical-bg);
+  color: var(--red);
+}
+
+.tone-warning {
+  background: var(--color-tone-warning-bg);
+  color: var(--color-tone-warning-ink);
+}
+
+.tone-busy {
+  background: var(--color-tone-busy-bg);
+  color: var(--color-accent);
+}
+
+.tone-stable {
+  background: var(--color-tone-stable-bg);
+  color: var(--teal);
+}
+
+.lot-card-grid {
+  display: grid;
+  gap: 14px;
+}
+
+/* T-039: `.lot-card-grid` is a plain custom class (unlayered CSS - everything in this
+   file sits outside any @layer since it's appended after `@import "tailwindcss"`).
+   Per the CSS Cascade Layers spec, unlayered styles always win over any `@layer
+   utilities` rule regardless of specificity or source order - so the `lg:hidden` class
+   on this element in current-status-view.tsx was a no-op, and the mobile card list was
+   rendering underneath the desktop table at every width, including desktop (confirmed
+   via computed styles against the live site). Hide it here instead, with the same
+   64rem boundary Tailwind's `lg:` uses, so the override actually takes effect. */
+@media (min-width: 64rem) {
+  .lot-card-grid {
+    display: none;
+  }
+}
+
+.lot-card-top,
+.lot-card-stats {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.lot-card-stats {
+  margin-top: 18px;
+}
+
+.lot-card-stats span,
+.quote-total span {
+  color: var(--muted-foreground);
+  font-size: 0.85rem;
+}
+
+.stamp {
+  margin: 14px 0 0;
+  font-size: 0.9rem;
+}
+
+.analytics-grid {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 18px 0 36px;
+}
+
+.analytics-grid > *,
+.panel-surface,
+.table-surface,
+.history-panel,
+.daily-overlay-panel {
+  min-width: 0;
+}
+
+.history-panel {
+  grid-column: 1 / -1;
+}
+
+.panel-full-span {
+  grid-column: 1 / -1;
+}
+
+/* T-035: 분석 탭의 임계치 패널 3개(요일별/날짜별/이벤트)는 더 이상 .analytics-grid의
+   직접 자식이 아니라 TabsContent 안에 있다 - 나머지 두 개는 항상 나란히 붙는
+   패널이라 3열이 아닌 2열 그리드로 감싼다(3열이면 빈 칸이 하나 남는다). */
+.analytics-threshold-panels {
+  display: grid;
+  align-items: start;
+  gap: 18px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 18px 0 36px;
+}
+
+.analytics-threshold-panels > * {
+  min-width: 0;
+}
+
+.history-scope {
+  margin: 6px 0 0;
+  color: var(--muted-foreground);
+  font-size: 0.86rem;
+}
+
+.history-chart-shell {
+  max-width: 100%;
+  overflow-x: clip;
+  padding-top: 10px;
+}
+
+.history-chart-scroll {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 6px;
+}
+
+.history-chart-stage {
+  position: relative;
+}
+
+.history-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* Firefox의 range 기본 폭은 글자 크기를 따른다(글자 200%에서 360px). 패널보다 넓으면 문서를 넓히므로 패널 폭을 넘지 않는다. */
+.history-point-picker input[type="range"] {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.history-chart-surface {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  touch-action: pan-x pan-y;
+}
+
+.history-grid-line,
+.history-divider {
+  stroke: var(--grid-line);
+  stroke-width: 1;
+}
+
+.history-divider {
+  stroke-dasharray: 5 7;
+}
+
+.holiday-band {
+  fill: var(--color-chart-holiday-fill);
+  stroke: var(--color-chart-holiday-stroke);
+  stroke-width: 1;
+}
+
+.holiday-band-holiday {
+  fill: var(--color-chart-holiday-fill);
+  stroke: var(--color-chart-holiday-stroke);
+}
+
+.holiday-band-saturday {
+  fill: var(--color-chart-saturday-fill);
+  stroke: var(--color-chart-saturday-stroke);
+}
+
+.holiday-band-sunday {
+  fill: var(--color-chart-sunday-fill);
+  stroke: var(--color-chart-sunday-stroke);
+}
+
+.holiday-band-label {
+  fill: var(--color-chart-holiday);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.history-area {
+  fill: url(#history-area-gradient);
+}
+
+.history-line {
+  stroke: var(--teal);
+  stroke-width: 3;
+  stroke-linecap: butt;
+  stroke-linejoin: miter;
+}
+
+.history-active-line {
+  stroke: rgba(31, 37, 48, 0.18);
+  stroke-width: 2;
+  stroke-dasharray: 6 8;
+}
+
+.history-point {
+  fill: white;
+  stroke-width: 3;
+}
+
+.history-point.isolated {
+  fill: var(--teal);
+  stroke: var(--surface-strong);
+  stroke-width: 2;
+}
+
+.history-point.active {
+  fill: var(--surface-strong);
+  stroke: var(--color-accent);
+  stroke-width: 4;
+}
+
+.history-point.latest {
+  stroke: var(--teal);
+}
+
+.history-point.lowest {
+  stroke: var(--red);
+}
+
+.flight-marker-line {
+  stroke: rgba(31, 37, 48, 0.28);
+  stroke-width: 1.4;
+  stroke-dasharray: 4 5;
+}
+
+.flight-marker-dot {
+  fill: var(--surface-strong);
+  stroke: rgba(31, 37, 48, 0.34);
+  stroke-width: 1.8;
+}
+
+.flight-marker.active .flight-marker-line,
+.flight-marker.selected .flight-marker-line {
+  stroke-width: 3;
+  stroke-dasharray: 0;
+}
+
+.flight-marker.active .flight-marker-dot,
+.flight-marker.selected .flight-marker-dot {
+  fill: white;
+  stroke-width: 3;
+}
+
+.flight-marker-departure .flight-marker-line,
+.flight-marker-departure .flight-marker-dot {
+  stroke: var(--color-chart-flight-departure);
+}
+
+.flight-marker-arrival .flight-marker-line,
+.flight-marker-arrival .flight-marker-dot {
+  stroke: var(--color-chart-flight-arrival);
+}
+
+.flight-hit-target {
+  position: absolute;
+  top: 0;
+  z-index: 4;
+  width: 24px;
+  height: 58px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  transform: translateX(-50%);
+}
+
+.flight-hit-target:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.flight-highlight-label {
+  position: absolute;
+  top: 10px;
+  z-index: 5;
+  min-width: 180px;
+  max-width: 240px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 1px solid rgba(31, 37, 48, 0.14);
+  background: rgba(255, 252, 247, 0.97);
+  box-shadow: 0 14px 28px rgba(31, 37, 48, 0.13);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.flight-highlight-label strong,
+.flight-highlight-label span {
+  display: block;
+}
+
+.flight-highlight-label strong {
+  font-size: 0.82rem;
+}
+
+.flight-highlight-label span {
+  margin-top: 3px;
+  color: var(--muted-foreground);
+  font-size: 0.74rem;
+}
+
+.flight-marker-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 12px;
+  color: var(--muted-foreground);
+  font-size: 0.84rem;
+}
+
+.flight-marker-summary strong {
+  color: var(--ink);
+}
+
+.flight-marker-error {
+  color: var(--red);
+}
+
+.flight-marker-list {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.flight-chip {
+  flex: 0 0 auto;
+  min-width: 138px;
+  border: 1px solid rgba(31, 37, 48, 0.1);
+  border-radius: 12px;
+  background: var(--surface-strong);
+  padding: 8px 10px;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.flight-chip strong,
+.flight-chip small {
+  display: block;
+}
+
+.flight-chip strong {
+  color: var(--ink);
+  font-size: 0.82rem;
+}
+
+.flight-chip small {
+  margin-top: 3px;
+  color: var(--muted-foreground);
+  font-size: 0.74rem;
+  white-space: nowrap;
+}
+
+.flight-chip.departure {
+  border-color: var(--color-chart-flight-departure-border);
+}
+
+.flight-chip.arrival {
+  border-color: var(--color-chart-flight-arrival-border);
+}
+
+.flight-chip.active,
+.flight-chip:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.history-tooltip {
+  position: absolute;
+  z-index: 5;
+  min-width: 140px;
+  max-width: 180px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(31, 37, 48, 0.12);
+  background: rgba(255, 252, 247, 0.96);
+  box-shadow: 0 14px 28px rgba(31, 37, 48, 0.12);
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+}
+
+.history-tooltip strong,
+.history-tooltip span {
+  display: block;
+}
+
+.history-tooltip strong {
+  font-size: 1rem;
+}
+
+.history-tooltip span {
+  margin-top: 4px;
+  color: var(--muted-foreground);
+  font-size: 0.78rem;
+}
+
+.history-axis-shell {
+  position: relative;
+  height: 46px;
+  margin-top: 6px;
+}
+
+.history-axis-label {
+  position: absolute;
+  top: 0;
+  display: grid;
+  gap: 2px;
+  width: 64px;
+  min-width: 0;
+  transform: translateX(-50%);
+  text-align: center;
+}
+
+.history-axis-label strong,
+.history-axis-label small {
+  display: block;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.history-axis-label strong {
+  min-height: 14px;
+  color: var(--ink);
+  font-size: 0.72rem;
+}
+
+.history-axis-label small {
+  color: var(--muted-foreground);
+  font-size: 0.7rem;
+}
+
+.history-axis-date-spacer {
+  visibility: hidden;
+}
+
+.daily-overlay-panel {
+  grid-column: 1 / -1;
+}
+
+.daily-overlay-controls {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 1fr auto;
+  margin-bottom: 14px;
+}
+
+.daily-date-toggle-group,
+.flight-toggle-group,
+.daily-overlay-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.daily-date-toggle {
+  min-height: 30px;
+  padding: 2px 0 4px;
+  border: 0;
+  border-bottom: 2px solid currentColor;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.daily-date-toggle strong,
+.daily-date-toggle small {
+  display: block;
+}
+
+.daily-date-toggle small {
+  margin-top: 2px;
+  color: var(--color-chart-holiday);
+  font-size: 0.72rem;
+}
+
+.daily-date-toggle.special-day.holiday,
+.daily-date-toggle.holiday {
+  color: var(--color-chart-holiday);
+}
+
+.daily-date-toggle.saturday,
+.daily-date-toggle.saturday small {
+  color: var(--teal);
+}
+
+.daily-date-toggle.sunday,
+.daily-date-toggle.sunday small {
+  color: var(--red);
+}
+
+.daily-date-toggle.is-off {
+  opacity: 0.42;
+  text-decoration: line-through;
+  border-bottom-color: transparent;
+}
+
+.toggle-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.84rem;
+  font-weight: 650;
+}
+
+.daily-overlay-chart-shell {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding-top: 10px;
+}
+
+.daily-overlay-chart-stage {
+  position: relative;
+  min-width: 920px;
+}
+
+.daily-flight-marker-list {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  overflow-x: auto;
+  padding: 0 0 4px;
+}
+
+.daily-flight-marker-button {
+  flex: 0 0 auto;
+  min-width: 118px;
+  padding: 8px 10px;
+  border: 1px solid rgba(31, 37, 48, 0.1);
+  border-radius: 12px;
+  background: var(--surface-strong);
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.daily-flight-marker-button strong,
+.daily-flight-marker-button small {
+  display: block;
+}
+
+.daily-flight-marker-button strong {
+  color: var(--ink);
+  font-size: 0.82rem;
+}
+
+.daily-flight-marker-button small {
+  margin-top: 3px;
+  color: var(--muted-foreground);
+  font-size: 0.74rem;
+}
+
+.daily-flight-marker-button-departure {
+  border-color: var(--color-chart-flight-departure-border);
+}
+
+.daily-flight-marker-button-arrival {
+  border-color: var(--color-chart-flight-arrival-border);
+}
+
+.daily-flight-marker-button.active,
+.daily-flight-marker-button:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.daily-overlay-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.daily-axis-label {
+  fill: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.daily-line {
+  stroke-width: 2.6;
+  stroke-linecap: butt;
+  stroke-linejoin: miter;
+}
+
+.daily-line-0 {
+  stroke: var(--color-chart-series-0);
+}
+
+.daily-line-1 {
+  stroke: var(--color-chart-series-1);
+}
+
+.daily-line-2 {
+  stroke: var(--color-chart-series-2);
+}
+
+.daily-line-3 {
+  stroke: var(--color-chart-series-3);
+}
+
+.daily-line-4 {
+  stroke: var(--color-chart-series-4);
+}
+
+.daily-line-5 {
+  stroke: var(--color-chart-series-5);
+}
+
+.daily-line-6 {
+  stroke: var(--color-chart-series-6);
+}
+
+.daily-line-special .daily-line,
+.daily-line-holiday .daily-line {
+  stroke-dasharray: 7 6;
+  stroke-width: 3.2;
+}
+
+.daily-holiday-marker {
+  fill: white;
+  stroke: var(--color-chart-holiday);
+  stroke-width: 2;
+}
+
+.daily-holiday-marker-holiday {
+  stroke: var(--color-chart-holiday);
+}
+
+.daily-holiday-marker-saturday {
+  stroke: var(--teal);
+}
+
+.daily-holiday-marker-sunday {
+  stroke: var(--red);
+}
+
+.daily-flight-marker {
+  cursor: pointer;
+}
+
+.daily-flight-marker:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 4px;
+}
+
+.daily-flight-marker.active .flight-marker-line {
+  stroke-width: 3;
+  stroke-dasharray: 0;
+}
+
+.daily-flight-marker.active .flight-marker-dot {
+  fill: white;
+  stroke-width: 3;
+}
+
+.daily-flight-marker-departure .flight-marker-line,
+.daily-flight-marker-departure .flight-marker-dot {
+  stroke: var(--color-chart-flight-departure);
+}
+
+.daily-flight-marker-arrival .flight-marker-line,
+.daily-flight-marker-arrival .flight-marker-dot {
+  stroke: var(--color-chart-flight-arrival);
+}
+
+.daily-flight-highlight {
+  top: 8px;
+}
+
+.daily-overlay-legend {
+  margin-top: 12px;
+  color: var(--muted-foreground);
+  font-size: 0.84rem;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.panel-head p {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.spark-bars,
+.weekday-strip,
+.threshold-list,
+.quote-breakdown {
+  display: grid;
+  gap: 12px;
+}
+
+.spark-bar {
+  display: grid;
+  align-items: center;
+  gap: 10px;
+  grid-template-columns: 42px 1fr 38px;
+  font-size: 0.9rem;
+}
+
+.spark-track {
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(31, 37, 48, 0.08);
+  overflow: hidden;
+}
+
+.spark-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--teal), var(--color-accent));
+}
+
+.weekday-strip {
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+}
+
+.quote-box {
+  border-radius: 14px;
+  background: var(--surface-strong);
+  border: 1px solid rgba(31, 37, 48, 0.08);
+  padding: 14px;
+}
+
+.heatmap-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.pattern-summary-lines {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 16px;
+  color: var(--ink);
+  font-size: 0.95rem;
+  line-height: 1.35;
+}
+
+.pattern-summary-lines span {
+  color: var(--ink);
+}
+
+.pattern-summary-lines strong {
+  display: inline;
+  margin: 0;
+  font-size: inherit;
+}
+
+.availability-legend {
+  display: grid;
+  align-items: center;
+  gap: 10px;
+  grid-template-columns: auto 1fr auto;
+  margin: 8px 0 6px;
+}
+
+.availability-gradient {
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--color-tone-critical-solid) 0%,
+    var(--color-tone-warning-solid) 35%,
+    var(--color-tone-stable-solid) 100%
+  );
+}
+
+.heatmap-table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.heatmap-table th,
+.heatmap-table td {
+  min-width: 48px;
+  padding: 10px 8px;
+  border-radius: 12px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.heatmap-table thead th {
+  color: var(--muted-foreground);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.heatmap-table tbody th {
+  background: rgba(31, 37, 48, 0.05);
+  color: var(--ink);
+  font-size: 0.84rem;
+}
+
+.holiday-heatmap-table tbody th {
+  min-width: 132px;
+  text-align: left;
+}
+
+.holiday-heatmap-table tbody th strong,
+.holiday-heatmap-table tbody th small {
+  display: block;
+}
+
+.holiday-heatmap-table tbody th small {
+  margin-top: 3px;
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+}
+
+.heatmap-table td {
+  background: rgba(31, 37, 48, 0.06);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.threshold-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.threshold-scroll {
+  max-height: 320px;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.threshold-list li {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.threshold-list li:last-child,
+.quote-breakdown li:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.threshold-list div,
+.quote-breakdown li {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.threshold-list p {
+  margin: 6px 0 0;
+  color: var(--muted-foreground);
+  font-size: 0.92rem;
+}
+
+.threshold-table-wrap {
+  overflow-x: auto;
+}
+
+.threshold-table,
+.threshold-history-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.threshold-table th,
+.threshold-table td,
+.threshold-history-table th,
+.threshold-history-table td {
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.threshold-table thead th,
+.threshold-history-table thead th {
+  color: var(--muted-foreground);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.threshold-table td strong,
+.threshold-table td small,
+.threshold-history-table td small {
+  display: block;
+}
+
+.threshold-table td strong,
+.threshold-history-table td {
+  font-size: 0.9rem;
+}
+
+.threshold-table td small,
+.threshold-history-table td small {
+  margin-top: 4px;
+  color: var(--muted-foreground);
+  font-size: 0.78rem;
+}
+
+.footer-band {
+  padding-bottom: 48px;
+}
+
+.fee-panel {
+  margin-bottom: 20px;
+}
+
+.fee-form {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.quote-box {
+  margin-top: 18px;
+}
+
+.quote-total {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.quote-breakdown {
+  list-style: none;
+  padding: 12px 0 0;
+  margin: 0;
+}
+
+.notice {
+  margin: 12px 0;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid var(--line);
+}
+
+.notice.error {
+  color: var(--red);
+  border-color: rgba(188, 58, 45, 0.2);
+  background: rgba(188, 58, 45, 0.08);
+}
+
+
+@media (max-width: 980px) {
+  .analytics-grid,
+  .analytics-threshold-panels,
+  .fee-form {
+    grid-template-columns: 1fr;
+  }
+
+  .detail-ribbon {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .button.secondary {
+    width: 100%;
+  }
+}
+
+@media (max-width: 860px) {
+  .page-shell {
+    width: min(100% - 24px, 720px);
+  }
+
+  .page-header {
+    padding: 14px 0 10px;
+  }
+
+  .page-header h1 {
+    font-size: 1.12rem;
+  }
+
+  .metric-card,
+  .panel-surface,
+  .table-surface,
+  .lot-card {
+    border-radius: 14px;
+  }
+
+  .field {
+    gap: 6px;
+  }
+
+  .field span,
+  .metric-card span {
+    font-size: 0.82rem;
+  }
+
+  .input,
+  .button {
+    min-height: 42px;
+    border-radius: 10px;
+  }
+
+  .action-stack {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .status-header,
+  .panel-head,
+  .quote-total {
+    flex-direction: column;
+    align-items: start;
+  }
+
+  .status-header {
+    gap: 10px;
+    padding: 14px 0 10px;
+  }
+
+  .status-header h2 {
+    font-size: 1.35rem;
+    line-height: 1.2;
+  }
+
+  .status-meta {
+    gap: 4px;
+    font-size: 0.82rem;
+  }
+
+  .holiday-sentence {
+    line-height: 1.45;
+  }
+
+  .detail-ribbon {
+    gap: 10px;
+    padding-bottom: 12px;
+  }
+
+  .detail-card {
+    padding: 13px 14px;
+  }
+
+  .detail-card strong {
+    font-size: 1.05rem;
+    line-height: 1.22;
+  }
+
+  .lot-card-grid {
+    gap: 10px;
+  }
+
+  .lot-card {
+    padding: 13px 14px;
+  }
+
+  .lot-card h3 {
+    font-size: 0.98rem;
+    line-height: 1.25;
+  }
+
+  .lot-card p {
+    margin: 4px 0 0;
+  }
+
+  .pill {
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  .lot-card-stats {
+    margin-top: 12px;
+  }
+
+  .lot-card-stats strong {
+    font-size: 1rem;
+  }
+
+  .stamp {
+    margin-top: 10px;
+    font-size: 0.78rem;
+  }
+
+  .analytics-grid,
+  .analytics-threshold-panels {
+    gap: 12px;
+    padding: 14px 0 30px;
+  }
+
+  .panel-surface,
+  .table-surface {
+    padding: 14px;
+  }
+
+  .panel-head {
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+
+  .panel-head h3 {
+    font-size: 1rem;
+    line-height: 1.3;
+  }
+
+  .panel-head p,
+  .section-hint,
+  .history-scope {
+    font-size: 0.78rem;
+    line-height: 1.35;
+  }
+
+  .history-chart-shell,
+  .daily-overlay-chart-shell,
+  .heatmap-scroll,
+  .threshold-table-wrap {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  .daily-overlay-controls {
+    grid-template-columns: 1fr;
+  }
+
+  .daily-date-toggle-group,
+  .flight-toggle-group {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+
+  .daily-date-toggle,
+  .toggle-check {
+    flex: 0 0 auto;
+  }
+
+  .daily-overlay-legend {
+    align-items: start;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .availability-legend {
+    gap: 7px;
+  }
+
+  .heatmap-table thead th:first-child,
+  .heatmap-table tbody th {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    box-shadow: 8px 0 12px var(--sticky-shadow);
+  }
+
+  .heatmap-table thead th:first-child {
+    background: var(--surface-strong);
+  }
+
+  .heatmap-table tbody th {
+    background: var(--sticky-bg);
+  }
+
+  .threshold-list div,
+  .quote-breakdown li {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .footer-band {
+    padding-bottom: 28px;
+  }
+
+  .fee-panel {
+    margin-bottom: 0;
+  }
+}
+
+@media (max-width: 560px) {
+  .page-shell {
+    width: min(100% - 20px, 720px);
+  }
+
+  .page-header {
+    gap: 8px;
+  }
+
+  .button {
+    padding: 0 12px;
+  }
+
+  .detail-ribbon {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .history-tooltip {
+    min-width: 124px;
+    max-width: 150px;
+    padding: 8px 10px;
+  }
+
+  .heatmap-table th,
+  .heatmap-table td {
+    min-width: 44px;
+    padding: 8px 6px;
+  }
+
+}
+
+@media (max-width: 380px) {
+  .detail-ribbon {
+    grid-template-columns: 1fr;
+  }
+
+  .action-stack {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .quote-box,
+  .flight-chip,
+  .lot-card,
+  .table-surface,
+  .panel-surface,
+  .metric-card {
+    border-color: var(--line);
+  }
+
+  .notice,
+  .history-tooltip,
+  .flight-highlight-label {
+    background: rgba(31, 36, 46, 0.96);
+    border-color: var(--line);
+  }
+
+  .pill {
+    background: rgba(255, 255, 255, 0.1);
+  }
+
+  .button.secondary {
+    background: var(--surface-strong);
+    color: var(--ink);
+  }
+
+  .tone-full,
+  .tone-critical {
+    background: rgba(255, 139, 128, 0.14);
+    color: var(--red);
+  }
+
+  .tone-warning {
+    background: rgba(240, 196, 90, 0.16);
+    color: var(--yellow);
+  }
+
+  .tone-busy {
+    background: rgba(241, 154, 72, 0.16);
+    color: var(--color-accent);
+  }
+
+  .tone-stable {
+    background: rgba(57, 209, 191, 0.14);
+    color: var(--teal);
+  }
+
+  .heatmap-table td {
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  .holiday-band-label,
+  .daily-date-toggle.special-day,
+  .daily-date-toggle.special-day small,
+  .daily-date-toggle.holiday,
+  .daily-date-toggle small {
+    color: #8ab4ff;
+    fill: #8ab4ff;
+  }
+
+  .daily-date-toggle.saturday,
+  .daily-date-toggle.saturday small {
+    color: #5eead4;
+  }
+
+  .daily-date-toggle.sunday,
+  .daily-date-toggle.sunday small {
+    color: #fda4af;
+  }
+
+  .history-point,
+  .daily-holiday-marker,
+  .flight-marker-dot {
+    fill: var(--surface-strong);
+  }
+}
+
+
+  .parking-pie-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; margin-block: 16px; }
+  .parking-pie-card { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); }
+  .parking-pie-card h3 { font-size: 14px; margin: 0; }
+  .parking-pie-canvas { height: 240px; }
+  .parking-pie-values { padding: 0; margin: 0; list-style: none; font-size: 12px; }
+  .parking-pie-values li { display: grid; gap: 3px; padding-block: 6px; }
+  .parking-pie-values small, .parking-pie-card .muted { font-size: 11px; color: var(--muted-foreground); }
+  .parking-pattern-scroll { max-width: 100%; overflow-x: auto; }
+  .parking-heatmap-canvas { height: 100%; min-width: 680px; }
+  .parking-pattern-chart { min-width: 0; margin-block: 16px; }
+  .parking-pattern-chart p { font-size: 12px; color: var(--muted-foreground); }
+  .parking-pattern-cell-details summary { cursor: pointer; }
+  .parking-pattern-cell-details p { min-width: 12rem; white-space: normal; text-align: left; font-size: 11px; line-height: 1.5; }
+}

@@ -1,0 +1,11 @@
+# Shell scripts must run on WSL2/n150 (Linux). Windows' core.autocrlf keeps
+# re-converting them to CRLF on checkout, which breaks the shebang line
+# (`env: $'bash\r': No such file or directory`) every time they're deployed
+# or copied to n150. Force LF regardless of the checkout platform's autocrlf
+# setting.
+*.sh text eol=lf
+
+docs/journal.d/*.md text eol=lf
+
+# common 모듈 사본: 바이트 그대로 유지(kor-travel-common.vendored.json이 sha256으로 대조)
+scripts/_common/*.py -text

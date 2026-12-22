@@ -1,0 +1,38 @@
+import { createHash, randomUUID } from "node:crypto";
+
+import { ADMIN_ROLES_HEADER, adminRolesHeaderValue } from "./admin-roles";
+
+export function opsAdminHeaders(actor: string, token: string, requestId = randomUUID()) {
+  return new Headers({
+    accept: "application/json, application/problem+json",
+    "x-request-id": requestId,
+    "x-forest-admin-token": token,
+    "x-forest-admin-actor": createHash("sha256").update("forest/ops/admin\0").update(actor).digest("hex"),
+    [ADMIN_ROLES_HEADER]: adminRolesHeaderValue(),
+  });
+}
+
+export function opsAdminToken() {
+  const token = process.env.FOREST_ADMIN_WRITE_TOKEN ?? "";
+  return /^[!-~]{32,512}$/.test(token) ? token : null;
+}
+
+export function opsApiOrigin() {
+  try {
+    const base = new URL(process.env.FOREST_API_INTERNAL_URL ?? "http://127.0.0.1:12302");
+    return ["http:", "https:"].includes(base.protocol) && !base.username && !base.password ? base : null;
+  } catch {
+    return null;
+  }
+}
+
+export function opsLiveUrl(raw = process.env.FOREST_OPS_LIVE_URL ?? "") {
+  try {
+    const url = new URL(raw);
+    if (url.pathname !== "/v1/ops/live" || url.search || url.hash || url.username || url.password) return null;
+    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    return url.protocol === "wss:" || (url.protocol === "ws:" && loopback) ? url.href : null;
+  } catch {
+    return null;
+  }
+}

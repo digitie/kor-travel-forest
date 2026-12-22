@@ -1,0 +1,40 @@
+.pytest_cache/
+__pycache__/
+.venv/
+.coverage
+*.pyc
+*.pyo
+*.sqlite3
+.next
+node_modules
+coverage/
+dist/
+.DS_Store
+data/
+!data/.gitkeep
+.env
+.env.*
+!.env.example
+!.env.prod.example
+.claude/settings.local.json
+backups/
+backend/*.egg-info/
+frontend/*.tsbuildinfo
+frontend/test-results/
+frontend/playwright-report/
+packages/kor-travel-forest-admin/frontend/tsconfig.tsbuildinfo
+packages/kor-travel-forest-admin/frontend/test-results/
+packages/kor-travel-forest-admin/frontend/playwright-report/
+packages/kor-travel-forest-admin/frontend/public/maplibre/
+.playwright-mcp/
+
+# MapLibre worker는 npm hook에서 설치된 패키지로부터 생성한다.
+packages/kor-travel-forest-admin/frontend/public/maplibre/
+.codex_tmp/
+
+# Forest 통합 작업의 로컬 검증 로그·임시 도구
+/validation/forest-*
+
+# MCP Apps의 무비밀 웹 번들은 고정 npm lock에서 빌드한다.
+backend/app/fuel_widget/index.html
+packages/kor-travel-fuel-mcp-ui/test-results/

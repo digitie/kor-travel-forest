@@ -1,0 +1,10 @@
+## 2026-12-18 — 관리자 설정·역할 마무리(common 1.5.0·1.7.0 정식본, 적대적 리뷰)
+
+- Common UI·tokens·toast 1.5.0 정식 제작본으로 교체했다. 제작 `ddee2322`, 카탈로그·정책 `36d305bf`, CI run 50096754889이다. Python은 `py-v1.7.0` 커밋 `ddee2322`로 고정했다. 저장소 계약상 tag가 아니라 40자 커밋으로 고정한다. Common 1.7.0 `ActionStore`가 새 열을 읽으므로 `0070_ops_console_store_parity`로 `store_patch_sql`을 얼려 적용한다. 역할·설정 사본은 지우고 `kortravelcommon.admin_roles`·`kortravelcommon.settings`를 import한다. 감사 기록은 `redact_secrets`를 거친다.
+- 적대적 리뷰 두 건을 받았다. James는 프런트·live UI, Popper는 백엔드·DB·운영을 맡았다. 두 리뷰 모두 P0는 없었다. 반영한 내용은 다음과 같다.
+  - P1: 관리 웹 배포 스크립트 preflight가 역할 헤더(`viewer`)를 싣는다. 로그인 실패 기록은 프로세스마다 1분에 20건(시도 초과는 1건)으로 제한한다. 로그인 기록은 보존 기간이 지나면 기록 시점에 지운다(`ADMIN_AUTH_EVENT_RETENTION_DAYS` 기본 365일, `ix_admin_auth_events_at`). Dagster log forwarder는 DB 키를 먼저 적용한 뒤 가림 목록을 만든다. 모바일 메뉴·운영 진단 e2e의 항목 수와 순서를 갱신했다.
+  - P2: 실패 기록에는 설정된 관리자 이름과 같을 때만 아이디를 남긴다(아이디 칸에 비밀번호를 넣은 경우 보호). 교체로 물러난 키도 계속 가린다. 고속도로·유가 서비스는 키가 바뀌면 다시 만들고, 옛 서비스는 120초 뒤 닫는다. 주기 확인과 PATCH 직후 확인은 lock으로 순서를 맞춘다. 한글 행위자 이름은 퍼센트 인코딩해 전달한다. 설정 화면에 불러오는 중·오류·역할 설정 오류(403) 상태를 더하고, 더 보기는 커서로 이어 붙이며, 사유는 한국어로 보인다. 조회 역할에는 읽기 전용 상태 하나만 보인다. `FOREST_ADMIN_ROLES_REQUIRED`는 compose에서 기본 `true`이고 운영 overlay에서 끌 수 있다.
+  - 남긴 판단(P2): 로그인·로그아웃 응답은 기록을 최대 2초 기다린다. Next `after()`는 route 단위 시험에서 요청 범위가 없어 쓰지 않았다. Settings 기본값 `forest_admin_roles_required=False`는 시험·로컬 단독 실행 호환용이며 compose 경로는 모두 true다. 백업을 복원하면 감사·로그인 기록도 백업 시점으로 돌아간다. Dagster op 시작은 DB 읽기에 최대 10초 더 걸릴 수 있다. 조회 역할도 키 끝 4자 hint를 본다(공용 계약).
+- 소유자 결정(2026-12-18): 로그인 기록 보존은 1년(365일)이다. provider 키 저장 암호화는 공용 `kortravelcommon.secrets`(common py 1.8.0)로 transport #422에서 한다. 그때까지 DB 키 저장은 끈다: `PATCH /v1/admin/settings`의 값 저장은 503 `SECRET_KEY_MISSING`이고 아무것도 쓰지 않는다. 응답은 `writable=false`이고 화면은 읽기 전용 상태와 안내만 보인다. 실효 키는 env다. 지우기는 그대로 받는다. 그래서 평문 저장(P2)은 '공용 암호화 전까지 저장 끔'으로 해소했다. #422는 `runtime_settings`(`key`, `value`, `updated_at`, `updated_by`)와 `app.services.runtime_settings`의 `SECRET_WRITES_ENABLED`·`update_provider_keys`·`load_overrides`를 이어받는다.
+- 그 밖에: Dagster 동기 경로의 lock을 event loop마다 따로 둔다. ops 가림 목록에 OpenAI 키를 더했다.
+- 다음: transport #422가 공용 암호화를 적용하고 `SECRET_WRITES_ENABLED`를 켠다.

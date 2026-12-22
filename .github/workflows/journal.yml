@@ -1,0 +1,41 @@
+name: Journal
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/journal.d/**'
+      - 'docs/journal.md'
+      - 'docs/resume.md'
+      - 'docs/fragments.toml'
+      - 'docs/tasks.md'
+      - 'docs/tasks-done.md'
+      - 'docs/task-ledger.toml'
+      - 'scripts/_common/**'
+      - 'kor-travel-common.vendored.json'
+      - '.github/workflows/journal.yml'
+
+permissions:
+  contents: read
+
+# 문서 조각 도구와 common 모듈 사본 검사는 kor-travel-common 재사용 workflow가 정본이다.
+# common-ref는 Common Python 1.10.0 정책 커밋(b9239dac)이다(프런트 정책 핀과 같다).
+jobs:
+  fragments:
+    uses: digitie/kor-travel-common/.github/workflows/fragments-check.yml@b9239dac55388d343a9cc60bafeac1540fd4e40b
+    with:
+      name: journal
+      common-ref: b9239dac55388d343a9cc60bafeac1540fd4e40b
+      config: docs/fragments.toml
+  vendored:
+    uses: digitie/kor-travel-common/.github/workflows/vendored-copies-check.yml@b9239dac55388d343a9cc60bafeac1540fd4e40b
+    with:
+      name: common copies
+      common-ref: b9239dac55388d343a9cc60bafeac1540fd4e40b
+      manifest: kor-travel-common.vendored.json
+  task-ledger:
+    uses: digitie/kor-travel-common/.github/workflows/task-ledger-check.yml@b9239dac55388d343a9cc60bafeac1540fd4e40b
+    with:
+      name: task ledger
+      common-ref: b9239dac55388d343a9cc60bafeac1540fd4e40b
+      config: docs/task-ledger.toml
