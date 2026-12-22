@@ -11,6 +11,7 @@ import {
   SettingsIcon,
   ShipWheelIcon,
   TrainFrontIcon,
+  TreesIcon,
   WaypointsIcon,
 } from "lucide-react";
 
@@ -25,6 +26,13 @@ export const NAV_GROUPS = [
     section: "개요",
     items: [
       { href: "/", label: "홈", icon: HomeIcon },
+    ],
+  },
+  {
+    group: "숲·산",
+    section: "숲·산",
+    items: [
+      { href: "/forests/recreation", label: "자연휴양림", icon: TreesIcon },
     ],
   },
   {
@@ -124,6 +132,7 @@ export function getActiveAdminItem(pathname: string | null | undefined) {
  */
 export const PAGE_HEADINGS = {
   "/": { title: "운영 홈", description: "운영 상태를 한 화면에서 확인합니다." },
+  "/forests/recreation": { title: "자연휴양림", description: "전국휴양림표준데이터로 받은 휴양림의 위치와 이용 정보를 확인합니다." },
   "/map": { title: "교통 지도", description: "철도역·항구·버스 터미널·공항·휴게소·도로 돌발 위치를 확인합니다." },
   "/highways": { title: "고속도로", description: "ITS 도로별 속도 지도와 저장된 도로 돌발·통제, 운전 지표를 확인합니다." },
   "/highways/statistics": { title: "고속도로 통계", description: "노선별 최근 구간 속도와 저속 구간 분포를 비교합니다." },

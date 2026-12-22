@@ -1080,7 +1080,7 @@ class ProviderCollectionStatus(BaseModel):
     last_started_at: datetime | None = None
     last_success_at: datetime | None = None
     next_due_at: datetime | None = None
-    #: `collection_failed`·`collection_lost`·`field_completeness_degraded`, 휴게소 가드 실패는 `rest_area_shrink_refused`
+    #: `collection_failed`·`collection_lost`·`field_completeness_degraded`, 숲·산 원천 축소 가드는 `source_feature_shrink_refused`, 휴게소 가드 실패는 `rest_area_shrink_refused`
     #: (첫 거부 36시간 뒤 자동 해제)·`rest_area_identity_collapsed`(원천 수정 또는 `krex_rest_area:<필드>` 1회 확인).
     error_code: str | None = None
     #: 최근 실행이 무효 원천 행을 격리하고 나머지를 저장했을 때 그 원천의 격리 행 수(`status`는 부분 성공).
@@ -1286,6 +1286,77 @@ class ExportCollectionState(BaseModel):
     failed: bool
     stale: bool
     last_attempt_failed: bool
+
+
+class ExportSourceDataset(BaseModel):
+    """원천 데이터셋의 고정 정보. `provider`·`dataset`·`entity_type`은 kor-travel-map이 쓰는 값과 같다."""
+
+    dataset: str
+    title: str
+    provider: str
+    entity_type: str
+    kind: Literal["place", "route", "area", "notice"]
+    category: str = Field(description="kor-travel-map 분류 코드")
+    attribution: str
+    source_url: str
+
+
+class ExportSourceFeature(BaseModel):
+    source_entity_id: str = Field(description="원천 식별자. 안정 자연키이며 kor-travel-map의 `source_entity_id`와 같다")
+    name: str
+    latitude: float | None = None
+    longitude: float | None = None
+    region_name: str | None = None
+    address: str | None = None
+    phone_number: str | None = None
+    homepage_url: str | None = None
+    operating_status: str | None = Field(default=None, description="원천이 이름 뒤에 적은 운영 상태(예: `휴장`)")
+    attributes: dict = Field(description="데이터셋별 추가 값. 값이 없으면 null이다")
+    revision: int = Field(description="내용이 바뀌거나 사라졌다 돌아올 때 1씩 오른다")
+    changed_at: datetime
+    first_seen_at: datetime
+    last_seen_at: datetime
+    raw: dict = Field(description="kor-travel-map이 직접 수집할 때 저장하던 원본 dict와 같은 모양")
+    raw_payload_hash: str = Field(description="`raw`의 해시. kor-travel-map의 `raw_payload_hash`와 같은 규칙이다")
+
+
+class SourceFeatureExportPage(BaseModel):
+    generated_at: datetime
+    collection: ExportCollectionState
+    dataset: ExportSourceDataset
+    items: list[ExportSourceFeature]
+    next_cursor: str | None = None
+    has_more: bool
+
+
+class SourceFeatureItem(BaseModel):
+    id: int
+    source_entity_id: str
+    name: str
+    latitude: float | None = None
+    longitude: float | None = None
+    region_name: str | None = None
+    address: str | None = None
+    phone_number: str | None = None
+    homepage_url: str | None = None
+    operating_status: str | None = None
+    attributes: dict
+    revision: int
+    changed_at: datetime
+    last_seen_at: datetime
+    retired_at: datetime | None = None
+
+
+class SourceFeatureList(BaseModel):
+    dataset: str
+    title: str
+    attribution: str
+    source_url: str
+    last_success_at: datetime | None = None
+    last_attempt_failed: bool
+    total: int = Field(description="검색 조건에 맞는 전체 항목 수")
+    regions: list[str]
+    items: list[SourceFeatureItem]
 
 
 class ExportFuelPrice(BaseModel):

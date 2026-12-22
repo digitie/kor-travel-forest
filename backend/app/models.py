@@ -1176,6 +1176,46 @@ class AdminAuthEvent(Base):
     client: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
 
+class SourceFeature(Base):
+    """숲·산 원천 항목(자연휴양림, 등산 코스, 숲길 지점). 데이터셋 등록은 `app/services/source_features.py`에 있다.
+
+    한 번의 성공 수집이 데이터셋 전체를 바꾼다. 사라진 항목은 지우지 않고 `retired_at`을 적는다. 다시 나타나면 같은 행을
+    되살린다. `revision`은 내용이 바뀌거나 은퇴·복귀할 때만 오른다.
+    """
+
+    __tablename__ = "source_features"
+    __table_args__ = (
+        UniqueConstraint("source", "source_entity_id", name="uq_source_features_entity"),
+        CheckConstraint("(latitude IS NULL) = (longitude IS NULL)", name="ck_source_features_point"),
+        Index("ix_source_features_active", "source", "id", postgresql_where=text("retired_at IS NULL")),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    #: 데이터셋 이름. Map의 `dataset_key`와 같다.
+    source: Mapped[str] = mapped_column(String(40))
+    source_entity_id: Mapped[str] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(Text)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    region_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    phone_number: Mapped[str | None] = mapped_column(Text, nullable=True)
+    homepage_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    operating_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    attributes_json: Mapped[dict] = mapped_column(JSON_TYPE)
+    #: Map이 저장하는 원본 dict와 같은 모양. `raw_payload_hash`는 이 값의 해시다.
+    raw_item_json: Mapped[dict] = mapped_column(JSON_TYPE)
+    raw_payload_hash: Mapped[str] = mapped_column(String(32))
+    #: 제공기관이 준 행 그대로.
+    provider_item_json: Mapped[dict | None] = mapped_column(JSON_TYPE, nullable=True)
+    content_hash: Mapped[str] = mapped_column(String(32))
+    revision: Mapped[int] = mapped_column(Integer)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class MobilityRecord(Base):
     __tablename__ = "mobility_records"
     __table_args__ = (Index("ix_mobility_match", "dataset", "match_key"),)

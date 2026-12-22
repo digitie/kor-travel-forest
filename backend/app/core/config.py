@@ -76,6 +76,8 @@ class Settings(BaseSettings):
     collection_field_completeness_rebaseline_runs: int = Field(default=3, ge=2, le=100)
     #: 운영자가 확인한 결측(`원천:필드`, 쉼표 구분). 재기만 하고 판정하지 않는다 — `all_null`을 끄는 유일한 설정 경로.
     collection_field_completeness_acknowledged_csv: str = ""
+    #: 숲·산 원천의 전체 집합에서 이유를 모르는 부재가 이 비율을 넘으면 저장하지 않고 직전 집합을 유지한다.
+    source_feature_max_absent_ratio: float = Field(default=0.1, ge=0, le=1)
     kex_ex_api_key: str | None = None
     # 월간 추천 작업에서만 사용한다. 설정 덤프와 문자열 표현에는 포함하지 않는다.
     openai_api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)

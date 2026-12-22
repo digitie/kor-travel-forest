@@ -44,10 +44,11 @@ __all__ = [
 #: 채움률 게이트 차단(`FieldCompletenessDegradedError`, PR #326)은 실패 실행 기록에 degraded 필드 목록이 남아야 한다.
 #: 모듈 순환을 피하려고 이름으로 본다.
 #: 휴게소 축소·자연키 붕괴 가드는 건수·필드·확인 키를 실행 기록(`last_error`·`error_message`)에 남긴다(값·비밀 없음).
+#: 숲·산 원천의 축소·0건 가드도 데이터셋 이름과 건수만 남긴다.
 #: 축소 가드는 이 문장 앞머리(오류 이름)로 "처음 거부한 실행"을 찾는다.
 OWN_MESSAGE_ERRORS = frozenset({
     "FieldCompletenessDegradedError", "ShrunkRestAreaReferenceCollectionError", "ShrunkRestAreaFoodCollectionError",
-    "CollapsedRestAreaIdentityError",
+    "CollapsedRestAreaIdentityError", "ShrunkSourceFeatureSetError", "EmptySourceFeatureSetError",
 })
 
 

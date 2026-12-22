@@ -68,6 +68,7 @@ from app.service_exports import build_service_export_router
 from app.service_forest import build_forest_router
 from app.general_rail_routes import build_general_rail_router
 from app.ferry_reference_routes import build_ferry_reference_router
+from app.services.source_feature_routes import build_source_feature_router
 from app.highway_map_routes import build_highway_map_router
 from app.services.fuel_price_history import build_fuel_price_history_router
 from app.services.export_price_history import document_history_retry_after
@@ -821,6 +822,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # 일시 DB 불가(pool·접속·PG 기동 중)는 export 경로에서 503 TRANSIENT_DB다(ADR-013 개정 2026-11-24).
             ("/v1/service/exports/airports", "get"): (404, 503),
             ("/v1/service/exports/mobility/{dataset}", "get"): (404, 503),
+            ("/v1/service/exports/source-features/{dataset}", "get"): (404, 503),
         }
         components["ServiceExportProblemDetails"] = {
             "allOf": [{"$ref": "#/components/schemas/ProblemDetails"}, {
@@ -2738,6 +2740,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(mobility_router(get_db), prefix="/v1/forest")
     app.include_router(build_general_rail_router(get_db), prefix="/v1")
     app.include_router(build_ferry_reference_router(get_db), prefix="/v1")
+    app.include_router(build_source_feature_router(get_db), prefix="/v1")
     app.include_router(build_highway_map_router(), prefix="/v1")
     app.include_router(build_fuel_price_history_router(resolved_settings, get_db), prefix="/v1")
     app.include_router(build_fuel_price_distribution_router(get_db), prefix="/v1")

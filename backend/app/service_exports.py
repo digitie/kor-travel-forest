@@ -60,6 +60,7 @@ from app.models import (
     RestAreaMenuPick,
     RestAreaReference,
     ForestCollectionState,
+    SourceFeature,
 )
 from app.schemas import (
     AirportExportResponse,
@@ -73,11 +74,14 @@ from app.schemas import (
     ExportRestAreaFood,
     ExportRestAreaFoodMenu,
     ExportRestAreaFuelPrice,
+    ExportSourceDataset,
+    ExportSourceFeature,
     FuelStationExportPage,
     HighwayIncidentActiveSet,
     RestAreaExportPage,
     RestAreaFoodExportPage,
     RestAreaFuelPriceExportPage,
+    SourceFeatureExportPage,
 )
 from app.services.current_projection import fuel_rows, projected_rows
 from app.services.export_addresses import build_admin_addresses, fetch_admin_address_rows
@@ -94,6 +98,7 @@ from app.services.rest_area_collection import REST_AREA_FOOD_SOURCE, REST_AREA_F
 from app.services.rest_area_menu_store import (
     MenuCandidate, opposite_codes, recommendation_names, valid_web_name, web_name_key,
 )
+from app.services.source_features import DATASETS, SourceDataset
 from app.services.forest_collection import (
     FUEL_FETCH_TIMEOUT_SECONDS,
     FUEL_STALE_AFTER,
@@ -121,6 +126,7 @@ REFERENCE_STALE_AFTER = {
     REST_AREA_FUEL_SOURCE: timedelta(hours=12),
     # 휴게소 먹거리는 하루 한 번 수집한다(정기 주기의 3배).
     REST_AREA_FOOD_SOURCE: timedelta(days=3),
+    **{key: 3 * dataset.interval for key, dataset in DATASETS.items()},
 }
 #: stale 503의 `Retry-After` 힌트 계산에 쓰는 수집 한 번의 예상 수행 시간. 진행 중인 수집은 시작 + 이 시간,
 #: 아니면 다음 예정 + 이 시간 뒤에 새 성공을 기대한다(ADR-013 개정 2026-11-24). 유가는 odroid 성공 run
@@ -210,6 +216,13 @@ _REST_AREA_MENU_COLUMNS = (
     RestAreaFoodMenu.std_rest_code, RestAreaFoodMenu.seq, RestAreaFoodMenu.food_name, RestAreaFoodMenu.price,
     RestAreaFoodMenu.is_best, RestAreaFoodMenu.is_premium, RestAreaFoodMenu.is_recommended, RestAreaFoodMenu.season,
     RestAreaFoodMenu.app_listed, RestAreaFoodMenu.menu_updated_on,
+)
+_SOURCE_FEATURE_COLUMNS = (
+    SourceFeature.id, SourceFeature.source_entity_id, SourceFeature.name, SourceFeature.latitude,
+    SourceFeature.longitude, SourceFeature.region_name, SourceFeature.address, SourceFeature.phone_number,
+    SourceFeature.homepage_url, SourceFeature.operating_status, SourceFeature.revision, SourceFeature.changed_at,
+    SourceFeature.first_seen_at, SourceFeature.last_seen_at, SourceFeature.raw_payload_hash,
+    _raw_text(SourceFeature.attributes_json), _raw_text(SourceFeature.raw_item_json),
 )
 #: 활성 집합 열. `collected_at`은 사건 행의 마지막 확인 시각이다(`incident_column`, ADR-020).
 _INCIDENT_COLUMN_NAMES = (
@@ -423,6 +436,33 @@ def build_service_export_router(
     async def export_airports(request: Request, session: AsyncSession = Depends(get_db)) -> Response:
         """운영 중인 국내 공항 전체(krairport 번들 메타데이터)."""
         return await _render(request, session, render_limiter, _airport_page)
+
+    @router.get("/source-features/{dataset}", response_model=SourceFeatureExportPage)
+    @_bounded
+    async def export_source_features(
+        request: Request,
+        dataset: str,
+        cursor: str | None = Query(default=None, max_length=20),
+        limit: int = Query(default=500, ge=1, le=MAX_PAGE_SIZE),
+        session: AsyncSession = Depends(get_db),
+    ) -> Response:
+        """숲·산 원천 항목의 현재 집합(자연휴양림 등). 마지막 성공 수집에 있던 항목만 낸다."""
+        spec = DATASETS.get(dataset)
+        if spec is None:
+            raise HTTPException(status_code=404, detail="Not Found")
+        await _begin_snapshot(session)
+        state = await _state(session, dataset)
+        collection = _require_current(_reference_collection(dataset, state), state)
+        rows = (await session.execute(
+            select(*_SOURCE_FEATURE_COLUMNS)
+            .where(SourceFeature.source == dataset, SourceFeature.retired_at.is_(None),
+                   SourceFeature.id > _decode_cursor(cursor))
+            .order_by(SourceFeature.id).limit(limit + 1)
+        )).all()
+        await _end_snapshot(session)
+        return await _render(request, session, render_limiter, partial(
+            _source_feature_page, spec, collection, rows[:limit], len(rows) > limit,
+        ))
 
     router.include_router(build_current_export_router(settings, get_db))
     router.include_router(build_reference_export_router(settings, get_db))
@@ -730,6 +770,26 @@ def _rest_area_page(
         ))
     return RestAreaExportPage(
         generated_at=now_utc(), collection=collection, items=items,
+        next_cursor=str(page[-1].id) if has_more else None, has_more=has_more,
+    )
+
+
+def _source_feature_page(
+    spec: SourceDataset, collection: ExportCollectionState, page: Sequence[Any], has_more: bool,
+) -> SourceFeatureExportPage:
+    return SourceFeatureExportPage(
+        generated_at=now_utc(), collection=collection,
+        dataset=ExportSourceDataset(
+            dataset=spec.key, title=spec.title, provider=spec.provider, entity_type=spec.entity_type,
+            kind=spec.kind, category=spec.category, attribution=spec.attribution, source_url=spec.source_url),
+        items=[ExportSourceFeature(
+            source_entity_id=row.source_entity_id, name=row.name, latitude=row.latitude, longitude=row.longitude,
+            region_name=row.region_name, address=row.address, phone_number=row.phone_number,
+            homepage_url=row.homepage_url, operating_status=row.operating_status,
+            attributes=_loads(row.attributes_json), revision=row.revision, changed_at=serialize_utc(row.changed_at),
+            first_seen_at=serialize_utc(row.first_seen_at), last_seen_at=serialize_utc(row.last_seen_at),
+            raw=_loads(row.raw_item_json), raw_payload_hash=row.raw_payload_hash,
+        ) for row in page],
         next_cursor=str(page[-1].id) if has_more else None, has_more=has_more,
     )
 

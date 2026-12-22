@@ -653,7 +653,7 @@ def test_handler_deadline_covers_t2_t3_t4_but_not_t1(export_client) -> None:
     from app.service_exports import build_service_export_router
     assert EXPORT_HANDLER_DEADLINE_SECONDS < 30  # Map read timeout
     t1 = {"/fuel-stations", "/rest-areas", "/rest-area-fuel-prices", "/rest-area-food", "/highway-incidents/active",
-          "/airports"}
+          "/airports", "/source-features/{dataset}"}
     routes = {}
 
     def walk(items):  # FastAPI 0.165는 포함한 router를 그대로(_IncludedRouter.original_router) 둔다.
@@ -1012,7 +1012,7 @@ def test_every_export_503_carries_a_code_at_runtime(export_client, refused_datab
 
     def call(path):
         target = path.format(
-            station_key="A0000001", iata="GMP", dataset="shelters", identity_key="서울교통공사|2호선|222|강남"
+            station_key="A0000001", iata="GMP", dataset="krforest_recreation_forests" if "source-features" in path else "shelters", identity_key="서울교통공사|2호선|222|강남"
         )
         response = lenient.get(target, headers=HEADERS)
         if response.status_code == 503:

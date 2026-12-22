@@ -55,6 +55,7 @@ from app.services.general_rail_reference import GeneralRailReferenceCollectionSe
 from app.services.kakao_place_locations import KakaoPlaceCollectionService
 from app.services.place_locations import PlaceLocationCollectionService
 from app.services.rail_maritime_collection import RailMaritimeCollectionService
+from app.services.source_features import DATASETS, SourceDataset, SourceFeatureCollectionService
 from app.services.vadahub_collection import VadaHubCollectionService
 from app.services.rest_area_collection import REST_AREA_FUEL_SOURCE, RestAreaCollectionService
 from app.services.field_completeness import (
@@ -1815,7 +1816,7 @@ forest_schedule = schedule_factory(
 
 
 # Manager 교체 전후의 정지 검사를 통과한 뒤 운영자가 새 일정만 개별 시작한다.
-_mobility_schedule = schedule_factory(
+_stopped_schedule = schedule_factory(
     "forest", "kor-travel-forest", default_status=DefaultScheduleStatus.STOPPED,
 )
 
@@ -1902,6 +1903,32 @@ def _mobility_job(dataset: str):
 MOBILITY_JOBS = {dataset: _mobility_job(dataset) for dataset in MOBILITY_CRONS}
 
 
+def _source_feature_job(dataset: SourceDataset):
+    """숲·산 원천 데이터셋 하나를 수집하는 작업. 등록 정보(`DATASETS`)에서 만든다."""
+
+    @op(name=f"collect_{dataset.job_name.removesuffix('_collection_job')}")
+    @_redact_op_errors
+    def collect_source_features(context) -> dict[str, Any]:
+        with collection_owner(context.run_id, context.instance):
+            settings = _settings()
+            service = SourceFeatureCollectionService(settings, dataset)
+            result = _run_field_gated(lambda: asyncio.run(_run_with_session(settings, service.collect)))
+            metadata = _apply_field_completeness(context, result, _collection_output_metadata(result, "reference"))
+            metadata.update({key: result[key] for key in ("received", "stored", "added", "changed", "retired")})
+            context.add_output_metadata(metadata)
+            context.log.info("%s 수집: %s", dataset.title, result)
+            return result
+
+    @_jobs.job(name=dataset.job_name, tags=_REFERENCE_TAGS)
+    def source_feature_job() -> None:
+        collect_source_features()
+
+    return source_feature_job
+
+
+SOURCE_FEATURE_JOBS = {key: _source_feature_job(dataset) for key, dataset in DATASETS.items()}
+
+
 def _menu_schedules():
     # 유료 작업은 키를 주입한 코드 서버에서만 예약한다. 미설정 서버의 기존 일정 집합은 유지한다.
     if not get_settings().openai_api_key:
@@ -1925,6 +1952,7 @@ definitions = Definitions(
     ]],
     jobs=[
         *MOBILITY_JOBS.values(),
+        *SOURCE_FEATURE_JOBS.values(),
         address_refresh_job,
         realtime_collection_job,
         highway_retention_job,
@@ -1945,8 +1973,10 @@ definitions = Definitions(
         rest_area_menu_recommendations_job,
     ],
     schedules=[
-        *(_mobility_schedule(job=job, cron_schedule=MOBILITY_CRONS[dataset])
+        *(_stopped_schedule(job=job, cron_schedule=MOBILITY_CRONS[dataset])
           for dataset, job in MOBILITY_JOBS.items()),
+        # 숲·산 원천은 Map의 직접 수집과 겹치지 않게 정지 상태로 등록한다. 운영자가 전환할 때 켠다.
+        *(_stopped_schedule(job=job, cron_schedule=DATASETS[key].cron) for key, job in SOURCE_FEATURE_JOBS.items()),
         forest_schedule(
             job=realtime_collection_job,
             cron_schedule=staggered_cron(interval_minutes=5, phase_minutes=REALTIME_PHASE_MINUTES),

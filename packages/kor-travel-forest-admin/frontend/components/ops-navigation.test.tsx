@@ -40,7 +40,7 @@ test("홈과 주요 메뉴가 공통 그룹·순서·라벨·경로를 공유하
   await nav().findByRole("link", { name: "운영 개요" });
   // 공용 buildAdminMenu 순서: 홈 → 도메인 → 운영 콘솔 그룹 → 시스템(설정·API 점검·감사·비밀번호와 키).
   const texts = nav().getAllByRole("link").map(link => link.textContent);
-  expect(texts.slice(0, 2)).toEqual(["홈", "교통 지도"]);
+  expect(texts.slice(0, 2)).toEqual(["홈", "자연휴양림"]);
   const opsAndSystem = [
     "운영 개요", "Dagster 카탈로그", "실패 알림", "스케줄·센서", "데이터셋 신선도",
     "자원·실시간 지표", "API 호출", "로그·요청 타임라인", "수집 상태", "주소 갱신",
