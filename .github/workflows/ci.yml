@@ -40,6 +40,9 @@ jobs:
           # pull_request의 HEAD는 base tip(HEAD^1)과 PR을 합친 merge commit이다. 그 차이가 PR의 실제 변경이다.
           fetch-depth: 2
           persist-credentials: false
+      # 첫 부모가 base다(PR은 합친 commit, push는 병합 전 main). 목록은 배포한 뒤 `record`가 채운다.
+      - name: Deployed migrations are unchanged
+        run: python3 scripts/ci/deployed_migrations.py check --base HEAD^1
       - id: classify
         env:
           EVENT_NAME: ${{ github.event_name }}

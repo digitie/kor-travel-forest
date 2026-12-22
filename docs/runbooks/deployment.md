@@ -90,6 +90,7 @@ python3 scripts/build-images.py --repo <저장소> --revision <커밋 40자> --e
 4. 관리자 비밀번호 저장소를 준비하고 켠다([관리자 비밀번호](../admin-password-rotation.md)). 그 뒤 관리 화면과 gateway를 띄운다.
 5. forest가 등록된 Manager를 설치하고 공용 Dagster를 수렴시킨다. 이때부터 공용 Dagster 화면에 `kor-travel-forest`가 보인다.
 6. 도는 이미지를 release 표식으로 등록한다. 이 뒤부터 배포 스크립트를 쓴다.
+7. 배포한 `0001_initial`을 [배포 기록](#스키마)에 적어 PR로 올린다. 그때부터 CI가 이 파일의 수정을 막는다.
 
 수집 일정 세 개와 재실행 센서 `forest_collection_rerun`은 정지 상태로 올라온다. Map이 forest의 자료로 바꾼 뒤에 켠다. 첫 일정을 켤 때 재실행 센서도
 켠다. 첫 배포 때는 관리 화면에서 작업을 하나씩 한 번 실행해 본다. 상태 볼륨에 실행 기록이 하나도 없으면 다음 배포 명령이 거절되므로 이 단계를 빼지 않는다.
@@ -136,6 +137,8 @@ ktdctl service-release apply-core-candidate forest --source-sha <커밋> --sourc
 ```bash
 core run --rm --no-deps migrate
 ```
+
+배포가 끝나면 새 파일을 [배포 기록](#스키마)에 적는다.
 
 새 스키마에서도 옛 코드가 잠시 도는 상태가 된다. 열을 지우거나 이름을 바꾸는 변경은 두 번의 배포로 나눈다.
 
@@ -272,6 +275,13 @@ DB까지 함께 버리는 실험은 `docker compose -f docker-compose.live.yml u
 ## 스키마
 
 - 첫 운영 배포 전까지는 `0001_initial` 하나를 고친다. 배포한 뒤부터 새 파일을 더하고 이미 배포한 파일은 고치지 않는다.
+- CI가 이를 막는다. 기준은 `backend/alembic/deployed.sha256`이고 지금은 비어 있다. **스키마를 올린 배포가 끝나면** 배포한 커밋을 적어 PR로 올린다.
+  그때부터 그 파일은 고칠 수 없다.
+
+  ```bash
+  python3 scripts/ci/deployed_migrations.py record <배포한 커밋>
+  ```
+- 아직 배포하지 않은 변경은 새 파일 하나에 모은다. 배포 기록이 없는 파일이 둘이면 CI가 실패한다. 기록을 잊은 것도 이때 드러난다.
 - 컨테이너는 스스로 스키마를 올리지 않는다. 운영에서는 `migrate`만 올린다.
 
 ## 보안 기준

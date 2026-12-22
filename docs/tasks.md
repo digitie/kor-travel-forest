@@ -6,7 +6,7 @@
 ## 배포와 수집
 
 - [ ] **FOREST-N150-DEPLOY / P1 / Forest·Manager** — 첫 배포. 포트, 스크립트, amd64 이미지는 준비했다. 선행: 이 저장소의 정리 PR 병합, Manager 등록.
-  순서는 [배포 런북](runbooks/deployment.md#첫-배포)에 있다. 공개 웹은 띄우지 않는다.
+  순서는 [배포 런북](runbooks/deployment.md#첫-배포)에 있다. 공개 웹은 띄우지 않는다. 끝나면 `0001_initial`을 [배포 기록](runbooks/deployment.md#스키마)에 적는다.
 - [ ] **FOREST-TRAIL-SOURCES / P1 / Forest** — 배포한 뒤 숲길 지점 두 자료를 한 번씩 끝까지 받은 것을 확인하고 월간 일정을 켠다. 504가 이어지면 다음 실행이
   실패한 페이지부터 받는다([숲·산 원천 수집](architecture/forest-sources.md)).
 - [ ] **FOREST-SOURCES-MIGRATION / P1 / Forest·Map** — 다음 수집기를 만든다. 순서는 수목원, 산림복지, 국립공원, 산사태, 등산로·둘레길이다. 코스 계산과
@@ -29,4 +29,5 @@
 - [ ] **FOREST-COMMON-CONSUMER / P2 / Common** — kor-travel-common의 소비자 목록에 forest를 더하고, 이 저장소의 채택 검사가 `kor-travel-transport` 이름을 쓰는 것을 바꾼다.
 - [ ] **FOREST-DEPLOY-MODES / P3 / Forest** — `deploy-prod.sh`의 쓰지 않는 `DEPLOY_MODE=deploy`와 `prepare-shared-dagster-cutover` 경로를 지운다.
 - [ ] **FOREST-API-LISTEN / P3 / Forest·Manager** — 백엔드가 듣는 주소를 다시 정한다. Manager의 등록 정보와 함께 바꾼다.
+- [ ] **FOREST-MINIMATCH / P3 / Common·Forest** — `minimatch` 보안 수정은 common의 eslint 기준을 올린 뒤 맞춘다. 개발 도구에서만 쓴다.
 - [ ] **SECURITY-HEADERS-CHECK-20261117 / P3 / Forest** — 백엔드 응답의 보안 헤더(HSTS 등)를 PinVi와 비교해 빠진 것이 있는지 본다.

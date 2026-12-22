@@ -30,6 +30,7 @@
 ## 스키마 버전
 
 - 첫 배포 전까지 버전은 `0001_initial` 하나다. 스키마를 바꾸면 이 파일을 고친다. 첫 배포 뒤에는 고치지 않고 `0002`부터 새 파일을 만든다.
+  배포한 파일은 `backend/alembic/deployed.sha256`에 적고 CI가 수정을 막는다([배포 런북](../runbooks/deployment.md#스키마)).
 - 적용은 한 transaction이다. 실패하면 아무것도 남지 않는다.
 - 모델과 버전 파일이 같은지는 CI의 `alembic check`가 확인한다.
 - `backend/app/db/session.py`의 `ALEMBIC_HEAD`와 DB의 버전이 다르면 백엔드가 뜨지 않는다.
