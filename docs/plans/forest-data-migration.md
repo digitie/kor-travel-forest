@@ -161,12 +161,12 @@ Map의 첫 수집은 2026-12-22에 공공데이터 서버의 HTTP 504가 4번 �
 ## 3. n150 배포
 
 포트, DB, 공용 Dagster, 비밀값은 Manager의 등록 계획을 따른다. forest 쪽 할 일은 다음과 같다.
-- [ ] compose 기본 포트를 `12400`번대로 바꾼다. API gateway `12401`, 백엔드 `12402`, Valkey `12404`, 관리 웹 `12405`, Dagster 코드 서버 `12406`, 공개 웹 gateway `12407`, 공개 웹 `12408`이다. 지금은 transport의 값이 남아 있다.
-- [ ] odroid와 arm64를 전제로 한 배포 스크립트와 문서를 n150(amd64)에 맞춘다.
+- [x] compose 기본 포트를 `12400`번대로 바꾼다. API gateway `12401`, 백엔드 `12402`, Valkey `12404`, 관리 웹 `12405`, Dagster 코드 서버 `12406`, 공개 웹 gateway `12407`, 공개 웹 `12408`이다.
+- [x] odroid와 arm64를 전제로 한 배포 스크립트와 문서를 n150(amd64)에 맞춘다([ADR-021](../adr/021-n150-amd64-host.md)).
 - [ ] DB 이름과 역할, 상태 확인, 지표 주소를 Manager에 알린다.
-- [ ] 코드의 공개 웹 도메인 기본값 `forest-public`, `forest-public-api`를 `fr`, `fr-api`로 바꾼다(소유자 결정 2026-12-22). 관리 화면의 기본값 `forest`, `forest-api`는 지금 그대로 맞다. 포트 변경과 같은 PR에서 한다. 실행 이름 `forest-public-web`은 관리 화면과 구분하는 이름이라 그대로 둔다.
-- [ ] 관리 화면의 Dagster 링크를 `forest-dagster`로 바꾼다. 지금은 공용 주소 `dagster.digitie.mywire.org`가 코드 상수로 들어 있다.
-- [ ] arm64 전용으로만 쓰던 이미지를 amd64로 실제 실행해 본다. #3에서는 빌드까지만 확인했다.
+- [x] 코드의 공개 웹 도메인 기본값 `forest-public`, `forest-public-api`를 `fr`, `fr-api`로 바꾼다(소유자 결정 2026-12-22). 관리 화면의 기본값 `forest`, `forest-api`는 지금 그대로 맞다. 포트 변경과 같은 PR에서 한다. 실행 이름 `forest-public-web`은 관리 화면과 구분하는 이름이라 그대로 둔다.
+- [x] 관리 화면의 Dagster 링크를 `forest-dagster`로 바꾼다.
+- [x] arm64 전용으로만 쓰던 이미지를 amd64로 실제 실행해 본다. 2026-12-22 개발 PC에서 백엔드, Dagster 코드 서버, 관리 웹·gateway, 공개 웹·gateway를 빈 DB로 띄워 모두 정상 상태를 확인했다(운영 자료 없음).
 
 ## 4. Map이 forest에서 받기
 
