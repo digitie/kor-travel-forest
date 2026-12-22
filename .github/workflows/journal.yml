@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 # 문서 조각 도구와 common 모듈 사본 검사는 kor-travel-common 재사용 workflow가 정본이다.
-# common-ref는 Common #306 정책 커밋(6604e314)이다(프런트 정책 핀과 같다).
+# common-ref는 Common #312 정책 커밋(124cf2b6)이다(프런트 정책 핀과 같다).
 jobs:
   fragments:
     uses: digitie/kor-travel-common/.github/workflows/fragments-check.yml@124cf2b68d60969329fafa3fa20aacffb6b4f0f7
