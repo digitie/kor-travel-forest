@@ -9,7 +9,8 @@
   순서는 [배포 런북](runbooks/deployment.md#첫-배포)에 있다. 공개 웹은 띄우지 않는다. 배포한 날 다른 PR보다 먼저 `0001_initial`을 [배포 기록](runbooks/deployment.md#스키마)에 적는다.
 - [ ] **FOREST-TRAIL-SOURCES / P1 / Forest** — 배포한 뒤 숲길 지점 두 자료를 한 번씩 끝까지 받은 것을 확인한다. 월간 일정은 Map이 직접 수집을 끈 뒤 켠다. 504가 이어지면 다음 실행이
   실패한 페이지부터 받는다([숲·산 원천 수집](architecture/forest-sources.md)).
-- [ ] **FOREST-LANDSLIDE-LIVE / P2 / Forest** — 배포한 뒤 산사태 예보를 한 번 받아 실제 API의 건수와 형식을 확인한다. 수집기는 저장된 원천 행으로만 확인했다.
+- [ ] **FOREST-LANDSLIDE-LIVE / P2 / Forest** — 산사태 예보를 한 번 받아 실제 API의 건수와 형식을 확인한다. 수집기는 저장된 원천 행으로만 확인했다. **일정을 켜기 전에 소유자
+  확인을 받는다.** 하루 약 66번을 부르며, 소유자가 승인한 호출(숲길 지점, 한 달 약 33번)에 들어 있지 않다([호출 수](architecture/forest-sources.md#산사태-예보)).
 - [ ] **FOREST-SQLITE-PAGE-AGE / P3 / Forest** — SQLite로 돌리면 `test_collection_guarantees.py`의
   `test_finished_subset_is_checked_against_the_source_before_reuse` 3건이 실패한다. `main`(`fcc83ff`)도 같다. 시험이 SQL에서 날짜를 빼는 방식이 SQLite에서 다르게 동작한다.
   PostgreSQL과 CI에서는 통과한다. 시각을 Python에서 계산해 넣게 고친다.
