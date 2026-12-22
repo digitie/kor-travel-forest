@@ -5630,6 +5630,758 @@
         "title": "ProviderStatusResponse",
         "type": "object"
       },
+      "PublicCluster": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "latitude": {
+            "title": "Latitude",
+            "type": "number"
+          },
+          "longitude": {
+            "title": "Longitude",
+            "type": "number"
+          },
+          "same_spot": {
+            "description": "모두 한자리에 있어 확대해도 풀리지 않는다",
+            "title": "Same Spot",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "longitude",
+          "latitude",
+          "count",
+          "same_spot"
+        ],
+        "title": "PublicCluster",
+        "type": "object"
+      },
+      "PublicCourse": {
+        "properties": {
+          "ascent_meters": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "다듬은 고도로 더한 오르막",
+            "title": "Ascent Meters"
+          },
+          "descent_meters": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Descent Meters"
+          },
+          "highest_meters": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Highest Meters"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_loop": {
+            "description": "시작점과 끝점이 300m 안이다",
+            "title": "Is Loop",
+            "type": "boolean"
+          },
+          "label": {
+            "description": "`12번 길`이나 `먼멧재길`",
+            "title": "Label",
+            "type": "string"
+          },
+          "length_meters": {
+            "title": "Length Meters",
+            "type": "integer"
+          },
+          "lines": {
+            "description": "조각마다 하나. 경도, 위도",
+            "items": {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "lowest_meters": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lowest Meters"
+          },
+          "part_count": {
+            "description": "원본 기록이 끊긴 조각 수. 2 이상이면 화면에 알린다",
+            "title": "Part Count",
+            "type": "integer"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "같은 간격으로 고른 고도(m), 최대 64점",
+            "title": "Profile"
+          },
+          "start_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "시작점 400m 안의 탐방안내소",
+            "title": "Start Name"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "start_name",
+          "length_meters",
+          "ascent_meters",
+          "descent_meters",
+          "highest_meters",
+          "lowest_meters",
+          "profile",
+          "is_loop",
+          "part_count",
+          "lines"
+        ],
+        "title": "PublicCourse",
+        "type": "object"
+      },
+      "PublicFact": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "title": "PublicFact",
+        "type": "object"
+      },
+      "PublicMap": {
+        "properties": {
+          "clusters": {
+            "items": {
+              "$ref": "#/components/schemas/PublicCluster"
+            },
+            "title": "Clusters",
+            "type": "array"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "범위 안의 종류별 수. 묶음과 낱개를 합친 수와 같다",
+            "propertyNames": {
+              "enum": [
+                "trail",
+                "forest",
+                "park",
+                "geosite",
+                "restroom"
+              ]
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicMapItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "truncated": {
+            "description": "500곳이 넘어 묶인 장소를 `items`에서 뺐다. 목록을 보려면 확대한다",
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "counts",
+          "truncated",
+          "items",
+          "clusters"
+        ],
+        "title": "PublicMap",
+        "type": "object"
+      },
+      "PublicMapItem": {
+        "properties": {
+          "caption": {
+            "description": "목록 둘째 줄. 주소나 산길 수",
+            "title": "Caption",
+            "type": "string"
+          },
+          "cluster": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "이 장소가 든 묶음의 순서. 묶이지 않았으면 비어 있다",
+            "title": "Cluster"
+          },
+          "icon": {
+            "title": "Icon",
+            "type": "string"
+          },
+          "id": {
+            "description": "장소 번호. 산길(`kind=trail`)은 산이나 둘레길 이름이고 `/v1/public/trails/{id}`로 연다",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "trail",
+              "forest",
+              "park",
+              "geosite",
+              "restroom"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "latitude": {
+            "title": "Latitude",
+            "type": "number"
+          },
+          "longitude": {
+            "title": "Longitude",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "icon",
+          "name",
+          "longitude",
+          "latitude",
+          "caption"
+        ],
+        "title": "PublicMapItem",
+        "type": "object"
+      },
+      "PublicNearby": {
+        "properties": {
+          "caption": {
+            "description": "목록 둘째 줄. 주소나 산길 수",
+            "title": "Caption",
+            "type": "string"
+          },
+          "distance_meters": {
+            "title": "Distance Meters",
+            "type": "integer"
+          },
+          "icon": {
+            "title": "Icon",
+            "type": "string"
+          },
+          "id": {
+            "description": "장소 번호. 산길(`kind=trail`)은 산이나 둘레길 이름이고 `/v1/public/trails/{id}`로 연다",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "trail",
+              "forest",
+              "park",
+              "geosite",
+              "restroom"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "latitude": {
+            "title": "Latitude",
+            "type": "number"
+          },
+          "longitude": {
+            "title": "Longitude",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "icon",
+          "name",
+          "longitude",
+          "latitude",
+          "caption",
+          "distance_meters"
+        ],
+        "title": "PublicNearby",
+        "type": "object"
+      },
+      "PublicPlace": {
+        "properties": {
+          "caption": {
+            "description": "목록 둘째 줄. 주소나 산길 수",
+            "title": "Caption",
+            "type": "string"
+          },
+          "icon": {
+            "title": "Icon",
+            "type": "string"
+          },
+          "id": {
+            "description": "장소 번호. 산길(`kind=trail`)은 산이나 둘레길 이름이고 `/v1/public/trails/{id}`로 연다",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "trail",
+              "forest",
+              "park",
+              "geosite",
+              "restroom"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "latitude": {
+            "title": "Latitude",
+            "type": "number"
+          },
+          "longitude": {
+            "title": "Longitude",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "icon",
+          "name",
+          "longitude",
+          "latitude",
+          "caption"
+        ],
+        "title": "PublicPlace",
+        "type": "object"
+      },
+      "PublicPlaceDetail": {
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/PublicFact"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "homepage_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Homepage Url"
+          },
+          "icon": {
+            "title": "Icon",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "trail",
+              "forest",
+              "park",
+              "geosite",
+              "restroom"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "자연휴양림, 탐방안내소 같은 종류 이름",
+            "title": "Label",
+            "type": "string"
+          },
+          "latitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latitude"
+          },
+          "longitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longitude"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nearby_trails": {
+            "items": {
+              "$ref": "#/components/schemas/PublicNearby"
+            },
+            "title": "Nearby Trails",
+            "type": "array"
+          },
+          "operating_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operating Status"
+          },
+          "phone_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Number"
+          },
+          "retired_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "원천에서 사라진 것을 확인한 시각. 나머지 값은 마지막 내용이다",
+            "title": "Retired At"
+          },
+          "source": {
+            "$ref": "#/components/schemas/PublicSource"
+          },
+          "trail_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "산길 코스의 번호로 물었을 때 그 산. `/v1/public/trails/{trail_id}`",
+            "title": "Trail Id"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "icon",
+          "label",
+          "name",
+          "longitude",
+          "latitude",
+          "address",
+          "phone_number",
+          "homepage_url",
+          "operating_status",
+          "facts",
+          "source",
+          "nearby_trails"
+        ],
+        "title": "PublicPlaceDetail",
+        "type": "object"
+      },
+      "PublicSearchResult": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicPlace"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "truncated"
+        ],
+        "title": "PublicSearchResult",
+        "type": "object"
+      },
+      "PublicSource": {
+        "properties": {
+          "attribution": {
+            "description": "화면에 적을 출처",
+            "title": "Attribution",
+            "type": "string"
+          },
+          "reference_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "자료가 말하는 날. 계속 바뀌는 자료는 비어 있다",
+            "title": "Reference Date"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "attribution",
+          "url"
+        ],
+        "title": "PublicSource",
+        "type": "object"
+      },
+      "PublicSourceList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicSourceState"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PublicSourceList",
+        "type": "object"
+      },
+      "PublicSourceState": {
+        "properties": {
+          "attribution": {
+            "description": "화면에 적을 출처",
+            "title": "Attribution",
+            "type": "string"
+          },
+          "collected_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "마지막으로 받은 시각",
+            "title": "Collected At"
+          },
+          "kinds": {
+            "items": {
+              "enum": [
+                "trail",
+                "forest",
+                "park",
+                "geosite",
+                "restroom"
+              ],
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "reference_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "자료가 말하는 날. 계속 바뀌는 자료는 비어 있다",
+            "title": "Reference Date"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "attribution",
+          "url",
+          "kinds",
+          "collected_at"
+        ],
+        "title": "PublicSourceState",
+        "type": "object"
+      },
+      "PublicTrail": {
+        "properties": {
+          "courses": {
+            "items": {
+              "$ref": "#/components/schemas/PublicCourse"
+            },
+            "title": "Courses",
+            "type": "array"
+          },
+          "facilities": {
+            "description": "산길 둘레의 탐방안내소와 대피소",
+            "items": {
+              "$ref": "#/components/schemas/PublicPlace"
+            },
+            "title": "Facilities",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "latitude": {
+            "title": "Latitude",
+            "type": "number"
+          },
+          "longitude": {
+            "title": "Longitude",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/PublicSource"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "longitude",
+          "latitude",
+          "source",
+          "courses",
+          "facilities"
+        ],
+        "title": "PublicTrail",
+        "type": "object"
+      },
       "RecoveryInput": {
         "properties": {
           "confirm_text": {
@@ -9718,6 +10470,447 @@
         "summary": "요청 ID별 저장 타임라인 조회",
         "tags": [
           "ops"
+        ]
+      }
+    },
+    "/v1/public/map": {
+      "get": {
+        "description": "화면 안의 장소와 묶음. 목록에 쓰는 수와 지도에 그리는 수가 언제나 같다.",
+        "operationId": "public_map_v1_public_map_get",
+        "parameters": [
+          {
+            "description": "`서,남,동,북`(WGS84). 지도에서 보이는 범위",
+            "in": "query",
+            "name": "bbox",
+            "required": true,
+            "schema": {
+              "description": "`서,남,동,북`(WGS84). 지도에서 보이는 범위",
+              "maxLength": 100,
+              "title": "Bbox",
+              "type": "string"
+            }
+          },
+          {
+            "description": "타일 512px 기준 확대 단계",
+            "in": "query",
+            "name": "zoom",
+            "required": true,
+            "schema": {
+              "description": "타일 512px 기준 확대 단계",
+              "maximum": 20,
+              "minimum": 4,
+              "title": "Zoom",
+              "type": "number"
+            }
+          },
+          {
+            "description": "종류. 여러 번 쓴다. 없으면 화장실을 뺀 전체다",
+            "in": "query",
+            "name": "kinds",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "trail",
+                      "forest",
+                      "park",
+                      "geosite",
+                      "restroom"
+                    ],
+                    "type": "string"
+                  },
+                  "maxItems": 5,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "종류. 여러 번 쓴다. 없으면 화장실을 뺀 전체다",
+              "title": "Kinds"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicMap"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "요청 검증 오류"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          }
+        },
+        "summary": "Public Map",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/v1/public/places/{place_id}": {
+      "get": {
+        "description": "장소 하나. 은퇴한 장소는 마지막 내용과 `retired_at`을 준다.",
+        "operationId": "public_place_v1_public_places__place_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "place_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Place Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPlaceDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "요청 검증 오류"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          }
+        },
+        "summary": "Public Place",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/v1/public/search": {
+      "get": {
+        "description": "이름과 주소로 찾는다.",
+        "operationId": "public_search_v1_public_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "minLength": 2,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "description": "종류. 여러 번 쓴다. 없으면 화장실을 뺀 전체다",
+            "in": "query",
+            "name": "kinds",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "trail",
+                      "forest",
+                      "park",
+                      "geosite",
+                      "restroom"
+                    ],
+                    "type": "string"
+                  },
+                  "maxItems": 5,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "종류. 여러 번 쓴다. 없으면 화장실을 뺀 전체다",
+              "title": "Kinds"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicSearchResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "요청 검증 오류"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          }
+        },
+        "summary": "Public Search",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/v1/public/sources": {
+      "get": {
+        "description": "지도에 쓴 자료의 출처, 기준일, 받은 시각.",
+        "operationId": "public_sources_v1_public_sources_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicSourceList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          }
+        },
+        "summary": "Public Sources",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/v1/public/trails/{trail_id}": {
+      "get": {
+        "description": "산이나 둘레길 하나의 산길 전체. 선과 고도 단면이 함께 온다.",
+        "operationId": "public_trail_v1_public_trails__trail_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trail_id",
+            "required": true,
+            "schema": {
+              "title": "Trail Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicTrail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "요청 검증 오류"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          }
+        },
+        "summary": "Public Trail",
+        "tags": [
+          "public"
         ]
       }
     },

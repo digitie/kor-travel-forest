@@ -1,0 +1,442 @@
+"""공개 지도 API `/v1/public/*`. 로그인 없이 읽기만 한다.
+
+관리 API와 내부 내보내기와 라우터를 나눴다. 원본 행, 수집 오류, 내부 식별자는 내지 않는다. 공개 gateway는 이 경로만 넘긴다.
+목록은 메모리에 있어(`app/services/public_catalog.py`) 대부분의 요청이 DB를 읽지 않는다. DB를 읽는 것은 산 하나의 선과 은퇴한 장소뿐이다.
+
+수집이 오래 멈춰도 마지막 자료를 기준일과 함께 준다. 내부 내보내기의 503 규칙은 쓰지 않는다. 지도에서 장소가 사라지는 편이 더 나쁘다.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import gzip
+import re
+from collections import Counter
+from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import date, datetime
+from hashlib import sha256
+from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
+from uuid import UUID
+
+from anyio import to_thread
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel, Field
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.core.conditional import accepts_gzip
+from app.core.time_utils import serialize_utc
+from app.service_exports import begin_snapshot, end_snapshot
+from app.services import public_catalog as catalogs
+from app.services.public_catalog import KINDS, Catalog, CatalogUnavailableError, Kind, Place, PublicCatalog
+from app.services.source_feature_identity import haversine_meters
+from app.services.source_geometry import to_geojson
+
+#: 낱개로 내는 상한. 넘으면 묶음과 묶이지 않은 곳만 낸다.
+MAX_ITEMS = 500
+MAX_SEARCH = 30
+MAX_RUNNING = 8
+CACHE_CONTROL = "public, max-age=300, stale-while-revalidate=3600"
+#: 산길 응답의 목표 크기(gzip). 넘으면 선을 더 줄인다.
+MAX_TRAIL_BYTES = 60_000
+#: 선을 줄이는 오차(도). 0.00004도는 약 4m다.
+LINE_TOLERANCE = 0.00004
+READ_SECONDS = 10
+#: 지도가 우리나라보다 넓게 보여도 이 안만 찾는다.
+KOREA = (123.0, 32.0, 133.0, 39.5)
+START_METERS, LOOP_METERS, FACILITY_MARGIN = 400.0, 300.0, 0.005
+
+
+class PublicSource(BaseModel):
+    title: str
+    attribution: str = Field(description="화면에 적을 출처")
+    reference_date: date | None = Field(default=None, description="자료가 말하는 날. 계속 바뀌는 자료는 비어 있다")
+    url: str
+
+
+class PublicSourceState(PublicSource):
+    kinds: list[Kind]
+    collected_at: datetime | None = Field(description="마지막으로 받은 시각")
+
+
+class PublicSourceList(BaseModel):
+    items: list[PublicSourceState]
+
+
+class PublicPlace(BaseModel):
+    id: str = Field(description="장소 번호. 산길(`kind=trail`)은 산이나 둘레길 이름이고 `/v1/public/trails/{id}`로 연다")
+    kind: Kind
+    icon: str
+    name: str
+    longitude: float
+    latitude: float
+    caption: str = Field(description="목록 둘째 줄. 주소나 산길 수")
+
+
+class PublicMapItem(PublicPlace):
+    cluster: int | None = Field(default=None, description="이 장소가 든 묶음의 순서. 묶이지 않았으면 비어 있다")
+
+
+class PublicCluster(BaseModel):
+    longitude: float
+    latitude: float
+    count: int
+    same_spot: bool = Field(description="모두 한자리에 있어 확대해도 풀리지 않는다")
+
+
+class PublicMap(BaseModel):
+    counts: dict[Kind, int] = Field(description="범위 안의 종류별 수. 묶음과 낱개를 합친 수와 같다")
+    truncated: bool = Field(description=f"{MAX_ITEMS}곳이 넘어 묶인 장소를 `items`에서 뺐다. 목록을 보려면 확대한다")
+    items: list[PublicMapItem]
+    clusters: list[PublicCluster]
+
+
+class PublicFact(BaseModel):
+    label: str
+    value: str
+
+
+class PublicNearby(PublicPlace):
+    distance_meters: int
+
+
+class PublicPlaceDetail(BaseModel):
+    id: str
+    kind: Kind
+    icon: str
+    label: str = Field(description="자연휴양림, 탐방안내소 같은 종류 이름")
+    name: str
+    longitude: float | None
+    latitude: float | None
+    address: str | None
+    phone_number: str | None
+    homepage_url: str | None
+    operating_status: str | None
+    facts: list[PublicFact]
+    source: PublicSource
+    trail_id: str | None = Field(default=None, description="산길 코스의 번호로 물었을 때 그 산. `/v1/public/trails/{trail_id}`")
+    retired_at: datetime | None = Field(default=None, description="원천에서 사라진 것을 확인한 시각. 나머지 값은 마지막 내용이다")
+    nearby_trails: list[PublicNearby]
+
+
+class PublicCourse(BaseModel):
+    id: UUID
+    label: str = Field(description="`12번 길`이나 `먼멧재길`")
+    start_name: str | None = Field(description="시작점 400m 안의 탐방안내소")
+    length_meters: int
+    ascent_meters: int | None = Field(description="다듬은 고도로 더한 오르막")
+    descent_meters: int | None
+    highest_meters: int | None
+    lowest_meters: int | None
+    profile: list[int] | None = Field(description="같은 간격으로 고른 고도(m), 최대 64점")
+    is_loop: bool = Field(description="시작점과 끝점이 300m 안이다")
+    part_count: int = Field(description="원본 기록이 끊긴 조각 수. 2 이상이면 화면에 알린다")
+    lines: list[list[tuple[float, float]]] = Field(description="조각마다 하나. 경도, 위도")
+
+
+class PublicTrail(BaseModel):
+    id: str
+    name: str
+    longitude: float
+    latitude: float
+    source: PublicSource
+    courses: list[PublicCourse]
+    facilities: list[PublicPlace] = Field(description="산길 둘레의 탐방안내소와 대피소")
+
+
+class PublicSearchResult(BaseModel):
+    items: list[PublicPlace]
+    truncated: bool
+
+
+_WON = re.compile(r"(?<![\d,])(\d{4,})\s*원")
+
+
+def _list(value: Any) -> str | None:
+    """원천은 여러 값을 `+`로 잇는다."""
+    text = ", ".join(part for piece in str(value or "").split("+") if (part := " ".join(piece.split())))
+    return text or None
+
+
+def _fee(value: Any) -> str | None:
+    text = _list(value)
+    if text in {"0", "무", "없음", "무료"}:
+        return "무료"
+    return _WON.sub(lambda match: f" {int(match.group(1)):,}원", text).replace("  ", " ").strip() if text else None
+
+
+def _stay(attributes: dict[str, Any]) -> str | None:
+    available = attributes.get("accommodation_available")
+    if available == "N":
+        return "없음"
+    if available != "Y":
+        return None
+    capacity = str(attributes.get("capacity") or "")
+    return f"가능, 하루 {int(capacity):,}명까지" if capacity.isdecimal() and int(capacity) else "가능"
+
+
+def place_facts(source: str, attributes: dict[str, Any]) -> list[PublicFact]:
+    """상세에 보여 줄 값. 여기 적은 것만 나간다. 값이 없으면 줄을 만들지 않는다."""
+    area = attributes.get("area_square_meters")
+    facts: dict[str, Any] = {
+        "krforest_recreation_forests": lambda: {
+            "입장료": _fee(attributes.get("entrance_fee")), "숙박": _stay(attributes),
+            "시설": _list(attributes.get("main_facilities")), "운영": attributes.get("institution_name")},
+        "krforest_arboretums": lambda: {"운영": attributes.get("owner_type")},
+        "knps_shelters": lambda: {"관리": attributes.get("park_office_name"),
+                                  "지은 해": f"{year}년" if (year := attributes.get("built_year")) else None},
+        "knps_campgrounds": lambda: {"자리": f"{count}면" if (count := attributes.get("site_count")) else None,
+                                     "요금": {True: "유료", False: "무료"}.get(attributes.get("fee_charged"))},
+        "knps_visitor_centers": lambda: {"휠체어": {True: "이용할 수 있음"}.get(attributes.get("wheelchair_accessible"))},
+        "knps_restrooms": lambda: {"휠체어": {True: "이용할 수 있음"}.get(attributes.get("wheelchair_accessible"))},
+        "knps_geosites": lambda: {"지질공원": attributes.get("geopark_name"), "인증": attributes.get("designation"),
+                                  "넓이": f"{int(area):,}㎡" if str(area or "").isdecimal() else None},
+    }.get(source, dict)()
+    return [PublicFact(label=label, value=str(value)) for label, value in facts.items() if value]
+
+
+def _homepage(value: str | None) -> str | None:
+    """원천의 주소는 그대로 링크가 된다. http와 https만 낸다."""
+    try:
+        return value if value and urlsplit(value).scheme in {"http", "https"} and urlsplit(value).hostname else None
+    except ValueError:
+        return None
+
+
+def _bounds(value: str) -> tuple[float, float, float, float]:
+    try:
+        west, south, east, north = (float(part) for part in value.split(","))
+    except ValueError:
+        raise HTTPException(422, "bbox는 `서,남,동,북` 네 숫자입니다.") from None
+    if not (west < east and south < north):  # NaN도 여기서 걸린다.
+        raise HTTPException(422, "bbox는 서<동, 남<북이어야 합니다.")
+    return max(west, KOREA[0]), max(south, KOREA[1]), min(east, KOREA[2]), min(north, KOREA[3])
+
+
+def _unavailable() -> HTTPException:
+    return HTTPException(503, "지금은 자료를 읽을 수 없습니다. 잠시 뒤 다시 시도하세요.", headers={"Retry-After": "10"})
+
+
+async def _read[T](session: AsyncSession, action: Callable[[], Awaitable[T]]) -> T:
+    """한 번 읽고 연결을 돌려준다. DB가 바쁘거나 멈췄으면 내부 사정을 적지 않고 503으로 답한다."""
+    try:
+        async with asyncio.timeout(READ_SECONDS):
+            await begin_snapshot(session)
+            result = await action()
+            await end_snapshot(session)
+            return result
+    except (SQLAlchemyError, OSError, TimeoutError) as exc:
+        raise _unavailable() from exc
+
+
+def _public(place: Place) -> dict[str, Any]:
+    return {"id": place.id, "kind": place.kind, "icon": place.icon, "name": place.name, "caption": place.caption,
+            "longitude": round(place.longitude, 5), "latitude": round(place.latitude, 5)}
+
+
+def render_map(catalog: Catalog, bbox: tuple[float, float, float, float], kinds: list[Kind], zoom: float) -> PublicMap:
+    places = catalogs.in_view(catalog, bbox, kinds, zoom)
+    clusters = catalogs.clusters_of(places, zoom)
+    member = {index: number for number, cluster in enumerate(clusters) for index in cluster.members}
+    truncated = len(places) > MAX_ITEMS
+
+    def same_spot(members: list[int]) -> bool:
+        return len({(round(places[i].longitude, 5), round(places[i].latitude, 5)) for i in members}) == 1
+
+    return PublicMap(
+        counts=dict(Counter(place.kind for place in places)), truncated=truncated,
+        items=[PublicMapItem(**_public(place), cluster=member.get(index)) for index, place in enumerate(places)
+               if not (truncated and index in member)],
+        clusters=[PublicCluster(longitude=round(cluster.longitude, 5), latitude=round(cluster.latitude, 5),
+                                count=len(cluster.members), same_spot=same_spot(cluster.members)) for cluster in clusters])
+
+
+def _source(row: Any) -> PublicSource:
+    values = catalogs.dataset_source(row.source)
+    # 휴양림은 자료마다가 아니라 항목마다 기준일이 있다.
+    return PublicSource(**{**values, "reference_date": row.attributes_json.get("reference_date") or values["reference_date"]})
+
+
+def render_place(catalog: Catalog, row: Any, place: Place | None) -> PublicPlaceDetail:
+    if row.source == catalogs.COURSES:
+        kind, icon, label = "trail", "trail", "산길"
+    else:
+        kind, icon, label = (place.kind, place.icon, place.label) if place else catalogs.PLACE_DATASETS[row.source]
+    trail_id = catalog.course_trails.get(str(row.place_id))
+    near = catalogs.nearest(place, (trail.place for trail in catalog.trails.values()), 5) if place and not row.retired_at else []
+    return PublicPlaceDetail(
+        id=str(row.place_id), kind=kind, icon=icon, label=label, name=row.name, longitude=row.longitude, latitude=row.latitude,
+        address=row.address, phone_number=row.phone_number, homepage_url=_homepage(row.homepage_url),
+        operating_status=row.operating_status, facts=place_facts(row.source, row.attributes_json), source=_source(row),
+        trail_id=trail_id, retired_at=serialize_utc(row.retired_at) if row.retired_at else None,
+        nearby_trails=[PublicNearby(**_public(other), distance_meters=round(meters)) for other, meters in near])
+
+
+def _lines(data: bytes, tolerance: float) -> list[list[tuple[float, float]]]:
+    from shapely import from_wkb  # 산길을 열 때만 쓴다.
+
+    shape = from_wkb(data).simplify(tolerance, preserve_topology=False)
+    parts = getattr(shape, "geoms", [shape])
+    return [[(round(x, 5), round(y, 5)) for x, y in part.coords] for part in parts]
+
+
+def _ends(data: bytes) -> tuple[tuple[float, float], tuple[float, float]]:
+    shape = to_geojson(data)
+    lines = [shape["coordinates"]] if shape["type"] == "LineString" else shape["coordinates"]
+    return lines[0][0], lines[-1][-1]
+
+
+def render_trail(catalog: Catalog, trail: catalogs.Trail, geometries: dict[int, bytes], tolerance: float = LINE_TOLERANCE) -> PublicTrail:
+    centers = [place for place in catalog.places if place.icon == "information"]
+    courses, west, south, east, north = [], 180.0, 90.0, -180.0, -90.0
+    for course in trail.courses:
+        data = geometries.get(course.feature_id)
+        if data is None:
+            continue  # 목록을 읽은 뒤 은퇴하거나 바뀐 코스다. 다음 갱신에 빠진다.
+        lines, (start, end) = _lines(data, tolerance), _ends(data)
+        for line in lines:
+            west, south = min(west, *(x for x, _ in line)), min(south, *(y for _, y in line))
+            east, north = max(east, *(x for x, _ in line)), max(north, *(y for _, y in line))
+        values = course.attributes
+        near = catalogs.nearest(course, centers, 1, START_METERS)
+        highest, lowest = values.get("elevation_max"), values.get("elevation_min")
+        courses.append(PublicCourse(
+            id=UUID(course.place_id), label=course.label, start_name=near[0][0].name if near else None,
+            length_meters=round(values["length_meters"]), ascent_meters=values.get("ascent_meters"),
+            descent_meters=values.get("descent_meters"), highest_meters=None if highest is None else round(highest),
+            lowest_meters=None if lowest is None else round(lowest), profile=values.get("elevation_profile"),
+            is_loop=haversine_meters((start[1], start[0]), (end[1], end[0])) <= LOOP_METERS,
+            part_count=values["part_count"], lines=lines))
+    margin = FACILITY_MARGIN
+    around = [place for place in catalog.places if place.icon in {"information", "shelter"}
+              and west - margin <= place.longitude <= east + margin and south - margin <= place.latitude <= north + margin]
+    return PublicTrail(
+        id=trail.place.id, name=trail.place.name, longitude=round(trail.place.longitude, 5), latitude=round(trail.place.latitude, 5),
+        source=PublicSource(**catalogs.dataset_source(catalogs.COURSES)), courses=courses,
+        facilities=[PublicPlace(**_public(place)) for place in around])
+
+
+def _packed(model: BaseModel) -> tuple[bytes, str]:
+    body = model.model_dump_json().encode()
+    return gzip.compress(body, 6, mtime=0), f'W/"{sha256(body).hexdigest()[:32]}"'
+
+
+def _pack_trail(catalog: Catalog, trail: catalogs.Trail, geometries: dict[int, bytes]) -> tuple[bytes, str]:
+    """긴 둘레길은 상한에 맞을 때까지 선의 오차를 두 배씩 늘린다."""
+    tolerance = LINE_TOLERANCE
+    while True:
+        packed = _packed(render_trail(catalog, trail, geometries, tolerance))
+        if len(packed[0]) <= MAX_TRAIL_BYTES or tolerance > 0.001:
+            return packed
+        tolerance *= 2
+
+
+def _respond(request: Request, packed: tuple[bytes, str]) -> Response:
+    body, etag = packed
+    headers = {"ETag": etag, "Cache-Control": CACHE_CONTROL, "Vary": "Accept-Encoding"}
+    known = {part.strip().removeprefix("W/") for part in request.headers.get("if-none-match", "").split(",")}
+    if etag.removeprefix("W/") in known or "*" in known:
+        return Response(status_code=304, headers=headers)
+    if accepts_gzip(request.headers.get("accept-encoding", "")):
+        return Response(body, media_type="application/json", headers={**headers, "Content-Encoding": "gzip"})
+    return Response(gzip.decompress(body), media_type="application/json", headers=headers)
+
+
+Kinds = Annotated[list[Literal["trail", "forest", "park", "geosite", "restroom"]] | None,
+                  Query(description="종류. 여러 번 쓴다. 없으면 화장실을 뺀 전체다", max_length=len(KINDS))]
+NOT_FOUND = {404: {"description": "없는 번호"}}
+DEFAULT_KINDS: list[Kind] = [kind for kind in KINDS if kind != "restroom"]
+
+
+def build_public_router(
+    get_db: Callable[..., AsyncIterator[AsyncSession]], get_sessions: Callable[..., async_sessionmaker[AsyncSession]],
+) -> APIRouter:
+    catalog_store, running = PublicCatalog(), 0
+    #: 산길은 선을 읽고 줄이는 데 오래 걸려 만든 응답을 두고 쓴다. 다 합쳐 5MB쯤이다.
+    trail_cache: dict[tuple[int, str], tuple[bytes, str]] = {}
+
+    async def limit_running() -> AsyncIterator[None]:
+        nonlocal running
+        if running >= MAX_RUNNING:
+            raise HTTPException(429, "요청이 몰렸습니다. 잠시 뒤 다시 시도하세요.", headers={"Retry-After": "2"})
+        running += 1
+        try:
+            yield
+        finally:
+            running -= 1
+
+    async def current(sessions: async_sessionmaker[AsyncSession] = Depends(get_sessions)) -> Catalog:
+        try:
+            return await catalog_store.get(sessions)
+        except CatalogUnavailableError:
+            raise _unavailable() from None
+
+    router = APIRouter(prefix="/public", dependencies=[Depends(limit_running)], tags=["public"])
+
+    @router.get("/map", response_model=PublicMap)
+    async def public_map(
+        request: Request,
+        bbox: Annotated[str, Query(max_length=100, description="`서,남,동,북`(WGS84). 지도에서 보이는 범위")],
+        zoom: Annotated[float, Query(ge=4, le=20, description="타일 512px 기준 확대 단계")],
+        kinds: Kinds = None,
+        catalog: Catalog = Depends(current),
+    ) -> Response:
+        """화면 안의 장소와 묶음. 목록에 쓰는 수와 지도에 그리는 수가 언제나 같다."""
+        bounds = _bounds(bbox)
+        return _respond(request, await to_thread.run_sync(
+            lambda: _packed(render_map(catalog, bounds, kinds or DEFAULT_KINDS, zoom))))
+
+    @router.get("/search", response_model=PublicSearchResult)
+    async def public_search(
+        request: Request, q: Annotated[str, Query(min_length=2, max_length=40)], kinds: Kinds = None,
+        catalog: Catalog = Depends(current),
+    ) -> Response:
+        """이름과 주소로 찾는다."""
+        word = " ".join(q.split())
+        if len(word) < 2:
+            raise HTTPException(422, "검색어는 두 글자 이상입니다.")
+        found = catalogs.search(catalog, word, kinds or DEFAULT_KINDS, MAX_SEARCH + 1)
+        return _respond(request, _packed(PublicSearchResult(
+            items=[PublicPlace(**_public(place)) for place in found[:MAX_SEARCH]], truncated=len(found) > MAX_SEARCH)))
+
+    @router.get("/sources", response_model=PublicSourceList)
+    async def public_sources(request: Request, catalog: Catalog = Depends(current)) -> Response:
+        """지도에 쓴 자료의 출처, 기준일, 받은 시각."""
+        return _respond(request, _packed(PublicSourceList(items=[PublicSourceState(
+            **catalogs.dataset_source(key), kinds=["trail" if key == catalogs.COURSES else catalogs.PLACE_DATASETS[key][0]],
+            collected_at=serialize_utc(when) if (when := catalog.last_success.get(key)) else None) for key in catalogs.PUBLIC_DATASETS])))
+
+    @router.get("/places/{place_id}", response_model=PublicPlaceDetail, responses=NOT_FOUND)
+    async def public_place(
+        request: Request, place_id: UUID, catalog: Catalog = Depends(current), session: AsyncSession = Depends(get_db),
+    ) -> Response:
+        """장소 하나. 은퇴한 장소는 마지막 내용과 `retired_at`을 준다."""
+        place = catalog.by_id.get(str(place_id))
+        row = place.row if place else None
+        if row is None:
+            row = await _read(session, lambda: catalogs.find_stored(session, place_id))
+            if row is None:
+                raise HTTPException(404, "없는 장소입니다.")
+            place = catalog.by_id.get(str(row.place_id))
+        return _respond(request, _packed(render_place(catalog, row, place)))
+
+    @router.get("/trails/{trail_id}", response_model=PublicTrail, responses=NOT_FOUND)
+    async def public_trail(
+        request: Request, trail_id: str, catalog: Catalog = Depends(current), session: AsyncSession = Depends(get_db),
+    ) -> Response:
+        """산이나 둘레길 하나의 산길 전체. 선과 고도 단면이 함께 온다."""
+        trail = catalog.trails.get(trail_id)
+        if trail is None:
+            raise HTTPException(404, "없는 산길입니다.")
+        key = (catalog.version, trail_id)
+        if (packed := trail_cache.get(key)) is None:
+            geometries = await _read(session, lambda: catalogs.course_geometries(
+                session, [course.feature_id for course in trail.courses]))
+            packed = await to_thread.run_sync(_pack_trail, catalog, trail, geometries)
+            for old in [old for old in trail_cache if old[0] != key[0]]:
+                del trail_cache[old]
+            trail_cache[key] = packed
+        return _respond(request, packed)
+
+    return router

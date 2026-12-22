@@ -15,6 +15,7 @@ import httpx
 from krmount import MountClient, Track, iter_gpx
 
 from app.services.collection_failures import SourceFileError
+from app.services.elevation import elevation_profile
 from app.services.provider_transport import ProviderTransport
 from app.services.source_feature_identity import make_payload_hash
 from app.services.source_feature_types import FetchContext, Fetched, SelectContext, Selection, SourceFeatureRecord
@@ -74,6 +75,7 @@ def _course(subset: str, track: Track) -> SourceFeatureRecord | str:
             "member": track.member, "mountain_name": mountain, "is_representative": False,
             "part_count": len(lines), "point_count": sum(map(len, lines)), "length_meters": round(length_meters(lines), 1),
             "elevation_min": min(elevations, default=None), "elevation_max": max(elevations, default=None),
+            **elevation_profile([[(point.lon, point.lat, point.ele) for point in segment] for segment in track.segments]),
         },
         raw=raw, raw_payload_hash=make_payload_hash(raw), geometry_wkb=geometry,
     )
