@@ -87,7 +87,7 @@ function inspectFiles(root, role) {
   check(!installed.names.some((name) => FORBIDDEN.includes(name)), "RUNTIME_BUILD_TOOLS");
   // 빌드한 CPU의 native 모듈은 다른 CPU의 이미지에서 돌지 않는다.
   check(installed.native.length === 0, "RUNTIME_NATIVE_MODULE");
-  // 원본 해시는 builder가 설치한 maplibre-gl에서 적는다. shared는 0바이트인 판도 있으므로 크기로 판정하지 않는다.
+  // 원본 해시는 빌드가 끝날 때 설치한 maplibre-gl에서 적는다(frontend/scripts/record-worker-hash.mjs). shared는 0바이트인 판도 있으므로 크기로 판정하지 않는다.
   const workers = {};
   const original = fs.readFileSync(file(root, "maplibre.sha256"), "utf8");
   for (const name of ["maplibre-gl-worker.mjs", "maplibre-gl-shared.mjs"]) {

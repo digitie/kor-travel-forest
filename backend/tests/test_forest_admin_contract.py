@@ -130,7 +130,7 @@ def test_admin_image_holds_only_what_the_server_needs() -> None:
     runner = dockerfile.rsplit(" AS runner", 1)[1]
     assert "npm" not in runner
     copied = [line.split()[-2] for line in runner.splitlines() if line.startswith("COPY --from=")]
-    assert copied == ["/app/.next/standalone", "/app/.next/static", "/app/public", "/app/maplibre.sha256"]
+    assert copied == ["/app/.next/standalone", "/app/.next/static", "/app/public"]
     assert 'CMD ["node", "server.js"]' in runner
     web = yaml.safe_load((ROOT / "docker-compose.forest-admin.yml").read_text(encoding="utf-8"))["services"]["forest-admin-web"]
     # 기동 명령은 이미지의 것 하나다. 포트만 환경 변수로 받는다.

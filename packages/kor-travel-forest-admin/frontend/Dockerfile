@@ -22,8 +22,6 @@ COPY packages/kor-travel-forest-admin/frontend ./
 RUN npm run check:dependencies
 RUN --mount=type=cache,id=kor-travel-forest-admin-next-v2-${BUILDARCH},target=/app/.next/cache,sharing=locked \
     npm run build
-# 지도 worker 두 파일이 설치한 maplibre-gl의 것과 같은지 최종 이미지에서 확인한다(scripts/verify-web-runtime.cjs).
-RUN cd node_modules/maplibre-gl/dist && sha256sum maplibre-gl-worker.mjs maplibre-gl-shared.mjs > /app/maplibre.sha256
 
 FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS runner
 # Compose healthcheck가 점검마다 Node를 띄우지 않고 curl을 exec 형식으로 부른다(H1, 이미지 +5.4MB).
@@ -41,7 +39,6 @@ ENV NODE_ENV=production \
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
-COPY --from=builder /app/maplibre.sha256 ./maplibre.sha256
 COPY scripts/verify-web-runtime.cjs /app/verify-web-runtime.cjs
 RUN mkdir -p /app/.next/cache && chown node:node /app/.next/cache
 USER node
