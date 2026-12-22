@@ -66,14 +66,14 @@ services:
       FOREST_OPS_LIVE_URL: "${FOREST_OPS_LIVE_URL:-}"
       FOREST_UI_PUBLIC_ORIGIN: "${FOREST_UI_PUBLIC_ORIGIN:?set the public forest admin origin}"
       FOREST_UI_TRUST_PROXY: "${FOREST_UI_TRUST_PROXY:-false}"
-      FOREST_PUBLIC_WEB_PORT: "${FOREST_PUBLIC_WEB_PORT:-12405}"
+      # 이미지의 server.js가 읽는 수신 포트.
+      PORT: "${FOREST_PUBLIC_WEB_PORT:-12405}"
     volumes:
       - type: volume
         source: kor-travel-forest-ui-auth
         target: /var/lib/kor-travel/forest-ui
         volume:
           nocopy: true
-    command: ["sh", "-c", "npm run start -- --hostname 0.0.0.0 --port ${FOREST_PUBLIC_WEB_PORT:-12405}"]
     depends_on:
       forest-api-gateway:
         condition: service_healthy

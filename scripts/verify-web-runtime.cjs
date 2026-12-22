@@ -6,8 +6,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { createRequire } = require("node:module");
-const { execFileSync } = require("node:child_process");
+const { pathToFileURL } = require("node:url");
 
 function check(condition, code) {
   if (!condition) {
@@ -44,47 +43,67 @@ function writable(directory) {
   }
 }
 
+// 빌드에만 쓰는 도구와 이미지 변환 모듈. 최종 이미지에 있으면 의존성 전체를 복사한 것이다.
+const FORBIDDEN = ["eslint", "typescript", "cross-spawn", "sharp", "@img", "@playwright", "vitest", "tailwindcss"];
+// Manager의 `ktdctl ui-password prepare`가 배포할 이미지 안에서 직접 불러온다.
+const PASSWORD_MODULES = ["./admin-password", "./admin-password-rotation"];
+
+function packages(root) {
+  const modules = path.join(root, "node_modules");
+  const names = [];
+  const native = [];
+  for (const entry of fs.readdirSync(modules, { recursive: true, withFileTypes: true })) {
+    const relative = path.relative(modules, path.join(entry.parentPath, entry.name)).split(path.sep);
+    // 중첩된 node_modules까지 본다.
+    const at = relative.lastIndexOf("node_modules") + 1;
+    if (entry.isDirectory() && (relative.length - at === 1)) names.push(relative[at]);
+    if (entry.name.endsWith(".node")) native.push(relative.join("/"));
+  }
+  return { names, native };
+}
+
 function inspectFiles(root, role) {
   check(role === "forest-admin-web", "RUNTIME_ROLE");
   const pkg = json(root, "package.json");
-  const request = createRequire(path.join(root, "package.json"));
-  const next = JSON.parse(fs.readFileSync(request.resolve("next/package.json"), "utf8"));
+  const next = json(root, "node_modules/next/package.json");
   check(next.version === pkg.dependencies.next, "RUNTIME_NEXT_VERSION");
-  const cli = request.resolve("next/dist/bin/next");
-  fs.accessSync(cli, fs.constants.R_OK | fs.constants.X_OK);
-  const bin = file(root, "node_modules/.bin/next");
-  fs.accessSync(bin, fs.constants.X_OK);
-  check(fs.realpathSync(bin) === fs.realpathSync(cli), "RUNTIME_NEXT_BIN");
-  check(pkg.scripts.start.startsWith("next start"), "RUNTIME_START");
-  file(root, "package-lock.json");
-  file(root, ".npmrc");
-  file(root, "next.config.ts");
-  file(root, "tsconfig.json");
+  file(root, "server.js");
   check(fs.readFileSync(file(root, ".next/BUILD_ID"), "utf8").trim().length > 0, "RUNTIME_BUILD_ID");
-  check(fs.statSync(file(root, "public")).isDirectory(), "RUNTIME_PUBLIC");
-  check(fs.statSync(file(root, ".next/static")).isDirectory(), "RUNTIME_STATIC");
+  const chunks = fs.readdirSync(file(root, ".next/static"), { recursive: true });
+  check(chunks.some((name) => name.endsWith(".js")), "RUNTIME_STATIC");
+  check(chunks.some((name) => name.endsWith(".woff2")), "RUNTIME_FONT");
   json(root, ".next/routes-manifest.json");
-  json(root, ".next/required-server-files.json");
+  const { config } = json(root, ".next/required-server-files.json");
+  check(config.reactStrictMode === true && config.output === "standalone", "RUNTIME_NEXT_CONFIG");
   const routes = json(root, ".next/server/app-paths-manifest.json");
   check(Object.keys(routes).length > 0, "RUNTIME_ROUTES");
   for (const entry of Object.values(routes)) {
     check(typeof entry === "string" && !entry.split("/").includes(".."), "RUNTIME_ROUTE_PATH");
     file(root, ".next/server/" + entry);
   }
-  // 이번 변경은 설치 profile을 prune하지 않는다. 이 검사는 최소 의존성 집합의 증명은 아니다.
-  request.resolve("typescript");
+  // 로그인하지 않은 요청을 막는 proxy.ts의 빌드 결과다.
+  file(root, ".next/server/middleware.js");
+  const installed = packages(root);
+  check(!installed.names.some((name) => FORBIDDEN.includes(name)), "RUNTIME_BUILD_TOOLS");
+  // 빌드한 CPU의 native 모듈은 다른 CPU의 이미지에서 돌지 않는다.
+  check(installed.native.length === 0, "RUNTIME_NATIVE_MODULE");
   const workers = {};
-  if (role === "forest-admin-web") {
-    file(root, "proxy.ts");
-    for (const name of ["maplibre-gl-worker.mjs", "maplibre-gl-shared.mjs"]) {
-      const original = path.join(path.dirname(request.resolve("maplibre-gl/package.json")), "dist", name);
-      const served = file(root, "public/maplibre/" + name);
-      check(hash(served) === hash(original), "RUNTIME_WORKER_BYTES");
-      workers[name] = hash(served);
-    }
+  for (const name of ["maplibre-gl-worker.mjs", "maplibre-gl-shared.mjs"]) {
+    const served = file(root, "public/maplibre/" + name);
+    check(fs.statSync(served).size > 0, "RUNTIME_WORKER_BYTES");
+    workers[name] = hash(served);
   }
   writable(path.join(root, ".next/cache"));
   return { packageName: pkg.name, next: next.version, compiledRoutes: Object.keys(routes).length, workers };
+}
+
+async function importPasswordModules(root) {
+  const directory = path.join(root, "node_modules/@kor-travel/ui");
+  const { exports: targets } = json(root, "node_modules/@kor-travel/ui/package.json");
+  for (const name of PASSWORD_MODULES) {
+    const loaded = await import(pathToFileURL(path.join(directory, targets[name].import)).href).catch(() => null);
+    check(loaded !== null, "RUNTIME_PASSWORD_MODULE");
+  }
 }
 
 function verifyIdentity(identity, env, pkg, expectedRevision, role) {
@@ -92,9 +111,9 @@ function verifyIdentity(identity, env, pkg, expectedRevision, role) {
   check(/^[a-f0-9]{40}$/.test(expectedRevision), "RUNTIME_REVISION");
   check(identity.uid === 1000 && identity.gid === 1000, "RUNTIME_USER");
   check(env.NODE_ENV === "production", "RUNTIME_NODE_ENV");
-  check(env.HOME === "/home/node" && env.NPM_CONFIG_CACHE === "/home/node/.npm" &&
-    env.XDG_CACHE_HOME === "/home/node/.cache", "RUNTIME_HOME");
-  check(identity.node === pkg.engines.node && identity.npm === pkg.engines.npm, "RUNTIME_TOOLCHAIN");
+  check(env.HOME === "/home/node", "RUNTIME_HOME");
+  check(env.HOSTNAME === "0.0.0.0" && env.PORT === "12405", "RUNTIME_LISTEN");
+  check(identity.node === pkg.engines.node, "RUNTIME_TOOLCHAIN");
   check(env.FOREST_ADMIN_RELEASE_SHA === expectedRevision, "RUNTIME_RELEASE");
 }
 
@@ -103,27 +122,15 @@ async function main(argv) {
   const [role, expectedRevision] = argv;
   const root = "/app";
   const pkg = json(root, "package.json");
-  const identity = {
-    uid: process.getuid(),
-    gid: process.getgid(),
-    node: process.versions.node,
-    npm: execFileSync("npm", ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim(),
-  };
+  const identity = { uid: process.getuid(), gid: process.getgid(), node: process.versions.node };
   verifyIdentity(identity, process.env, pkg, expectedRevision, role);
   const facts = inspectFiles(root, role);
-  writable(process.env.NPM_CONFIG_CACHE);
-  writable(process.env.XDG_CACHE_HOME);
-  // 실제 Next loader/native binding으로 TypeScript config를 읽는다. 코드나 ENV 원문은 출력하지 않는다.
-  const request = createRequire(path.join(root, "package.json"));
-  const loadConfig = request("next/dist/server/config").default;
-  const phase = request("next/constants").PHASE_PRODUCTION_SERVER;
-  const config = await loadConfig(phase, root);
-  check(config.reactStrictMode === true, "RUNTIME_NEXT_CONFIG");
+  await importPasswordModules(root);
   console.log(JSON.stringify({ status: "PASS", scope: "image-files-config-cache-only", role,
     ...identity, ...facts, releaseMatches: true, actualHTTPBrowserAuthClaimed: false }));
 }
 
-module.exports = { inspectFiles, verifyIdentity };
+module.exports = { importPasswordModules, inspectFiles, verifyIdentity };
 if (require.main === module) {
   main(process.argv.slice(2)).catch((error) => {
     // 입력·config·ENV·module 오류 원문에는 키가 포함될 수 있으므로 고정 코드만 남긴다.

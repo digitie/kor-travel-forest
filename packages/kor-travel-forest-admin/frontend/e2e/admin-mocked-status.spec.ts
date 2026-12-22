@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// forest-admin.spec.ts(배포 수용)에서 옮긴 응답 모의 화면 회귀. 운영 origin이 아니라 loopback `next start`에서 돈다
+// forest-admin.spec.ts(배포 수용)에서 옮긴 응답 모의 화면 회귀. 운영 origin이 아니라 loopback `server.js`에서 돈다
 // (playwright.config.ts). 운영 데이터로 확인하는 경로는 forest-admin.spec.ts에 남긴다.
 const password = process.env.E2E_FOREST_UI_PASSWORD;
 
