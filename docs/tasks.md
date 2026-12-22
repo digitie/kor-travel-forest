@@ -7,6 +7,8 @@
 
 - [ ] **FOREST-N150-DEPLOY / P1 / Forest·Manager** — 첫 배포를 마무리한다. 컨테이너 네 개는 2026-12-23에 떴고 `0001_initial`을 [배포 기록](runbooks/deployment.md#스키마)에 적었다.
   남은 일은 공개 주소 연결, Manager 등록, 공용 Dagster에 싣기, 백업, 첫 수집이다. 순서는 [배포 런북](runbooks/deployment.md#첫-배포)에 있다. 공개 웹은 띄우지 않는다.
+- [ ] **FOREST-TRUST-PROXY / P2 / Forest** — 공개 지도(#36)를 배포하며 관리 화면을 다시 만들 때 로그인 제한을 전체 합산에서 클라이언트 주소별로 바꾼다.
+  켜고 확인하고 되돌리는 방법은 [배포 런북](runbooks/deployment.md#로그인-제한을-주소별로-바꾸기)에 있다.
 - [ ] **FOREST-TRAIL-SOURCES / P1 / Forest** — 배포한 뒤 숲길 지점 두 자료를 한 번씩 끝까지 받은 것을 확인한다. 월간 일정은 Map이 직접 수집을 끈 뒤 켠다. 504가 이어지면 다음 실행이
   실패한 페이지부터 받는다([숲·산 원천 수집](architecture/forest-sources.md)).
 - [ ] **FOREST-SOURCES-MIGRATION / P1 / Forest·Map** — 다음 수집기를 만든다. 순서는 수목원, 산림복지, 국립공원, 산사태, 등산로·둘레길이다. 코스 계산과
