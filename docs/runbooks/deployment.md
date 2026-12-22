@@ -78,11 +78,12 @@ Dagster 화면은 공용 `https://dagster.digitie.mywire.org`다. forest 전용 
 ```bash
 SHA=<배포할 커밋 40자>
 OUT=<저장소 밖의 새 폴더>
-# 브라우저 지도 키는 화면과 명령 기록에 남기지 않는다. 표준 입력으로만 넘긴다.
-printf '{"NEXT_PUBLIC_VWORLD_API_KEY":"%s","NEXT_PUBLIC_FOREST_DAGSTER_URL":"https://dagster.digitie.mywire.org"}' "$VWORLD_KEY" |
-  python3 scripts/build-images.py --repo "$PWD" --revision "$SHA" --expected-tree "$(git rev-parse "$SHA^{tree}")" \
-    --role backend --role forest-admin-web --architecture amd64 --output docker --output-dir "$OUT" --public-inputs -
+python3 scripts/build-images.py --repo "$PWD" --revision "$SHA" --expected-tree "$(git rev-parse "$SHA^{tree}")" \
+  --role backend --role forest-admin-web --architecture amd64 --output docker --output-dir "$OUT" --public-inputs "$INPUTS"
 ```
+
+`INPUTS`는 저장소 밖에 권한 600으로 만든 JSON 파일이다. `NEXT_PUBLIC_VWORLD_API_KEY`와 `NEXT_PUBLIC_FOREST_DAGSTER_URL` 두 이름에 문자열 값을 적는다. 값은
+화면과 명령 기록에 남기지 않는다.
 
 마지막 줄에 이미지 ID 두 개가 나온다. 받은 파일이 깨지지 않았는지 해시로 확인하고, 불러온 뒤의 ID가 이 값과 같은지 본다.
 
