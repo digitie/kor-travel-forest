@@ -40,7 +40,6 @@ services:
       # 관리자 설정 provider 키 저장 시 암호화 key(kortravelcommon.secrets). 없으면 키 저장은 503 SECRET_KEY_MISSING.
       FOREST_CREDENTIAL_ENCRYPTION_KEY: "${KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY:-${FOREST_CREDENTIAL_ENCRYPTION_KEY:-}}"
       KEX_EX_API_KEY: "${KEX_EX_API_KEY:-}"
-      REST_AREA_COLLECTION_ENABLED: "${REST_AREA_COLLECTION_ENABLED:-false}"
       # Map 내부 export(ADR-013). bridge network라 host에서 들어온 접속도 docker gateway 주소로 보인다 —
       # standalone에서 Map을 붙이려면 그 대역을 SERVICE_EXPORT_ALLOWED_CLIENTS_CSV에 더한다.
       FOREST_SERVICE_EXPORT_TOKEN: "${FOREST_SERVICE_EXPORT_TOKEN:-}"

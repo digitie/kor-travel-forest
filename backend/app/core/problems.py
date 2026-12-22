@@ -25,7 +25,7 @@ _logger = logging.getLogger(__name__)
 
 
 class ProblemCode(StrEnum):
-    #: T1 참조 집합(주유소·휴게소·휴게소 유가)의 근거 수집 마지막 성공이 stale 기준을 넘었다.
+    #: T1 참조 집합(주유소, 숲·산 원천)의 근거 수집 마지막 성공이 stale 기준을 넘었다.
     #: 다음 정기 수집이 성공하기 전에는 풀리지 않는다.
     EXPORT_SOURCE_NOT_CURRENT = "EXPORT_SOURCE_NOT_CURRENT"
     #: 근거 수집이 한 번도 성공하지 않았다(T2/T3는 설정에 활성인 scope의 승인 head가 아직 없다).
@@ -131,7 +131,7 @@ def source_retry_after_seconds(state: Any, expected_run: timedelta, *, now: date
       3배가 지나지 않음): `시작 + 예상 수행 시간 − now`. 예상을 넘겼으면 300초. 유가는 claim이 `next_due_at`을
       시작 + 7시간 45분으로 옮기므로, 진행 중에 예정 시각으로 계산하면 이미 도는 복구 run을 몇 시간 넘겨 짚는다.
     - **다음 예정이 미래**: `next_due_at − now + 예상 수행 시간`.
-    - **예정이 없거나 지났음**(휴게소 계열은 성공 때 `next_due_at`을 비운다, 수집기가 멈춰 예정이 과거에 머묾): 1800.
+    - **예정이 없거나 지났음**(성공 때 `next_due_at`을 비우는 원천, 수집기가 멈춰 예정이 과거에 머묾): 1800.
 
     힌트일 뿐이다. 소비자는 이 값 때문에 정기 polling을 멈추지 않는다.
     """

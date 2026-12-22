@@ -55,7 +55,6 @@ class Settings(BaseSettings):
     forest_fuel_mcp_vworld_browser_key: str | None = None
     #: export에 접속할 수 있는 peer 주소 대역(CIDR). Host 헤더가 아니라 실제 접속 주소로 판정한다.
     service_export_allowed_clients_csv: str = "127.0.0.1/32,::1/128"
-    rest_area_collection_enabled: bool = False
     #: 필드 채움률 게이트(`services/field_completeness.py`): 직전 성공 기준선보다 채움률이 이 값(절대 비율)보다 더 떨어진
     #: 필드는 degraded다. 100% null·"채워지던 필드의 붕괴" 규칙은 이 값과 무관하다.
     collection_field_completeness_max_drop: float = Field(default=0.3, gt=0, le=1)
@@ -69,8 +68,6 @@ class Settings(BaseSettings):
     #: 숲·산 원천의 전체 집합에서 이유를 모르는 부재가 이 비율을 넘으면 저장하지 않고 직전 집합을 유지한다.
     source_feature_max_absent_ratio: float = Field(default=0.1, ge=0, le=1)
     kex_ex_api_key: str | None = None
-    # 월간 추천 작업에서만 사용한다. 설정 덤프와 문자열 표현에는 포함하지 않는다.
-    openai_api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
     forest_collection_enabled: bool = False
     # Map current read model은 비용/완결 수용 전 명시 opt-in만 허용한다.
     forest_map_current_enabled: bool = False
@@ -182,12 +179,6 @@ class Settings(BaseSettings):
             # 메시지에는 env 이름과 항목 순번만 있다(hide_input_in_errors로 입력값도 싣지 않는다).
             raise ValueError(str(exc)) from None
         return SecretStr(raw)
-
-    @field_validator("openai_api_key")
-    @classmethod
-    def normalize_openai_key(cls, value: SecretStr | None) -> SecretStr | None:
-        key = value.get_secret_value().strip() if value else ""
-        return SecretStr(key) if key else None
 
     @model_validator(mode="after")
     def validate_related_settings(self) -> "Settings":

@@ -30,7 +30,6 @@ from kortravelcommon.deadline import call_with_deadline
 from kortravelcommon.dagster import RecoveryPolicy, infrastructure_retry_sensor, reconciliation_sensor
 from kortravelcommon.dagster_jobs import JobFactory
 from kortravelcommon.dagster_runtime import consolidated_job, escalate_run_tag
-from kortravelcommon.ops.context import bind_call_context
 from kortravelcommon.scheduling import staggered_cron
 
 from app.dagster import recovery
@@ -50,7 +49,6 @@ from app.services.upstream_errors import sanitize_upstream_error
 from app.services.schema_drift import SOURCE_SCHEMA_DRIFT, is_schema_drift_error, mentions_schema_drift
 from app.services.source_features import DATASETS, SourceFeatureCollectionService
 from app.services.source_feature_types import SourceDataset
-from app.services.rest_area_collection import REST_AREA_FUEL_SOURCE, RestAreaCollectionService
 from app.services.field_completeness import (
     BLOCKED_ERROR_CODE, DEGRADED_ERROR_CODE, DEGRADED_EVENT, FieldCompletenessDegradedError,
 )
@@ -98,12 +96,11 @@ OP_MAX_RUNTIME_SECONDS = {
 JOB_PRIORITIES = {
     REALTIME_COLLECTION_JOB: 10,
     "fuel_collection_job": 5,
-    "rest_area_fuel_price_collection_job": 5,
     # 고속도로 분할 유지·보존 정리는 provider 호출 없는 DB 작업이다. 실시간 수집 뒤로(기본값 0을 명시).
     "highway_retention_job": 0,
 }
 #: 인프라 재시도(프로세스·launcher 장애)를 허용하는 멱등 job.
-IDEMPOTENT_JOBS = frozenset({REALTIME_COLLECTION_JOB, "rest_area_reference_collection_job", "rest_area_food_collection_job"})
+IDEMPOTENT_JOBS = frozenset({REALTIME_COLLECTION_JOB})
 
 #: 관리자 "재시도"(admin console `retry`)가 새 run에 다는 태그. 값은 재시도한 원래 run ID다.
 ADMIN_RETRY_TAG = "kortravel/admin-retry-of"
@@ -111,8 +108,6 @@ ADMIN_RETRY_TAG = "kortravel/admin-retry-of"
 #: (`AUTO_RETRY_ERROR_CODES`만). 오피넷 브라우저 수집은 체크포인트에서 남은 지역만 이어 하고, 재시도는 정기 예약을
 #: 옮기지 않는다(`ForestCollectionService.collect(retry_failed_fuel=True)`).
 FUEL_RETRY_POLICY = RetryPolicy(max_retries=1, delay=300, backoff=Backoff.EXPONENTIAL, jitter=Jitter.PLUS_MINUS)
-#: 휴게소 유가(KREX 1회 호출)는 상태 claim의 DB 잠금 경합만 재시도한다. 4시간 주기라 몇 분 뒤 재시도가 이득이다.
-REST_AREA_FUEL_RETRY_POLICY = RetryPolicy(max_retries=2, delay=60, backoff=Backoff.EXPONENTIAL, jitter=Jitter.PLUS_MINUS)
 #: 재시도는 같은 run 안에서 돈다. run 상한(`MAX_RUNTIME_SECONDS`)까지 남은 시간이 이보다 적으면 재시도하지 않는다
 #: (유가 브라우저 재개는 남은 지역만이라도 수십 분이 걸리고, 상한에 걸려 run monitoring이 끊으면 저장도 못 한다).
 MIN_RETRY_BUDGET_SECONDS = 2 * 60 * 60
@@ -169,14 +164,6 @@ def _apply_field_completeness(context, result: dict[str, Any], metadata: dict[st
     return metadata
 
 
-def _emit_field_completeness(context, result: dict[str, Any]) -> dict[str, Any]:
-    """결과 metadata가 따로 없는 기준정보 op용: 채움률 판정만 metadata·태그로 남기고 결과를 그대로 돌려준다."""
-    metadata = _apply_field_completeness(context, result, {"status": str(result.get("status", "unknown"))})
-    if "field_completeness_status" in metadata:
-        context.add_output_metadata(metadata)
-    return result
-
-
 def _field_completeness_blocked(detail: str | None = None) -> Failure:
     """차단 모드가 degraded 배치를 되돌린 실행의 고정 실패. 문장은 게이트가 만든 필드·비율뿐이다(원천 응답·URL 없음)."""
     description = ("필드 채움률이 degraded라 이번 배치를 저장하지 않았습니다(COLLECTION_FIELD_COMPLETENESS_BLOCKING=true). "
@@ -216,8 +203,6 @@ def _secret_forms() -> list[str]:
         secrets = [settings.data_go_kr_service_key, settings.kex_ex_api_key,
                    settings.vworld_api_key, settings.kakao_rest_api_key,
                    settings.forest_admin_write_token, settings.forest_service_export_token]
-        if settings.openai_api_key:
-            secrets.append(settings.openai_api_key.get_secret_value())
         # 관리자 설정의 provider 키: env 원래 값과 DB 덮어쓰기 값 모두 가린다.
         secrets.extend(runtime_settings.secret_values(settings))
         try:
@@ -311,7 +296,7 @@ def _redacted_failure(error: BaseException, *, allow_retries: bool = False) -> F
 def _is_transient_failure(error: BaseException) -> bool:
     """op 경계까지 올라온 예외가 같은 run 안에서 잠시 뒤 다시 해도 되는 DB 일시 오류인가.
 
-    운영(2026-11-21~23)의 유가·휴게소 유가 실패 다섯 건이 상태 claim의 `lock_timeout`(SQLSTATE 55P03)이었다.
+    운영(2026-11-21~23)의 유가 실패들이 상태 claim의 `lock_timeout`(SQLSTATE 55P03)이었다.
     claim transaction은 provider 호출 전에 rollback되므로 재시도가 외부 요청을 반복하지 않는다.
     """
     # 내장 TimeoutError·ConnectionError는 run 전체 시간 초과(`_run_with_session`)나 provider 전송 오류일 수도 있어
@@ -339,7 +324,7 @@ def _redact_op_errors(fn: Callable[..., Any] | None = None, *, retry_transient: 
     traceback·`__cause__`/`__context__` 사슬을 그대로 직렬화하는데, code-server는 `app.main`의 logging
     filter를 import하지 않는다. 그래서 op 경계에서 예외 종류·가린 문장·코드 위치만 남기고 사슬은 끊는다.
     의도된 `Failure`(고정 문구·메타데이터)와 중단 신호(`_PASSTHROUGH_ERRORS`)는 그대로 둔다.
-    기본은 `allow_retries=False`다. `retry_transient=True`로 감싼 op(유가·휴게소 유가, op `RetryPolicy` 보유)만
+    기본은 `allow_retries=False`다. `retry_transient=True`로 감싼 op(유가, op `RetryPolicy` 보유)만
     DB 일시 오류(`_is_transient_failure`)이고 run 상한까지 시간이 남았을 때 step 재시도를 허용한다. 그 밖의
     op에는 RetryPolicy가 없고 run 재시도는 `retry_on_asset_or_op_failure=false`라 의미가 바뀌지 않는다.
     """
@@ -487,14 +472,6 @@ async def _run_with_session_body(
                 raise
     finally:
         await engine.dispose()
-
-
-def _openai_key_ready() -> bool:
-    """월간 추천 메뉴 schedule의 실행 조건. 키 설정을 아직 못 읽었으면 tick 오류 대신 조용히 건너뛴다(env로 대신하지 않음)."""
-    try:
-        return bool(runtime_settings.refresh_sync(get_settings()).openai_api_key)
-    except runtime_settings.ProviderKeysUnavailable:
-        return False
 
 
 def _base_settings() -> Settings:
@@ -735,7 +712,7 @@ def _collection_output_metadata(result: dict[str, Any], scope: str) -> dict[str,
     if outcome == "partial" and result.get("errors"):
         detail = result
         if "collection_run_id" not in result and "run_id" in result:
-            # 휴게소 수집도 실제 run 식별자를 같은 진단 경계로 전달한다.
+            # 숲·산 수집도 실제 run 식별자를 같은 진단 경계로 전달한다.
             detail = {**result, "collection_run_id": result["run_id"]}
         metadata.update(_collection_failure_metadata(detail, scope))
     hold = result.get("incident_shrink_hold")
@@ -947,112 +924,6 @@ def collect_fuel_forest(context) -> dict[str, Any]:
         return result
 
 
-@op
-@_redact_op_errors
-def collect_rest_area_reference(context) -> dict[str, Any]:
-    with collection_owner(context.run_id, context.instance):
-        settings = _settings()
-        return _emit_field_completeness(context, _run_field_gated(lambda: asyncio.run(_run_with_session(
-            settings, RestAreaCollectionService(settings).collect_references))))
-
-
-@op(retry_policy=REST_AREA_FUEL_RETRY_POLICY)
-@_redact_op_errors(retry_transient=True)
-def collect_rest_area_fuel_prices(context) -> dict[str, Any]:
-    # 통계 발행이 미뤄지면(포화된 ARM의 command_timeout 등) 원인을 event log와 output metadata에서 보이게 한다.
-    with collection_owner(context.run_id, context.instance), _forward_progress_logs(context, FUEL_STATISTICS_LOGGERS):
-        settings = _settings()
-        result = _run_field_gated(lambda: asyncio.run(_run_with_session(
-            settings, RestAreaCollectionService(settings).collect_fuel_prices)))
-        metadata = _apply_field_completeness(context, result, _collection_output_metadata(result, "fuel"))
-        context.add_output_metadata(metadata)
-        _record_collection_outcome(context, metadata["collection_outcome"])
-        return result
-
-
-@op
-@_redact_op_errors
-def collect_rest_area_food(context) -> dict[str, Any]:
-    with collection_owner(context.run_id, context.instance):
-        settings = _settings()
-        result = _run_field_gated(lambda: asyncio.run(_run_with_session(
-            settings, RestAreaCollectionService(settings).collect_food)))
-        unmapped = result.get("unmapped_code_count")
-        # 출력 metadata는 한 번에 싣는다(표에 없는 코드 수 + 채움률 판정).
-        metadata = _apply_field_completeness(context, result, {"status": str(result.get("status", "unknown"))})
-        if unmapped is not None:
-            metadata["unmapped_code_count"] = unmapped
-            if unmapped:
-                # 수집은 성공이다. 표에 없는 원천 코드는 행 raw_item_json._unmapped_codes에 남았다.
-                context.log.warning(f"휴게소 코드 중 매핑 표에 없는 값 {unmapped}건 — 분류·방향·계절 표 확장 필요")
-        if unmapped is not None or "field_completeness_status" in metadata:
-            context.add_output_metadata(metadata)
-        return result
-
-
-@op
-@_redact_op_errors
-def refresh_rest_area_menu_recommendations(context) -> dict[str, int]:
-    # 예약 평가 뒤 키가 제거됐거나 직접 실행한 경우에도 과금 없이 종료한다.
-    key = _settings().openai_api_key
-    if not key:
-        context.add_output_metadata({"values_skipped": 1})
-        return {"skipped": 1, "failed": 0}
-
-    from app.services.rest_area_menu_recommendations import refresh_menu_recommendations
-
-    # 서비스가 조회·저장 트랜잭션을 소유한다. 외부 호출 중에는 여기서 DB 세션을 열지 않는다.
-    with collection_owner(context.run_id, context.instance):
-        ensure_collection_owner_active()
-        run_id, step_key, request_id = _ops_correlation()
-        with bind_call_context(run_id=run_id, step_key=step_key, request_id=request_id):
-            try:
-                counts = refresh_menu_recommendations(api_key=key.get_secret_value())
-            except _PASSTHROUGH_ERRORS:
-                raise
-            except BaseException:
-                # 공용 이벤트와 실행 로그에 원문이나 예외 사슬이 남지 않도록 블록 밖에서 실패시킨다.
-                counts = None
-    if counts is None:
-        raise Failure(description="휴게소 추천 메뉴 갱신 중 오류가 발생했습니다.", allow_retries=False)
-    # 응답 원문이나 휴게소별 식별자가 출력·실패 메타데이터에 섞이지 않게 집계만 허용한다.
-    fields = {"total", "updated", "empty", "skipped", "failed", "pending"}
-    if (not isinstance(counts, dict) or "failed" not in counts or not counts.keys() <= fields
-            or any(type(value) is not int or value < 0 for value in counts.values())):
-        raise Failure(description="휴게소 추천 메뉴 갱신 집계를 확인할 수 없습니다.", allow_retries=False)
-    metadata = {**counts, "total_count": counts.get("total", 0), "values_loaded": counts.get("updated", 0),
-                "values_skipped": counts.get("skipped", 0), "failed_requests": counts["failed"]}
-    if counts["failed"] or counts.get("pending"):
-        raise Failure(
-            description="추천이 미완료되었습니다. 공급자 상태와 15분 선점 만료를 확인한 후 다시 실행하세요.",
-            metadata=metadata, allow_retries=False,
-        )
-    context.add_output_metadata(metadata)
-    return counts
-
-
-# 유료 호출은 단일 op로 실행하고 인프라 자동 재시도 대상에도 넣지 않는다.
-@_jobs.job(tags=_REFERENCE_TAGS)
-def rest_area_menu_recommendations_job() -> None:
-    refresh_rest_area_menu_recommendations()
-
-
-@_jobs.job(tags=_REFERENCE_TAGS)
-def rest_area_reference_collection_job() -> None:
-    collect_rest_area_reference()
-
-
-@_jobs.job(tags=_REFERENCE_TAGS)
-def rest_area_food_collection_job() -> None:
-    collect_rest_area_food()
-
-
-# 재시도 대기(60초 지수)가 있어 multiprocess executor다(`kortravelcommon.dagster_runtime.RETRY_WAIT_EXECUTOR` — 대기 중 종료 요청을 바로 처리한다).
-@_jobs.job(tags=_REFERENCE_TAGS)
-def rest_area_fuel_price_collection_job() -> None:
-    collect_rest_area_fuel_prices()
-
-
 #: 5분 실시간 수집(고속도로 소통·돌발).
 realtime_collection_job = consolidated_job(
     name=REALTIME_COLLECTION_JOB,
@@ -1120,15 +991,12 @@ _LOCATION_NAME = "kor-travel-forest"
 #: 유가 신선도 경보가 보는 원천의 정기 schedule. STOPPED면 그 원천은 경보에서 뺀다(`paused`).
 _FUEL_SCHEDULES = {
     OPINET_SOURCE: f"{fuel_collection_job.name}_schedule",
-    REST_AREA_FUEL_SOURCE: f"{rest_area_fuel_price_collection_job.name}_schedule",
 }
 
 
-def _fuel_provider_enabled(settings: Settings, source: str) -> bool:
-    """그 유가 원천의 수집이 설정상 켜져 있는가(관리 화면 `provider_status`의 `enabled`와 같은 조건)."""
-    if source == OPINET_SOURCE:
-        return bool(settings.forest_collection_enabled and settings.opinet_browser_enabled)
-    return bool(settings.rest_area_collection_enabled and settings.kex_ex_api_key)
+def _fuel_provider_enabled(settings: Settings) -> bool:
+    """유가 수집이 설정상 켜져 있는가(관리 화면 `provider_status`의 `enabled`와 같은 조건)."""
+    return bool(settings.forest_collection_enabled and settings.opinet_browser_enabled)
 
 
 def _stopped_schedules(instance, names: set[str] | None = None) -> set[str]:
@@ -1174,7 +1042,7 @@ async def _reconcile_workers(
     def fuel_monitored(source: str) -> bool:
         # 경고 이상인 원천에만 불린다. 확인할 예산이 없거나 확인이 실패하면 경보 쪽(감시 중)으로 본다.
         # 감시 여부 판단만 한다(provider를 부르지 않는다) — 실행 중인 loop 안이라 키를 다시 읽지 않는 설정을 쓴다.
-        if not _fuel_provider_enabled(_base_settings(), source):
+        if not _fuel_provider_enabled(_base_settings()):
             return False
         if not fuel_stopped:
             if work_remaining() <= recovery.METADATA_TIMEOUT_SECONDS:
@@ -1302,17 +1170,6 @@ def _source_feature_job(dataset: SourceDataset):
 SOURCE_FEATURE_JOBS = {key: _source_feature_job(dataset) for key, dataset in DATASETS.items()}
 
 
-def _menu_schedules():
-    # 유료 작업은 키를 주입한 코드 서버에서만 예약한다. 미설정 서버의 기존 일정 집합은 유지한다.
-    if not get_settings().openai_api_key:
-        return []
-    return [forest_schedule(
-        job=rest_area_menu_recommendations_job,
-        cron_schedule="35 6 1 * *",
-        should_execute=lambda _context: _openai_key_ready(),
-    )]
-
-
 definitions = Definitions(
     sensors=[address_refresh_sensor, worker_recovery, *[
         infrastructure_retry_sensor(
@@ -1321,7 +1178,7 @@ definitions = Definitions(
             # 재시도 run의 태그는 이 정책이 덮는다(common `infrastructure_retry_sensor`). job과 같은 상한을 쓴다.
             policy=_recovery_policy(retry_job.name),
         )
-        for retry_job in (realtime_collection_job, rest_area_reference_collection_job, rest_area_food_collection_job)
+        for retry_job in (realtime_collection_job,)
     ]],
     jobs=[
         *SOURCE_FEATURE_JOBS.values(),
@@ -1329,10 +1186,6 @@ definitions = Definitions(
         realtime_collection_job,
         highway_retention_job,
         fuel_collection_job,
-        rest_area_reference_collection_job,
-        rest_area_fuel_price_collection_job,
-        rest_area_food_collection_job,
-        rest_area_menu_recommendations_job,
     ],
     schedules=[
         # 숲·산 원천은 Map의 직접 수집과 겹치지 않게 정지 상태로 등록한다. 운영자가 전환할 때 켠다.
@@ -1347,12 +1200,6 @@ definitions = Definitions(
             job=highway_retention_job,
             cron_schedule=HIGHWAY_RETENTION_SCHEDULE_CRON,
         ),
-        # 휴게소 기준정보는 저변동(약 200행·1회 호출)이라 하루 한 번, 유가는 4시간마다 갱신한다(ADR-013).
-        forest_schedule(job=rest_area_reference_collection_job, cron_schedule="40 3 * * *"),
-        forest_schedule(job=rest_area_fuel_price_collection_job, cron_schedule="25 */4 * * *"),
-        # 휴게소 먹거리(0615 코드 1회 + 0502 메뉴 약 74페이지)는 천천히 바뀐다. 하루 한 번이면 충분하다.
-        forest_schedule(job=rest_area_food_collection_job, cron_schedule="50 3 * * *"),
-        *_menu_schedules(),
     ],
 )
 

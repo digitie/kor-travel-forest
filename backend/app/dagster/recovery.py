@@ -21,7 +21,6 @@ from sqlalchemy.orm import Session
 
 from app.core.time_utils import now_utc, serialize_utc
 from app.models import COLLECTION_RUN_RUNNING, CollectionRun, ForestCollectionState
-from app.services.rest_area_collection import REST_AREA_FUEL_SOURCE, REST_AREA_FUEL_TRIGGER
 from app.services.forest_collection import (
     DAGSTER_FUEL_TRIGGER,
     FUEL_IN_FLIGHT_WINDOW,
@@ -80,7 +79,7 @@ STALL_EVENT = "forest_worker_recovery.stalled"
 #: Dagster 유가 op가 저장하는 `CollectionRun.trigger`. 정본은 서비스(`DAGSTER_FUEL_TRIGGER`)다.
 FUEL_TRIGGER = DAGSTER_FUEL_TRIGGER
 #: 원천별 정기 수집 실행의 trigger. "진행 중인 실행" 판정에 쓴다.
-FUEL_SOURCE_TRIGGERS = {OPINET_SOURCE: DAGSTER_FUEL_TRIGGER, REST_AREA_FUEL_SOURCE: REST_AREA_FUEL_TRIGGER}
+FUEL_SOURCE_TRIGGERS = {OPINET_SOURCE: DAGSTER_FUEL_TRIGGER}
 #: 유가 시도 소실 기록 단계의 상한(초). 잠금 시도·상태·주인·진행 중 확인·갱신·commit(문장마다 5초 상한)을 이 안에서 끊는다.
 FUEL_LOST_STEP_SECONDS = 2 * RECOVERY_STATEMENT_TIMEOUT_SECONDS
 #: 유가 신선도 판정 단계의 상한(초). 상태 행·진행 중 실행·소실 주인 조회를 이 안에서 끊는다. 두 단계는 따로 끊고 따로
@@ -88,9 +87,9 @@ FUEL_LOST_STEP_SECONDS = 2 * RECOVERY_STATEMENT_TIMEOUT_SECONDS
 FUEL_LEVEL_STEP_SECONDS = 2 * RECOVERY_STATEMENT_TIMEOUT_SECONDS
 #: 유가 신선도 event 이름 접두(로그 검색·런북 기준). 형식은 `FuelFreshnessAlerts`·`format_fuel_freshness`가 정본이다.
 FUEL_FRESHNESS_EVENT = "forest_fuel_freshness"
-#: 정기 수집 주기. 경고 기준(2주기)에 쓴다. `definitions`의 유가 `0 */8 * * *`·휴게소 유가 `25 */4 * * *`와 같아야 한다
+#: 정기 수집 주기. 경고 기준(2주기)에 쓴다. `definitions`의 유가 `0 */8 * * *`와 같아야 한다
 #: (`test_fuel_freshness_cycles_follow_the_schedules`).
-FUEL_FRESHNESS_CYCLES = {OPINET_SOURCE: timedelta(hours=8), REST_AREA_FUEL_SOURCE: timedelta(hours=4)}
+FUEL_FRESHNESS_CYCLES = {OPINET_SOURCE: timedelta(hours=8)}
 #: 경고: 마지막 성공 나이 > 이만큼의 주기이고 마지막으로 **끝난** 시도가 실패(진행 중인 실행이 있으면 실패로 세지 않는다).
 #: 유가는 16시간 = 연속 2회 실패로, 다음 실패가 곧 export 503(`REFERENCE_STALE_AFTER`)이 되는 선행 신호다.
 FUEL_FRESHNESS_WARNING_CYCLES = 2
@@ -369,7 +368,7 @@ def evaluate_fuel_freshness(
 
     - 만료: 나이 > export stale 기준(`REFERENCE_STALE_AFTER`). export가 지금 503이다.
     - 위험: 나이 > 그 기준의 80%. 실패 여부와 무관하다 — 수집이 멈춰도 잡는다.
-    - 경고: 나이 > 2주기(유가 16시간·휴게소 유가 8시간)이고 마지막으로 **끝난** 시도가 실패(`_fuel_last_attempt_failed`).
+    - 경고: 나이 > 2주기(16시간)이고 마지막으로 **끝난** 시도가 실패(`_fuel_last_attempt_failed`).
       claim은 이전 오류를 지우지 않으므로, 진행 중인 실행(`in_flight`)이 있으면 실패로 세지 않는다 — 실패 1회 뒤 다음
       정기 실행이 수집 중인 동안 경고하지 않는다.
     """
@@ -450,7 +449,7 @@ async def record_lost_fuel_attempt(session_factory, *, now: datetime | None = No
 async def fuel_freshness_snapshot(
     session_factory, *, now: datetime | None = None,
 ) -> tuple[list[FuelFreshness], LostFuelAttempt | None]:
-    """오피넷·휴게소 유가 상태 행과 진행 중인 실행을 읽어 원천별 단계(`ok` 포함 — 회복 줄에 쓴다)를 돌려준다.
+    """오피넷 유가 상태 행과 진행 중인 실행을 읽어 원천별 단계(`ok` 포함 — 회복 줄에 쓴다)를 돌려준다.
 
     오피넷 claim이 지금 `실행 소실` 상태면(상태 문장이 `LOST_FUEL_ATTEMPT_ERROR`, 주인 실행 failed, 진행 중인 유가 실행
     없음) 그 시도도 돌려준다. 소실 줄을 이번 tick의 기록 여부가 아니라 상태에서 만들므로 예산 부족으로 놓친 줄도 남긴다.

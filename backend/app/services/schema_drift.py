@@ -4,7 +4,7 @@ provider 라이브러리가 파싱하는 원천은 라이브러리가 같은 검
 (1) forest가 원천 응답 dict를 직접 읽는 경로(숲·산 원천)의 키 검사와
 (2) 라이브러리 drift 예외를 수집 실행 기록·실패 분류에 남기는 공용 도구를 둔다.
 
-규칙(2026-12-02 휴게소 필드 개명 사고의 재발 방지): 행이 1개 이상인 응답에서, 선언한 필드의 alias가 **모든 행에서
+규칙(2026-12-02 data.go.kr 표준데이터 필드 개명 사고의 재발 방지): 행이 1개 이상인 응답에서, 선언한 필드의 alias가 **모든 행에서
 하나도 없으면**(키 부재) 형식 변경이다. 키는 있는데 값이 빈 것은 정상이고, 일부 행에만 없는 것도 정상(희소 필드)이다.
 처음 보는 키만으로는 실패시키지 않고 예외 메시지에 같이 싣는다. 메시지에는 키 이름만 담고 값은 담지 않는다.
 
@@ -43,12 +43,10 @@ __all__ = [
 #: drift가 아니어도 문장을 남기는 forest 자체 예외. 문장은 forest가 필드 이름·비율만으로 만든다(원천 응답·URL 없음).
 #: 채움률 게이트 차단(`FieldCompletenessDegradedError`, PR #326)은 실패 실행 기록에 degraded 필드 목록이 남아야 한다.
 #: 모듈 순환을 피하려고 이름으로 본다.
-#: 휴게소 축소·자연키 붕괴 가드는 건수·필드·확인 키를 실행 기록(`last_error`·`error_message`)에 남긴다(값·비밀 없음).
-#: 숲·산 원천의 축소·0건 가드도 데이터셋 이름과 건수만 남긴다.
+#: 숲·산 원천의 축소·0건 가드는 데이터셋 이름과 건수만 실행 기록(`last_error`·`error_message`)에 남긴다.
 #: 축소 가드는 이 문장 앞머리(오류 이름)로 "처음 거부한 실행"을 찾는다.
 OWN_MESSAGE_ERRORS = frozenset({
-    "FieldCompletenessDegradedError", "ShrunkRestAreaReferenceCollectionError", "ShrunkRestAreaFoodCollectionError",
-    "CollapsedRestAreaIdentityError", "ShrunkSourceFeatureSetError", "EmptySourceFeatureSetError",
+    "FieldCompletenessDegradedError", "ShrunkSourceFeatureSetError", "EmptySourceFeatureSetError",
     "IncompleteSourceCollectionError", "TrailPointPageError",
 })
 

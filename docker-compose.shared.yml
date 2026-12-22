@@ -56,10 +56,8 @@ x-dagster-execution-environment: &dagster-execution-environment
   ADDRESS_REFRESH_BATCH_SIZE: "${ADDRESS_REFRESH_BATCH_SIZE:-50}"
   ADDRESS_REFRESH_TIMEOUT_SECONDS: "${ADDRESS_REFRESH_TIMEOUT_SECONDS:-5}"
   KEX_EX_API_KEY: "${KEX_EX_API_KEY:-}"
-  OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
   # 관리자 설정 provider 키 암호문을 푸는 key(API와 같은 값, 쉼표 목록 = 회전 중). 없으면 키 저장은 503이고, 이미 DB에 저장된 키는 env로 대신하지 않고 비운다.
   FOREST_CREDENTIAL_ENCRYPTION_KEY: "${KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY:-${FOREST_CREDENTIAL_ENCRYPTION_KEY:-}}"
-  REST_AREA_COLLECTION_ENABLED: "${REST_AREA_COLLECTION_ENABLED:-false}"
   # 숲·산 원천의 전체 집합에서 이유를 모르는 부재가 이 비율을 넘으면 저장하지 않고 직전 집합을 유지한다.
   SOURCE_FEATURE_MAX_ABSENT_RATIO: "${SOURCE_FEATURE_MAX_ABSENT_RATIO:-0.1}"
   # 필드 채움률 게이트(docs/architecture/collection.md). 기본은 경보만, true면 degraded 배치를 저장하지 않고 실패로 남긴다.
@@ -140,7 +138,6 @@ services:
       # export에 접속할 수 있는 peer 대역(CIDR). 운영은 Map이 host network라 loopback만 연다.
       SERVICE_EXPORT_ALLOWED_CLIENTS_CSV: "${SERVICE_EXPORT_ALLOWED_CLIENTS_CSV:-127.0.0.1/32,::1/128}"
       # 휴게소 수집 상태(/v1/forest/providers)가 Dagster 수집기와 같은 설정을 보도록 backend에도 준다.
-      REST_AREA_COLLECTION_ENABLED: "${REST_AREA_COLLECTION_ENABLED:-false}"
       KEX_EX_API_KEY: "${KEX_EX_API_KEY:-}"
       FOREST_STATISTICS_CACHE_SECONDS: "${FOREST_STATISTICS_CACHE_SECONDS:-60}"
       FOREST_STATISTICS_MAX_CONCURRENT_MISSES: "${FOREST_STATISTICS_MAX_CONCURRENT_MISSES:-2}"

@@ -506,7 +506,7 @@ class FuelStatisticsPoint(Base):
     station_key: Mapped[str] = mapped_column(String(80), primary_key=True)
     product_code: Mapped[str] = mapped_column(String(20), primary_key=True)
     generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
-    #: 오피넷 point의 `fuel_stations.id`(= int(station_key)). 고속도로 휴게소 point·숫자가 아닌 키는 NULL이다. DB가 계산해
+    #: 오피넷 point의 `fuel_stations.id`(= int(station_key)). 숫자가 아닌 키는 NULL이다. DB가 계산해
     #: 저장하는 열(STORED generated)이라 쓰는 쪽은 넣지 않고, 채우기·빈 구간이 없다. 주유소 조인은 이 정수 열로 한다 — 예전
     #: `id = CASE WHEN source = ... THEN station_key::int END` 조인식은 계획기가 선택도를 몰라 주유소 쪽 두 입력을 곱으로 묶고
     #: point를 쌍마다 찾았다(운영 37.8초). 열은 표의 실제 값이라 통계·등가 클래스가 생긴다. FK는 두지 않는다(파생 표).
@@ -599,138 +599,6 @@ class ForestCollectionState(Base):
     next_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-
-
-class RestAreaReference(Base):
-    """한국도로공사 공개 기준정보에서 동기화한 고속도로 휴게소."""
-
-    __tablename__ = "rest_area_references"
-    __table_args__ = (
-        UniqueConstraint("source", "identity_key", name="uq_rest_area_reference_identity"),
-        Index("ix_rest_area_reference_last_seen", "last_seen_at"),
-        Index("ix_rest_area_reference_route", "route_name", "direction"),
-        Index("ix_rest_area_reference_coordinates", "latitude", "longitude"),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    source: Mapped[str] = mapped_column(String(40))
-    identity_key: Mapped[str] = mapped_column(String(400))
-    name: Mapped[str] = mapped_column(String(160))
-    route_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
-    direction: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
-    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
-    has_gas_station: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    has_lpg_station: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    has_ev_charger: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    phone_number: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    data_reference_date: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    raw_item_json: Mapped[dict[str, Any] | None] = mapped_column(JSON_TYPE, nullable=True)
-
-
-class RestAreaCode(Base):
-    """한국도로공사 0615 휴게소코드정보(하이쉼마루) — 휴게소·주유소 표준 코드와 상하행.
-
-    `std_rest_code`(6자리 `svarCd`)는 0502 푸드메뉴의 `stdRestCd`와 같다. `service_area_code`는 다른 KREX
-    원천의 `serviceAreaCode`와 같은 `A…`/`B…` 코드다. 0502에만 있는 코드는 메뉴 행에서 만든 행으로 둔다
-    (`facility_class`·`direction`이 비어 있다).
-    """
-
-    __tablename__ = "rest_area_codes"
-    __table_args__ = (
-        UniqueConstraint("source", "std_rest_code", name="uq_rest_area_code"),
-        Index("ix_rest_area_codes_last_seen", "last_seen_at"),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    source: Mapped[str] = mapped_column(String(40))
-    std_rest_code: Mapped[str] = mapped_column(String(20))
-    name: Mapped[str] = mapped_column(String(160))
-    facility_class: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    direction: Mapped[str | None] = mapped_column(String(10), nullable=True)
-    route_code: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    route_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
-    service_area_code: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    address: Mapped[str | None] = mapped_column(String(300), nullable=True)
-    phone_number: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    raw_item_json: Mapped[dict[str, Any] | None] = mapped_column(JSON_TYPE, nullable=True)
-
-
-class RestAreaFoodMenu(Base):
-    """한국도로공사 0502 휴게소 푸드메뉴현황 — 휴게소(`std_rest_code`)별 메뉴 한 행."""
-
-    __tablename__ = "rest_area_food_menus"
-    __table_args__ = (
-        UniqueConstraint("source", "std_rest_code", "seq", name="uq_rest_area_food_menu"),
-        Index("ix_rest_area_food_menus_code", "std_rest_code"),
-        Index("ix_rest_area_food_menus_last_seen", "last_seen_at"),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    source: Mapped[str] = mapped_column(String(40))
-    std_rest_code: Mapped[str] = mapped_column(String(20))
-    seq: Mapped[str] = mapped_column(String(20))
-    food_name: Mapped[str] = mapped_column(String(200))
-    price: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    is_best: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    is_premium: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    is_recommended: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    season: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    app_listed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    menu_updated_on: Mapped[date | None] = mapped_column(Date, nullable=True)
-    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    raw_item_json: Mapped[dict[str, Any] | None] = mapped_column(JSON_TYPE, nullable=True)
-
-
-class RestAreaMenuPick(Base):
-    """표준 휴게소 코드별 마지막 추천과 월별 갱신 선점 상태. 수집 원본과 별도로 보존한다."""
-
-    __tablename__ = "rest_area_menu_picks"
-
-    std_rest_code: Mapped[str] = mapped_column(String(20), primary_key=True)
-    # 기존 문자열은 공식 메뉴와 일치한 추천이다. 새 항목에는 일치 여부도 기록한다.
-    menus: Mapped[list[str | dict[str, str | bool]]] = mapped_column(JSON_TYPE)
-    completed_month: Mapped[date | None] = mapped_column(Date)
-    claim_month: Mapped[date | None] = mapped_column(Date)
-    # 선점 해제 후에도 마지막 시각은 남겨 같은 인수로 늦게 도착한 완료 요청과 재시도를 구별한다.
-    claimed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-
-
-class RestAreaFuelPrice(Base):
-    """한국도로공사 EX `curStateStation`의 휴게소 주유소 현재 유가(휴게소별 최신 1행).
-
-    원천에는 관측 시각이 없어 `collected_at`이 관측 시각이다. 이력은 소비자(Map)가 보관한다.
-    """
-
-    __tablename__ = "rest_area_fuel_prices"
-    __table_args__ = (
-        UniqueConstraint("source", "service_area_code", name="uq_rest_area_fuel_price_code"),
-        Index("ix_rest_area_fuel_prices_last_seen", "last_seen_at"),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    source: Mapped[str] = mapped_column(String(40))
-    service_area_code: Mapped[str] = mapped_column(String(40))
-    service_area_code2: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    service_area_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
-    route_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    route_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
-    direction: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    oil_company: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    has_lpg: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    phone_number: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    address: Mapped[str | None] = mapped_column(String(300), nullable=True)
-    gasoline_price: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    diesel_price: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    lpg_price: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    raw_item_json: Mapped[dict[str, Any] | None] = mapped_column(JSON_TYPE, nullable=True)
 
 
 class ServiceExportSnapshot(Base):

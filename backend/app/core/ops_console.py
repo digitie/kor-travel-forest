@@ -145,10 +145,9 @@ def configured_secrets(settings: Any) -> tuple[str, ...]:
     )
     raw = {str(getattr(settings, name, None) or "").strip() for name in names}
     raw.add(str(getattr(settings, "kt_ops_telegram_bot_token", None) or "").strip())
-    for name in ("openai_api_key", "forest_metrics_token"):
-        secret = getattr(settings, name, None)
-        if secret is not None and hasattr(secret, "get_secret_value"):
-            raw.add(secret.get_secret_value().strip())
+    metrics_token = getattr(settings, "forest_metrics_token", None)
+    if metrics_token is not None and hasattr(metrics_token, "get_secret_value"):
+        raw.add(metrics_token.get_secret_value().strip())
     raw.update(part.strip() for part in str(getattr(settings, "kt_ops_live_ticket_secret", None) or "").split(","))
     try:  # DB 비밀번호(예외 문장의 DSN)
         password = make_url(str(getattr(settings, "database_url", "") or "")).password

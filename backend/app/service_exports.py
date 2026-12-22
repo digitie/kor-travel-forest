@@ -9,7 +9,7 @@ kor-travel-map이 OpiNet·KREX·숲길 데이터를 provider에 직접 묻지 �
 모든 dataset은 같은 원칙을 따른다: 200이면 그 응답의 집합은 "마지막 성공 수집의 현재 집합"이라는
 뜻이고, 소비자는 거기 없는 행을 사라진 것으로 다뤄도 된다. 그 전제가 서지 않으면 503이다.
 
-- 참조 데이터(주유소·휴게소·휴게소 유가)는 **마지막 성공 수집 시각**으로만 판정한다. 성공이 stale
+- 참조 데이터(주유소, 숲·산 원천)는 **마지막 성공 수집 시각**으로만 판정한다. 성공이 stale
   기준(`REFERENCE_STALE_AFTER`) 안이면 그 뒤의 시도가 실패했어도 마지막 성공 수집의 집합을 200으로
   낸다(실패한 시도는 저장 transaction을 되돌려 그 집합을 바꾸지 않는다). 그 사실은
   `collection.last_attempt_failed`로 알린다. 성공이 없거나 기준을 넘었으면 503이다.
@@ -30,7 +30,6 @@ import gzip
 import ipaddress
 import json
 import logging
-import unicodedata
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from datetime import datetime, timedelta
 from functools import cache, partial, wraps
@@ -41,7 +40,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from kortravelcommon.auth import constant_time_equal, peer_in_networks
 from kortravelcommon.pg_errors import pg_error_info
 from pydantic import BaseModel, TypeAdapter
-from sqlalchemy import Text, cast, false, func, or_, select
+from sqlalchemy import Text, cast, false, func, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -53,11 +52,6 @@ from app.models import (
     FuelStation,
     HighwayIncident,
     HighwayIncidentSnapshot,
-    RestAreaCode,
-    RestAreaFoodMenu,
-    RestAreaFuelPrice,
-    RestAreaMenuPick,
-    RestAreaReference,
     ForestCollectionState,
     SourceFeature,
 )
@@ -66,18 +60,10 @@ from app.schemas import (
     ExportFuelPrice,
     ExportFuelStation,
     ExportHighwayIncident,
-    ExportMenuRecommendation,
-    ExportRestArea,
-    ExportRestAreaFood,
-    ExportRestAreaFoodMenu,
-    ExportRestAreaFuelPrice,
     ExportSourceDataset,
     ExportSourceFeature,
     FuelStationExportPage,
     HighwayIncidentActiveSet,
-    RestAreaExportPage,
-    RestAreaFoodExportPage,
-    RestAreaFuelPriceExportPage,
     SourceFeatureExportPage,
 )
 from app.services.current_projection import fuel_rows, projected_rows
@@ -87,10 +73,6 @@ from app.services.export_price_distribution import build_price_distribution_rout
 from app.services.export_price_history import build_price_history_router
 from app.core.conditional import accepts_gzip
 from app.services.highway_incidents import current_incidents
-from app.services.rest_area_collection import REST_AREA_FOOD_SOURCE, REST_AREA_FUEL_SOURCE, REST_AREA_SOURCE, rest_area_hours
-from app.services.rest_area_menu_store import (
-    MenuCandidate, opposite_codes, recommendation_names, valid_web_name, web_name_key,
-)
 from app.services.source_features import DATASETS
 from app.services.source_feature_types import SourceDataset
 from app.services.source_geometry import to_geojson
@@ -109,7 +91,7 @@ CURRENT_SET_WINDOW = timedelta(days=3)
 #: 돌발 활성 집합은 5분 수집이 이보다 오래 성공하지 못하면 내주지 않는다(소비자가 해소로 오판).
 INCIDENT_ACTIVE_SET_MAX_AGE = timedelta(minutes=30)
 #: 참조 데이터 stale 기준 — 마지막 **성공** 수집에서 이만큼 지나면 503(그 사이의 실패한 시도는 503 사유가
-#: 아니다). 정기 주기(유가 8시간·휴게소 1일·휴게소 유가 4시간)의 약 3배. 오피넷은 공개 API의 유가
+#: 아니다). 정기 주기(유가 8시간, 숲·산은 데이터셋마다 다름)의 약 3배. 오피넷은 공개 API의 유가
 #: 신선도(`FUEL_STALE_AFTER`, 24시간)에 유가 수집 한 번의 상한(`FUEL_FETCH_TIMEOUT_SECONDS`, 3.5시간)을 더한다.
 #: 유예는 첫 성공의 **완료** 시각부터 재는데 다음 정기 시도는 시작 기준 8시간 tick이라, 세 번째 시도가 첫 성공보다
 #: 오래 걸리면 그 차이만큼 503이 났다(남은 틈 (1) — docs/architecture/service-exports.md §4, ADR-013 결정 3,
@@ -117,10 +99,6 @@ INCIDENT_ACTIVE_SET_MAX_AGE = timedelta(minutes=30)
 #: 신선도 표시는 그대로 24시간이고, Map Valkey max_age(48시간)보다 작게 둔다.
 REFERENCE_STALE_AFTER = {
     OPINET_SOURCE: FUEL_STALE_AFTER + timedelta(seconds=FUEL_FETCH_TIMEOUT_SECONDS),
-    REST_AREA_SOURCE: timedelta(days=3),
-    REST_AREA_FUEL_SOURCE: timedelta(hours=12),
-    # 휴게소 먹거리는 하루 한 번 수집한다(정기 주기의 3배).
-    REST_AREA_FOOD_SOURCE: timedelta(days=3),
     **{key: 3 * dataset.interval for key, dataset in DATASETS.items()},
 }
 #: stale 503의 `Retry-After` 힌트 계산에 쓰는 수집 한 번의 예상 수행 시간. 진행 중인 수집은 시작 + 이 시간,
@@ -128,9 +106,6 @@ REFERENCE_STALE_AFTER = {
 #: 5,946~6,371초를 덮는 2시간이다.
 EXPECTED_RUN_DURATION = {
     OPINET_SOURCE: timedelta(hours=2),
-    REST_AREA_SOURCE: timedelta(minutes=10),
-    REST_AREA_FUEL_SOURCE: timedelta(minutes=10),
-    REST_AREA_FOOD_SOURCE: timedelta(minutes=10),
 }
 MAX_PAGE_SIZE = 1000
 #: keyset cursor는 int4 PK다. 범위 밖 값은 bind 단계에서 DataError(일반 500)가 되므로 422로 막는다(감사 T1-09).
@@ -184,33 +159,6 @@ _FUEL_STATION_COLUMNS = (
 _FUEL_PRICE_COLUMNS = (
     FuelLatestPrice.fuel_station_id, FuelLatestPrice.product_code, FuelLatestPrice.price,
     FuelLatestPrice.provider_updated_at, FuelLatestPrice.observed_at, FuelLatestPrice.collected_at,
-)
-_REST_AREA_COLUMNS = (
-    RestAreaReference.id, RestAreaReference.identity_key, RestAreaReference.source, RestAreaReference.name,
-    RestAreaReference.route_name, RestAreaReference.direction, RestAreaReference.longitude,
-    RestAreaReference.latitude, RestAreaReference.has_gas_station, RestAreaReference.has_lpg_station,
-    RestAreaReference.has_ev_charger, RestAreaReference.phone_number, RestAreaReference.data_reference_date,
-    RestAreaReference.first_seen_at, RestAreaReference.last_seen_at,
-    _raw_text(RestAreaReference.raw_item_json),
-)
-_REST_AREA_FUEL_COLUMNS = (
-    RestAreaFuelPrice.id, RestAreaFuelPrice.service_area_code, RestAreaFuelPrice.source,
-    RestAreaFuelPrice.service_area_code2, RestAreaFuelPrice.service_area_name, RestAreaFuelPrice.route_code,
-    RestAreaFuelPrice.route_name, RestAreaFuelPrice.direction, RestAreaFuelPrice.oil_company,
-    RestAreaFuelPrice.has_lpg, RestAreaFuelPrice.phone_number, RestAreaFuelPrice.address,
-    RestAreaFuelPrice.gasoline_price, RestAreaFuelPrice.diesel_price, RestAreaFuelPrice.lpg_price,
-    RestAreaFuelPrice.last_seen_at, _raw_text(RestAreaFuelPrice.raw_item_json),
-)
-_REST_AREA_CODE_COLUMNS = (
-    RestAreaCode.id, RestAreaCode.std_rest_code, RestAreaCode.source, RestAreaCode.name,
-    RestAreaCode.facility_class, RestAreaCode.direction, RestAreaCode.route_code, RestAreaCode.route_name,
-    RestAreaCode.service_area_code, RestAreaCode.address, RestAreaCode.phone_number, RestAreaCode.first_seen_at,
-    RestAreaCode.last_seen_at,
-)
-_REST_AREA_MENU_COLUMNS = (
-    RestAreaFoodMenu.std_rest_code, RestAreaFoodMenu.seq, RestAreaFoodMenu.food_name, RestAreaFoodMenu.price,
-    RestAreaFoodMenu.is_best, RestAreaFoodMenu.is_premium, RestAreaFoodMenu.is_recommended, RestAreaFoodMenu.season,
-    RestAreaFoodMenu.app_listed, RestAreaFoodMenu.menu_updated_on,
 )
 _SOURCE_FEATURE_COLUMNS = (
     SourceFeature.id, SourceFeature.subset, SourceFeature.geometry_wkb, SourceFeature.source_entity_id, SourceFeature.name, SourceFeature.latitude,
@@ -270,122 +218,6 @@ def build_service_export_router(
         await _end_snapshot(session)
         return await _render(request, session, render_limiter, partial(
             _fuel_station_page, collection, page, has_more, prices, addresses,
-        ))
-
-    @router.get("/rest-areas", response_model=RestAreaExportPage)
-    @_bounded
-    async def export_rest_areas(
-        request: Request,
-        cursor: str | None = Query(default=None, max_length=20),
-        limit: int = Query(default=500, ge=1, le=MAX_PAGE_SIZE),
-        session: AsyncSession = Depends(get_db),
-    ) -> Response:
-        """고속도로 휴게소 기준정보(data.go.kr 표준데이터)."""
-        await _begin_snapshot(session)
-        state = await _state(session, REST_AREA_SOURCE)
-        collection = _require_current(_reference_collection(REST_AREA_SOURCE, state), state)
-        query = (
-            select(*_REST_AREA_COLUMNS)
-            .where(RestAreaReference.source == REST_AREA_SOURCE, RestAreaReference.id > _decode_cursor(cursor))
-            .order_by(RestAreaReference.id).limit(limit + 1)
-        )
-        rows = await projected_rows(
-            session, _current_set(query, RestAreaReference.last_seen_at, state), RestAreaReference,
-            "rest_areas", ("name", "route_name", "direction", "has_gas_station", "has_lpg_station", "has_ev_charger"),
-        )
-        page, has_more = rows[:limit], len(rows) > limit
-        addresses = await fetch_admin_address_rows(session, "rest_area", page)
-        await _end_snapshot(session)
-        return await _render(request, session, render_limiter, partial(
-            _rest_area_page, collection, page, has_more, addresses,
-        ))
-
-    @router.get("/rest-area-fuel-prices", response_model=RestAreaFuelPriceExportPage)
-    @_bounded
-    async def export_rest_area_fuel_prices(
-        request: Request,
-        cursor: str | None = Query(default=None, max_length=20),
-        limit: int = Query(default=500, ge=1, le=MAX_PAGE_SIZE),
-        session: AsyncSession = Depends(get_db),
-    ) -> Response:
-        """휴게소 주유소 현재 유가(한국도로공사 EX). `observed_at`은 forest 수집 시각이다."""
-        await _begin_snapshot(session)
-        state = await _state(session, REST_AREA_FUEL_SOURCE)
-        collection = _require_current(_reference_collection(REST_AREA_FUEL_SOURCE, state), state)
-        query = (
-            select(*_REST_AREA_FUEL_COLUMNS)
-            .where(RestAreaFuelPrice.source == REST_AREA_FUEL_SOURCE, RestAreaFuelPrice.id > _decode_cursor(cursor))
-            .order_by(RestAreaFuelPrice.id).limit(limit + 1)
-        )
-        rows = await projected_rows(
-            session, _current_set(query, RestAreaFuelPrice.last_seen_at, state), RestAreaFuelPrice,
-            "rest_area_fuel_prices", ("service_area_name", "route_name", "direction", "oil_company", "has_lpg", "gasoline_price", "diesel_price", "lpg_price"),
-        )
-        page, has_more = rows[:limit], len(rows) > limit
-        await _end_snapshot(session)
-        return await _render(request, session, render_limiter, partial(
-            _rest_area_fuel_page, collection, page, has_more,
-        ))
-
-    @router.get("/rest-area-food", response_model=RestAreaFoodExportPage)
-    @_bounded
-    async def export_rest_area_food(
-        request: Request,
-        cursor: str | None = Query(default=None, max_length=20),
-        limit: int = Query(default=200, ge=1, le=MAX_PAGE_SIZE),
-        session: AsyncSession = Depends(get_db),
-    ) -> Response:
-        """휴게소·주유소 표준 코드(KREX 0615)와 휴게소별 메뉴(KREX 0502).
-
-        한 수집이 두 원천을 한 transaction으로 바꾸므로 현재 집합은 마지막 성공 수집이 본 행 **그대로**다
-        (다른 참조 데이터의 3일 여유를 두지 않는다 — 원천에서 빠진 메뉴가 며칠씩 남지 않게).
-        """
-        await _begin_snapshot(session)
-        state = await _state(session, REST_AREA_FOOD_SOURCE)
-        collection = _require_current(_reference_collection(REST_AREA_FOOD_SOURCE, state), state)
-        seen_from = collection.last_success_at  # _require_current를 지났으면 None이 아니다
-        query = (
-            select(*_REST_AREA_CODE_COLUMNS, RestAreaMenuPick.menus.label("picks"))
-            .outerjoin(RestAreaMenuPick, (RestAreaMenuPick.std_rest_code == RestAreaCode.std_rest_code)
-                       & RestAreaMenuPick.completed_month.is_not(None))
-            .where(RestAreaCode.source == REST_AREA_FOOD_SOURCE, RestAreaCode.id > _decode_cursor(cursor),
-                   RestAreaCode.last_seen_at >= seen_from)
-            .order_by(RestAreaCode.id).limit(limit + 1)
-        )
-        rows = await projected_rows(session, query, RestAreaCode, "rest_area_food",
-                                    ("name", "facility_class", "direction", "route_name"))
-        page, has_more = rows[:limit], len(rows) > limit
-        menus: Sequence[Any] = ()
-        opposite: dict[str, str] = {}
-        if page:
-            codes = {row.std_rest_code for row in page}
-            # 반대편 지점이 다른 페이지에 있어도 같은 스냅샷에서 검증한다.
-            web_codes = {
-                row.std_rest_code for row in page if isinstance(row.picks, list)
-                and any(isinstance(pick, dict) and pick.get("matched") is False for pick in row.picks)
-            }
-            if web_codes:
-                locations = await session.execute(
-                    select(RestAreaCode.std_rest_code, RestAreaCode.name, RestAreaCode.route_name, RestAreaCode.direction)
-                    .where(RestAreaCode.source == REST_AREA_FOOD_SOURCE, RestAreaCode.last_seen_at >= seen_from,
-                           or_(RestAreaCode.facility_class.is_(None), RestAreaCode.facility_class == "rest_area"))
-                )
-                opposite = opposite_codes(MenuCandidate(*location, ()) for location in locations)
-                codes.update(opposite[code] for code in web_codes if code in opposite)
-            menu_query = (
-                select(*_REST_AREA_MENU_COLUMNS)
-                .where(RestAreaFoodMenu.source == REST_AREA_FOOD_SOURCE,
-                       RestAreaFoodMenu.std_rest_code.in_(codes),
-                       RestAreaFoodMenu.last_seen_at >= seen_from)
-                .order_by(RestAreaFoodMenu.std_rest_code, func.length(RestAreaFoodMenu.seq), RestAreaFoodMenu.seq)
-            )
-            menus = await projected_rows(
-                session, menu_query, RestAreaFoodMenu, "rest_area_menus",
-                ("food_name", "price", "is_best", "is_premium", "is_recommended", "season", "app_listed"),
-            )
-        await _end_snapshot(session)
-        return await _render(request, session, render_limiter, partial(
-            _rest_area_food_page, collection, page, has_more, menus, opposite,
         ))
 
     @router.get("/highway-incidents/active", response_model=HighwayIncidentActiveSet)
@@ -736,29 +568,6 @@ def _fuel_station_page(
     )
 
 
-def _rest_area_page(
-    collection: ExportCollectionState, page: Sequence[Any], has_more: bool,
-    address_rows: Sequence[tuple[int, Any, Any]],
-) -> RestAreaExportPage:
-    addresses = build_admin_addresses(address_rows)
-    items = []
-    for row in page:
-        raw = _loads(row.raw_item_json)
-        items.append(ExportRestArea(
-            natural_key=row.identity_key, source=row.source, name=row.name, route_name=row.route_name,
-            direction=row.direction, longitude=row.longitude, latitude=row.latitude,
-            has_gas_station=row.has_gas_station, has_lpg_station=row.has_lpg_station,
-            has_ev_charger=row.has_ev_charger, phone_number=row.phone_number,
-            data_reference_date=row.data_reference_date, first_seen_at=serialize_utc(row.first_seen_at),
-            last_seen_at=serialize_utc(row.last_seen_at), admin=addresses.get(row.id),
-            raw=raw, opening_hours=rest_area_hours(raw),
-        ))
-    return RestAreaExportPage(
-        generated_at=now_utc(), collection=collection, items=items,
-        next_cursor=str(page[-1].id) if has_more else None, has_more=has_more,
-    )
-
-
 def _source_feature_page(
     spec: SourceDataset, collection: ExportCollectionState, page: Sequence[Any], has_more: bool,
 ) -> SourceFeatureExportPage:
@@ -777,90 +586,6 @@ def _source_feature_page(
             raw=_loads(row.raw_item_json), raw_payload_hash=row.raw_payload_hash,
             geometry=to_geojson(row.geometry_wkb) if row.geometry_wkb else None,
         ) for row in page],
-        next_cursor=str(page[-1].id) if has_more else None, has_more=has_more,
-    )
-
-
-def _rest_area_fuel_page(
-    collection: ExportCollectionState, page: Sequence[Any], has_more: bool,
-) -> RestAreaFuelPriceExportPage:
-    items = [ExportRestAreaFuelPrice(
-        service_area_code=row.service_area_code, source=row.source,
-        service_area_code2=row.service_area_code2, service_area_name=row.service_area_name,
-        route_code=row.route_code, route_name=row.route_name, direction=row.direction,
-        oil_company=row.oil_company, has_lpg=row.has_lpg, phone_number=row.phone_number,
-        address=row.address, gasoline_price=row.gasoline_price, diesel_price=row.diesel_price,
-        lpg_price=row.lpg_price, observed_at=serialize_utc(row.last_seen_at), raw=_loads(row.raw_item_json),
-    ) for row in page]
-    return RestAreaFuelPriceExportPage(
-        generated_at=now_utc(), collection=collection, items=items,
-        next_cursor=str(page[-1].id) if has_more else None, has_more=has_more,
-    )
-
-
-def _menu_recommendations(
-    picks: object, current: Sequence[ExportRestAreaFoodMenu], opposite: Sequence[ExportRestAreaFoodMenu] = (),
-) -> list[ExportMenuRecommendation]:
-    """이전 문자열은 일치 항목으로 읽고, 판매 목록에서 사라진 추천을 미일치로 바꾸지 않는다."""
-    if not isinstance(picks, list) or not current:
-        return []
-    available, guidance = recommendation_names((menu.name, menu.price) for menu in current)
-    if not available:
-        return []
-    excluded = {web_name_key(menu.name) for menu in current}
-    excluded.update(web_name_key(menu.name) for menu in opposite)
-    result = []
-    seen = set()
-    for item in picks:
-        if isinstance(item, str):
-            name, matched = item, True
-        elif isinstance(item, dict) and item.keys() == {"name", "matched"}:
-            name, matched = item["name"], item["matched"]
-        else:
-            continue
-        if not isinstance(name, str) or not 1 <= len(name) <= 200 or not name.isprintable() or name != name.strip():
-            continue
-        key = unicodedata.normalize("NFC", name)
-        if key in guidance or key in seen or not isinstance(matched, bool) or matched != (key in available):
-            continue
-        if not matched and (web_name_key(name) in excluded or not valid_web_name(name)):
-            continue
-        result.append(ExportMenuRecommendation(name=available.get(key, name), matched=matched))
-        seen.add(key)
-        if len(result) == 3:
-            break
-    return result
-
-
-def _rest_area_food_page(
-    collection: ExportCollectionState, page: Sequence[Any], has_more: bool, menu_rows: Sequence[Any],
-    opposite: dict[str, str],
-) -> RestAreaFoodExportPage:
-    menus: dict[str, list[ExportRestAreaFoodMenu]] = {}
-    for row in menu_rows:
-        menus.setdefault(row.std_rest_code, []).append(ExportRestAreaFoodMenu(
-            seq=row.seq, name=row.food_name, price=row.price, is_best=row.is_best, is_premium=row.is_premium,
-            is_recommended=row.is_recommended, season=row.season, app_listed=row.app_listed,
-            menu_updated_on=row.menu_updated_on,
-        ))
-    items = []
-    for row in page:
-        current = menus.get(row.std_rest_code, [])
-        recommendations = _menu_recommendations(
-            row.picks if row.facility_class != "gas_station" else None, current,
-            menus.get(opposite.get(row.std_rest_code, ""), []),
-        )
-        items.append(ExportRestAreaFood(
-            std_rest_code=row.std_rest_code, source=row.source, name=row.name,
-            facility_class=row.facility_class, direction=row.direction, route_code=row.route_code,
-            route_name=row.route_name, service_area_code=row.service_area_code, address=row.address,
-            phone_number=row.phone_number, first_seen_at=serialize_utc(row.first_seen_at),
-            last_seen_at=serialize_utc(row.last_seen_at), menus=current,
-            menu_recommendations=recommendations,
-            recommended_menus=[item.name for item in recommendations if item.matched],
-        ))
-    return RestAreaFoodExportPage(
-        generated_at=now_utc(), collection=collection, items=items,
         next_cursor=str(page[-1].id) if has_more else None, has_more=has_more,
     )
 

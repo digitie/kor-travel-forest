@@ -8,32 +8,20 @@ from kortravelcommon.reverse_address import (
     address_engine,
     refresh_reverse_addresses,
 )
-from sqlalchemy import String, cast, literal, select, union_all
+from sqlalchemy import String, cast, literal, select
 
-from app.models import (
-    FuelStation,
-    RestAreaReference,
-)
+from app.models import FuelStation
 
 
 @contextmanager
 def address_source(settings):
     engine = address_engine(settings.database_url)
     try:
-        tables = [
-            ("fuel_station", FuelStation, "name"),
-            ("rest_area", RestAreaReference, "name"),
-        ]
-        selects = []
-        for kind, model, name in tables:
-            conditions = [model.longitude.between(124, 132), model.latitude.between(33, 43)]
-            selects.append(select(
-                (literal(kind + ":") + cast(model.id, String)).label("target_key"),
-                model.longitude, model.latitude, getattr(model, name).label("display_name"),
-            ).where(*conditions))
-        yield DatabaseAddressSource(
-            ReverseAddressStore(engine, VworldKakaoAddressResolver.provider_id), union_all(*selects)
-        )
+        targets = select(
+            (literal("fuel_station:") + cast(FuelStation.id, String)).label("target_key"),
+            FuelStation.longitude, FuelStation.latitude, FuelStation.name.label("display_name"),
+        ).where(FuelStation.longitude.between(124, 132), FuelStation.latitude.between(33, 43))
+        yield DatabaseAddressSource(ReverseAddressStore(engine, VworldKakaoAddressResolver.provider_id), targets)
     finally:
         engine.dispose()
 

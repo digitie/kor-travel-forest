@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.time_utils import serialize_utc
 from app.models import (
     FuelLatestPrice, FuelStation, FuelStatisticsDaily, FuelStatisticsHistory, FuelStatisticsPoint,
-    FuelStatisticsState, FuelRegionSummary, RestAreaFuelPrice, ForestCollectionState,
+    FuelStatisticsState, FuelRegionSummary, ForestCollectionState,
 )
 from app.services.upstream_errors import sanitize_upstream_error
 from app.services.fuel_station_filters import SIDO_DISPLAY_NAMES, fixed_generation, sido_display_name, station_for_point
@@ -27,13 +27,8 @@ if TYPE_CHECKING:
     from app.services.fuel_station_filters import FuelStationFilters
 
 OPINET = "opinet_browser"
-HIGHWAY = "krex_rest_area_fuel"
-SCOPES = {"nationwide", "sido", "sigungu", "highways", "highway", "highway_direction"}
+SCOPES = {"nationwide", "sido", "sigungu"}
 logger = logging.getLogger(__name__)
-# 통계 point·추이 가격 열은 NUMERIC(10,2)라 1억 이상은 저장할 수 없다. 휴게소 원천 가격은 INTEGER라 그런 값이 오면
-# point insert가 공개 transaction 전체를 실패시킨다(PR #300 Popper#3). 저장할 수 없는 값은 통계에서 빼고 경고를 남긴다.
-# 오피넷 가격은 원천 표부터 NUMERIC(10,2)라 이 상한을 넘을 수 없다.
-STATISTICS_PRICE_LIMIT = 100_000_000
 # 장기 추이 API 동시 실행 상한(줄별)과 거절 시 Retry-After(초). 공개 줄(`X-Forest-Listener: public`, gateway가 덮어쓴다)은
 # 두 gateway 상한의 합(12407 4 + 12401 2)과 같아 gateway가 먼저 거절한다. 내부 줄(관리 BFF 등 12402 loopback 직접 호출)은
 # 따로 세어 공개 부하가 관리 화면을 막지 못한다.
@@ -45,7 +40,7 @@ _viewport_cache: OrderedDict[tuple, tuple[float, list[dict]]] = OrderedDict()
 
 async def lock_fuel_statistics(session: AsyncSession, source: str) -> None:
     if session.bind.dialect.name == "postgresql":
-        await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": 420061 if source == OPINET else 420062})
+        await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": 420061})
 
 
 def _key(*values: str) -> str:
@@ -220,35 +215,6 @@ async def publish_fuel_statistics(session: AsyncSession, source: str, collected_
                     region["latitude"] += row.latitude
                     region["located"] += 1
             await consume(point, scopes)
-    elif source == HIGHWAY:
-        skipped_prices = 0
-        stream = await session.stream(select(RestAreaFuelPrice).where(
-            RestAreaFuelPrice.source == source, RestAreaFuelPrice.last_seen_at == collected_at,
-        ).order_by(RestAreaFuelPrice.service_area_code).execution_options(yield_per=500))
-        async for row in stream.scalars():
-            route = row.route_name or "노선 미제공"
-            route_key = row.route_code or route
-            direction = row.direction or "방향 미제공"
-            for product, price in (("B027", row.gasoline_price), ("D047", row.diesel_price), ("K015", row.lpg_price)):
-                if price is None or price <= 0:
-                    continue
-                if price >= STATISTICS_PRICE_LIMIT:
-                    skipped_prices += 1
-                    if skipped_prices == 1:
-                        logger.warning("fuel_statistics_price_out_of_range source=%s station_key=%s product=%s",
-                                       source, row.service_area_code, product)
-                    continue
-                await consume({"source": source, "station_key": row.service_area_code, "generated_at": stamp,
-                               "name": row.service_area_name or row.service_area_code, "address": row.address,
-                               "brand_name": row.oil_company, "longitude": None, "latitude": None,
-                               "product_code": product, "price": float(price)}, [
-                    ("highways", "all", "고속도로 전체"),
-                    ("highway", _key(route_key), route),
-                    ("highway_direction", _key(route_key, direction), f"{route} · {direction}"),
-                ])
-        if skipped_prices:
-            logger.warning("fuel_statistics_prices_out_of_range source=%s count=%d limit=%d",
-                           source, skipped_prices, STATISTICS_PRICE_LIMIT)
     else:
         raise ValueError("지원하지 않는 유가 원천입니다.")
     if pending:
@@ -457,7 +423,7 @@ async def _legacy_global_rankings(session: AsyncSession, source: str, scope: str
     """
     needed = {row.product_code: row.metrics_json for row in current
               if row.scope_key == selected_key and not row.metrics_json.get("ranking_complete")}
-    if scope not in {"nationwide", "highways"} or selected_key != "all" or not generated_at or not needed:
+    if scope != "nationwide" or selected_key != "all" or not generated_at or not needed:
         return {}
     p, d, state = FuelStatisticsPoint, FuelStatisticsDaily, FuelStatisticsState
     partition = [p.product_code]
@@ -498,7 +464,7 @@ async def fuel_statistics_page(session: AsyncSession, scope: str, product_code: 
     ``include_history=False``면 30일 이력 행을 읽지 않고 ``history``는 빈 목록이다(현재 지표·선택 범주 순위는 그대로).
     장기 추이 API를 따로 읽는 공개 통계 화면이 쓰지 않는 이력을 내려받지 않게 한다.
     """
-    source = OPINET if scope in {"nationwide", "sido", "sigungu"} else HIGHWAY
+    source = OPINET
     d, state = FuelStatisticsDaily, FuelStatisticsState
     product_filter = literal(True) if product_code == "ALL" else d.product_code == product_code
     sqlite = session.bind.dialect.name == "sqlite"
@@ -596,9 +562,9 @@ async def fuel_statistics_history(session: AsyncSession, scope: str, scope_key: 
     - ``auto``는 실제 기록 범위가 ``HISTORY_MAX_POINTS``점 안에 드는 가장 작은 버킷(일→주→월)을 고른다. 버킷을 지정했는데
       한 유종의 점이 그보다 많아지는 범위면 ``FuelHistoryRequestError``다.
     """
-    source = OPINET if scope in {"nationwide", "sido", "sigungu"} else HIGHWAY
+    source = OPINET
     if scope_key is None:
-        if scope not in {"nationwide", "highways"}:
+        if scope != "nationwide":
             raise FuelHistoryRequestError("이 범위는 scope_key가 필요합니다(통계 페이지의 history_scope_key·items[].scope_key).")
         scope_key = "all"
     for value in (from_day, to_day):

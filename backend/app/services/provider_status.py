@@ -18,9 +18,6 @@ async def provider_status(session: AsyncSession, settings: Settings) -> Provider
         ("krex_traffic_flow", "고속도로 소통", "realtime_collection_job", "forest_dagster_highway", forest and bool(settings.kex_ex_api_key), settings.forest_collect_interval_seconds),
         ("krex_traffic_incident", "고속도로 돌발", "realtime_collection_job", "forest_dagster_highway", forest and bool(settings.kex_ex_api_key), settings.forest_collect_interval_seconds),
         ("opinet_browser", "오피넷 주유소·유가", "fuel_collection_job", "forest_dagster_fuel", forest and settings.opinet_browser_enabled, 28800),
-        ("krex_rest_area", "휴게소 기준정보", "rest_area_reference_collection_job", "dagster_rest_area_reference", keyed and settings.rest_area_collection_enabled, 86400),
-        ("krex_rest_area_food", "휴게소 먹거리(코드·메뉴)", "rest_area_food_collection_job", "dagster_rest_area_food", settings.rest_area_collection_enabled and bool(settings.kex_ex_api_key), 86400),
-        ("krex_rest_area_fuel", "휴게소 주유소 유가", "rest_area_fuel_price_collection_job", "dagster_rest_area_fuel", settings.rest_area_collection_enabled and bool(settings.kex_ex_api_key), 14400),
     ]
     # 숲·산 원천. 켜고 끄는 일은 Dagster 일정이 맡는다(기본 정지).
     catalog.extend((dataset.key, dataset.title, dataset.job_name, dataset.trigger, keyed or not dataset.needs_service_key, int(dataset.interval.total_seconds()))
@@ -68,12 +65,6 @@ async def provider_status(session: AsyncSession, settings: Settings) -> Provider
             next_due_at=serialize_utc(next_due) if next_due else None,
             # 실행 소실(작업자 재시작·강제 종료로 결과 없이 끝남)은 실패와 구분한다 — 관리자 재시도로 이어 할 수 있다.
             error_code=("collection_lost" if state and state.last_error == LOST_FUEL_ATTEMPT_ERROR
-                        # 휴게소 축소 가드(첫 거부 36시간 뒤 자동 해제)와 자연키 붕괴 가드(원천 수정 또는 1회 확인 필요)는
-                        # 처리 방법이 달라 원인 미상 실패와 구분한다. 직전 집합(지도·export)은 그대로다.
-                        else "rest_area_shrink_refused" if failed and state and (state.last_error or "").startswith(
-                            ("ShrunkRestAreaReferenceCollectionError", "ShrunkRestAreaFoodCollectionError"))
-                        else "rest_area_identity_collapsed" if failed and state and (state.last_error or "").startswith(
-                            "CollapsedRestAreaIdentityError")
                         else "source_feature_shrink_refused" if failed and state and (state.last_error or "").startswith(
                             "ShrunkSourceFeatureSetError")
                         else "collection_failed" if failed

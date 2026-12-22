@@ -1,9 +1,8 @@
 """교통 상태 서비스의 호환 응답. 원문과 비공개 열이 섞이면 거부한다."""
 
-from datetime import date
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 
 class PageMeta(BaseModel):
@@ -81,109 +80,6 @@ class FuelStationState(_StateModel):
     source_last_seen_at: AwareDatetime
 
 
-class RestAreaFuelLinkState(_StateModel):
-    method: Literal[
-        "name_route_code",
-        "name_only",
-        "name_prefix_route_code",
-        "ambiguous",
-        "route_conflict",
-        "shared_station",
-        "no_match",
-    ]
-    confidence: float = Field(ge=0.0, le=1.0)
-    station_codes: list[str]
-    candidates: list[str] = Field(default_factory=list)
-
-
-class RestAreaState(_StateModel):
-    feature_id: str
-    kind: Literal["place"] = "place"
-    category: str
-    marker_icon: str
-    marker_color: str
-    name: str
-    natural_key: str
-    route_name: str | None = None
-    direction: str | None = None
-    coord: StateCoordinate | None
-    address: StateAddress
-    phone: str | None = None
-    has_gas_station: bool | None = None
-    has_lpg_station: bool | None = None
-    has_ev_charger: bool | None = None
-    fuel_link: RestAreaFuelLinkState | None = None
-
-
-class RestAreaMenuItemState(_StateModel):
-    name: str
-    price: int | None
-    tags: list[Literal["best", "premium", "recommended"]]
-    season: Literal["all_year", "summer", "winter"] | None = None
-
-
-class RestAreaStationPairState(_StateModel):
-    feature_id: str
-    name: str
-    distance_m: float = Field(ge=0.0)
-    confidence: float = Field(ge=0.0, le=1.0)
-    method: str
-    automatic: bool
-
-
-class RestAreaMenuRecommendationState(_StateModel):
-    name: str
-    matched: StrictBool
-
-
-class RestAreaFoodState(_StateModel):
-    feature_id: str
-    rest_area_name: str
-    natural_key: str
-    coord: StateCoordinate | None
-    std_rest_code: str
-    ex_name: str
-    route_code: str | None = None
-    route_name: str | None = None
-    direction_code: Literal["up", "down"] | None = None
-    link_method: Literal["name_exact", "name_merged"]
-    link_confidence: float = Field(ge=0.0, le=1.0)
-    menu_count: int = Field(ge=0)
-    price_min: int | None = None
-    price_median: int | None = None
-    price_max: int | None = None
-    menus: list[RestAreaMenuItemState] = Field(default_factory=list)
-    menu_recommendations: list[RestAreaMenuRecommendationState] = Field(
-        default_factory=list, max_length=3
-    )
-    recommended_menus: list[str] = Field(default_factory=list, max_length=3)
-    featured: list[RestAreaMenuItemState]
-    seasonal: list[RestAreaMenuItemState]
-    menu_updated_on: date | None = None
-    source_collected_at: AwareDatetime
-    attribution: Literal["한국도로공사"] = "한국도로공사"
-    stations: list[RestAreaStationPairState] = Field(default_factory=list)
-
-
-class RestAreaFuelPriceState(_StateModel):
-    feature_id: str
-    kind: Literal["price"] = "price"
-    service_area_code: str
-    service_area_name: str | None = None
-    std_rest_code: str | None = None
-    route_code: str | None = None
-    route_name: str | None = None
-    direction: str | None = None
-    oil_company: str | None = None
-    phone: str | None = None
-    address: str | None = None
-    gasoline_price: int | None = None
-    diesel_price: int | None = None
-    lpg_price: int | None = None
-    unit: Literal["KRW/L"] = "KRW/L"
-    observed_at: AwareDatetime
-
-
 class HighwayIncidentState(_StateModel):
     feature_id: str
     kind: Literal["notice"] = "notice"
@@ -207,20 +103,6 @@ class HighwayIncidentState(_StateModel):
     coord: StateCoordinate | None
 
 
-class ForestJoinStatus(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    status: Literal["ok", "degraded", "unavailable"]
-    reason: Literal["below_min_rate", "no_matches", "not_measured"] | None = None
-    joined_dataset: Literal["forest.rest_areas"] = "forest.rest_areas"
-    total: int | None = None
-    matched: int | None = None
-    ambiguous: int | None = None
-    unmatched: int | None = None
-    rate: float | None = None
-    min_rate: float | None = None
-    measured_at: AwareDatetime | None = None
-
-
 class ForestFreshness(BaseModel):
     model_config = ConfigDict(extra="forbid")
     dataset: str
@@ -231,16 +113,10 @@ class ForestFreshness(BaseModel):
     max_age_seconds: int
     stale: bool
     item_count: int
-    join: ForestJoinStatus | None = None
 
 
 class FuelStationOut(FuelStationState):
     distance_m: float | None = None
-
-
-class RestAreaOut(RestAreaState):
-    distance_m: float | None = None
-    fuel_prices: list[RestAreaFuelPriceState] = Field(default_factory=list)
 
 
 class HighwayIncidentOut(HighwayIncidentState):
@@ -252,14 +128,6 @@ class FuelStationListData(BaseModel):
     items: list[FuelStationOut]
     truncated: bool
     freshness: ForestFreshness
-
-
-class RestAreaListData(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    items: list[RestAreaOut]
-    truncated: bool
-    freshness: ForestFreshness
-    fuel_price_freshness: ForestFreshness | None
 
 
 class HighwayIncidentListData(BaseModel):
@@ -275,41 +143,16 @@ class FuelStationListResponse(BaseModel):
     meta: Meta
 
 
-class RestAreaListResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    data: RestAreaListData
-    meta: Meta
-
-
 class HighwayIncidentListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     data: HighwayIncidentListData
     meta: Meta
 
 
-class PairedRestAreaFood(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    confidence: float = Field(ge=0.0, le=1.0)
-    method: str
-    distance_m: float
-    rest_area: RestAreaFoodState
-
-
 class FuelStationDetailData(BaseModel):
     model_config = ConfigDict(extra="forbid")
     item: FuelStationOut
     freshness: ForestFreshness
-    rest_area_food: PairedRestAreaFood | None = None
-    food_freshness: ForestFreshness | None = None
-
-
-class RestAreaDetailData(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    item: RestAreaOut
-    freshness: ForestFreshness
-    fuel_price_freshness: ForestFreshness | None
-    food: RestAreaFoodState | None = None
-    food_freshness: ForestFreshness | None = None
 
 
 class HighwayIncidentDetailData(BaseModel):
@@ -321,12 +164,6 @@ class HighwayIncidentDetailData(BaseModel):
 class FuelStationDetailResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     data: FuelStationDetailData
-    meta: Meta
-
-
-class RestAreaDetailResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    data: RestAreaDetailData
     meta: Meta
 
 

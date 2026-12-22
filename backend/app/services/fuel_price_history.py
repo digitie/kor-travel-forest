@@ -85,7 +85,7 @@ def build_fuel_price_history_router(
     ) -> Response:
         """최근 rolling 최대720시간의 유종별 실제 관측과 별도 현재 가격.
 
-        Feature fuel_station의 양수 id/source를 함께 사용한다. 휴게소 현재 가격에는
+        Feature fuel_station의 양수 id/source를 함께 사용한다. 다른 원천은
         저장 이력이 없으므로501이며, 보간·provider 호출·raw 응답 노출은 하지 않는다.
         cursor는15분 동안 창을 고정하고 수집 revision이 바뀌면409로 재시작한다.
         `include_latest=false`면 `latest`는 빈 배열이다(현재 가격이 없다는 뜻이 아니다).

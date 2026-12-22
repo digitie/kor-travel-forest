@@ -1,8 +1,7 @@
-"""수집 배치의 필드 채움률 품질 게이트(2026-12-02 휴게소 필드 이름 변경 사고의 수집기 쪽 방어).
+"""수집 배치의 필드 채움률 품질 게이트.
 
-data.go.kr가 휴게소 표준데이터 필드 이름을 바꾼 뒤 provider 라이브러리가 옛 이름을 읽어 `None`을 돌려줬고, 약 6주 동안
-`rest_area_references` 215행 전부의 노선·방향·주유/LPG/전기충전 여부가 null이었다. 수집은 매번 "성공"이었다. 행 수 검사
-(0건·급감)는 필드 단위 결측을 보지 못한다.
+원천이 필드 이름을 바꾸면 라이브러리가 옛 이름을 읽어 `None`을 돌려주고 수집은 계속 "성공"일 수 있다(2026-12 data.go.kr 표준데이터에서
+약 6주 동안 실제로 있었다). 행 수 검사(0건·급감)는 필드 단위 결측을 보지 못한다.
 
 이 모듈은 수집이 **이번 배치로 저장한 행**(`last_seen_at == 수집 시각`)에서 "채워져 있어야 할" 필드마다 non-null 비율을 재고
 직전 성공 실행의 기준선과 비교한다. 판정 규칙(세부·임계치: `docs/architecture/collection.md` "필드 채움률 품질 게이트"):
@@ -58,7 +57,7 @@ __all__ = [
     "measure_batch", "record_field_completeness",
 ]
 
-#: 기준선을 읽는 직전 실행·운영 상태가 보고서를 읽는 실행의 상태. 휴게소 유가는 원천 저장 뒤 통계 발행만 실패하면 `partial_success`다.
+#: 기준선을 읽는 직전 실행·운영 상태가 보고서를 읽는 실행의 상태. 원천 저장 뒤 파생 자료 발행만 실패한 실행은 `partial_success`다.
 REPORT_RUN_STATUSES = ("success", "partial_success")
 #: 운영 로그·Dagster 이벤트에서 찾는 고정 event 이름.
 DEGRADED_EVENT = "forest_field_completeness_degraded"
@@ -74,8 +73,8 @@ BLOCKED_ERROR_CODE = "FIELD_COMPLETENESS_BLOCKED"
 class CompletenessSpec:
     """한 표에서 이번 배치 행을 고르는 방법과 채워져 있어야 할 필드.
 
-    ``label``이 있으면 보고서 필드 이름이 ``"{label}.{field}"``가 된다(한 원천이 표 둘을 쓰는 휴게소 먹거리).
-    ``conditional``은 ``필드 → 불리언 열``: 그 열이 참인 행만 분모로 잰다(예: 휴게소 유가 `lpg_price`는 `has_lpg`인 행만).
+    ``label``이 있으면 보고서 필드 이름이 ``"{label}.{field}"``가 된다(한 원천이 표를 둘 이상 쓸 때).
+    ``conditional``은 ``필드 → 불리언 열``: 그 열이 참인 행만 분모로 잰다(예: 어떤 시설이 있다고 표시된 행에서만 그 시설의 값).
     """
 
     model: Any

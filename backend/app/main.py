@@ -48,8 +48,7 @@ from app.core.export_guard import ExportTransientDbMiddleware
 from app.core.problems import SERVICE_EXPORT_PATH_PREFIX, problem_body
 from kortravelcommon.web.problems import ProblemException
 from app.services.highway_incidents import MAP_INCIDENT_WINDOW, current_incidents, incident_history
-from app.services.rest_area_collection import rest_area_hours
-from app.services.place_map_reads import current_rest_area_conditions, place_queries, read_place_plans, place_sources
+from app.services.place_map_reads import place_queries, read_place_plans, place_sources
 from app.services import runtime_settings
 from app.core.time_utils import now_utc, serialize_utc
 from app.db.ops_console_restore import reset_restored_ledger
@@ -75,7 +74,6 @@ from app.models import (
     FuelStation,
     HighwayIncidentSnapshot,
     HighwayTrafficSnapshot,
-    RestAreaReference,
 )
 from app.schemas import (
     BackupFile,
@@ -1062,7 +1060,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @router.get("/forest/fuel/statistics", response_model=FuelStatisticsResponse)
     async def forest_fuel_statistics(
-        scope: str = Query(default="nationwide", pattern="^(nationwide|sido|sigungu|highways|highway|highway_direction)$"),
+        scope: str = Query(default="nationwide", pattern="^(nationwide|sido|sigungu)$"),
         product_code: str = Query(default="B027", min_length=1, max_length=20, description="유종 코드. ALL은 같은 공개 세대의 모든 유종"),
         scope_key: str | None = Query(default=None, max_length=512),
         include_history: bool = Query(default=True, description=(
@@ -1076,9 +1074,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                            429: {"description": "동시 조회 상한(공개 6·내부 2)을 넘었다. Retry-After 2초 뒤 다시 요청"}})
     async def forest_fuel_statistics_history(
         request: Request,
-        scope: str = Query(default="nationwide", pattern="^(nationwide|sido|sigungu|highways|highway|highway_direction)$"),
+        scope: str = Query(default="nationwide", pattern="^(nationwide|sido|sigungu)$"),
         scope_key: str | None = Query(default=None, min_length=1, max_length=512, description=(
-            "범주 키(통계 페이지의 items[].scope_key). nationwide·highways는 생략하면 all, 그 밖 범위는 필수")),
+            "범주 키(통계 페이지의 items[].scope_key). nationwide는 생략하면 all, 그 밖 범위는 필수")),
         product_code: str = Query(default="B027", pattern="^[A-Z][A-Z0-9]{0,19}$", description="유종 코드(대문자). ALL은 모든 유종"),
         from_day: date | None = Query(default=None, alias="from", description=(
             "KST 시작일(포함, 2000-01-01 이후). 생략하면 첫 기록일(끝에서 400개월 전까지)")),
@@ -1122,7 +1120,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @place_map_admission
     async def forest_place_features(
         request: Request,
-        kind: str | None = Query(default=None, description="fuel_station, rest_area, highway_incident 중 하나. 돌발은 최근 24시간 최신 저장 관측"),
+        kind: str | None = Query(default=None, description="fuel_station, highway_incident 중 하나. 돌발은 최근 24시간 최신 저장 관측"),
         kinds: str | None = Query(default=None, max_length=280, description="지도 종류를 쉼표로 구분해 한 요청으로 조회"),
         limit: int = Query(default=1000, ge=1, le=5000, description=(
             "반환할 최대 개수(backend 기본 1000, 최대 5000). 공개 gateway(forest-api 12401, fuel-api 12407)는 "
@@ -1154,7 +1152,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # 붙이므로 backend가 받은 값이 곧 적용 값이다. 클라이언트는 요청한 값과 비교해 상한에 묶였는지 안다.
         # 낮은 축척 요약(clustered=true)은 limit을 쓰지 않으므로 붙이지 않는다.
         applied_limit_headers = {PLACES_LIMIT_APPLIED_HEADER: str(limit)}
-        supported = {"fuel_station", "rest_area", "highway_incident"}
+        supported = {"fuel_station", "highway_incident"}
         def filter_values(single: str | None, multiple: str | None, maximum: int, length: int) -> list[str]:
             if multiple is None:
                 return [single] if single else []
@@ -1246,12 +1244,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if query and query.strip():
                 fields = {
                     FuelStation: [FuelStation.name, FuelStation.brand_name, FuelStation.address],
-                    RestAreaReference: [RestAreaReference.name, RestAreaReference.route_name],
                     HighwayIncidentSnapshot: [HighwayIncidentSnapshot.point_name, HighwayIncidentSnapshot.route_no, HighwayIncidentSnapshot.route_name, HighwayIncidentSnapshot.message],
                 }[model]
                 conditions.append(or_(*(field.icontains(query.strip(), autoescape=True) for field in fields)))
-            if model is RestAreaReference:
-                conditions.extend(current_rest_area_conditions())
             if model is FuelStation and selected_products:
                 # 유종 행은 가격 미제공(NULL)도 저장된다. 과거 가격 존재가 아니라
                 # 상세 응답과 동일한 최신 행을 기준으로 실제 판매 가격을 확인한다.
@@ -1300,7 +1295,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
             cluster_models = {
                 "fuel_station": FuelStation,
-                "rest_area": RestAreaReference,
             }
             cluster_queries = []
             for requested_kind in requested_kinds:
@@ -1377,7 +1371,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if include_sources:
                 source_models = {
                     "fuel_station": FuelStation,
-                    "rest_area": RestAreaReference,
                     "highway_incident": HighwayIncidentSnapshot,
                 }
                 available_sources = await place_sources(session, requested_kinds, source_models)
@@ -1471,18 +1464,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     fuel_items_raw, validated_items_count = to_json(items).decode(), len(items)
                     items.clear()
 
-        if "rest_area" in requested_kinds:
-            conditions = coordinate_conditions(RestAreaReference)
-            kind_totals["rest_area"] = await count_places("rest_area", select(func.count()).select_from(RestAreaReference).where(*conditions))
-            total += kind_totals["rest_area"]
-            rows = await rows_places("rest_area", select(RestAreaReference).where(*conditions).order_by(RestAreaReference.name, RestAreaReference.id).limit(per_kind_limit), entities=True)
-            for row in rows:
-                items.append(dict(id=row.id, kind="rest_area", source=row.source, name=row.name,
-                    longitude=row.longitude, latitude=row.latitude, subtitle=row.direction,
-                    opening_hours=rest_area_hours(row.raw_item_json),
-                    line_names=[row.route_name] if row.route_name else [], phone=row.phone_number,
-                    facilities=[label for field, label in (("has_gas_station", "주유소"), ("has_lpg_station", "LPG 충전"), ("has_ev_charger", "전기차 충전")) if getattr(row, field) is True],
-                    updated_at=serialize_utc(row.last_seen_at)))
         if "highway_incident" in requested_kinds:
             observed_until = read_at
             latest_incidents = current_incidents(
@@ -1503,7 +1484,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     address=row.message, updated_at=serialize_utc(row.collected_at),
                 ))
         visible_items = items[:limit]
-        source_models = {"fuel_station": FuelStation, "rest_area": RestAreaReference, "highway_incident": HighwayIncidentSnapshot}
+        source_models = {"fuel_station": FuelStation, "highway_incident": HighwayIncidentSnapshot}
         available_sources: set[str] = set()
         if include_sources:
             available_sources = await place_sources(session, requested_kinds, source_models)

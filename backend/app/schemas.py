@@ -187,13 +187,6 @@ class PublicFuelPageResponse(BaseModel):
     products: list[PublicFuelPageProduct]
 
 
-class RestAreaHours(BaseModel):
-    """휴게소 기준정보의 운영 시각. 적용 요일과 입점 시설별 시간은 확인되지 않는다."""
-
-    open: str | None = Field(default=None, description="운영 시작 시각 원문(operOpenHhmm)")
-    close: str | None = Field(default=None, description="운영 종료 시각 원문(operCloseHhmm)")
-
-
 class HighwayTrafficItem(BaseModel):
     source: str
     identity_key: str
@@ -363,7 +356,7 @@ class ForestPlaceMapItem(BaseModel):
     """kor-travel-map·PinVi가 지도 marker로 바로 소비할 저장 장소 요약."""
 
     id: int
-    kind: Literal["fuel_station", "rest_area", "highway_incident"]
+    kind: Literal["fuel_station", "highway_incident"]
     source: str
     provider_id: str | None = None
     name: str
@@ -388,9 +381,6 @@ class ForestPlaceMapItem(BaseModel):
     line_names: list[str] = Field(default_factory=list)
     address: str | None = None
     updated_at: datetime
-    opening_hours: RestAreaHours | None = Field(
-        default=None, exclude_if=lambda value: value is None, description="고속도로 휴게소 기준정보에만 제공",
-    )
 
     @model_validator(mode="after")
     def valid_map_coordinates(self) -> "ForestPlaceMapItem":
@@ -689,8 +679,7 @@ class ProviderCollectionStatus(BaseModel):
     last_started_at: datetime | None = None
     last_success_at: datetime | None = None
     next_due_at: datetime | None = None
-    #: `collection_failed`·`collection_lost`·`field_completeness_degraded`, 숲·산 원천 축소 가드는 `source_feature_shrink_refused`, 휴게소 가드 실패는 `rest_area_shrink_refused`
-    #: (첫 거부 36시간 뒤 자동 해제)·`rest_area_identity_collapsed`(원천 수정 또는 `krex_rest_area:<필드>` 1회 확인).
+    #: `collection_failed`·`collection_lost`·`field_completeness_degraded`, 숲·산 원천 축소 가드는 `source_feature_shrink_refused`.
     error_code: str | None = None
     #: 최근 실행이 무효 원천 행을 격리하고 나머지를 저장했을 때 그 원천의 격리 행 수(`status`는 부분 성공).
     isolated_rows: int | None = None
@@ -967,114 +956,6 @@ class FuelStationExportPage(BaseModel):
     generated_at: datetime
     collection: ExportCollectionState
     items: list[ExportFuelStation]
-    next_cursor: str | None = None
-    has_more: bool
-
-
-class ExportRestArea(BaseModel):
-    facility_type: Literal["service_area"] = "service_area"
-    natural_key: str = Field(description="`name::route_name::direction`(strip→lower). 원천에 안정 ID가 없다")
-    source: str
-    name: str
-    route_name: str | None = None
-    direction: str | None = None
-    longitude: float | None = None
-    latitude: float | None = None
-    has_gas_station: bool | None = None
-    has_lpg_station: bool | None = None
-    has_ev_charger: bool | None = None
-    phone_number: str | None = None
-    data_reference_date: str | None = None
-    first_seen_at: datetime
-    last_seen_at: datetime
-    admin: ExportAdminAddress | None = None
-    raw: dict | None = None
-    opening_hours: RestAreaHours | None = None
-
-
-class RestAreaExportPage(BaseModel):
-    generated_at: datetime
-    collection: ExportCollectionState
-    items: list[ExportRestArea]
-    next_cursor: str | None = None
-    has_more: bool
-
-
-class ExportRestAreaFuelPrice(BaseModel):
-    service_area_code: str = Field(description="한국도로공사 휴게소 코드. 안정 자연키")
-    source: str
-    service_area_code2: str | None = None
-    service_area_name: str | None = None
-    route_code: str | None = None
-    route_name: str | None = None
-    direction: str | None = None
-    oil_company: str | None = None
-    has_lpg: bool | None = None
-    phone_number: str | None = None
-    address: str | None = None
-    gasoline_price: int | None = None
-    diesel_price: int | None = None
-    lpg_price: int | None = None
-    observed_at: datetime = Field(description="원천에 관측 시각이 없어 forest 수집 시각")
-    raw: dict | None = None
-
-
-class RestAreaFuelPriceExportPage(BaseModel):
-    generated_at: datetime
-    collection: ExportCollectionState
-    items: list[ExportRestAreaFuelPrice]
-    next_cursor: str | None = None
-    has_more: bool
-
-
-class ExportRestAreaFoodMenu(BaseModel):
-    seq: str = Field(description="휴게소 안에서 고유한 메뉴 순번(KREX 0502 `seq`)")
-    name: str
-    price: int | None = Field(default=None, description="원. 원천 값을 읽을 수 없으면 null")
-    is_best: bool | None = Field(default=None, description="대표(베스트푸드) `bestfoodyn`")
-    is_premium: bool | None = Field(default=None, description="프리미엄 `premiumyn`")
-    is_recommended: bool | None = Field(default=None, description="추천 `recommendyn`")
-    season: Literal["all_year", "summer", "winter"] | None = Field(
-        default=None, description="`seasonMenu` 4/S/W(원천 소문자 포함). 값이 없으면 null. 모르는 값이 든 행은 수집에서 빠진다")
-    app_listed: bool | None = Field(default=None, description="원천 `app`(의미 미확인 — 걸러 쓰지 않는다)")
-    menu_updated_on: date | None = Field(default=None, description="원천 메뉴 수정일 `lastDtime`")
-
-
-class ExportMenuRecommendation(BaseModel):
-    name: str = Field(description="일치하면 도로공사 공식 메뉴명, 미일치하면 웹에서 확인한 음식명")
-    matched: bool = Field(description="이 방향의 현행 도로공사 메뉴와 일치하는지 여부")
-
-
-class ExportRestAreaFood(BaseModel):
-    std_rest_code: str = Field(description="한국도로공사 휴게소 표준 코드(6자리, 0615 `svarCd` = 0502 `stdRestCd`). 안정 자연키")
-    source: str
-    name: str = Field(description="원천 이름. 예: `서울만남(부산)휴게소`, `김제(새만금)주유소`")
-    facility_class: Literal["rest_area", "gas_station"] | None = Field(
-        default=None, description="0615 `svarGsstClssCd`. 0502에만 있는 코드는 null")
-    direction: Literal["up", "down"] | None = Field(default=None, description="0615 `gudClssCd` 상행/하행")
-    route_code: str | None = None
-    route_name: str | None = Field(default=None, description="0615에 없으면 같은 휴게소 메뉴 행의 노선명")
-    service_area_code: str | None = Field(
-        default=None, description="다른 KREX 원천의 `serviceAreaCode`와 같은 휴게소 `A…`·주유소 `B…` 코드(일부 쉼터는 표준 코드 반복)")
-    address: str | None = None
-    phone_number: str | None = None
-    first_seen_at: datetime
-    last_seen_at: datetime
-    menus: list[ExportRestAreaFoodMenu] = Field(description="현재 집합의 메뉴(`seq` 순). 주유소·메뉴 없는 휴게소는 빈 목록")
-    menu_recommendations: list[ExportMenuRecommendation] = Field(
-        default_factory=list, max_length=3,
-        description="월간 웹 검색 추천 순서. 미일치 음식은 현재 판매 여부를 확인할 수 없다.",
-    )
-    recommended_menus: list[str] = Field(
-        default_factory=list, max_length=3,
-        description="국내 웹 검색 기반 월간 추천 메뉴명. 이 방향의 현행 판매 메뉴 중 우선순위 순이다. 도로공사 추천 표시와 독립적이다.",
-    )
-
-
-class RestAreaFoodExportPage(BaseModel):
-    generated_at: datetime
-    collection: ExportCollectionState
-    items: list[ExportRestAreaFood]
     next_cursor: str | None = None
     has_more: bool
 

@@ -145,99 +145,6 @@ ADDRESSES: tuple[str, ...] = (
     "CREATE INDEX ix_reverse_address_entries_next_retry_at ON reverse_address_entries (next_retry_at)",
 )
 
-#: 고속도로 휴게소·유가·음식.
-REST_AREAS: tuple[str, ...] = (
-    """CREATE TABLE rest_area_references (
-    id serial PRIMARY KEY,
-    source varchar(40) NOT NULL,
-    identity_key varchar(400) NOT NULL,
-    name varchar(160) NOT NULL,
-    route_name varchar(160),
-    direction varchar(80),
-    latitude double precision,
-    longitude double precision,
-    has_gas_station boolean,
-    has_lpg_station boolean,
-    has_ev_charger boolean,
-    phone_number varchar(80),
-    data_reference_date varchar(40),
-    first_seen_at timestamptz NOT NULL,
-    last_seen_at timestamptz NOT NULL,
-    raw_item_json jsonb,
-    CONSTRAINT uq_rest_area_reference_identity UNIQUE (source, identity_key)
-)""",
-    "CREATE INDEX ix_rest_area_reference_coordinates ON rest_area_references (latitude, longitude)",
-    "CREATE INDEX ix_rest_area_reference_last_seen ON rest_area_references (last_seen_at)",
-    "CREATE INDEX ix_rest_area_reference_route ON rest_area_references (route_name, direction)",
-    """CREATE TABLE rest_area_codes (
-    id serial PRIMARY KEY,
-    source varchar(40) NOT NULL,
-    std_rest_code varchar(20) NOT NULL,
-    name varchar(160) NOT NULL,
-    facility_class varchar(20),
-    direction varchar(10),
-    route_code varchar(20),
-    route_name varchar(160),
-    service_area_code varchar(20),
-    address varchar(300),
-    phone_number varchar(80),
-    first_seen_at timestamptz NOT NULL,
-    last_seen_at timestamptz NOT NULL,
-    raw_item_json jsonb,
-    CONSTRAINT uq_rest_area_code UNIQUE (source, std_rest_code)
-)""",
-    "CREATE INDEX ix_rest_area_codes_last_seen ON rest_area_codes (last_seen_at)",
-    """CREATE TABLE rest_area_fuel_prices (
-    id serial PRIMARY KEY,
-    source varchar(40) NOT NULL,
-    service_area_code varchar(40) NOT NULL,
-    service_area_code2 varchar(40),
-    service_area_name varchar(160),
-    route_code varchar(40),
-    route_name varchar(160),
-    direction varchar(80),
-    oil_company varchar(80),
-    has_lpg boolean,
-    phone_number varchar(80),
-    address varchar(300),
-    gasoline_price integer,
-    diesel_price integer,
-    lpg_price integer,
-    first_seen_at timestamptz NOT NULL,
-    last_seen_at timestamptz NOT NULL,
-    raw_item_json jsonb,
-    CONSTRAINT uq_rest_area_fuel_price_code UNIQUE (source, service_area_code)
-)""",
-    "CREATE INDEX ix_rest_area_fuel_prices_last_seen ON rest_area_fuel_prices (last_seen_at)",
-    """CREATE TABLE rest_area_food_menus (
-    id serial PRIMARY KEY,
-    source varchar(40) NOT NULL,
-    std_rest_code varchar(20) NOT NULL,
-    seq varchar(20) NOT NULL,
-    food_name varchar(200) NOT NULL,
-    price integer,
-    is_best boolean,
-    is_premium boolean,
-    is_recommended boolean,
-    season varchar(20),
-    app_listed boolean,
-    menu_updated_on date,
-    first_seen_at timestamptz NOT NULL,
-    last_seen_at timestamptz NOT NULL,
-    raw_item_json jsonb,
-    CONSTRAINT uq_rest_area_food_menu UNIQUE (source, std_rest_code, seq)
-)""",
-    "CREATE INDEX ix_rest_area_food_menus_code ON rest_area_food_menus (std_rest_code)",
-    "CREATE INDEX ix_rest_area_food_menus_last_seen ON rest_area_food_menus (last_seen_at)",
-    """CREATE TABLE rest_area_menu_picks (
-    std_rest_code varchar(20) PRIMARY KEY,
-    menus jsonb NOT NULL,
-    completed_month date,
-    claim_month date,
-    claimed_at timestamptz NOT NULL
-)""",
-)
-
 #: 주유소·유가 이력·최신 가격·통계·수동 새로고침. 갱신이 잦은 표만 fillfactor·autovacuum을 따로 둔다.
 FUEL: tuple[str, ...] = (
     """CREATE TABLE fuel_stations (
@@ -1030,7 +937,7 @@ END $$"""
 #: 수집기가 쓰므로 trigger 대신 내용 digest로 본다.
 _PLACES_TABLES = (
     "fuel_stations", "fuel_latest_prices", "fuel_refresh_prices",
-    "rest_area_references", "highway_incident_snapshots", "highway_incidents",
+    "highway_incident_snapshots", "highway_incidents",
 )
 
 
@@ -1062,7 +969,7 @@ def _seed() -> None:
 
 
 def upgrade() -> None:
-    for group in (COLLECTION, FOREST_SOURCES, ADDRESSES, REST_AREAS, FUEL, HIGHWAY, EXPORTS, ADMIN):
+    for group in (COLLECTION, FOREST_SOURCES, ADDRESSES, FUEL, HIGHWAY, EXPORTS, ADMIN):
         for statement in group:
             op.execute(statement)
     op.execute(_PARTITIONS)
@@ -1077,7 +984,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     """빈 DB로 되돌린다. 모든 자료가 지워진다."""
     op.execute("DROP SCHEMA ops_console CASCADE")
-    tables = [statement.split()[2] for group in (COLLECTION, FOREST_SOURCES, ADDRESSES, REST_AREAS, FUEL,
+    tables = [statement.split()[2] for group in (COLLECTION, FOREST_SOURCES, ADDRESSES, FUEL,
                                                  HIGHWAY, EXPORTS, ADMIN)
               for statement in group if statement.startswith("CREATE TABLE ")]
     for table in reversed(tables):

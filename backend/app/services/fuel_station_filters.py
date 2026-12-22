@@ -129,7 +129,7 @@ def sido_display_name(sido_value: str | None, sido_name: str | None) -> str:
 
 
 def point_station_id(point=FuelStatisticsPoint):
-    """오피넷 point의 정수 주유소 id(`fuel_statistics_points.fuel_station_id`). 다른 원천(고속도로 휴게소 코드)은 NULL이다.
+    """오피넷 point의 정수 주유소 id(`fuel_statistics_points.fuel_station_id`). 숫자가 아닌 키는 NULL이다.
 
     예전 조인 `station_key = CAST(fuel_stations.id AS VARCHAR)`는 주유소 쪽을 식으로 감싸 기본키를 못 썼다. 새 공개 세대는
     늘 마지막 ANALYZE보다 늦게 생겨 계획기가 그 세대를 "1행"으로 추정하고(운영 실제 1.2만 행) 중첩 루프 안쪽에서

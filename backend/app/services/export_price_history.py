@@ -349,8 +349,7 @@ def build_price_history_router(
         """주유소 자연키의 유종별 과거 가격. 기본 최근30일·최대366일·한 페이지5000건이다.
 
         cursor는15분 동안 창·필터·성공 수집 revision을 고정한다. 수집 revision이 바뀌면409로
-        처음부터 다시 읽는다. 휴게소 가격 이력 표는 만들지 않으며 별도 경로는501이다.
-        DB 문장이 서버 상한(기본3초)을 넘으면 meta 없는503 problem과 `Retry-After`를 낸다.
+        처음부터 다시 읽는다. DB 문장이 서버 상한(기본3초)을 넘으면 meta 없는503 problem과 `Retry-After`를 낸다.
         """
         try:
             async with history_statement_deadline(session, request):
@@ -367,11 +366,5 @@ def build_price_history_router(
             cursor_epoch=int(read.issued.timestamp()) // int(CURSOR_TTL.total_seconds()) if read.page.has_more else None,
             cursor_revision=read.revision if read.page.has_more else None,
         )
-
-    @router.get("/rest-area-fuel-prices/{station_key}/price-history", status_code=501,
-                responses={404: {}, 501: {}})
-    async def rest_area_history(station_key: str = Path(min_length=1, max_length=240)) -> Response:
-        """휴게소 유가 이력은 저장하지 않아 지원하지 않는다. 현재 가격 export를 사용한다."""
-        raise HTTPException(501, "휴게소 유가 이력은 저장하지 않아 지원하지 않습니다.")
 
     return router

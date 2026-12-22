@@ -68,12 +68,11 @@ class ProviderKey:
 #: `FOREST_FUEL_MCP_VWORLD_BROWSER_KEY`는 브라우저에 실리는 공개 키라 서버 비밀 키 설정과 섞지 않는다.
 PROVIDER_KEYS: tuple[ProviderKey, ...] = (
     ProviderKey("data_go_kr_service_key",
-                "공공데이터포털 공통 서비스 키 — 숲길 지점·휴게소 기준정보",
+                "공공데이터포털 공통 서비스 키 — 숲길 지점",
                 "DATA_GO_KR_SERVICE_KEY"),
-    ProviderKey("kex_ex_api_key", "한국도로공사 고속도로 공공데이터 키 — 소통·돌발·휴게소 먹거리·휴게소 유가", "KEX_EX_API_KEY"),
+    ProviderKey("kex_ex_api_key", "한국도로공사 고속도로 공공데이터 키 — 소통·돌발", "KEX_EX_API_KEY"),
     ProviderKey("vworld_api_key", "VWorld 키 — 주소 보강", "VWORLD_API_KEY"),
     ProviderKey("kakao_rest_api_key", "카카오 로컬 REST 키 — 주소 보강", "KAKAO_REST_API_KEY"),
-    ProviderKey("openai_api_key", "OpenAI 키 — 휴게소 추천 메뉴 월간 작업", "OPENAI_API_KEY"),
 )
 PROVIDER_KEY_NAMES = frozenset(key.name for key in PROVIDER_KEYS)
 #: 저장할 수 있는 키 값: 공백·제어 문자 없는 출력 가능 ASCII 8~1024자(URL 인코딩된 data.go.kr 키 포함).
@@ -173,7 +172,7 @@ def apply_overrides(
         value = None if key.name in state.unreadable else (state.overrides.get(key.name) or state.env[key.name])
         if _plain(getattr(settings, key.name)) == value:
             continue
-        setattr(settings, key.name, SecretStr(value) if key.name == "openai_api_key" and value else value)
+        setattr(settings, key.name, value)
         changed.add(key.name)
     return changed
 

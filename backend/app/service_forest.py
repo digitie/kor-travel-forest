@@ -177,12 +177,10 @@ def build_forest_router(settings, get_db):
             size = selection.limit if isinstance(selection, NearBatch) else selection[0]
             return response(request, data, size, cursor)
 
-        if dataset in (state.FUEL, state.INCIDENTS):
-
-            @router.post(path + "/near-batch", response_model=list_model, name="near_" + dataset)
-            async def near(request: Request, body: NearBatch, current=Depends(snapshot)):
-                data, cursor = await current.page(dataset, body)
-                return response(request, data, body.limit, cursor)
+        @router.post(path + "/near-batch", response_model=list_model, name="near_" + dataset)
+        async def near(request: Request, body: NearBatch, current=Depends(snapshot)):
+            data, cursor = await current.page(dataset, body)
+            return response(request, data, body.limit, cursor)
 
         @router.get(path + "/{feature_id}", response_model=detail_model, name="detail_" + dataset)
         async def detail(request: Request, feature_id: FeatureId, current=Depends(snapshot)):
@@ -190,7 +188,6 @@ def build_forest_router(settings, get_db):
             return response(request, data) if data else missing(request)
 
     register(state.FUEL, dto.FuelStationListResponse, dto.FuelStationDetailResponse)
-    register(state.REST, dto.RestAreaListResponse, dto.RestAreaDetailResponse)
     register(state.INCIDENTS, dto.HighwayIncidentListResponse, dto.HighwayIncidentDetailResponse)
 
     @router.get(
@@ -208,7 +205,7 @@ def build_forest_router(settings, get_db):
     ):
         if since and until and since > until:
             raise HTTPException(422, "시작 시각이 종료 시각보다 늦습니다.")
-        detail = await current.detail(state.FUEL, feature_id, history=True)
+        detail = await current.detail(state.FUEL, feature_id)
         if not detail:
             return missing(request)
         item = detail["item"]

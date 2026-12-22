@@ -8,32 +8,13 @@ from sqlalchemy.dialects.postgresql import aggregate_order_by
 from app.models import (
     FuelStation,
     HighwayIncidentSnapshot,
-    RestAreaReference,
-    ForestCollectionState,
 )
 from app.services.highway_incidents import MAP_INCIDENT_WINDOW, current_incidents
-from app.services.rest_area_collection import REST_AREA_SOURCE, REST_AREA_HOUR_KEYS
-
-
-def current_rest_area_conditions() -> list:
-    """지도·목록에 낼 휴게소는 마지막 **성공** 수집에서 본 행(현재 세대)뿐이다.
-
-    수집은 받은 행마다 `last_seen_at`을 그 실행의 `collected_at`으로 쓰고, 성공하면 같은 값을
-    `forest_collection_states.last_success_at`에 남긴다. 원천에서 사라졌거나 자연키가 바뀐 옛 행은 표에 남아
-    있어도 지도에 다시 나오지 않는다 — 2026-12 필드 이름 변경 사고 뒤 옛 키 `이름::::` 215행이 새 키
-    `이름::노선::방향` 215행과 같은 좌표에 겹쳐 보였다. Map용 export(`/v1/service/exports/rest-areas`)는 자연키
-    이관을 위해 따로 3일 겹침 창(`CURRENT_SET_WINDOW`)을 쓰며 이 조건과 무관하다.
-    """
-    generation = select(ForestCollectionState.last_success_at).where(
-        ForestCollectionState.source == REST_AREA_SOURCE,
-    ).scalar_subquery()
-    return [RestAreaReference.source == REST_AREA_SOURCE, RestAreaReference.last_seen_at == generation]
 
 
 def place_queries(requested, coordinate_conditions, now, limit):
     specs = {
         "fuel_station": (FuelStation, "id source name longitude latitude address brand_name brand_code phone is_self is_24h has_carwash has_maintenance has_cvs is_kpetro is_electronic last_seen_at", (FuelStation.last_seen_at.desc(), FuelStation.id.desc())),
-        "rest_area": (RestAreaReference, "id source name longitude latitude direction route_name phone_number has_gas_station has_lpg_station has_ev_charger last_seen_at", (RestAreaReference.name, RestAreaReference.id)),
         "highway_incident": (HighwayIncidentSnapshot, "id source identity_key point_name incident_type longitude latitude route_no route_name process_status direction message collected_at observed_at", (HighwayIncidentSnapshot.observed_at.desc(), HighwayIncidentSnapshot.id.desc())),
     }
     plans = {}
@@ -42,10 +23,6 @@ def place_queries(requested, coordinate_conditions, now, limit):
             continue
         model, names, order = specs[kind]
         columns = [getattr(model, name) for name in names.split()]
-        if kind == "rest_area":
-            # 여러 종류를 한 번에 읽을 때에도 승인된 두 키만 조회한다. 숫자를 문자열로 바꾸지 않는다.
-            columns.append(func.json_build_object(*[part for key in REST_AREA_HOUR_KEYS
-                for part in (key, model.raw_item_json[key])]).label("raw_item_json"))
         conditions = coordinate_conditions(model)
         statement = select(*columns)
         if kind == "highway_incident":

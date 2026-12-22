@@ -78,12 +78,11 @@ def query(
 class Index:
     """한 데이터셋당 현재 세대와 정렬 키·0.1도 격자만 둔다."""
 
-    def __init__(self, dataset, stamp, rows, extra=None):
+    def __init__(self, dataset, stamp, rows):
         self.dataset = "forest." + dataset
         self.stamp = stamp
         self.loaded = now_utc()
         self.created = monotonic()
-        self.extra = extra or {}
         self.by_id = {}
         self.grid = {}
         digest = sha256(to_json([dataset, stamp]))
@@ -97,10 +96,6 @@ class Index:
                 cell = math.floor(point["lon"] * 10), math.floor(point["lat"] * 10)
                 self.grid.setdefault(cell, []).append(key)
         self.keys = sorted(self.by_id)
-        # 같은 수집 시각에도 메뉴 추천·소속이 바뀐다. 조회 시점인 join.measured_at은 제외한다.
-        for relation in ("aliases", "food"):
-            if relation in self.extra:
-                digest.update(to_json([relation, sorted(self.extra[relation].items())]))
         self.generation = digest.hexdigest()
 
     def candidates(self, bounds):
