@@ -22,7 +22,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts" if (ROOT / "scripts").is_dir() else Path("/app/scripts")
-CONTRACT_ROOT = ROOT if (ROOT / "deploy/forest-fuel").is_dir() else Path("/app/compose-contract")
+CONTRACT_ROOT = ROOT if (ROOT / "deploy/forest-public").is_dir() else Path("/app/compose-contract")
 
 
 @pytest.fixture
@@ -79,18 +79,15 @@ def source(tmp_path):
     files = {
         ".gitignore": ".env\n",
         ".dockerignore": "**/.env.*\n!.env.prod.example\n",
-        "frontend/Dockerfile": "FROM scratch\nCOPY frontend /app\n",
-        "frontend/app.txt": "public",
-        "frontend/src/shared.ts": "shared input",
-        "frontend/.env.example": "public example",
         ".env.prod.example": "public root example",
         "backend/Dockerfile": "FROM scratch\nCOPY backend /app\n",
         "backend/app.txt": "backend",
         "backend/Dockerfile.dagster-gateway": "FROM scratch\nCOPY backend/app.txt /app/app.txt\n",
-        "deploy/forest-fuel/Dockerfile.gateway": (CONTRACT_ROOT / "deploy/forest-fuel/Dockerfile.gateway").read_text(),
-        "deploy/forest-fuel/api-gateway.conf.template": (CONTRACT_ROOT / "deploy/forest-fuel/api-gateway.conf.template").read_text(),
-        "packages/kor-travel-forest-admin/frontend/Dockerfile": "FROM scratch\nCOPY frontend/src /frontend/src\nCOPY packages/kor-travel-forest-admin/frontend /app\n",
+        "deploy/forest-public/Dockerfile.gateway": (CONTRACT_ROOT / "deploy/forest-public/Dockerfile.gateway").read_text(),
+        "deploy/forest-public/api-gateway.conf.template": (CONTRACT_ROOT / "deploy/forest-public/api-gateway.conf.template").read_text(),
+        "packages/kor-travel-forest-admin/frontend/Dockerfile": "FROM scratch\nCOPY packages/kor-travel-forest-admin/frontend /app\n",
         "packages/kor-travel-forest-admin/frontend/app.txt": "admin",
+        "packages/kor-travel-forest-admin/frontend/.env.example": "public example",
     }
     for name, content in files.items():
         p = repo / name
@@ -124,7 +121,7 @@ def args(builder, source, tmp_path, *extra):
             "--expected-tree",
             git("rev-parse", "HEAD^{tree}"),
             "--role",
-            "frontend",
+            "forest-admin-web",
             "--architecture",
             "amd64",
             "--output-dir",
@@ -159,7 +156,7 @@ class FakeDocker:
                 ),
                 "Config": {
                     "User": "node"
-                    if role in {"frontend", "forest-admin-web"}
+                    if role == "forest-admin-web"
                     else "",
                     "Labels": labels,
                     "Env": [release_name + "=" + env[release_name]],
@@ -208,7 +205,7 @@ def test_backend_copy_inputs_from_committed_recipe(builder, tmp_path):
     dockerfile = builder.contract.BUILD_RECIPES["backend"][0]
     copied = builder.copy_inputs(source, dockerfile, snapshot)
 
-    ui = source / "packages/kor-travel-fuel-mcp-ui"
+    ui = source / "packages/kor-travel-forest-mcp-ui"
     lock = json.loads((ui / "package-lock.json").read_text(encoding="utf-8"))
     archives = {
         (ui / spec.removeprefix("file:")).resolve().relative_to(source).as_posix()
@@ -238,11 +235,8 @@ def test_clean_archive_excludes_ignored_untracked_and_covers_shared_admin(
         builder.contract.BUILD_RECIPES["forest-admin-web"][0],
         snapshot,
     )
-    assert "frontend/src/shared.ts" in copied["files"]
     assert "packages/kor-travel-forest-admin/frontend/app.txt" in copied["files"]
-    public = builder.copy_inputs(output / "source", "frontend/Dockerfile", snapshot)
-    assert "frontend/.env.example" not in public["files"]
-    assert "frontend/app.txt" in public["files"]
+    assert "packages/kor-travel-forest-admin/frontend/.env.example" not in copied["files"]
 
 
 @pytest.mark.parametrize(
@@ -254,7 +248,7 @@ def test_changed_or_noncanonical_source_fails_before_docker(
     repo, git = source
     a = args(builder, source, tmp_path)
     if change == "dirty":
-        (repo / "frontend/app.txt").write_text("changed")
+        (repo / "packages/kor-travel-forest-admin/frontend/app.txt").write_text("changed")
     if change == "untracked":
         (repo / "extra").write_text("changed")
     if change == "head":
@@ -275,7 +269,7 @@ def test_context_mutation_rejected(builder, source, tmp_path):
     output.mkdir()
     repo, git = source
     snapshot = builder.materialize(repo, git("rev-parse", "HEAD"), output)
-    (output / "source/frontend/app.txt").write_text("changed")
+    (output / "source/packages/kor-travel-forest-admin/frontend/app.txt").write_text("changed")
     with pytest.raises(builder.ContractError, match="bytes"):
         builder.verify_context(output / "source", snapshot)
 
@@ -295,11 +289,11 @@ def test_gitlink_is_recorded_without_checkout(builder, source, tmp_path):
     "inputs",
     [
         {"DATABASE_URL": "DO_NOT_PRINT_SECRET"},
-        {"NEXT_PUBLIC_VWORLD_API_KEY": "wrong-role"},
-        {"NEXT_PUBLIC_API_PORT": "0"},
-        {"NEXT_PUBLIC_API_BASE_URL": "https://example.invalid:invalid"},
-        {"NEXT_PUBLIC_API_BASE_URL": "https://user:password@example.invalid"},
-        {"NEXT_PUBLIC_API_BASE_URL": "https://example.invalid/?key=secret"},
+        {"NEXT_PUBLIC_API_PORT": "8000"},
+        {"NEXT_PUBLIC_VWORLD_API_KEY": "line\nbreak"},
+        {"NEXT_PUBLIC_FOREST_DAGSTER_URL": "https://example.invalid:invalid"},
+        {"NEXT_PUBLIC_FOREST_DAGSTER_URL": "https://user:password@example.invalid"},
+        {"NEXT_PUBLIC_FOREST_DAGSTER_URL": "https://example.invalid/?key=secret"},
     ],
 )
 def test_wrong_public_role_and_credential_inputs_refuse(
@@ -374,7 +368,7 @@ def test_wrong_actual_image_is_not_receipted(
         if bad == "root-user":
             image["Config"]["User"] = "root"
         if bad == "release":
-            image["Config"]["Env"] = ["RELEASE_SHA=unknown"]
+            image["Config"]["Env"] = ["FOREST_ADMIN_RELEASE_SHA=unknown"]
         if bad == "duplicate-release":
             image["Config"]["Env"] *= 2
 
@@ -399,7 +393,7 @@ def test_normal_build_uses_real_command_result_and_existing_image_mapping(
         "migrate",
     )
     docker = FakeDocker(builder, monkeypatch)
-    receipt = builder.build(a, {"NEXT_PUBLIC_API_PORT": "8000"})
+    receipt = builder.build(a, {"NEXT_PUBLIC_VWORLD_API_KEY": "fixture-browser-key"})
     assert len(docker.calls) == 2
     assert (
         receipt["images"]["backend"]
@@ -424,8 +418,8 @@ def test_source_moved_during_normal_build_refuses(
 
     def moved(*values):
         real(*values)
-        (repo / "frontend/app.txt").write_text("moved during build")
-        git("add", "--", "frontend/app.txt")
+        (repo / "packages/kor-travel-forest-admin/frontend/app.txt").write_text("moved during build")
+        git("add", "--", "packages/kor-travel-forest-admin/frontend/app.txt")
         git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "move")
 
     monkeypatch.setattr(builder, "execute_build", moved)
@@ -455,8 +449,7 @@ def test_owned_dockerfile_coverage_and_role_profiles(builder):
             str(p.relative_to(ROOT))
             for parent in [
                 "backend",
-                "frontend",
-                "deploy/forest-fuel",
+                "deploy/forest-public",
                 "packages/kor-travel-forest-admin/frontend",
             ]
             for p in (ROOT / parent).glob("Dockerfile*")
@@ -465,12 +458,11 @@ def test_owned_dockerfile_coverage_and_role_profiles(builder):
         paths = {name: ROOT / name for name in actual}
     else:
         paths = {
-            "deploy/forest-fuel/Dockerfile.gateway": Path("/app/compose-contract/deploy/forest-fuel/Dockerfile.gateway"),
+            "deploy/forest-public/Dockerfile.gateway": Path("/app/compose-contract/deploy/forest-public/Dockerfile.gateway"),
             "backend/Dockerfile": Path("/app/Dockerfile"),
             "backend/Dockerfile.dagster-gateway": Path(
                 "/app/Dockerfile.dagster-gateway"
             ),
-            "frontend/Dockerfile": Path("/app/compose-contract/frontend/Dockerfile"),
             "packages/kor-travel-forest-admin/frontend/Dockerfile": Path(
                 "/app/compose-contract/packages/kor-travel-forest-admin/frontend/Dockerfile"
             ),
@@ -483,7 +475,7 @@ def test_owned_dockerfile_coverage_and_role_profiles(builder):
             assert re.search(
                 r"^FROM .+ AS " + re.escape(target) + r"$", text, re.MULTILINE
             ), role
-        if role in {"frontend", "forest-admin-web"}:
+        if role == "forest-admin-web":
             assert target == "runner"
             runner = text.rsplit(" AS runner", 1)[1]
             assert re.search(r"^USER node$", runner, re.MULTILINE), role
@@ -592,10 +584,10 @@ def test_single_architecture_outputs_use_actual_normal_build_result(
     )
     docker = FakeDocker(builder, monkeypatch)
     receipt = builder.build(a, {})
-    artifact = receipt["artifacts"]["frontend"]
+    artifact = receipt["artifacts"]["forest-admin-web"]
     assert artifact["architecture"] == architecture
     assert artifact["loaded"] is (output == "docker")
-    assert receipt["images"]["frontend"].startswith("sha256:")
+    assert receipt["images"]["forest-admin-web"].startswith("sha256:")
     assert "--platform" in docker.calls[0]
     assert "linux/" + architecture in docker.calls[0]
     assert (
@@ -611,7 +603,7 @@ def test_same_bytes_rewrite_is_not_hidden_by_hash_restore(builder, source, tmp_p
     output = tmp_path / "archive"
     output.mkdir()
     snapshot = builder.materialize(repo, git("rev-parse", "HEAD"), output)
-    p = output / "source/frontend/app.txt"
+    p = output / "source/packages/kor-travel-forest-admin/frontend/app.txt"
     value = p.read_bytes()
     p.write_bytes(b"changed")
     p.write_bytes(value)
@@ -658,8 +650,8 @@ def test_wrong_web_target_is_refused_before_docker(
     docker = FakeDocker(builder, monkeypatch)
     monkeypatch.setitem(
         builder.contract.BUILD_RECIPES,
-        "frontend",
-        ("frontend/Dockerfile", "builder", "RELEASE_SHA"),
+        "forest-admin-web",
+        ("packages/kor-travel-forest-admin/frontend/Dockerfile", "builder", "FOREST_ADMIN_RELEASE_SHA"),
     )
     with pytest.raises(builder.ContractError, match="production target"):
         builder.build(a, {})
@@ -773,7 +765,7 @@ def test_oci_csv_preserves_single_destination_and_repo_boundary(
         "normal": "oci-output",
         "comma": "oci,output",
         "quotes": 'oci"output',
-        "duplicate-dest": "oci-output,dest=" + str(repo / "frontend"),
+        "duplicate-dest": "oci-output,dest=" + str(repo / "packages"),
     }[path_kind]
     a = args(builder, source, tmp_path, "--output", "oci")
     a.output_dir = tmp_path / name
@@ -782,15 +774,15 @@ def test_oci_csv_preserves_single_destination_and_repo_boundary(
     command = docker.calls[0]
     option = command[command.index("--output") + 1]
     fields = next(csv.reader([option], strict=True))
-    expected = a.output_dir / "frontend.oci.tar"
+    expected = a.output_dir / "forest-admin-web.oci.tar"
     assert fields == ["type=oci", "dest=" + str(expected)]
     assert len([field for field in fields if field.startswith("dest=")]) == 1
     if path_kind == "quotes":
         # Buildx의 CSV 인용부호 규약: 경로 안의 quote는 두 번 써야 한다.
         assert '""' in option
     assert expected.is_file()
-    assert not (repo / "frontend/frontend.oci.tar").exists()
-    assert builder.oci_image(expected)["Id"] == receipt["images"]["frontend"]
+    assert not (repo / "packages/kor-travel-forest-admin/frontend/forest-admin-web.oci.tar").exists()
+    assert builder.oci_image(expected)["Id"] == receipt["images"]["forest-admin-web"]
     assert receipt["actualApplyAllowed"] is False
 
 
@@ -861,7 +853,7 @@ def test_persistent_builder_and_external_cache_reach_actual_build_argv(
     assert ("--metadata-file" in command) is (output == "docker")
     assert ("--output" in command) is (output == "oci")
     assert "--iidfile" not in command
-    artifact = receipt["artifacts"]["frontend"]
+    artifact = receipt["artifacts"]["forest-admin-web"]
     assert artifact["command"] == command
     assert artifact["loaded"] is (output == "docker")
     if output == "docker":
@@ -869,7 +861,7 @@ def test_persistent_builder_and_external_cache_reach_actual_build_argv(
         assert artifact["imageID"] == "sha256:" + "a" * 64
     else:
         assert artifact["imageID"] == builder.oci_image(
-            a.output_dir / "frontend.oci.tar"
+            a.output_dir / "forest-admin-web.oci.tar"
         )["Id"]
     assert receipt["actualApplyAllowed"] is False
     assert receipt["deployReady"] is False
@@ -973,8 +965,8 @@ def test_buildx_inspects_unique_tag_and_receipts_actual_store_id(
         assert not (a.output_dir / "build-receipt.json").exists()
     else:
         receipt = builder.build(a, {})
-        assert receipt["images"]["frontend"] == actual_id
-        assert receipt["artifacts"]["frontend"]["imageID"] == actual_id
+        assert receipt["images"]["forest-admin-web"] == actual_id
+        assert receipt["artifacts"]["forest-admin-web"]["imageID"] == actual_id
     command = docker.calls[0]
     tag = command[command.index("--tag") + 1]
     assert docker.inspections == [tag]
@@ -987,7 +979,7 @@ def test_explicit_fuel_roles_build_only_gateway_and_deduplicated_admin(
     builder, source, tmp_path, monkeypatch, output, include_admin_alias
 ):
     repo, git = source
-    requested = ["fuel-api-gateway", "fuel-web"]
+    requested = ["forest-public-api-gateway", "forest-public-web"]
     if include_admin_alias:
         requested.append("forest-admin-web")
     cli = [
@@ -1018,21 +1010,21 @@ def test_explicit_fuel_roles_build_only_gateway_and_deduplicated_admin(
     }
     receipt = builder.build(a, inputs)
     assert set(receipt["images"]) == set(requested)
-    assert set(receipt["artifacts"]) == {"fuel-api-gateway", "forest-admin-web"}
+    assert set(receipt["artifacts"]) == {"forest-public-api-gateway", "forest-admin-web"}
     assert len(docker.calls) == 2
-    gateway = receipt["artifacts"]["fuel-api-gateway"]
+    gateway = receipt["artifacts"]["forest-public-api-gateway"]
     admin = receipt["artifacts"]["forest-admin-web"]
-    assert gateway["dockerfile"] == "deploy/forest-fuel/Dockerfile.gateway"
-    assert set(gateway["COPY"]["files"]) == {"deploy/forest-fuel/api-gateway.conf.template"}
-    assert gateway["COPY"]["files"]["deploy/forest-fuel/api-gateway.conf.template"] == hashlib.sha256(
-        (repo / "deploy/forest-fuel/api-gateway.conf.template").read_bytes()
+    assert gateway["dockerfile"] == "deploy/forest-public/Dockerfile.gateway"
+    assert set(gateway["COPY"]["files"]) == {"deploy/forest-public/api-gateway.conf.template"}
+    assert gateway["COPY"]["files"]["deploy/forest-public/api-gateway.conf.template"] == hashlib.sha256(
+        (repo / "deploy/forest-public/api-gateway.conf.template").read_bytes()
     ).hexdigest()
     assert gateway["publicInputHashes"] == {}
     assert admin["publicInputHashes"] == {k: builder.digest(v.encode()) for k, v in inputs.items()}
     assert admin["dockerfile"] == builder.contract.BUILD_RECIPES["forest-admin-web"][0]
-    assert receipt["images"]["fuel-web"] == admin["imageID"]
+    assert receipt["images"]["forest-public-web"] == admin["imageID"]
     if include_admin_alias:
-        assert receipt["images"]["forest-admin-web"] == receipt["images"]["fuel-web"]
+        assert receipt["images"]["forest-admin-web"] == receipt["images"]["forest-public-web"]
     assert receipt["release_sha"] == git("rev-parse", "HEAD")
     assert receipt["tree"] == git("rev-parse", "HEAD^{tree}")
     assert receipt["sourceManifestSHA256"] == builder.digest(
@@ -1046,7 +1038,7 @@ def test_explicit_fuel_roles_build_only_gateway_and_deduplicated_admin(
         assert seen_env[role][release] == a.revision
         assert "--build-arg" in command and release in command
         assert artifact["roleProfile"] == "current-owned-build"
-        if role == "fuel-api-gateway":
+        if role == "forest-public-api-gateway":
             assert not any(name in command for name in inputs)
             assert "--target" not in command
         else:
@@ -1054,12 +1046,12 @@ def test_explicit_fuel_roles_build_only_gateway_and_deduplicated_admin(
             assert all(seen_env[role][k] == v for k, v in inputs.items())
         if output == "oci":
             assert builder.oci_image(a.output_dir / (role + ".oci.tar"))["Id"] == artifact["imageID"]
-    assert builder.contract.ROLES == {"backend", "frontend", "dagster-code-server"}
+    assert builder.contract.ROLES == {"backend", "dagster-code-server"}
     assert builder.contract.LEGACY_BUILD_ROLES == {"dagster-gateway"}
     assert not receipt["actualApplyAllowed"] and not receipt["deployReady"]
 
 
-@pytest.mark.parametrize("requested", ["fuel-api-gateway", "fuel-web"])
+@pytest.mark.parametrize("requested", ["forest-public-api-gateway", "forest-public-web"])
 @pytest.mark.parametrize("bad", ["missing-release", "wrong-role"])
 def test_fuel_build_still_rejects_unbound_actual_image(
     builder, source, tmp_path, monkeypatch, requested, bad
@@ -1081,7 +1073,7 @@ def test_fuel_build_still_rejects_unbound_actual_image(
 
 def test_fuel_gateway_rejects_public_inputs_before_build(builder, source, tmp_path, monkeypatch):
     a = args(builder, source, tmp_path)
-    a.role = ["fuel-api-gateway"]
+    a.role = ["forest-public-api-gateway"]
     docker = FakeDocker(builder, monkeypatch)
     with pytest.raises(builder.ContractError, match="public build input"):
         builder.build(a, {"NEXT_PUBLIC_VWORLD_API_KEY": "not-a-gateway-input"})

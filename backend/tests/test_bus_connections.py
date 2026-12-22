@@ -10,7 +10,7 @@ from app.services.bus_timetable_storage import save_bus_timetable
 
 
 def test_stored_bus_connections_work_in_both_directions_without_inventing_missing_routes(test_settings):
-    with TestClient(create_app(test_settings.model_copy(update={"seed_sample_data": False}))) as client:
+    with TestClient(create_app(test_settings)) as client:
         today = to_seoul(now_utc()).date()
         async def seed():
             async with client.app.state.session_factory() as session:

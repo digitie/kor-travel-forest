@@ -40,7 +40,7 @@ null 좌표를0,0으로 바꾸지 않는다. 실제좌표와 reverse coordinate_
 limit1~5000·HMAC cursor·410/422·gzip/ETag·DB 반환 후 압축은 traffic과 같은 계약이다.
 source/DTO revision+TTL epoch의DB unique admission과새RR최대1회재시도역시공유한다.
 
-PR115의 두 리뷰·정확 CI·PG/Compose·실제 TCP와 후속 ferry/rail/parking 구현은
+PR115의 두 리뷰·정확 CI·PG/Compose·실제 TCP와 후속 ferry/rail 구현은
 [수용 정산](reports/2026-10-23-map-t2-t3-acceptance.md)에 기록했다. 운영 미배포/defaultOFF이며
 실제 source bootstrap·Map consumer UI·ARM 비용 수용은 남았다.
 

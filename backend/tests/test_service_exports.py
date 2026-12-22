@@ -70,8 +70,7 @@ async def _set_state(session, source: str, **values) -> None:
 
 @pytest.mark.parametrize("path", [
     "/v1/service/forest/airports",
-    "/v1/service/exports/mobility/ev",
-    "/v1/service/exports/ev-stations",
+    "/v1/service/exports/mobility/shelters",
     "/v1/service/exports/fuel-stations",
     "/v1/service/exports/rest-areas",
     "/v1/service/exports/rest-area-fuel-prices",
@@ -123,10 +122,12 @@ def test_exports_stay_closed_when_the_token_is_short(test_settings: Settings) ->
 
 
 def test_public_proxy_never_forwards_service_exports() -> None:
-    proxy_path = REPO_ROOT / "frontend/src/app/api/backend/[...path]/route.ts"
-    if not proxy_path.is_file():
-        pytest.skip("Docker 회귀 이미지에는 공개 frontend route 파일이 없다 — 저장소 checkout(CI)에서 검사한다")
-    proxy = proxy_path.read_text(encoding="utf-8")
+    public = REPO_ROOT / "packages/kor-travel-forest-admin/frontend/app/api/public/forest"
+    if not public.is_dir():
+        pytest.skip("Docker 회귀 이미지에는 공개 화면의 route 파일이 없다 — 저장소 checkout(CI)에서 검사한다")
+    routes = [path for path in public.rglob("route.ts")]
+    assert routes
+    proxy = "\n".join(path.read_text(encoding="utf-8") for path in routes)
     assert "service/" not in proxy and '"service' not in proxy
 
 
@@ -634,8 +635,7 @@ def test_airport_export_covers_every_active_bundled_airport(export_client: TestC
     assert "KPO" in by_code and "ICN" in by_code
     assert by_code["ICN"]["icao_code"] == "RKSI"
     assert by_code["ICN"]["latitude"] is not None and by_code["ICN"]["municipality"]
-    assert by_code["KPO"]["has_parking_data"] is False
-    assert by_code["GMP"]["has_parking_data"] is True
+    assert "has_parking_data" not in by_code["GMP"]
 
 
 def test_rest_area_jobs_are_scheduled_and_running() -> None:

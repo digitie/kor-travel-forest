@@ -74,25 +74,11 @@ require_exact() {
 }
 
 require_exact PUBLIC_API_PORT 12302
-require_exact PUBLIC_WEB_PORT 12303
 require_exact ENABLE_SCHEDULER true
 require_exact SCHEDULER_MODE dagster
-require_exact ENABLE_MANUAL_COLLECT false
 require_exact RUN_DB_MIGRATIONS true
-require_exact SEED_SAMPLE_DATA false
 require_exact USE_SAMPLE_CLIENT_WHEN_NO_KEY false
-require_exact COLLECT_INTERVAL_SECONDS 300
-if [[ "${SCHEDULER_SAFETY_BUFFER_SECONDS:-}" != "120" ]]; then
-  echo "Refusing production deployment: SCHEDULER_SAFETY_BUFFER_SECONDS must be explicitly set to 120." >&2
-  exit 2
-fi
-require_exact MANUAL_COLLECT_MIN_INTERVAL_SECONDS 300
-require_exact BACKEND_INTERNAL_URL http://127.0.0.1:12302
 require_exact BACKUP_DIR /app/backups
-if [[ -n "${NEXT_PUBLIC_API_BASE_URL:-}" ]]; then
-  echo "Refusing production deployment: NEXT_PUBLIC_API_BASE_URL must be empty for same-origin proxying." >&2
-  exit 2
-fi
 if [[ ! "${DATABASE_URL:-}" =~ ^postgresql\+asyncpg://[^@]+@127\.0\.0\.1:11000/kor_travel_forest$ ]]; then
   echo "Refusing production deployment: DATABASE_URL must target the Manager shared application DB." >&2
   exit 2
@@ -489,7 +475,7 @@ if [[ "${DEPLOY_MODE}" == "deploy-prebuilt" ]]; then
   verify_legacy_compose compose || exit 2
   strict_prebuilt_gate
   DEPLOYMENT_REPLACEMENT_STARTED=true
-  compose up -d --no-build --pull never --no-deps backend frontend dagster-code-server
+  compose up -d --no-build --pull never --no-deps backend dagster-code-server
 else
 drain_deadline=$((SECONDS + 1800))
 while :; do
@@ -521,9 +507,9 @@ compose ps
 # Compose가 컨테이너를 만들었다는 것과 공용 plane이 이 location을 다시 싣는 것은 다르다.
 wait_code_server_health
 wait_location_loaded
-# code-server와 location은 검증을 통과했다. 이후 backend·frontend 실패는 code-server rollback으로 고칠 수 없다.
+# code-server와 location은 검증을 통과했다. 이후 backend 실패는 code-server rollback으로 고칠 수 없다.
 CODE_SERVER_ROLLBACK_ELIGIBLE=false
-CODE_SERVER_ROLLBACK_BLOCKER="code-server·location 검증 뒤 backend·frontend 검증이 실패했다"
+CODE_SERVER_ROLLBACK_BLOCKER="code-server·location 검증 뒤 backend 검증이 실패했다"
 health_payload=""
 for attempt in $(seq 1 30); do
   if health_payload="$(curl -fsS "http://127.0.0.1:${PUBLIC_API_PORT:-12302}/health" 2>/dev/null)"; then
@@ -539,16 +525,6 @@ if ! grep -Fq "\"release_sha\":\"${CANDIDATE_SHA}\"" <<<"${health_payload}"; the
   echo "deployed health release_sha does not match candidate ${CANDIDATE_SHA}: ${health_payload}" >&2
   exit 1
 fi
-for attempt in $(seq 1 30); do
-  if curl -fsS "http://127.0.0.1:${PUBLIC_WEB_PORT:-12303}/" >/dev/null; then
-    break
-  fi
-  if [[ "${attempt}" == "30" ]]; then
-    echo "frontend did not become ready within 60 seconds" >&2
-    exit 1
-  fi
-  sleep 2
-done
 DEPLOYMENT_VERIFIED=true
 # health 뒤에만 실제 실행 이미지를 Manager current로 발행한다. migrate는 one-shot이라 resolved 이미지 ID를 명시한다.
 migrate_image_id=""

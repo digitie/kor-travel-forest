@@ -169,7 +169,6 @@ class FakeForestProvider:
 def build_settings(tmp_path: Path) -> Settings:
     return Settings(
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'forest.sqlite3'}",
-        seed_sample_data=False,
         enable_scheduler=False,
         forest_collection_enabled=True,
         use_sample_client_when_no_key=True,
@@ -197,9 +196,6 @@ def test_lifespan_cancels_both_forest_tasks_before_closing_provider(tmp_path: Pa
     ready = asyncio.Event()
     original_close = ForestCollectionService.close
 
-    async def parking_scheduler(app):
-        await asyncio.Event().wait()
-
     async def forest_scheduler(app, scope):
         started.add(scope)
         if started == {"highway", "fuel"}:
@@ -213,7 +209,6 @@ def test_lifespan_cancels_both_forest_tasks_before_closing_provider(tmp_path: Pa
         assert cancelled == {"highway", "fuel"}
         await original_close(service)
 
-    monkeypatch.setattr("app.main._run_scheduler", parking_scheduler)
     monkeypatch.setattr("app.main._run_forest_scheduler", forest_scheduler)
     monkeypatch.setattr("app.services.forest_collection.build_forest_provider", lambda _settings: FakeForestProvider())
     monkeypatch.setattr(ForestCollectionService, "close", close)
@@ -444,21 +439,6 @@ def test_highway_next_due_is_anchored_to_start_and_scheduler_uses_remaining_dela
         await engine.dispose()
 
     asyncio.run(run())
-
-
-def test_parking_status_excludes_every_forest_trigger(client) -> None:
-    from app.main import _load_collection_run_statuses
-    from app.models import CollectionRun
-
-    async def run() -> None:
-        async with client.app.state.session_factory() as session:
-            for trigger in ("forest_scheduler", "forest_highway_scheduler", "forest_fuel_scheduler", "forest_test"):
-                session.add(CollectionRun(started_at=now_utc(), finished_at=now_utc(), status="success", trigger=trigger))
-            await session.commit()
-            statuses = await _load_collection_run_statuses(session)
-            assert all(not item.trigger.startswith("forest_") for item in statuses)
-
-    client.portal.call(run)
 
 
 def test_krex_pagination_reads_all_pages_and_validates_total_count() -> None:
@@ -2139,10 +2119,10 @@ def test_highway_isolated_rows_make_a_partial_success_run(client):
 def test_parse_isolated_rows_separates_isolation_from_other_errors():
     from app.services.forest_collection import isolated_rows_message, parse_isolated_rows
 
-    only = "\n".join([isolated_rows_message("kac_parking", 25, 1), isolated_rows_message("incheon_parking", 20, 2)])
-    assert parse_isolated_rows(only) == ({"kac_parking": 1, "incheon_parking": 2}, False)
+    only = "\n".join([isolated_rows_message("source_a", 25, 1), isolated_rows_message("source_b", 20, 2)])
+    assert parse_isolated_rows(only) == ({"source_a": 1, "source_b": 2}, False)
     mixed = only + "\nkac_fee GMP: KrairportRateLimitError"
-    assert parse_isolated_rows(mixed) == ({"kac_parking": 1, "incheon_parking": 2}, True)
+    assert parse_isolated_rows(mixed) == ({"source_a": 1, "source_b": 2}, True)
     assert parse_isolated_rows(None) == ({}, False)
 
 

@@ -12,7 +12,7 @@ const search=(s:FuelStationDestination)=>[s.name,s.address].filter(Boolean).join
 export function stationShareUrl(station:FuelStationLinkTarget,product:string){
  if(!located(station)||!/^([1-9][0-9]*)$/.test(station.station_key)||!Number.isSafeInteger(Number(station.station_key))||!["B027","D047","B034","K015"].includes(product))return null;
  const query=new URLSearchParams({latitude:String(station.latitude),longitude:String(station.longitude),product,station:station.station_key});
- return `https://fuel.digitie.mywire.org/?${query}`;
+ return `https://forest-public.digitie.mywire.org/?${query}`;
 }
 export function stationMapLinks(station:FuelStationDestination):MapLink[]{
  const name=encodeURIComponent(station.name),query=encodeURIComponent(search(station));
@@ -21,7 +21,7 @@ export function stationMapLinks(station:FuelStationDestination):MapLink[]{
  if(!located(station))return [{label:"네이버지도 검색",url:naver},{label:"Google 지도 검색",url:google}];
  const lat=station.latitude!,lon=station.longitude!;
  return [
-  {label:"네이버지도",url:`nmap://route/car?${new URLSearchParams({dlat:String(lat),dlng:String(lon),dname:station.name,appname:"https://fuel.digitie.mywire.org"})}`,fallback:naver},
+  {label:"네이버지도",url:`nmap://route/car?${new URLSearchParams({dlat:String(lat),dlng:String(lon),dname:station.name,appname:"https://forest-public.digitie.mywire.org"})}`,fallback:naver},
   {label:"카카오맵",url:`https://map.kakao.com/link/to/${name},${lat},${lon}`},
   {label:"Google 지도",url:`https://www.google.com/maps/dir/?${new URLSearchParams({api:"1",destination:`${lat},${lon}`,travelmode:"driving"})}`},
   {label:"Apple 지도",url:`https://maps.apple.com/directions?${new URLSearchParams({destination:`${lat},${lon}`,mode:"driving"})}`},

@@ -1,4 +1,4 @@
-// 공개 유가(FOREST_UI_MODE=fuel) 전용: "지역 이동" 대화상자가 처음 열릴 때 미리 고를 시/도·구/군/시.
+// 공개 유가(FOREST_UI_MODE=public) 전용: "지역 이동" 대화상자가 처음 열릴 때 미리 고를 시/도·구/군/시.
 // 관리 화면은 이 파일을 쓰지 않는다.
 
 type Bounds = readonly [number, number, number, number];

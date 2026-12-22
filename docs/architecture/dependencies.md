@@ -19,7 +19,7 @@
   provider PR과 통합 PR의 운영 검증·머지 게이트는 별도로 관리한다.
 - Test: pytest 9.1.1, pytest-asyncio 1.4.0, pytest-cov 7.1.0, AnyIO 4.14.2
 
-정확한 resolved 버전과 해시는 `frontend/package-lock.json`, `backend/uv.lock`을 기준으로 한다. 런타임 이미지는 Node 22와 Python 3.12를 사용한다. Major 업데이트는 lock 갱신 후 WSL 테스트, Docker 테스트, live E2E를 모두 통과해야 반영한다.
+정확한 resolved 버전과 해시는 `packages/kor-travel-forest-admin/frontend/package-lock.json`, `backend/uv.lock`을 기준으로 한다. 런타임 이미지는 Node 22와 Python 3.12를 사용한다. Major 업데이트는 lock 갱신 후 WSL 테스트, Docker 테스트, live E2E를 모두 통과해야 반영한다.
 
 2026-09-19 `npm audit --omit=dev`에서 Next.js 16.3.2의 critical 1건과 sharp의 high
 1건이 보고됐다. 교통정보 PR의 변경으로 도입된 항목은 아니며, 별도 의존성 보안 갱신

@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Request, type Route } from "@playwright/test";
 import { isolatePublicFuel, openFuelMapTools } from "./public-fuel-isolation";
 
-// 공개 유가(FOREST_UI_MODE=fuel) 작은 결함 묶음(소유자 목록 4a~4e)을 격리 응답으로 검사한다.
+// 공개 유가(FOREST_UI_MODE=public) 작은 결함 묶음(소유자 목록 4a~4e)을 격리 응답으로 검사한다.
 // 4a favicon, 4b 지역 이동 기본 선택(칩이 없으면 지도 중심), 4c 대화상자 제목 "지역 이동",
 // 4d 필터 브랜드 "기타" 이름 한 번, 4e 지역 이동 직후 이전 zoom의 시/도 카드가 가장자리에 몰리지 않음.
 // 스크린샷은 E2E_SCREENSHOT_DIR이 있으면 그곳에도 저장한다(ui- 접두어).
@@ -29,20 +29,20 @@ async function shot(page: Page, name: string, testInfo: { outputPath: (name: str
 const summaryOf = (page: Page) => page.getByRole("region", { name: "현재 지도 범위 유가 통계" });
 const regionDialog = (page: Page) => page.getByRole("dialog", { name: "지역 이동" });
 const zoomOf = (request: Request) => Number(new URL(request.url()).searchParams.get("zoom"));
-const isPlaces = (request: Request) => new URL(request.url()).pathname.endsWith("/api/public/fuel/places");
+const isPlaces = (request: Request) => new URL(request.url()).pathname.endsWith("/api/public/forest/places");
 const fuelPayload = (extra: Record<string, unknown> = {}) => ({
   items: [], total: 0, truncated: false, clustered: false, available_sources: [],
   fuel_statistics: [{ ...metrics, product_code: "B027" }], fuel_prices_stale: false, fuel_prices_last_refreshed_at: generated, ...extra,
 });
 
 test.beforeEach(async ({ page }) => {
-  test.skip(process.env.E2E_PUBLIC_FUEL !== "true", "공개 유가(FOREST_UI_MODE=fuel) 격리 UI 테스트");
+  test.skip(process.env.E2E_PUBLIC_FUEL !== "true", "공개 유가(FOREST_UI_MODE=public) 격리 UI 테스트");
   await isolatePublicFuel(page);
-  await page.route("**/api/public/fuel/area-catalog", (route: Route) => route.fulfill({ json: catalog }));
+  await page.route("**/api/public/forest/area-catalog", (route: Route) => route.fulfill({ json: catalog }));
 });
 
-test("4a fuel-web은 /favicon.ico로 주유기 아이콘을 내고 페이지가 그것을 아이콘으로 건다", async ({ page, request }, testInfo) => {
-  await page.route("**/api/public/fuel/places?*", (route: Route) => route.fulfill({ json: fuelPayload() }));
+test("4a forest-public-web은 /favicon.ico로 주유기 아이콘을 내고 페이지가 그것을 아이콘으로 건다", async ({ page, request }, testInfo) => {
+  await page.route("**/api/public/forest/places?*", (route: Route) => route.fulfill({ json: fuelPayload() }));
   const response = await request.get("/favicon.ico");
   expect(response.status()).toBe(200);
   expect(response.headers()["content-type"]).toBe("image/x-icon");
@@ -69,7 +69,7 @@ test("4a fuel-web은 /favicon.ico로 주유기 아이콘을 내고 페이지가 
 
 for (const state of ["failed", "pending"] as const) {
   test(`4b·4c places ${state === "failed" ? "실패" : "대기"}로 지역 칩이 없으면 대화상자는 '지역 이동' 제목으로 지도 중심의 시/도·구/군/시를 고른 채 열린다`, async ({ page }, testInfo) => {
-    await page.route("**/api/public/fuel/places?*", (route: Route) => state === "failed"
+    await page.route("**/api/public/forest/places?*", (route: Route) => state === "failed"
       ? route.fulfill({ status: 503, json: { detail: "unavailable" } })
       : new Promise<void>(() => { /* 응답하지 않는다(대기) */ }));
     await page.setViewportSize({ width: 390, height: 844 });
@@ -93,7 +93,7 @@ for (const state of ["failed", "pending"] as const) {
 }
 
 test("4b 지역 칩이 있으면 그 칩(서버 지도 중심 시군구)을 고른 채 연다", async ({ page }, testInfo) => {
-  await page.route("**/api/public/fuel/places?*", (route: Route) => {
+  await page.route("**/api/public/forest/places?*", (route: Route) => {
     const url = new URL(route.request().url());
     return route.fulfill({ json: fuelPayload({
       fuel_viewport_sigungu: [{ sido_value: "서울특별시", sido_name: "서울", sigungu_value: "종로구", sigungu_name: "종로구", station_count: 9 }],
@@ -114,7 +114,7 @@ test("4b 지역 칩이 있으면 그 칩(서버 지도 중심 시군구)을 고�
 });
 
 test("4d 필터 브랜드의 '기타'(로고 없음)는 이름이 한 번만 나온다", async ({ page }, testInfo) => {
-  await page.route("**/api/public/fuel/places?*", (route: Route) => route.fulfill({ json: fuelPayload() }));
+  await page.route("**/api/public/forest/places?*", (route: Route) => route.fulfill({ json: fuelPayload() }));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await summaryOf(page).getByRole("button", { name: /^유종·필터/ }).click();
@@ -139,7 +139,7 @@ test("4d 필터 브랜드의 '기타'(로고 없음)는 이름이 한 번만 나
 test("4e 지역 이동 직후 새 응답 전에는 이전 zoom의 시/도 카드를 그리지 않는다(가장자리에 몰리지 않음)", async ({ page }, testInfo) => {
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
-  await page.route("**/api/public/fuel/places?*", async (route: Route) => {
+  await page.route("**/api/public/forest/places?*", async (route: Route) => {
     const zoom = zoomOf(route.request());
     if (zoom < 8) return route.fulfill({ json: fuelPayload({ clustered: true, clusters: [], fuel_regions: sidoCards, total: 60 }) });
     await held;

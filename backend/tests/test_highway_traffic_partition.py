@@ -289,7 +289,7 @@ def test_prune_deletes_old_incidents_and_highway_raw_responses_in_batches(test_s
                   for source, received in (("krex_traffic_flow", old_traffic), ("krex_traffic_flow", old_traffic),
                                            ("krex_traffic_flow", old_traffic), ("krex_traffic_flow", now),
                                            ("krex_traffic_incident", old_traffic), ("krex_traffic_incident", old_incident),
-                                           ("kac_parking", old_incident))],
+                                           ("fixture_other", old_incident))],
             ])
             await session.commit()
             result = await retention.prune_highway_history(session, test_settings, now=now)
@@ -298,7 +298,7 @@ def test_prune_deletes_old_incidents_and_highway_raw_responses_in_batches(test_s
             assert (await session.scalars(select(HighwayIncident.identity_key))).all() == ["ongoing"]
             assert set((await session.scalars(select(HighwayIncidentSnapshot.identity_key))).all()) == {"ongoing"}
             remaining = sorted((await session.execute(select(RawApiResponse.source, RawApiResponse.received_at))).all())
-            assert [source for source, _ in remaining] == ["kac_parking", "krex_traffic_flow", "krex_traffic_incident"]
+            assert [source for source, _ in remaining] == ["fixture_other", "krex_traffic_flow", "krex_traffic_incident"]
             # 예산이 없으면 지우지 않고 미완료로 돌려준다(다음 날 이어 한다).
             ticks = iter([0.0, 10.0, 10.0, 10.0, 10.0])
             partial = await retention.prune_highway_history(session, test_settings, now=now, budget_seconds=1.0,
@@ -310,7 +310,7 @@ def test_prune_deletes_old_incidents_and_highway_raw_responses_in_batches(test_s
 
 def test_retention_job_runs_daily_in_the_realtime_group_and_fails_when_the_partition_horizon_is_short(monkeypatch):
     tags = module.definitions.get_job_def("highway_retention_job").tags
-    assert tags["kortravelforest/run_group"] == module.REALTIME_RUN_GROUP == "parking" and tags["dagster/priority"] == "0"
+    assert tags["kortravelforest/run_group"] == module.REALTIME_RUN_GROUP == "realtime" and tags["dagster/priority"] == "0"
     assert int(tags["dagster/max_runtime"]) == 900 > module.HIGHWAY_RETENTION_BUDGET_SECONDS
     schedule = module.definitions.get_schedule_def("highway_retention_job_schedule")
     assert schedule.cron_schedule == "20 4 * * *" and schedule.execution_timezone == "Asia/Seoul"

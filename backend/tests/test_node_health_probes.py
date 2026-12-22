@@ -21,11 +21,9 @@ NODE = shutil.which("node")
 CURL = shutil.which("curl")
 FIXTURE = Path(__file__).parent / "fixtures" / "node-health-server.mjs"
 CASES = [
-    ("base", "docker-compose.yml", "frontend", "http://127.0.0.1:3000/"),
-    ("shared", "docker-compose.shared.yml", "frontend", "http://127.0.0.1:${PUBLIC_WEB_PORT:-12303}/"),
     ("admin", "docker-compose.forest-admin.yml", "forest-admin-web",
      "http://127.0.0.1:${FOREST_PUBLIC_WEB_PORT:-12305}/login"),
-    ("fuel", "docker-compose.fuel.yml", "fuel-web", "http://127.0.0.1:${FOREST_FUEL_WEB_PORT:-12308}/"),
+    ("fuel", "docker-compose.forest-public.yml", "forest-public-web", "http://127.0.0.1:${FOREST_PUBLIC_APP_WEB_PORT:-12308}/"),
 ]
 pytestmark = pytest.mark.skipif(
     (NODE is None or CURL is None) and not os.environ.get("CI"),

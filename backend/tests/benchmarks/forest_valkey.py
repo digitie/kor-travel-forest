@@ -4,8 +4,6 @@ from pydantic_core import to_json
 
 from app.services.forest_valkey import MAX_VALUE, Store
 
-EV = 101_392
-CHARGERS = 530_259
 FUEL = 11_000
 
 
@@ -21,10 +19,6 @@ def measure():
         assert len(value) <= MAX_VALUE
         sizes[name] = sizes.get(name, 0) + len(key) + len(value)
 
-    per, extra = divmod(CHARGERS, EV)
-    for i in range(EV):
-        add("ev_stations", i, [[f"{j:02d}", "04", 100.0, "2", "20260101000000"]
-                               for j in range(per + (i < extra))])
     for i in range(FUEL):
         name = f"가상 주유소 {i}"
         add("fuel_stations", i, [name, "BR", "상표", True, False, True, None, False])
@@ -32,7 +26,7 @@ def measure():
         for c in codes:
             add("fuel_points", [i, c], [name, "상표", 1700.0])
     total = sum(sizes.values())
-    return {**sizes, "total": total, "double": total * 2, "keys": EV + FUEL * (2 + len(codes))}
+    return {**sizes, "total": total, "double": total * 2, "keys": FUEL * (2 + len(codes))}
 
 
 if __name__ == "__main__":

@@ -27,7 +27,7 @@ it.each([narrow, wide])("10곳을 초과하는 결과와 전체 건수를 유지
   const scope = fuelRankingScope(viewport);
   expect(result).toEqual({ stations: rows, total: 116, scope, stale: false, cohortRevision: "revision-a", generation: "2026-12-07T01:00:00Z" });
   const [url, options] = fetchMock.mock.calls[0];
-  expect(url).toBe("/api/public/fuel/nearby");
+  expect(url).toBe("/api/public/forest/nearby");
   expect(options).toMatchObject({ method: "POST", signal, cache: "no-store", credentials: "omit" });
   expect(JSON.parse(options.body)).toEqual({ longitude: 127, latitude: 37.5, product_code: "B027",
     search_area: scope, offset: 100, brands: ["SKE"], carwash: true, near_min: 20,

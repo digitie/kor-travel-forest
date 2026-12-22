@@ -15,7 +15,7 @@ PATH = "/v1/ops/metrics"
 
 
 def application(**kwargs):
-    settings = Settings(_env_file=None, database_url="sqlite+aiosqlite:///:memory:", seed_sample_data=False,
+    settings = Settings(_env_file=None, database_url="sqlite+aiosqlite:///:memory:", 
                         forest_admin_write_token=HEADERS["x-forest-admin-token"], **kwargs)
     return create_app(settings)
 
@@ -245,7 +245,7 @@ def test_metrics_compose_only_backend_opt_in():
     if not root.is_dir():
         root = backend.parent
     base = ("docker-compose.yml", "docker-compose.shared.yml")
-    for filename in (*base, "docker-compose.forest-admin.yml", "docker-compose.fuel.yml"):
+    for filename in (*base, "docker-compose.forest-admin.yml", "docker-compose.forest-public.yml"):
         text = (root / filename).read_text()
         services = yaml.load(text, Loader=yaml.BaseLoader)["services"]
         for name, default in (("PROMETHEUS_METRICS_ENABLED", "false"), ("FOREST_METRICS_TOKEN", "")):

@@ -136,67 +136,6 @@ def test_forest_failure_cause_is_redacted_stripped_and_bounded(monkeypatch):
     assert dagster_definitions._redacted_causes(None) == "원인 미기록"
 
 
-@pytest.mark.parametrize("status", ["failed", "partial_success"])
-def test_airport_failure_reports_collection_run_id(monkeypatch, status):
-    """공항 수집 결과도 `collection_run_id`를 쓴다(`CollectionService.collect` 반환 계약)."""
-
-    async def committed_run(settings, action, **kwargs):
-        return {"collection_run_id": 512, "status": status, "client_mode": "live", "raw_response_count": 0,
-                "snapshot_count": 0, "fee_rule_count": 0, "errors": ["secret-provider-detail"]}
-
-    monkeypatch.setattr(dagster_definitions, "_settings", lambda: None)
-    monkeypatch.setattr(dagster_definitions, "CollectionService", lambda _settings: SimpleNamespace(collect=None))
-    monkeypatch.setattr(dagster_definitions, "_run_with_session", committed_run)
-    result = dagster_definitions.realtime_collection_job.execute_in_process(op_selection=list(dagster_definitions.REALTIME_AIRPORT_OPS), raise_on_error=False)
-    assert not result.success
-    failure = result.failure_data_for_node("collect_airport_parking").user_failure_data
-    assert failure.description.startswith("공항 수집의 성공분은 저장했지만")
-    assert failure.metadata["run_id"].value == 512
-    assert failure.metadata["status"].value == status
-
-
-@pytest.mark.parametrize("total,failed,expect_success", [
-    (2, 2, False),  # 주차 원천 전부 실패 — 요금 갱신·이력 전용 저장(진척)이 있어도 실패다
-    (1, 1, False),  # 원천 하나뿐인 구성도 같다
-    (2, 1, True),   # 한 원천만 실패한 부분 성공은 그대로 SUCCESS + partial
-    (0, 0, True),   # 주차 원천이 없는 구성(요금만)은 이 판정 밖이다
-])
-def test_airport_all_parking_sources_failed_is_failure_despite_progress(monkeypatch, total, failed, expect_success):
-    """소유자 결정(2026-11-24): 제공기관 전면 장애(대상 전부 실패)는 건수와 무관하게 실패다.
-
-    거절된 원천도 이력은 남기고(`snapshot_count>0`) 요금 갱신이 같은 실행에 들 수 있어 진척만으로는 부분 성공으로
-    보였다. 주차 현재값은 갱신되지 않았으므로 run을 실패로 올린다.
-    """
-
-    async def committed_run(settings, action, **kwargs):
-        return {"collection_run_id": 513, "status": "partial_success", "client_mode": "live",
-                "raw_response_count": 1, "snapshot_count": 24, "fee_rule_count": 3,
-                "errors": ["kac_parking: 주차장 원천 무효 행 비율이 상한을 넘었습니다"],
-                "parking_sources_total": total, "parking_sources_failed": failed}
-
-    monkeypatch.setattr(dagster_definitions, "_settings", lambda: None)
-    monkeypatch.setattr(dagster_definitions, "CollectionService", lambda _settings: SimpleNamespace(collect=None))
-    monkeypatch.setattr(dagster_definitions, "_run_with_session", committed_run)
-    result = dagster_definitions.realtime_collection_job.execute_in_process(op_selection=list(dagster_definitions.REALTIME_AIRPORT_OPS), raise_on_error=False)
-    assert result.success is expect_success
-    assert not any(event.is_step_up_for_retry for event in result.all_events)
-    if not expect_success:
-        failure = result.failure_data_for_node("collect_airport_parking").user_failure_data
-        assert failure.description.startswith(f"주차 원천 {total}곳이 모두 실패했습니다")
-        assert failure.metadata["run_id"].value == 513
-        assert failure.metadata["parking_sources_failed"].value == failed
-
-
-@pytest.mark.parametrize("result", [
-    {"status": "success", "parking_sources_total": 2, "parking_sources_failed": 2},  # 판정은 실패 상태에서만
-    {"status": "partial_success"},  # 옛 결과(필드 없음)는 기존 판정 그대로
-    {"status": "partial_success", "parking_sources_total": "2", "parking_sources_failed": 2},
-    {"status": "partial_success", "parking_sources_total": True, "parking_sources_failed": True},
-])
-def test_all_parking_sources_failed_needs_typed_counts(result):
-    assert not dagster_definitions._all_parking_sources_failed(result)
-
-
 @pytest.mark.parametrize("status", ["success", "skipped", "partial_success"])
 def test_ferry_partial_result_is_a_dagster_failure_without_retry(monkeypatch, status):
     committed = []
@@ -424,7 +363,7 @@ def test_dagster_definitions_enable_every_schedule_and_serialize_overlapping_gro
     assert {definitions.get_schedule_def(name).default_status.name for name in schedule_names} == {"RUNNING"}
 
     dagster_yaml = (Path(__file__).parents[1] / "dagster_home" / "dagster.yaml").read_text(encoding="utf-8")
-    assert "value: parking\n        limit: 1" in dagster_yaml
+    assert "value: realtime\n        limit: 1" in dagster_yaml
     assert "value: highway\n        limit: 1" in dagster_yaml
     shared_compose_path = Path(__file__).parents[2] / "docker-compose.shared.yml"
     if not shared_compose_path.exists():
@@ -718,49 +657,6 @@ def test_place_job_all_calls_failed_is_coded_and_reported_as_failed(monkeypatch,
         "provider_blocked": 1})
     metadata = run.failure_data_for_node(op_name).user_failure_data.metadata
     assert "error_code" not in metadata and metadata["status"].value == "partial_success"
-
-
-def _airport_run(monkeypatch, result: dict):
-    async def committed_run(settings, action, **kwargs):
-        return dict(result)
-
-    monkeypatch.setattr(dagster_definitions, "_settings", lambda: None)
-    monkeypatch.setattr(dagster_definitions, "CollectionService", lambda _settings: SimpleNamespace(collect=None))
-    monkeypatch.setattr(dagster_definitions, "_run_with_session", committed_run)
-    return dagster_definitions.realtime_collection_job.execute_in_process(op_selection=list(dagster_definitions.REALTIME_AIRPORT_OPS), raise_on_error=False)
-
-
-@pytest.mark.parametrize("status,progress,errors,source_code", [
-    # 저장분도 없는 전면 장애(가장 흔한 모양): 예전 첫 분기 "일부 수집이 실패"가 아니라 같은 고정 코드다
-    ("failed", 0, ["kac_parking API error 99: EXCEEDED_LIMIT", "incheon_parking: ConnectError"], "PROVIDER_RATE_LIMIT"),
-    # 거절 원천의 이력만 남은 전부 실패
-    ("partial_success", 24, ["kac_parking: 주차장 원천 무효 행 비율이 상한을 넘었습니다"], None),
-])
-def test_airport_all_sources_failed_metadata_contract(monkeypatch, status, progress, errors, source_code):
-    """관리 콘솔이 읽는 계약: 고정 코드·run 판정(status=failed)·DB 상태·원래 원인 분류·원천 수. 재시도 가능으로 보이지 않는다."""
-    run = _airport_run(monkeypatch, {
-        "collection_run_id": 77, "status": status, "client_mode": "live", "raw_response_count": 0,
-        "snapshot_count": progress, "fee_rule_count": 0, "errors": errors,
-        "parking_sources_total": 2, "parking_sources_failed": 2})
-    assert not run.success
-    failure = run.failure_data_for_node("collect_airport_parking").user_failure_data
-    metadata = {key: value.value for key, value in failure.metadata.items()}
-    assert failure.description.startswith("주차 원천 2곳이 모두 실패했습니다(ALL_SOURCES_FAILED)")
-    assert metadata["error_code"] == "ALL_SOURCES_FAILED"
-    assert metadata["status"] == "failed" and metadata["collection_run_status"] == status
-    assert metadata["retryable"] is False and "collection_outcome" not in metadata
-    assert (metadata["parking_sources_total"], metadata["parking_sources_failed"]) == (2, 2)
-    assert metadata.get("source_error_code") == source_code
-
-
-def test_airport_success_metadata_carries_parking_source_counts(monkeypatch):
-    run = _airport_run(monkeypatch, {
-        "collection_run_id": 78, "status": "success", "client_mode": "live", "raw_response_count": 2,
-        "snapshot_count": 30, "fee_rule_count": 0, "errors": [],
-        "parking_sources_total": 2, "parking_sources_failed": 0})
-    assert run.success
-    metadata = _output_metadata(run, "collect_airport_parking")
-    assert metadata["parking_sources_total"].value == 2 and metadata["parking_sources_failed"].value == 0
 
 
 @pytest.mark.parametrize("reference,vworld,coded", [

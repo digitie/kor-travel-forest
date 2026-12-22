@@ -1,5 +1,5 @@
 /**
- * 공개 유가(FOREST_UI_MODE=fuel) 주유소 필터. 값은 서버(`/v1/forest/features/places`,
+ * 공개 유가(FOREST_UI_MODE=public) 주유소 필터. 값은 서버(`/v1/forest/features/places`,
  * `/v1/forest/fuel/price-distribution`)가 적용하므로 마커·묶음·개수·평균·시군구 통계·지도 최저가가 함께 맞는다.
  * 근거 필드는 backend/app/services/fuel_station_filters.py 머리말. 직영·면세유·화물차 우대는 근거가 없어 없다.
  */

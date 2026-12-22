@@ -17,7 +17,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 # 저장소 checkout은 repo root, backend 회귀 이미지는 /app/compose-contract에 deploy/가 있다.
 ROOT = BACKEND.parent if (BACKEND.parent / "deploy").is_dir() else BACKEND / "compose-contract"
 ADMIN = ROOT / "deploy/forest-admin/api-gateway.conf.template"
-FUEL = ROOT / "deploy/forest-fuel/api-gateway.conf.template"
+FUEL = ROOT / "deploy/forest-public/api-gateway.conf.template"
 TEMPLATES = {"admin": (ADMIN, "forest_places_limit"), "fuel": (FUEL, "fuel_places_limit")}
 
 
@@ -183,14 +183,14 @@ def test_export_location_never_buffers_large_pages_to_temp_files_and_bounds_tota
 
 
 DETAIL_EXPORTS = (
-    "/v1/service/exports/airports/GMP/flights", "/v1/service/exports/airports/icn/parking",
+    "/v1/service/exports/airports/GMP/flights", "/v1/service/exports/airports/icn/flights",
     "/v1/service/exports/rail-stations/서울교통공사|2호선|222|강남/timetable",
     "/v1/service/exports/rail-stations/a/b|c/timetable",
     "/v1/service/exports/fuel-stations/A0000001/price-distribution",
 )
 BULK_EXPORTS = (
     "/v1/service/exports/fuel-stations", "/v1/service/exports/airports", "/v1/service/exports/rail-stations",
-    "/v1/service/exports/fuel-stations/A0000001/price-history", "/v1/service/exports/parking/current",
+    "/v1/service/exports/fuel-stations/A0000001/price-history", "/v1/service/exports/airports/GMP/parking",
     "/v1/service/exports/airports/GMP/flights/x", "/v1/service/exports/rail-stations/timetable",
 )
 
@@ -293,7 +293,7 @@ def test_public_fuel_places_never_buffers_to_temp_files_and_bounds_total_memory(
     assert "$binary_remote_addr" not in text
     assert text.count("    listen ") == 1 and "listen 0.0.0.0:" in text
     # 읽지 않는 연결의 커널 송신 버퍼도 묶는다(cgroup v2에서는 컨테이너 한도에 들어간다).
-    assert "    listen 0.0.0.0:${FOREST_FUEL_API_PORT} sndbuf=256k;" in text
+    assert "    listen 0.0.0.0:${FOREST_PUBLIC_APP_API_PORT} sndbuf=256k;" in text
     # 멈춘 클라이언트는 10초 안에 끊는다(전체 시간 상한은 아니다).
     assert "send_timeout 10s;" in block
     assert "limit_conn_status 429;" in block

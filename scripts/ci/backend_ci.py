@@ -27,7 +27,6 @@ from pathlib import Path, PurePosixPath
 # backend 시험·검사와 무관한 영역. 이 영역 밖은 모두 backend 영향이다.
 SKIP_PREFIXES = (
     "docs/",
-    "frontend/",
     "packages/kor-travel-forest-admin/frontend/",
     ".claude/",
     ".codex/",
@@ -40,9 +39,6 @@ KEEP_EXACT = frozenset({
     "docs/runbooks/deployment.md",  # test_docs_current_paths
     "docs/architecture/shared-db-dagster.md",  # test_deploy_prod_remote_guard
 })
-KEEP_PREFIXES = (
-    "frontend/src/app/api/",  # test_service_exports가 공개 앱 backend proxy route를 읽는다.
-)
 # 이미지·배포 계약 시험이 읽거나 glob하는 파일 이름.
 KEEP_NAME_PATTERNS = ("Dockerfile*", "*.dockerignore", ".env*")
 # 관리 UI는 backend 시험이 TS/JS 원본 전체를 훑는다(test_forest_admin_contract·test_forest_production_ports 등).
@@ -54,7 +50,7 @@ ADMIN_SKIP_SUFFIXES = frozenset({
 
 def is_backend_affecting(path: str) -> bool:
     """저장소 루트 기준 POSIX 경로가 backend 시험 결과에 영향을 줄 수 있으면 True."""
-    if path in KEEP_EXACT or path.startswith(KEEP_PREFIXES):
+    if path in KEEP_EXACT:
         return True
     name = PurePosixPath(path).name
     if any(fnmatch.fnmatchcase(name, pattern) for pattern in KEEP_NAME_PATTERNS):

@@ -12,7 +12,7 @@
 | T2/T3 고정 snapshot 계약 | [Map 인계](../map-service-exports-handoff.md), [T2/T3 설계](../design/map-current-reference-exports.md) |
 | T4 가격 이력 | [가격 이력 계약](../map-service-price-history.md) |
 | T4 주유소 요약·가격 등급·지역 비교·시군구 분포 | [주유소 상세 계약](../service-fuel-station-detail.md)(소비자: Map·PinVi 직접) |
-| 공항 상세: 하루 출도착(`/airports/{iata}/flights`)·주차 현황·평소 대비·요일×시(`/airports/{iata}/parking`) | [공항 상세 계약](../service-airport-detail.md)(소비자: PinVi 직접) |
+| 공항 상세: 하루 출도착(`/airports/{iata}/flights`) | [공항 상세 계약](../service-airport-detail.md)(소비자: PinVi 직접) |
 | 도시철도 역 하루 시간표·다음 열차(`/rail-stations/{identity_key}/timetable`), 일반철도 키 404 | [철도역 상세 계약](../service-rail-station-detail.md)(소비자: PinVi 직접) |
 | gateway 동시 상한 몫: Map 일괄·가격 이력(`forest_export` 6)과 상세 시트 경로(`forest_export_detail` 8) | `deploy/forest-admin/api-gateway.conf.template`, [공항 상세 계약](../service-airport-detail.md#소비자와-인증) |
 | 503 상태 코드 변경의 배포 보류(해제됨) | [배포 런북](../runbooks/deployment.md#배포-보류해제됨-export-503-상태-코드-변경2026-11-24-pr-277) |
@@ -34,12 +34,12 @@
   [2026-11-24 보고서](../reports/2026-11-24-map-call-performance-reliability.md)). 동시 요청 상한 거절 503은 [Map 인계](../map-service-exports-handoff.md#503-사유-code와-retry-after-2026-11-24)의 `EXPORT_BUSY` 행이다.
 - `Host` 헤더는 호출자가 정하는 값이라 쓰지 않는다(2026-10-02 리뷰 T1: `curl -H 'Host: 127.0.0.1' http://192.168.1.14:14001/...`가
   통과했다). backend는 host network라 peer 주소가 실제 접속 주소다.
-- 공개 웹 프록시(`frontend/src/app/api/backend/[...path]`)는 이 경로를 allowlist에 두지 않는다. API gateway는 위 export location
+- 공개 웹의 BFF는 이 경로를 allowlist에 두지 않는다. API gateway는 위 export location
   외의 경로로는 export를 넘기지 않는다.
 - standalone 개발에서 Map이 docker bridge(`host.docker.internal`)로 부르면 그 bridge 대역을 `SERVICE_EXPORT_ALLOWED_CLIENTS_CSV`에
   명시해 연다. 호스트 이전 때의 allow-list 결정은 [ADR-014](../adr/014-odroid-host-and-deploy-host-flag.md) 결정 4다.
-- 공항(결정 5): 주차 수집 여부와 무관하게 `python-krairport-api` 번들의 운영 공항 전체(포항경주 KPO 포함)를 ICAO·소재지·좌표와
-  함께 내고, 주차 데이터 보유 여부는 `has_parking_data`로 표시한다.
+- 공항(결정 5): `python-krairport-api` 번들의 운영 공항 전체(포항경주 KPO 포함)를 ICAO·소재지·좌표와
+  함께 낸다.
 
 ## 2. 현재 집합과 신선도 (ADR-013 결정 3)
 
@@ -167,8 +167,8 @@ export 경로의 두 가지 500 → 503, T2/T3 55P03의 즉시 503 → 한 번 �
   상태가 현재(실패 없음, 30분 안)인데 활성 행이 0건인 안전망 분기와 T3 완결 head membership 0건에서만 나온다.
 - **`EXPORT_SOURCE_NOT_CURRENT`의 Retry-After 계산**: 수집 상태로 계산해 [60, 3600]초로 자른다. 진행 중인 수집(마지막 시작 > 마지막
   성공, 그 뒤 실패 기록 없음, 시작 뒤 예상 수행 시간의 3배 미만 — `app/core/problems.py`)은 `시작 + 예상 수행 시간 − now`(넘겼으면 300), 다음 예정이 미래면 `next_due_at − now + 예상 수행
-  시간`, 예정이 없거나 지났으면 1800. 예상 수행 시간은 유가 2시간, 휴게소·휴게소 유가·휴게소 먹거리 10분, 공공 주차장 30분이다
-  (`public_parking_routes.py`·`service_exports.py`). 휴게소 계열은 성공 때 `next_due_at`을 비우므로(`rest_area_collection.py`) 진행
+  시간`, 예정이 없거나 지났으면 1800. 예상 수행 시간은 유가 2시간, 휴게소·휴게소 유가·휴게소 먹거리 10분이다
+  (`service_exports.py`). 휴게소 계열은 성공 때 `next_due_at`을 비우므로(`rest_area_collection.py`) 진행
   중이 아니면 1800이다. 유가 claim은 `next_due_at`을 시작 + 7시간 45분으로 옮기므로 예정 시각만 쓰면 이미 도는 복구 run을 몇 시간
   넘겨 짚었다 — 그래서 진행 중 분기를 먼저 본다. `EXPORT_NO_HISTORY`는 5분 주기 집합이면 300, 그 밖은 3600이다.
 - **일시 DB 불가 → 503 `TRANSIENT_DB`(상태 코드 변경)**: export 경로에서 pool checkout timeout(`sqlalchemy.exc.TimeoutError`)·접속

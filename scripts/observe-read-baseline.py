@@ -59,8 +59,7 @@ def main():
         values = sorted(row["seconds"] for row in samples if row["route"] == route)
         summary[route] = {"samples": len(values), "p95_seconds": values[max(0, int(len(values)*0.95+0.9999)-1)]}
     result = {"started_at": started_at, "finished_at": datetime.now(UTC).isoformat(),
-              "samples": samples, "summary": summary,
-              "parking_rebuild_interval": "별도 운영 로그의 시작/끝과 대조해야 함"}
+              "samples": samples, "summary": summary}
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2)+"\n")
     print(json.dumps(summary))
 

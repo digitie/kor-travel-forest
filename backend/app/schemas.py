@@ -14,7 +14,6 @@ from pydantic import (
     model_validator,
 )
 
-from app.services.ev_values import CHARGER_KIND, CHARGER_STATUS
 
 FuelSearchProductCode = Literal["B027", "B034", "D047", "C004", "K015"]
 
@@ -195,140 +194,11 @@ class RestAreaHours(BaseModel):
     close: str | None = Field(default=None, description="운영 종료 시각 원문(operCloseHhmm)")
 
 
-class PublicParkingHours(BaseModel):
-    weekday_open: str | None = None
-    weekday_close: str | None = None
-    saturday_open: str | None = None
-    saturday_close: str | None = None
-    holiday_open: str | None = None
-    holiday_close: str | None = None
-
-
-class ParkingWeekRow(BaseModel):
-    day: int = Field(ge=0, le=6, description="일요일 0, 월요일 1부터 토요일 6")
-    label: str
-    text: str
-
-
-class ParkingToday(BaseModel):
-    date: date
-    status: Literal["open", "closed", "unknown"]
-    text: str = Field(description="오늘 시작하는 영업일 기준 안내. 전날 영업이 이어져도 휴무일 수 있다.")
-    carry_until: str | None = Field(description="전날 영업이 현재 이어지는 경우의 종료 시각. 06:00 미만만 해당")
-
-
-class ParkingHoursSummary(BaseModel):
-    as_of: datetime
-    today: ParkingToday
-    week: list[ParkingWeekRow]
-
-
-class ParkingEnrichment(BaseModel):
-    source: Literal["15134478", "15099883"]
-    provider_id: str
-    capacity: int | None
-    available_spaces: int | None
-    availability_collected_at: datetime | None
-    free_minutes: int | None
-    entrance_latitude: float | None
-    entrance_longitude: float | None
-
-
-class PublicParkingItem(BaseModel):
-    enrichment: ParkingEnrichment | None = Field(default=None, exclude_if=lambda value: value is None)
-    id: int
-    source: str
-    provider_id: str | None
-    name: str
-    category: str | None
-    parking_type: str | None
-    road_address: str | None
-    land_address: str | None
-    longitude: float | None
-    latitude: float | None
-    capacity: int | None
-    fee_info: str | None
-    basic_minutes: float | None
-    basic_fee: int | None
-    additional_minutes: float | None
-    additional_fee: int | None
-    daily_minutes: float | None
-    daily_fee: int | None
-    monthly_fee: int | None
-    operating_days: str | None
-    opening_hours: PublicParkingHours
-    hours_summary: ParkingHoursSummary | None = Field(
-        default=None, exclude_if=lambda value: value is None,
-        description="주차장 상세의 한국 시각 기준 운영 안내. 실시간 잔여면이나 현장 관측이 아님",
-    )
-    payment_methods: str | None
-    notes: str | None
-    phone: str | None
-    institution_name: str | None
-    institution_code: str | None
-    disabled_parking: str | None
-    reference_date: date | None
-    collected_at: datetime
-    is_current: bool
-
-
-class PublicParkingExportItem(PublicParkingItem):
-    source_key: str
-    raw: dict[str, Any]
-
-
-class ParkingLotSummary(BaseModel):
-    id: int
-    source_lot_id: str
-    legacy_source_lot_id: str | None = None
-    name: str
-    terminal: str | None = None
-    category: str | None = None
-    is_active: bool
-
-
 class AirportSummary(BaseModel):
     code: str
     name_ko: str
     name_en: str | None = None
     source: str
-    parking_lots: list[ParkingLotSummary]
-
-
-class ParkingStatus(BaseModel):
-    airport_code: str
-    airport_name: str
-    parking_lot_id: int
-    parking_lot_name: str
-    terminal: str | None = None
-    category: str | None = None
-    observed_at: datetime
-    collected_at: datetime
-    occupied_spaces: int
-    total_spaces: int
-    available_spaces: int
-    congestion_label: str | None = None
-    congestion_ratio: float | None = None
-    status_level: str
-
-
-class ParkingCurrentResponse(BaseModel):
-    generated_at: datetime
-    items: list[ParkingStatus]
-
-
-class HistoryPoint(BaseModel):
-    airport_code: str
-    parking_lot_id: int
-    observed_at: datetime
-    occupied_spaces: int
-    total_spaces: int
-    available_spaces: int
-
-
-class ParkingHistoryResponse(BaseModel):
-    items: list[HistoryPoint]
-    next_cursor: str | None = None
 
 
 class HighwayTrafficItem(BaseModel):
@@ -518,7 +388,7 @@ class ForestPlaceMapItem(BaseModel):
     """kor-travel-map·PinVi가 지도 marker로 바로 소비할 저장 장소 요약."""
 
     id: int
-    kind: Literal["fuel_station", "rail_station", "ferry_port", "bus_terminal", "airport", "rest_area", "highway_incident", "public_parking_lot"]
+    kind: Literal["fuel_station", "rail_station", "ferry_port", "bus_terminal", "airport", "rest_area", "highway_incident"]
     source: str
     provider_id: str | None = None
     city_name: str | None = None
@@ -548,8 +418,6 @@ class ForestPlaceMapItem(BaseModel):
     location_source: str | None = None
     manual_location_revision: str | None = None
     location_point_count: int | None = None
-    parking_capacity: int | None = None
-    parking_fee_info: str | None = None
     opening_hours: RestAreaHours | None = Field(
         default=None, exclude_if=lambda value: value is None, description="고속도로 휴게소 기준정보에만 제공",
     )
@@ -1235,24 +1103,6 @@ class KricCoverage(BaseModel):
     oldest_collected_at: datetime | None = None
 
 
-class AnalyticsRefreshStatus(BaseModel):
-    """공항 기본 통계 사전집계(대시보드 묶음)의 갱신 상태. `app.services.analytics_cache.AnalyticsRefreshHealth`."""
-
-    status: Literal["ok", "empty", "delayed", "stale", "missing"] = Field(
-        description=(
-            "ok 정상 · delayed 갱신 지연(미반영 적재 15분 이상, 경보) · stale 대시보드가 원본 계산으로 떨어짐(미반영 적재 40분 이상 또는 "
-            "사전집계 2시간 초과, 경보) · missing 사전집계 없음(경보) · empty 관측 없음"
-        ),
-    )
-    alerting: bool
-    generated_at: datetime | None = Field(default=None, description="공항 기본 시계열 사전집계 중 가장 오래된 생성 시각")
-    pending_since: datetime | None = Field(default=None, description="사전집계에 아직 반영되지 않은 가장 오래된 적재의 수집 시각")
-    pending_seconds: int | None = None
-    generated_age_seconds: int | None = Field(default=None, description="가장 오래된 기본 사전집계의 나이(초)")
-    warn_after_seconds: int
-    fallback_after_seconds: int
-
-
 class ProviderStatusResponse(BaseModel):
     generated_at: datetime
     items: list[ProviderCollectionStatus]
@@ -1261,7 +1111,6 @@ class ProviderStatusResponse(BaseModel):
     ferry_expected_snapshots: int
     ferry_stored_snapshots: int
     kric_coverage: KricCoverage | None = None
-    airport_analytics_cache: AnalyticsRefreshStatus | None = None
 
 
 class ForestCollectionRunStatus(BaseModel):
@@ -1347,26 +1196,6 @@ class ForestCollectionSummary(BaseModel):
     errors: list[str]
 
 
-class TimeSeriesPoint(BaseModel):
-    bucket_at: datetime
-    available_spaces: int
-    occupied_spaces: int
-    total_spaces: int
-    lot_observations: int
-
-
-class ParkingTimeSeriesResponse(BaseModel):
-    generated_at: datetime
-    airport_code: str | None = None
-    parking_lot_id: int | None = None
-    days: int
-    interval_minutes: int
-    future_hours: int = 0
-    start_date: str | None = None
-    end_date: str | None = None
-    items: list[TimeSeriesPoint]
-
-
 class FlightStatusItem(BaseModel):
     airport_code: str
     direction: str
@@ -1392,66 +1221,6 @@ class FlightStatusResponse(BaseModel):
     items: list[FlightStatusItem]
 
 
-class ParkingOutlookLot(BaseModel):
-    parking_lot_id: int
-    parking_lot_name: str
-    sample_days: int
-    observations: int
-    average_available_spaces: float
-    minimum_available_spaces: int
-    maximum_available_spaces: int
-    full_days: int
-    full_day_ratio: float
-    minimum_capacity: int
-    maximum_capacity: int
-    latest_observed_at: datetime
-
-
-class ParkingOutlookResponse(BaseModel):
-    generated_at: datetime
-    airport_code: str
-    arrival_at: datetime
-    history_days: int
-    weekday: int
-    hour: int
-    items: list[ParkingOutlookLot]
-
-
-class HourlyBucket(BaseModel):
-    hour: int
-    average_available_spaces: float
-    min_available_spaces: int
-    max_available_spaces: int
-    observations: int
-
-
-class WeekdayBucket(BaseModel):
-    weekday: int
-    weekday_name: str
-    average_available_spaces: float
-    min_available_spaces: int
-    max_available_spaces: int
-    observations: int
-
-
-class WeekdayHourBucket(BaseModel):
-    hour: int
-    average_available_spaces: float | None = None
-    min_available_spaces: int | None = None
-    max_available_spaces: int | None = None
-    observations: int
-
-
-class WeekdayHourlyPattern(BaseModel):
-    weekday: int
-    weekday_name: str
-    average_available_spaces: float | None = None
-    min_available_spaces: int | None = None
-    max_available_spaces: int | None = None
-    observations: int
-    hourly_buckets: list[WeekdayHourBucket]
-
-
 class HolidayItemSummary(BaseModel):
     local_date: str
     name: str
@@ -1468,151 +1237,6 @@ class HolidaySummaryResponse(BaseModel):
     error_message: str | None = None
     sentence: str
     items: list[HolidayItemSummary]
-
-
-class HolidayPatternItem(BaseModel):
-    local_date: str
-    name: str
-    day_type: Literal["holiday", "saturday", "sunday"] = "holiday"
-    weekday: int
-    weekday_name: str
-    average_available_spaces: float | None = None
-    min_available_spaces: int | None = None
-    max_available_spaces: int | None = None
-    observations: int
-    hourly_buckets: list[WeekdayHourBucket]
-
-
-class HolidayPatternResponse(BaseModel):
-    generated_at: datetime
-    airport_code: str | None = None
-    parking_lot_id: int | None = None
-    source: str
-    status: str
-    error_message: str | None = None
-    items: list[HolidayPatternItem]
-
-
-class ThresholdEvent(BaseModel):
-    parking_lot_id: int
-    parking_lot_name: str
-    airport_code: str
-    airport_name: str
-    threshold: int
-    direction: str
-    crossed_at: datetime
-    previous_available_spaces: int
-    current_available_spaces: int
-
-
-class ThresholdWeekdayTime(BaseModel):
-    threshold: int
-    weekday: int
-    weekday_name: str
-    typical_minutes_of_day: int | None = None
-    sample_count: int
-
-
-class ThresholdDateHistoryItem(BaseModel):
-    threshold: int
-    local_date: str
-    weekday: int
-    weekday_name: str
-    crossed_at: datetime
-    minutes_of_day: int
-    available_spaces: int
-
-
-class ThresholdInsightsResponse(BaseModel):
-    generated_at: datetime
-    airport_code: str | None = None
-    parking_lot_id: int | None = None
-    days: int
-    interval_minutes: int
-    weekday_items: list[ThresholdWeekdayTime]
-    history_items: list[ThresholdDateHistoryItem]
-
-
-class FeeCalculationRequest(BaseModel):
-    airport_code: str
-    parking_lot_id: int | None = None
-    vehicle_size: Literal["small", "large"] = Field(default="small")
-    entry_at: datetime
-    exit_at: datetime
-
-    @model_validator(mode="after")
-    def validate_interval(self) -> "FeeCalculationRequest":
-        if self.entry_at.tzinfo is None or self.exit_at.tzinfo is None:
-            raise ValueError("입출차 시각에는 시간대가 필요합니다.")
-        if self.exit_at <= self.entry_at:
-            raise ValueError("출차 시각은 입차 시각보다 늦어야 합니다.")
-        if (self.exit_at - self.entry_at).total_seconds() > 366 * 86400:
-            raise ValueError("요금 계산 기간은 최대 366일입니다.")
-        return self
-
-
-class FeeBreakdown(BaseModel):
-    date: str
-    day_type: str
-    duration_minutes: int
-    applied_fee: int
-
-
-class FeeCalculationResponse(BaseModel):
-    supported: bool
-    airport_code: str
-    vehicle_size: str
-    total_fee: int | None = None
-    currency: str = "KRW"
-    message: str | None = None
-    reason_code: str | None = None
-    official_url: str | None = None
-    rule_updated_at: datetime | None = None
-    parking_lot_id: int | None = None
-    breakdown: list[FeeBreakdown] = Field(default_factory=list)
-
-
-class CollectionSummary(BaseModel):
-    collection_run_id: int
-    status: str
-    client_mode: str
-    raw_response_count: int
-    snapshot_count: int
-    fee_rule_count: int
-    errors: list[str]
-
-
-class CollectionRunStatus(BaseModel):
-    id: int
-    started_at: datetime
-    finished_at: datetime | None = None
-    status: str
-    trigger: str
-    error_message: str | None = None
-    raw_response_count: int
-    snapshot_count: int
-
-
-class CollectorStatusResponse(BaseModel):
-    scheduler_enabled: bool
-    collect_interval_seconds: int
-    effective_collect_interval_seconds: int
-    scheduler_safety_buffer_seconds: int
-    manual_collect_enabled: bool
-    manual_collect_min_interval_seconds: int
-    client_mode: str
-    enabled_sources: list[str]
-    data_go_kr_service_key_configured: bool
-    supported_airport_codes: list[str]
-    latest_snapshot_observed_at: datetime | None = None
-    latest_snapshot_collected_at: datetime | None = None
-    earliest_snapshot_observed_at: datetime | None = None
-    manual_collect_available_at: datetime | None = None
-    manual_collect_blocked: bool = False
-    upstream_rate_limited: bool = False
-    upstream_rate_limited_until: datetime | None = None
-    last_run: CollectionRunStatus | None = None
-    recent_runs: list[CollectionRunStatus]
 
 
 class HealthResponse(BaseModel):
@@ -1643,36 +1267,6 @@ class BackupRestoreResponse(BaseModel):
     pre_restore_backup: BackupFile
 
 
-class DashboardBootstrapResponse(BaseModel):
-    """The minimum payload required to paint the first dashboard view."""
-
-    airports: list[AirportSummary]
-    current: ParkingCurrentResponse
-    collector: CollectorStatusResponse
-    holidays: HolidaySummaryResponse
-
-
-class DashboardAnalyticsResponse(BaseModel):
-    """Cached, lazy-loaded analytics returned in one network round trip."""
-
-    threshold_events: list[ThresholdEvent]
-    threshold_insights: ThresholdInsightsResponse
-    weekday_hour_patterns: list[WeekdayHourlyPattern]
-    holiday_patterns: HolidayPatternResponse
-    time_series: ParkingTimeSeriesResponse
-    analytics_generated_at: datetime | None = Field(
-        default=None,
-        description=(
-            "기간 분석(임계 이벤트·임계 요약·요일 시간대·시계열)의 기준 시각(UTC). 낸 값 중 가장 오래된 생성 시각이다. "
-            "공항 수집 직후 사전집계 갱신을 기다리는 동안이나 갱신이 실패하면 현재값보다 늦을 수 있다."
-        ),
-    )
-    analytics_age_seconds: int | None = Field(
-        default=None, ge=0,
-        description="응답 시각 기준 `analytics_generated_at`의 나이(초, 서버 시계). 화면의 늦음 판정에 쓴다.",
-    )
-
-
 # --- 내부 서비스 export (ADR-013) -------------------------------------------------
 # `/v1/service/exports/*`는 kor-travel-map 같은 내부 소비자가 저장 데이터를 일괄로 읽는 경로다.
 # 응답은 concierge export와 같은 무-envelope 모양 `{items, next_cursor, has_more}`이고
@@ -1692,22 +1286,6 @@ class ExportCollectionState(BaseModel):
     failed: bool
     stale: bool
     last_attempt_failed: bool
-
-
-class PublicParkingPage(BaseModel):
-    generated_at: datetime
-    collection: ExportCollectionState
-    items: list[PublicParkingItem]
-    next_cursor: str | None = None
-    has_more: bool = False
-
-
-class PublicParkingExportPage(BaseModel):
-    generated_at: datetime
-    collection: ExportCollectionState
-    items: list[PublicParkingExportItem]
-    next_cursor: str | None = None
-    has_more: bool = False
 
 
 class ExportFuelPrice(BaseModel):
@@ -1913,7 +1491,6 @@ class ExportAirport(BaseModel):
     latitude: float | None = None
     airport_type: str | None = None
     metadata_source: str | None = Field(default=None, description="좌표·메타데이터 출처(krairport 번들)")
-    has_parking_data: bool = Field(description="forest가 이 공항의 주차 현황을 수집하는지")
 
 
 class AirportExportResponse(BaseModel):
@@ -1992,96 +1569,6 @@ class AirportFlightsExport(BaseModel):
     source: str = Field(description="kac_flight_status_gateway(한국공항공사) · incheon_flight_status(인천공항) · sample_*(시험·키 없음)")
     status: Literal["success", "sample"] = Field(description="sample이면 실제 운항 정보가 아닌 예시다")
     items: list[FlightStatusItem]
-
-
-class ExportParkingLotTypical(BaseModel):
-    """같은 요일·같은 시(KST) 과거 관측 요약. 공개 `/v1/parking/outlook`(입차 시각 = 지금)과 같은 계산이다."""
-
-    sample_days: int
-    average_available_spaces: float
-    minimum_available_spaces: int
-    maximum_available_spaces: int
-    full_day_ratio: float = Field(description="표본일 중 그 시간대에 만차(잔여 0)가 한 번이라도 있던 날의 비율(%)")
-    capacity: int = Field(description="표본 기간 최대 총면수(참고값)")
-    occupancy_ratio: float = Field(description=(
-        "평소 점유율(%) = 100 × (1 − 평균 잔여 / 지금의 total_spaces). 지금 총면이 0이면 capacity를 분모로 쓴다"))
-
-
-class ExportParkingLot(BaseModel):
-    parking_lot_id: int = Field(description="forest 내부 주차장 id(같은 공항 안에서 안정)")
-    parking_lot_name: str = Field(description="공개 /v1/parking/current의 parking_lot_name과 같은 값")
-    terminal: str | None = None
-    category: str | None = None
-    available_spaces: int
-    total_spaces: int
-    occupied_spaces: int
-    occupancy_ratio: float | None = Field(description="현재 점유율(%). total_spaces가 0이면 null")
-    status_level: str = Field(description="공개 주차 현황과 같은 잔여 등급(full·critical·warning·busy·stable)")
-    congestion_label: str | None = None
-    observed_at: datetime
-    fresh: bool = Field(description="관측이 30분 이내인가. false면 totals·평소 비교에서 빠진다")
-    typical: ExportParkingLotTypical | None = Field(description="같은 요일·시 과거 관측. 없으면 null")
-    comparison: Literal["busier", "usual", "quieter", "insufficient"]
-
-
-class ExportParkingTotals(BaseModel):
-    """신선한(30분 이내) 주차장의 합. 신선한 주차장이 없으면 값이 null이다."""
-
-    lot_count: int
-    available_spaces: int | None
-    total_spaces: int | None
-    occupancy_ratio: float | None
-    observed_at: datetime | None = Field(description="합에 든 관측 중 가장 늦은 시각")
-
-
-class ExportParkingTypicalNow(BaseModel):
-    """지금(KST 요일·시)의 공항 점유율과 지난 몇 주 같은 요일·시의 평소 점유율 비교 — "평소보다 붐빔/여유"."""
-
-    weekday: int = Field(description="0=월 … 6=일 (KST)")
-    hour: int = Field(description="0~23 (KST)")
-    history_days: int
-    minimum_sample_days: int
-    threshold_points: float = Field(description="차이가 이 %p 이상이면 busier, 이 %p 이하(음수)면 quieter")
-    lot_count: int = Field(description="비교에 든 주차장 수(신선한 현재 관측과 표본일 충분한 평소 값이 모두 있는 주차장)")
-    occupancy_ratio: float | None
-    typical_occupancy_ratio: float | None
-    difference_points: float | None = Field(description="occupancy_ratio − typical_occupancy_ratio (%p)")
-    comparison: Literal["busier", "usual", "quieter", "insufficient"]
-    label: str | None = Field(description="평소보다 붐빔 · 평소와 비슷 · 평소보다 여유 (insufficient면 null)")
-
-
-class ExportParkingWeekdayRow(BaseModel):
-    weekday: int
-    weekday_name: str
-    observations: int
-    average_available_spaces: list[float | None] = Field(description="0~23시(KST) 24칸. 관측이 없는 시는 null")
-
-
-class ExportParkingWeekdayHour(BaseModel):
-    """요일×시 평균 잔여면. 공개 `/v1/parking/analytics/by-weekday-hour`(기본 14일, 대시보드 히트맵)와 같은 값이다.
-
-    값은 그 요일·시 **주차장 관측 하나당** 평균 잔여면이다(공항 합계가 아니다). 같은 공항 안의 상대 비교(어느 요일·시가
-    여유로운가)에 쓴다.
-    """
-
-    history_days: int
-    rows: list[ExportParkingWeekdayRow]
-
-
-class AirportParkingExport(BaseModel):
-    """공항 주차 상세(service export). 현재 주차장별 잔여, 평소 대비, 요일×시 패턴을 한 번에 준다."""
-
-    meta: ServiceExportMeta = Field(description=(
-        "source_collected_at = 가장 늦은 주차장 관측 시각. source_status는 그 관측이 30분을 넘으면 stale. "
-        "item_count = lots 수"))
-    airport_code: str
-    airport_name: str
-    totals: ExportParkingTotals
-    lots: list[ExportParkingLot]
-    typical_now: ExportParkingTypicalNow
-    weekday_hour_available: bool = Field(description=(
-        "요일×시 사전집계가 있는가. false면 weekday_hour는 null이다(요청 경로에서 다시 계산하지 않는다)"))
-    weekday_hour: ExportParkingWeekdayHour | None
 
 
 class ExportRailDestinationGroup(BaseModel):
@@ -2254,32 +1741,6 @@ class RailStationExportPage(BaseModel):
     has_more: bool
 
 
-class ExportParkingCurrent(BaseModel):
-    natural_key: str
-    source: str
-    airport_code: str
-    lot_code: str
-    name: str
-    latitude: float | None
-    longitude: float | None
-    location_source: Literal["airport_anchor"]
-    total_spaces: int
-    occupied_spaces: int
-    available_spaces: int
-    observed_at: datetime
-    collected_at: datetime
-
-
-class ParkingCurrentExportPage(BaseModel):
-    meta: ServiceExportMeta
-    snapshot_id: str
-    snapshot_expires_at: datetime
-    total_count: int
-    items: list[ExportParkingCurrent]
-    next_cursor: str | None
-    has_more: bool
-
-
 # --- 관리자 설정(provider 키·로그인 기록). 이벤트와 오류 값은 `kortravelcommon.settings`를 따른다. ---
 
 #: 로그 줄·표에 그대로 보여도 안전한 출력 가능 문자(제어 문자 없음).
@@ -2363,62 +1824,3 @@ class AdminIdentity(BaseModel):
     actor: str = Field(description="관리 BFF가 실은 세션 사용자(`x-forest-admin-actor`). 없으면 forest-admin.")
     roles: list[AdminRoleLabel]
 
-
-class EvCharger(BaseModel):
-    id: str
-    kind: str | None = Field(pattern=CHARGER_KIND)
-    kw: FiniteFloat | None = Field(ge=0)
-    status: str | None = Field(pattern=CHARGER_STATUS)
-    updated: str | None = Field(description="원천 상태 갱신 시각(KST YYYYMMDDhhmmss)")
-
-
-class EvStation(BaseModel):
-    station_id: str = Field(description="환경공단 statId. 세대가 바뀌어도 같은 충전소의 식별자")
-    provider_id: str
-    name: str
-    address: str | None
-    operator: str | None
-    hours: str | None
-    latitude: FiniteFloat | None = Field(ge=32, le=40)
-    longitude: FiniteFloat | None = Field(ge=124, le=132)
-    available: int = Field(description="수집 당시 상태 코드 2인 충전기 수. 실시간 보장 없음")
-    total: int
-    max_kw: FiniteFloat | None
-    chargers: list[EvCharger]
-
-
-class EvGeneration(BaseModel):
-    collected_at: datetime
-    generation: str
-
-
-class EvStationPage(EvGeneration):
-    items: list[EvStation]
-    has_more: bool
-
-
-class EvStationDetail(EvGeneration):
-    item: EvStation
-
-
-class EvExportCollection(BaseModel):
-    """Map이 읽는 참조 집합 상태. EV 원장에는 실패 시도 이력이 없다."""
-
-    source: Literal["keco_ev"] = "keco_ev"
-    last_success_at: datetime
-    failed: Literal[False] = False
-    stale: Literal[False] = False
-    full_collected_at: datetime
-
-
-class ExportEvStation(EvStation):
-    natural_key: str
-    source: Literal["keco_ev"] = "keco_ev"
-
-
-class EvStationExportPage(EvGeneration):
-    generated_at: datetime
-    collection: EvExportCollection
-    items: list[ExportEvStation]
-    next_cursor: str | None
-    has_more: bool

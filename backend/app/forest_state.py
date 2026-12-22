@@ -101,7 +101,7 @@ class Snapshot:
 
     async def build(self, k, stamp):
         if k == AIR:
-            return Index(k, stamp, map(records.airport, se._airport_page(set()).items))
+            return Index(k, stamp, map(records.airport, se._airport_page().items))
         if k == REST:
             stations = (await self.index(FUEL)).by_id.values() if self.times[FUEL] else ()
             result = await build_rest(self.session, list(stations))

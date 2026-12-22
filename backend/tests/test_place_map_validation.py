@@ -64,7 +64,7 @@ def _digest(body):
 def test_all_kind_bytes_match_python_dto_precision_and_attributes(number):
     timestamp = datetime(2026, 11, 18, 9, 0, 1, 123456, tzinfo=UTC)
     kinds = ["fuel_station", "rail_station", "ferry_port", "bus_terminal",
-             "airport", "rest_area", "highway_incident", "public_parking_lot"]
+             "airport", "rest_area", "highway_incident"]
     items = [{
         "id": i, "kind": kind, "source": "검산", "provider_id": "공급자", "city_name": "도시",
         "name": "한글 · \"이름\"\n둘째 줄", "longitude": 127.12345678901234,
@@ -75,7 +75,6 @@ def test_all_kind_bytes_match_python_dto_precision_and_attributes(number):
         "phone": "02-123", "facilities": ["셀프"], "station_type": "종류", "line_names": ["노선"],
         "address": "주소", "updated_at": timestamp, "location_source": "admin_manual",
         "manual_location_revision": "revision", "location_point_count": 2,
-        "parking_capacity": 0, "parking_fee_info": "무료",
     } for i, kind in enumerate(kinds)]
     cache = validation.ValidatedFuelMapItems()
     raw = to_json(items)
@@ -127,7 +126,8 @@ def test_cached_items_read_price_changes_and_independent_metadata_immediately(cl
     asyncio.run(seed())
     cache = validation.ValidatedFuelMapItems()
     monkeypatch.setattr(validation, "_validated_items", cache)
-    path = "/v1/forest/features/places?limit=8"
+    # 종류마다 한 곳씩만 받는 한도(종류 7개).
+    path = "/v1/forest/features/places?limit=7"
     first = _data(client.get(path))
     first_payload = next(reversed(cache.entries.values()))[1]
     assert _data(client.get(path)) == first

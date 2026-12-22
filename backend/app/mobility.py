@@ -1,7 +1,6 @@
 """원천별 완성본만 공개한다. 외부 호출은 수집 프로세스에 한정한다."""
 
 import hashlib
-from datetime import timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
@@ -9,11 +8,10 @@ from sqlalchemy import delete, false, insert, select, text, update
 
 from app.core.export_guard import ExportDeadlineRoute
 from app.core.problems import ProblemCode, unavailable
-from app.core.time_utils import now_utc, serialize_utc
-from app.ev_stations import search as ev_search, station as ev_station
+from app.core.time_utils import serialize_utc
 from app.models import MobilityRecord as Record
 
-Dataset = Literal["parking", "parking-live", "shelters", "ev", "ferry", "forecast", "specs"]
+Dataset = Literal["shelters", "ferry", "forecast", "specs"]
 
 
 def attach(rows, extra, keys, label):
@@ -64,22 +62,11 @@ async def publish(session, dataset, items, at):
                     ordinal=i,
                     collected_at=at,
                     payload=item,
-                    match_key=item["provider_id"]
-                    if dataset == "ev"
-                    else match_key(item.get("name"), item.get("address")),
+                    match_key=match_key(item.get("name"), item.get("address")),
                     search_text=" ".join(v for v in item.values() if isinstance(v, str)),
                 )
             )
         await session.execute(insert(Record.__table__), batch)
-
-
-def visible(row):
-    if row.dataset == "ev":
-        return ev_station(row.match_key, row.payload).model_dump(exclude={"station_id"})
-    item = row.payload.copy()
-    if row.dataset == "parking-live" and now_utc() - serialize_utc(row.collected_at) > timedelta(minutes=10):
-        item.update(available_spaces=None, availability_collected_at=None)
-    return item
 
 
 def mobility_router(get_db, *, export=False):
@@ -101,12 +88,10 @@ def mobility_router(get_db, *, export=False):
         if at is None:
             raise unavailable(ProblemCode.EXPORT_NO_HISTORY, "아직 수집된 자료가 없습니다.")
         stmt = select(Record).where(Record.dataset == dataset)
-        if dataset == "ev" and q.strip():
-            stmt = ev_search(stmt, q.strip(), include_hours=True)
-        elif q.strip():
+        if q.strip():
             stmt = stmt.where(Record.search_text.contains(q.strip(), autoescape=True))
         rows = (await session.scalars(stmt.order_by(Record.ordinal).offset(offset).limit(limit + 1))).all()
-        items = [visible(r) for r in rows[:limit]]
+        items = [r.payload.copy() for r in rows[:limit]]
         if dataset == "ferry" and items:
             specs = await session.scalars(select(Record.payload).where(Record.dataset == "specs"))
             attach(items, specs, ["vessel_code"], "spec")

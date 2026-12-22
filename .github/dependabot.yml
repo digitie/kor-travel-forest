@@ -10,9 +10,8 @@ updates:
   # ---------------------------------------------------------------- npm (프론트엔드; 워크스페이스 루트 기준)
   - package-ecosystem: "npm"
     directories:
-      - "/frontend"
       - "/packages/kor-travel-forest-admin/frontend"
-      - "/packages/kor-travel-fuel-mcp-ui"
+      - "/packages/kor-travel-forest-mcp-ui"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -163,9 +162,8 @@ updates:
   - package-ecosystem: "docker"
     directories:
       - "/backend"
-      - "/frontend"
       - "/packages/kor-travel-forest-admin/frontend"
-      - "/deploy/forest-fuel"
+      - "/deploy/forest-public"
     schedule:
       interval: "monthly"
       timezone: "Asia/Seoul"

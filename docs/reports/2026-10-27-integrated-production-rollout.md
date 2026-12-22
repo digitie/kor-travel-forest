@@ -166,7 +166,7 @@ Root의 최종 merge 수용 원장 `forest139-b619-final-merge-root-r1.json`
 `kt-forest-final-d7c36c3c-20261027-final2`가 10월26일23:29:52 UTC에 정본 G를 취득하고,
 원본 다섯 역할·이미지·설정·타 서비스 상태를 보존했다. 23:32:25 UTC부터 backend 사전 빌드를
 한 번 실행 중이다. 이 체크포인트에는 Forest 일정 중지·서비스 교체·공개 UI 수용이 없다.
-기존 [주차 배포·복구 기록](2026-10-26-parking-production-rollout.md)은 원문 그대로 유지한다.
+기존 [주차 배포·복구 기록](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-10-26-parking-production-rollout.md)은 원문 그대로 유지한다.
 
 ## 소유 범위와 원본 보호
 

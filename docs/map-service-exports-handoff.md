@@ -40,7 +40,6 @@ int4 밖 cursor 422, snapshot 상한 초과 503 + `Retry-After`)은 본문 JSON�
 | T3 | bus-terminals | 115 | API 배포·공통flagON, source 수용 별도 |
 | T3 | ferry-ports | 116 | 실제753건·완결200/304 확인 |
 | T3 | rail-stations | 117 | 실제1108건·완결200/304 확인 |
-| T2 | parking/current | 118 | API 배포·공통flagON, source 수용 별도 |
 
 [제품 검증·머지/운영 잔여 gate 정산](reports/2026-10-23-map-t2-t3-acceptance.md). KAC quota 복구 PR119도 운영 rollout 전에 포함한다.
 
@@ -91,15 +90,13 @@ Map과 PinVi가 먹거리 상세를 구성할 때 `matched=true`인 이름만 �
 지났을 수 있으므로 운영 요청에 재사용하면 안 된다.
 
 - [구간별 교통 현재](examples/map-service-exports/highway-traffic-current.json)
-- [주차장 현재](examples/map-service-exports/parking-current.json)
 - [버스터미널](examples/map-service-exports/bus-terminals.json)
 - [항구](examples/map-service-exports/ferry-ports.json)
 - [철도역](examples/map-service-exports/rail-stations.json)
 
-`meta.generated_at`은 응답 생성, `meta.source_collected_at`은 source 승인시각이며 parking은
-승인집합의 가장 이른 원천 관측시각을 쓴다. source_status는 ok/stale이며 item_count는 페이지의
+`meta.generated_at`은 응답 생성, `meta.source_collected_at`은 source 승인시각이다. source_status는 ok/stale이며 item_count는 페이지의
 행수, total_count는 고정 집합 전체행수다. 메타 없는/급감미확인 첫집합은503으로 닫는다.
-철도 코드의 선행0과 nullable code/coords, parking의 airport_anchor, 항구 guideline 좌표null을
+철도 코드의 선행0과 nullable code/coords, 항구 guideline 좌표null을
 그대로 보존한다. T1 fuel/rest-area 및 T3 참조의 admin은 현재 좌표의 coordinate_key와
 reverse_address_entries가 일치할 때만 싣고, 없거나 불일치하면 null이다. 주소 provider는
 vworld/kakao이며 nullable code/주소 필드를 보존한다. 검증된10자리 legal_dong_code를
@@ -114,7 +111,7 @@ producer 응답 사이 호환 수정은 Map 소유 후속이다.
 `/fuel-stations/{station_key}/price-distribution`(T4)을 더했다. 첫 소비자는 PinVi 서버(직접 호출)이고 Map은 지금 쓰지
 않는다 — [주유소 상세 계약](service-fuel-station-detail.md).
 
-2026-12-02: 같은 원칙으로 공항 상세(`/airports/{iata}/flights`·`/airports/{iata}/parking`)와 도시철도 역 하루 시간표
+2026-12-02: 같은 원칙으로 공항 상세(`/airports/{iata}/flights`)와 도시철도 역 하루 시간표
 (`/rail-stations/{identity_key}/timetable`)를 더했다. 키는 `/airports`의 `code`, `/rail-stations`의 `natural_key`다. 첫 소비자는
 PinVi 서버(직접 호출)이고 Map은 쓰지 않는다 — [공항 상세 계약](service-airport-detail.md),
 [철도역 상세 계약](service-rail-station-detail.md).
@@ -128,7 +125,7 @@ PinVi 서버(직접 호출)이고 Map은 쓰지 않는다 — [공항 상세 계
    부분수신·503·미확인 원천빈응답을 근거로 기존 Map집합을 닫지 않는다. stale은 이전확인집합+상태로 표시한다.
    단, highway-traffic/current의 승인head가 권위정상0을 확정한200(total_count=0/items=[]/
    has_more=false/next_cursor=null)은 유효한 빈 완결집합이다. 이 응답을 무조건 거부하지 않는다.
-   참조/parking의 미확인 빈 집합은 서버가503으로 닫는다.
+   참조의 미확인 빈 집합은 서버가503으로 닫는다.
 4. 410은 고정snapshot15분TTL 만료다. 작업용 누적값을 버리고 cursor 없이 첫 페이지부터 새로 받는다.
    422는 잘못된/다른scope cursor·limit이며 같은 방식으로 재시작한다. 재시도 횟수와 지연은 Map에서 유한하게 둔다.
 5. ETag는 응답페이지의 validator다. 완료한 이전집합의 첫페이지 ETag만 같은 endpoint·limit 요청의
@@ -139,7 +136,7 @@ PinVi 서버(직접 호출)이고 Map은 쓰지 않는다 — [공항 상세 계
 
 ## 503 사유 code와 Retry-After (2026-11-24)
 
-forest 앱이 `/v1/service/exports/*`에서 내는 모든 503(T1·T2·T3·T4·공공 주차장)은 지금까지의 RFC 7807 problem
+forest 앱이 `/v1/service/exports/*`에서 내는 모든 503(T1·T2·T3·T4)은 지금까지의 RFC 7807 problem
 본문(`type`/`title`/`status`/`detail`/`instance`, 한국어 `detail` 문장 그대로)에 **가산 확장 멤버 `code`**
 (UPPER_SNAKE 문자열)를 싣고 HTTP **`Retry-After: <정수 초>`**를 함께 준다. 앞단 프록시·로드밸런서가 만든 503은
 이 계약 밖이다(code 없음 → 아래 하위 호환 규칙). 단, forest 배포에 속한 export gateway(12301)가 동시 요청 상한으로
@@ -153,14 +150,14 @@ forest 앱이 `/v1/service/exports/*`에서 내는 모든 503(T1·T2·T3·T4·�
 
 | code | 뜻 | Retry-After 힌트(초) | 나오는 경로 | 권장 소비자 처리 |
 | --- | --- | --- | --- | --- |
-| `EXPORT_SOURCE_NOT_CURRENT` | T1 참조 집합의 마지막 성공이 stale 기준(주유소 27.5시간·휴게소 3일·휴게소 유가 12시간·공공 주차장 90일)을 넘었다 | 수집 상태로 계산해 [60, 3600]: 진행 중인 수집은 `시작 + 예상 수행 시간 − now`(넘겼으면 300), 다음 예정이 미래면 `next_due_at − now + 예상 수행 시간`, 예정이 없거나 지났으면(휴게소 계열은 성공 때 예정을 비움) 1800 | fuel-stations·rest-areas·rest-area-fuel-prices·parking-lots | **HTTP·step 재시도 없이 직전 세대를 유지한다. run 색은 서비스 중인 세대의 원천 나이로 정한다**(아래 "나이 기준 혼합") |
-| `EXPORT_NO_HISTORY` | 근거 수집이 한 번도 성공하지 않았다(T2/T3는 설정에 활성인 scope의 승인 head가 아직 없다) | 5분 주기 집합(교통 current·주차장 current·돌발) 300, 그 밖 3600 | 모든 export, T4 가격 이력 | 위와 같다 |
+| `EXPORT_SOURCE_NOT_CURRENT` | T1 참조 집합의 마지막 성공이 stale 기준(주유소 27.5시간·휴게소 3일·휴게소 유가 12시간)을 넘었다 | 수집 상태로 계산해 [60, 3600]: 진행 중인 수집은 `시작 + 예상 수행 시간 − now`(넘겼으면 300), 다음 예정이 미래면 `next_due_at − now + 예상 수행 시간`, 예정이 없거나 지났으면(휴게소 계열은 성공 때 예정을 비움) 1800 | fuel-stations·rest-areas·rest-area-fuel-prices·parking-lots | **HTTP·step 재시도 없이 직전 세대를 유지한다. run 색은 서비스 중인 세대의 원천 나이로 정한다**(아래 "나이 기준 혼합") |
+| `EXPORT_NO_HISTORY` | 근거 수집이 한 번도 성공하지 않았다(T2/T3는 설정에 활성인 scope의 승인 head가 아직 없다) | 5분 주기 집합(교통 current·돌발) 300, 그 밖 3600 | 모든 export, T4 가격 이력 | 위와 같다 |
 | `EXPORT_NO_PUBLISHED_STATISTICS` | 공개 유가 통계 세대가 아직 없다. `meta`가 없다(2026-12-02 가산) | 3600 | T4 가격 분포 | 일시 상태 — Retry-After 뒤 다시 묻는다(프록시는 `upstream_unavailable`) |
 | `EXPORT_INCIDENTS_NOT_CURRENT` | 돌발 활성 집합이 "지금"이 아니다(마지막 시도 실패·30분 초과). #265 뒤 0건 수집도 실패(`last_error`)로 남으므로 **운영의 0건은 이 code**다 | 300 | highway-incidents/active | 위와 같다 |
 | `EXPORT_EMPTY_SET` | 상태는 현재인데 낼 집합이 0건이다 — 돌발의 옛 "0건 성공" 같은 **안전망 분기**, T3 완결 head의 membership 0건 | 300(돌발·5분 주기), 3600(그 밖 T3) | highway-incidents/active, T3 | 위와 같다 |
 | `EXPORT_BUSY` | T2/T3 snapshot admission 경합(55P03·40P01을 한 번 새 RR로 재시도한 뒤에도, 반복된 40001·SnapshotRace, 경합 뒤 재시도가 예산을 다 씀), T1 snapshot 잠금 대기(55P03, lock_timeout 3초)·본문 구성 slot 대기 5초 초과, export gateway(12301) 동시 요청 상한 초과(Map 일괄·가격 이력 몫 6, 상세 시트 몫 8 — 공항 출도착·주차, 역 시간표, 주유소 가격 분포) | 10 | T1·T2/T3, gateway(모든 export) | 같은 요청(같은 cursor)을 Retry-After 뒤 짧게 유한 재시도, 다 쓰면 직전 세대 유지·run 색은 원천 나이로 |
 | `EXPORT_PREPARE_TIMEOUT` | T2/T3 요청 경로 본문 구성 15초 예산 초과·snapshot 안의 statement timeout(57014)·본문 구성 중 handler 상한 25초 초과, T1 문장 상한(57014, 20초)·요청 전체 상한 25초 초과 | 60 | T1·T2/T3 | 위와 같다 |
-| `EXPORT_QUERY_TIMEOUT` | T4 가격 이력 문장 상한(기본 3초)·가격 분포 문장 상한(12초)·공항 주차 상세(10초)·역 시간표(5초)를 넘었다(57014). 이 503에는 `meta`가 없다 | 5 | T4 가격 이력·가격 분포, 공항 주차, 역 시간표 | 같은 조회를 곧바로 반복하지 않고 Retry-After 뒤 유한 재시도 |
+| `EXPORT_QUERY_TIMEOUT` | T4 가격 이력 문장 상한(기본 3초)·가격 분포 문장 상한(12초)·역 시간표(5초)를 넘었다(57014). 이 503에는 `meta`가 없다 | 5 | T4 가격 이력·가격 분포, 역 시간표 | 같은 조회를 곧바로 반복하지 않고 Retry-After 뒤 유한 재시도 |
 | `TRANSIENT_DB` | pool checkout timeout·DB 접속 실패/timeout·PG 기동 중(57P03)·관리자 종료(57P01/57P02)·접속 수 초과(53300)·연결 예외(class 08, 08P01 제외)·끊긴 연결, 본문 구성 밖의 handler 상한 25초 초과(T2/T3/T4) | 15 | 모든 export | 위와 같다 |
 | `EXPORT_DISABLED` | `FOREST_MAP_CURRENT_ENABLED=false`라 T2/T3 export가 꺼져 있거나, 그 기준정보의 source가 하나도 설정되지 않았다. 공항 출도착은 `ENABLE_FLIGHT_STATUS_MARKERS=false`·서비스 키 없음(2026-12-02 가산) | 3600 | T2/T3, 공항 출도착 | 재시도해도 같다 — 운영 설정 문제로 경보 |
 | `EXPORT_SOURCE_INCONSISTENT` | 승인 head·membership·본문·handle이 맞지 않거나 필수 이름·코드가 비었다 | 300 | T2/T3 | 다음 tick(다음 수집·준비가 고친다), 반복되면 경보 |
@@ -221,7 +218,7 @@ overlay(`docker-compose.shared.yml`)에서는 API(`backend`)와 CS가 같은 `x-
 플래그를 켠 직후 head가 없으면 철도(rail-station/nationwide)와 버스(express·intercity)는 최근 플래그 OFF 성공이
 있어도 다음 정기 tick을 due로 보고 첫 head를 만든다(48·72시간 guard가 export를 2~3일 503으로 두지 않게,
 2026-10-27). 항구는 3일 주기 cron이므로 활성화 직후 Dagster에서 `maritime_reference_collection_job`을 1회 수동 실행해
-ferry-ports head를 만든다. 주차·교통은 5분 주기 수집이 곧 head를 만든다.
+ferry-ports head를 만든다. 교통은 5분 주기 수집이 곧 head를 만든다.
 BUS express/intercity, KAC/ICN처럼 설정에 활성인 source의 head가 모두 준비되기 전에는503이다.
 API가 먼저 flagON되어도 미승인·구버전 행을 추정해 export하지 않는다.
 

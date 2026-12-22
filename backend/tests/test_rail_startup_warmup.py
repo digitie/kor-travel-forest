@@ -1,4 +1,4 @@
-"""기동 때 준비한 철도 지문은 같은 워커의 첫 조회에서 재사용된다. 주차 이력 캐시는 warmup 뒤에 시작한다."""
+"""기동 때 준비한 철도 지문은 같은 워커의 첫 조회에서 재사용된다."""
 
 import asyncio
 from threading import Event
@@ -26,7 +26,6 @@ from app.models import (
 def test_rail_startup_warmup_preserves_readiness_and_address_invalidation(test_settings, monkeypatch):
     if not test_settings.database_url.startswith("postgres"):
         pytest.skip("PostgreSQL 기동 지문 통합 검증")
-    test_settings.seed_sample_data = False
     test_settings.forest_map_current_enabled = True
     # 입력 revision은 RELEASE_SHA가 아니라 본문 코드 지문이다(ADR-016) — RELEASE_SHA 없이 띄워도 데운다.
     test_settings.release_sha = "unknown"
@@ -74,8 +73,6 @@ def test_rail_startup_warmup_preserves_readiness_and_address_invalidation(test_s
         assert started.wait(3)
         assert client.get("/health").status_code == 200
         assert not finished.is_set()
-        # 지문 warmup이 끝나기(또는 30초) 전에는 주차 이력 캐시 전체 구성을 시작하지 않는다(G3-10).
-        assert application.state.history_cache_task is None
         assert client.get(PATH).status_code == 404
         assert client.portal is not None
         client.portal.call(resume.set)
@@ -84,11 +81,6 @@ def test_rail_startup_warmup_preserves_readiness_and_address_invalidation(test_s
         assert [(row["kind"], row["status"]) for row in warmed] == [
             ("rail-stations-v1", "warmed"), ("ferry-ports-v1", "source_unavailable"),
         ]
-        for _ in range(50):
-            if application.state.history_cache_task is not None:
-                break
-            client.portal.call(asyncio.sleep, 0.05)
-        assert application.state.history_cache_task is not None
 
         async def storage_counts(session):
             return [

@@ -67,12 +67,10 @@ STEP_RESERVE_SECONDS = METADATA_TIMEOUT_SECONDS + 3 * RECOVERY_STATEMENT_TIMEOUT
 #: (`app.dagster.definitions._reconcile_workers`). 그래서 콜백 thread는 느린 DB에서도 예산 안에 돌아온다.
 CLEANUP_RESERVE_SECONDS = 5
 #: 5분 주기 수집 op가 서비스에 넘기는 trigger. definitions.py가 이 상수를 그대로 쓴다.
-AIRPORT_TRIGGER = "dagster_airport"
 HIGHWAY_TRIGGER = "dagster_highway"
 #: 저장되는 `CollectionRun.trigger`. 교통 서비스는 접두를 붙여 저장한다(`ForestCollectionService.collect`).
-#: 실행이 시작되면 행이 생긴다(건너뜀 포함). 예외: 공항 수집의 advisory lease 경합은 행 없이 돌아오지만
-#: 그 경합이 20분 넘게 이어지면 그 자체로 정체다.
-FIVE_MINUTE_TRIGGERS = (AIRPORT_TRIGGER, f"{FOREST_TRIGGER_PREFIX}{HIGHWAY_TRIGGER}")
+#: 실행이 시작되면 행이 생긴다(건너뜀 포함).
+FIVE_MINUTE_TRIGGERS = (f"{FOREST_TRIGGER_PREFIX}{HIGHWAY_TRIGGER}",)
 #: 마지막 시작이 이보다 오래되면 5분 수집 정체로 본다(4주기 누락). 정체 시계가 이어서
 #: `stall_after_seconds`(900초)를 더 기다린 뒤 경보하므로 마지막 시작 뒤 약 35분에 첫 경보가 난다.
 COLLECTION_STALE_AFTER = timedelta(minutes=20)

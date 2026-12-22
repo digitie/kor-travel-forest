@@ -93,7 +93,7 @@ def test_only_shared_api_receives_connection():
 
     for key in ("FOREST_VALKEY_URL", "FOREST_VALKEY_PASSWORD"):
         targets = []
-        for filename in ("docker-compose.shared.yml", "docker-compose.forest-admin.yml", "docker-compose.fuel.yml"):
+        for filename in ("docker-compose.shared.yml", "docker-compose.forest-admin.yml", "docker-compose.forest-public.yml"):
             for role, service in _services(filename).items():
                 assert key not in str(service.get("build"))
                 if key in service.get("environment", {}):
@@ -146,21 +146,34 @@ def test_effective_station_prices_use_complete_rows_and_expire(client):
     client.portal.call(check)
 
 
-def test_prewarm_reuses_public_keys_and_checks_writes(client, monkeypatch):
-    from app import warm_stations
-    from test_ev_stations import PUBLIC, example, save
+def test_prewarm_covers_every_station_and_checks_writes(client, monkeypatch):
+    from datetime import timedelta
 
+    from sqlalchemy import func, select
+
+    from app import warm_stations
+    from app.core.time_utils import now_utc
+    from app.models import FuelStation
+    from app.services.fuel_station_filters import OPINET
+    from test_fuel_statistics import seed
+
+    if client.app.state.engine.dialect.name != "postgresql":
+        pytest.skip("가격 버전은 PostgreSQL 입력 revision으로만 만든다")
     memory = Memory()
     store = vk.Store(memory, b"fixture")
     monkeypatch.setattr(warm_stations, "PAGE", 1)
-    save(client, example(), example("B"))
     factory = client.app.state.session_factory
-    assert client.portal.call(warm_stations.warm, factory, store, "ev", "release") == 2
-    assert len(memory.data) == 2
-    client.app.state.forest_store = store
-    calls = memory.calls
-    assert client.get(PUBLIC + "/A01").status_code == 200 and memory.calls == calls + 1
+
+    async def prepare():
+        async with factory.begin() as session:
+            await seed(session, now_utc() - timedelta(hours=1))
+            return await session.scalar(select(func.count()).select_from(FuelStation).where(FuelStation.source == OPINET))
+
+    stations = client.portal.call(prepare)
+    assert stations > 1
+    assert client.portal.call(warm_stations.warm, factory, store, "release") == stations
+    assert len(memory.data) >= stations
     memory.data.clear()
     memory.set = lambda *args, **kwargs: None
     with pytest.raises(RuntimeError):
-        client.portal.call(warm_stations.warm, factory, store, "ev", "release")
+        client.portal.call(warm_stations.warm, factory, store, "release")

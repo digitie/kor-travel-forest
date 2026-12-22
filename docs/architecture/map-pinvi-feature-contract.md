@@ -12,7 +12,7 @@ cross-schema FK를 만드는 것은 금지한다.
 
 | 원본 | feature kind | category / place_kind | 제공 정보 |
 | --- | --- | --- | --- |
-| 공항, 공항 주차장 | `place` | `06050000` / `airport`, `06010000` / `parking` | 위치·연락처·편의/주차 요금, 최신 주차 현황 |
+| 공항 | `place` | `06050000` / `airport` | 위치·연락처 |
 | KRIC 역사 | `place` | `06030300` / `train_station` | 좌표·주소·역 전화·시간표/편의정보 |
 | 여객항구·터미널 | `place` | 교통 category 확정 후 `port` | 주소·전화·실시간 운항시간표 |
 | 고속도로 휴게소 | `place` | `06040101` / `rest_area` | 방향·노선·편의시설·가격 |
@@ -49,18 +49,16 @@ API gateway export location이 소비자 CIDR을 검사한다. 토큰·peer가 �
 ## 단계별 API
 
 1. 저장 기준정보를 읽는 `/v1/forest/features/places`, `/notices`, `/prices`를 추가한다.
-2. 공항 주차 현황·주차요금은 place 상세에 저장된 최신 snapshot/규칙으로 포함한다.
-3. 항구 시간표는 `/v1/forest/ports/{port_id}/timetable?date=YYYY-MM-DD`에서만 실시간
+2. 항구 시간표는 `/v1/forest/ports/{port_id}/timetable?date=YYYY-MM-DD`에서만 실시간
    provider 호출로 제공한다. DB와 `raw_api_responses`에 시간표 본문을 적재하지 않는다. 같은
    항구·날짜는 cache TTL 동안 한 번만 호출하고, provider 호출 제한은 `Retry-After`가 포함된 429로
    변환해 backoff 동안 다시 호출하지 않는다.
-4. Map import는 이 REST 응답 또는 `kortravelmap.providers`의 async 변환을 사용한다. PinVi는
+3. Map import는 이 REST 응답 또는 `kortravelmap.providers`의 async 변환을 사용한다. PinVi는
    Map API를 HTTP로만 호출하고 이 서비스의 DB에는 직접 의존하지 않는다.
 
 지도 marker는 `GET /v1/forest/features/places`로 제공한다. 전체 종류 조회는 요청 `limit`을
-다섯 종류에 균등 배분해 한 종류가 모든 marker 예산을 독점하지 않도록 한다. `airport`는 저장된 공항
-주차 수집 기준정보와 `python-krairport-api` 번들 WGS84 좌표를 결합하며, 최신 관측별 주차장 수·가용면·
-전체면·관측시각을 함께 제공한다. 지도 요청마다 외부 provider를 호출하지 않는다. `fuel_station`에는 브랜드와 최신 유가, `rail_station`에는 운영 노선,
+다섯 종류에 균등 배분해 한 종류가 모든 marker 예산을 독점하지 않도록 한다. `airport`는 저장된 공항 기준정보와
+`python-krairport-api` 번들 WGS84 좌표를 결합한다. 지도 요청마다 외부 provider를 호출하지 않는다. `fuel_station`에는 브랜드와 최신 유가, `rail_station`에는 운영 노선,
 `ferry_port`에는 항만가이드라인 좌표 출처·원본 점 수, `rest_area`에는 고속도로 노선·방향을 포함한다. 항만가이드라인 점은 터미널 중심점으로 추정하지 않으며 UI도
 안내 지점임을 표시한다.
 

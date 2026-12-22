@@ -152,26 +152,6 @@ test("공간이 모자라 접은 지역 카드도 키보드 탭 순서와 접근
 
 const station: Place = { id: 1, kind: "rail_station", source: "kric_public_file", name: "시험역", longitude: 127.1, latitude: 37.3, line_names: ["시험선"], facilities: [], prices: [], updated_at: "2026-10-25T00:00:00Z" };
 
-test("교통 지도는 일반 주차장 필터를 요청하고 좌표 없는 주차장은 목록에만 둔다", async () => {
-  const parking: Place = { ...station, id: 12, kind: "public_parking_lot", source: "datagokr_parking_lots", name: "좌표없는 주차장", latitude: null, longitude: null, line_names: [], parking_capacity: 20 };
-  vi.mocked(fetch).mockImplementation(async input => {
-    const url = new URL(String(input), "http://test");
-    const items = !url.searchParams.has("kind") || url.searchParams.get("kind") === "public_parking_lot" ? [parking] : [];
-    return new Response(JSON.stringify({ items, total: items.length, truncated: false }));
-  });
-  const container = document.createElement("div"); document.body.append(container); const root = createRoot(container);
-  try {
-    await act(async () => root.render(<ForestMap mode="forest" />));
-    const requests = () => vi.mocked(fetch).mock.calls.map(call => new URL(String(call[0]), "http://test"));
-    expect(requests().some(url => url.searchParams.get("kinds")?.split(",").includes("public_parking_lot"))).toBe(true);
-    expect(container.querySelector(".forest-map-marker.public_parking_lot")).toBeNull();
-    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(button => button.textContent?.includes("목록"))!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
-    expect(container.querySelector(".place-row")?.textContent).toContain(parking.name);
-    expect(container.querySelector(".place-row")?.textContent).toContain("좌표 미등록");
-    expect(requests().some(url => url.searchParams.get("kind") === "public_parking_lot" && url.searchParams.get("include_unlocated") === "true")).toBe(true);
-  } finally { await act(async () => root.unmount()); container.remove(); }
-});
-
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
   vi.stubGlobal("fetch", vi.fn());
@@ -608,7 +588,7 @@ test("가격 아이콘 하나: 오래된 가격은 보이는 주유소 9곳이�
   }));
   const postRequests: unknown[] = [];
   vi.mocked(fetch).mockImplementation(async (input, init) => {
-    if (String(input) === "/api/public/fuel/refresh") {
+    if (String(input) === "/api/public/forest/refresh") {
       postRequests.push(JSON.parse(String(init?.body)));
       if (postRequests.length === 1) {
         return Response.json({ results: Array.from({ length: 9 }, (_, i) => ({ station_id: i + 70, status: "cooldown" })) });
@@ -789,7 +769,7 @@ test("공개 유가 지도(publicFuelGet)도 혼잡을 한 번 다시 묻고, �
   let mode: "busy" | "timeout" = "busy";
   vi.mocked(fetch).mockImplementation(async input => {
     const url = String(input);
-    if (!url.startsWith("/api/public/fuel/places")) return Response.json({});
+    if (!url.startsWith("/api/public/forest/places")) return Response.json({});
     if (mode === "timeout") return problem(504, TIMEOUT, "10");
     return countOf(url) === 1 ? problem(429, BUSY, "1")
       : Response.json({ items: [], total: 1, truncated: false, clustered: true, clusters: [], fuel_regions: [region] });
@@ -801,7 +781,7 @@ test("공개 유가 지도(publicFuelGet)도 혼잡을 한 번 다시 묻고, �
     await act(async () => root.render(<ForestMap mode="fuel" mapOnly load={loadFuel} publicFuel={{ products: ["B027"], onProductsChange: vi.fn() }} />));
     await tick(300);
     const real = placesCalls().at(-1)!;
-    expect(real.startsWith("/api/public/fuel/places")).toBe(true);
+    expect(real.startsWith("/api/public/forest/places")).toBe(true);
     await tick(1600);
     expect(countOf(real)).toBe(2);
     expect(alerts(host)).not.toContain("조회 실패");

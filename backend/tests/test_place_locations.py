@@ -134,7 +134,7 @@ def test_location_collection_persists_verified_bus_and_port_and_reuses_receipts(
     monkeypatch.setattr("app.services.place_locations.asyncio.sleep", no_sleep)
     FakeVworld.calls = []
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'places.sqlite3'}",
-                        seed_sample_data=False, place_location_collection_enabled=True,
+                        place_location_collection_enabled=True,
                         vworld_api_key="test-key", place_location_max_calls_per_day=2)
     engine, factory = create_engine_and_session_factory(settings.database_url)
 
@@ -178,7 +178,7 @@ def test_location_collection_counts_reserved_calls_and_does_not_retry_failed_pro
     monkeypatch.setattr("app.services.place_locations.asyncio.sleep", no_sleep)
     FailingVworld.calls = []
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'failed.sqlite3'}",
-                        seed_sample_data=False, place_location_collection_enabled=True,
+                        place_location_collection_enabled=True,
                         vworld_api_key="test-key", place_location_max_calls_per_day=1)
     engine, factory = create_engine_and_session_factory(settings.database_url)
 
@@ -219,7 +219,7 @@ def test_single_network_error_does_not_stop_other_locations(tmp_path: Path, monk
     monkeypatch.setattr("app.services.place_locations.asyncio.sleep", no_sleep)
     IntermittentVworld.calls = []
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'network.sqlite3'}",
-                        seed_sample_data=False, place_location_collection_enabled=True,
+                        place_location_collection_enabled=True,
                         vworld_api_key="test-key", place_location_max_calls_per_day=2)
     engine, factory = create_engine_and_session_factory(settings.database_url)
 
@@ -256,7 +256,7 @@ def test_location_collection_treats_not_found_as_normal_unmatched_result(tmp_pat
     monkeypatch.setattr("app.services.place_locations.asyncio.sleep", no_sleep)
     NoDataVworld.calls = []
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'no-data.sqlite3'}",
-                        seed_sample_data=False, place_location_collection_enabled=True,
+                        place_location_collection_enabled=True,
                         vworld_api_key="test-key", place_location_max_calls_per_day=2)
     engine, factory = create_engine_and_session_factory(settings.database_url)
 
@@ -293,7 +293,7 @@ def test_changed_terminal_name_bypasses_old_success_receipt(
     monkeypatch.setattr("app.services.place_locations.asyncio.sleep", no_sleep)
     FakeVworld.calls = []
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'renamed.sqlite3'}",
-                        seed_sample_data=False, place_location_collection_enabled=True, vworld_api_key="test-key")
+                        place_location_collection_enabled=True, vworld_api_key="test-key")
     engine, factory = create_engine_and_session_factory(settings.database_url)
 
     async def run() -> None:
@@ -323,7 +323,7 @@ def test_city_correction_bypasses_old_success_receipt(tmp_path: Path, monkeypatc
     monkeypatch.setattr("app.services.place_locations.asyncio.sleep", no_sleep)
     FakeVworld.calls = []
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'city.sqlite3'}",
-                        seed_sample_data=False, place_location_collection_enabled=True, vworld_api_key="test-key")
+                        place_location_collection_enabled=True, vworld_api_key="test-key")
     engine, factory = create_engine_and_session_factory(settings.database_url)
 
     async def run() -> None:
@@ -352,7 +352,7 @@ def test_exhausted_call_budget_is_partial_success(tmp_path: Path, monkeypatch) -
     monkeypatch.setattr("app.services.place_locations.asyncio.sleep", no_sleep)
     FakeVworld.calls = []
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'budget.sqlite3'}",
-                        seed_sample_data=False, place_location_collection_enabled=True,
+                        place_location_collection_enabled=True,
                         vworld_api_key="test-key", place_location_max_calls_per_day=1)
     engine, factory = create_engine_and_session_factory(settings.database_url)
 
@@ -387,7 +387,7 @@ def test_missing_search_total_never_confirms_coordinate(tmp_path: Path, monkeypa
 
     monkeypatch.setattr("app.services.place_locations.asyncio.sleep", no_sleep)
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'incomplete.sqlite3'}",
-                        seed_sample_data=False, place_location_collection_enabled=True, vworld_api_key="test-key")
+                        place_location_collection_enabled=True, vworld_api_key="test-key")
     engine, factory = create_engine_and_session_factory(settings.database_url)
 
     async def run() -> None:
@@ -418,7 +418,7 @@ def _two_targets(session, now):
 
 
 def _settings(tmp_path: Path, name: str, **overrides) -> Settings:
-    return Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / name}", seed_sample_data=False,
+    return Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / name}", 
                     place_location_collection_enabled=True, vworld_api_key="test-key", **overrides)
 
 

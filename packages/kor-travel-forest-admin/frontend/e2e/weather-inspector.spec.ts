@@ -77,13 +77,12 @@ for (const mode of ["missing", "empty", "error"] as const) test(`항구 상세 $
   await expect(page.getByRole("complementary", { name: "선택 장소 상세" })).toContainText(mode === "missing" ? "아직 저장되지 않았습니다" : mode === "empty" ? "결항을 의미하지는 않습니다" : "시간표를 불러오지 못했습니다");
 });
 
-test("공항 선택은 저장 주차만 조회하고 출도착은 클릭 후 호출한다", async ({ page }) => {
+test("공항 출도착은 선택이 아니라 클릭 후 호출한다", async ({ page }) => {
   let calls = 0;
-  await page.route("**/parking/current?**", (route) => route.fulfill({ json: { items: [{ parking_lot_name: "제1주차장", available_spaces: 123, total_spaces: 500, observed_at: stamp }] } }));
   await page.route("**/flights/status?**", (route) => { calls++; return route.fulfill({ json: { status: "success", error_message: null, items: [{ flight_number: "KE123", direction: "departure", airline: "대한항공", origin_airport: "김포", destination_airport: "제주", scheduled_at: stamp, estimated_at: null, status: "예정" }] } }); });
   await page.goto("/map"); await selectPlace(page, "airport:2");
   const panel = page.getByRole("complementary", { name: "선택 장소 상세" });
-  await expect(panel).toContainText("여유 123 / 500면"); expect(calls).toBe(0);
+  await expect(panel.getByRole("button", { name: "오늘 출도착 조회" })).toBeVisible(); expect(calls).toBe(0);
   await panel.getByRole("button", { name: "오늘 출도착 조회" }).click();
   await expect(panel).toContainText("KE123"); expect(calls).toBe(1);
   await panel.getByLabel("운항 방향").selectOption("arrival");
@@ -92,7 +91,6 @@ test("공항 선택은 저장 주차만 조회하고 출도착은 클릭 후 호
 
 test("공항 429는 버튼을 다시 눌러도 즉시 재호출하지 않는다", async ({ page }) => {
   let calls = 0;
-  await page.route("**/parking/current?**", (route) => route.fulfill({ json: { items: [] } }));
   await page.route("**/flights/status?**", (route) => { calls++; return route.fulfill({ status: 429, headers: { "retry-after": "60" }, json: {} }); });
   await page.goto("/map"); await selectPlace(page, "airport:2");
   await page.getByRole("button", { name: "오늘 출도착 조회" }).click();
@@ -163,7 +161,6 @@ test("늦게 도착한 항구 시간표가 새로 선택한 공항에 섞이지 
     await new Promise((resolve) => setTimeout(resolve, 800));
     await route.fulfill({ json: { items: [{ port_id: "SEA1", service_date: "2026-09-28", fetched_at: stamp, items: [{ vessel_name: "늦은 응답호" }] }] } });
   });
-  await page.route("**/parking/current?**", (route) => route.fulfill({ json: { items: [] } }));
   await page.goto("/map"); await selectPlace(page, "ferry_port:1");
   await expect(page.getByText("저장 시간표 확인 중…")).toBeVisible();
   await selectPlace(page, "airport:2");
@@ -191,7 +188,6 @@ for (const tiles of ["즉시 실패", "지연 실패", "지연 성공"]) test(`�
     const kinds = (params.get("kinds") ?? params.get("kind") ?? "").split(",");
     return route.fulfill({ json: { items: [port, airport, rail, fuel].filter((place) => kinds.includes(place.kind)).map((place) => ({ ...place, latitude: 36.2, longitude: 127.8 })), total: 1, truncated: false } });
   });
-  await page.route("**/parking/current?**", (route) => route.fulfill({ json: { items: [] } }));
   await page.goto("/map");
   await page.locator("canvas.maplibregl-canvas").scrollIntoViewIfNeeded();
   // 카메라 이동으로 초기화 결함을 가리지 않는다. 최초 지도에서도 묶음이 보여야 한다.
@@ -230,7 +226,6 @@ for (const tiles of ["즉시 실패", "지연 실패", "지연 성공"]) test(`�
 for (const [status, message] of [["disabled", "비활성화"], ["config_error", "설정을 확인"], ["rate_limited", "호출 제한"], ["upstream_error", "확인하지 못했습니다"]]) {
   test(`리뷰 회귀: 항공편 ${status}는 정상 0편이 아니다`, async ({ page }) => {
     let calls = 0;
-    await page.route("**/parking/current?**", (route) => route.fulfill({ json: { items: [] } }));
     await page.route("**/flights/status?**", (route) => { calls++; return route.fulfill({ json: { status, error_message: null, items: [] } }); });
     await page.goto("/map");
     await selectPlace(page, "airport:2");

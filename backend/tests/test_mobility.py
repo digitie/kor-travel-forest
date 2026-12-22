@@ -10,45 +10,7 @@ from sqlalchemy import select
 
 from app.core.time_utils import now_utc, serialize_utc
 from app.mobility import attach, publish
-from app.models import EvDailyBudget
-from app.services.ev_collection import reserve
-from app.services.mobility_collection import collect, lots, maritime
-
-
-def test_ev_budget_and_delta(client, monkeypatch):
-    factory = client.app.state.session_factory
-    calls = []
-
-    async def response(self, url, params):
-        calls.append(url)
-        status = "3" if "period" in params else "2"
-        return httpx.Response(
-            200,
-            request=httpx.Request("GET", url),
-            text=f"""
-        <response><resultCode>00</resultCode><pageNo>1</pageNo><totalCount>1</totalCount>
-        <item><statId>S</statId><statNm>시청</statNm><chgerId>01</chgerId><stat>{status}</stat>
-        <output>100</output><statUpdDt>20261220130000</statUpdDt></item></response>""",
-        )
-
-    monkeypatch.setattr(httpx.AsyncClient, "get", response)
-
-    async def run():
-        assert await collect(factory, "ev", "fixture") == 1
-        assert await collect(factory, "ev", "fixture", incremental=True) == 1
-        async with factory.begin() as session:
-            counter = await session.scalar(select(EvDailyBudget))
-            assert counter.calls == 2
-            counter.calls = 900
-        with pytest.raises(RuntimeError):
-            await reserve(factory)
-        with pytest.raises(RuntimeError, match="예산 소진"):
-            await collect(factory, "ev", "fixture", incremental=True)
-
-    asyncio.run(run())
-    assert len(calls) == 2
-    item = client.get("/v1/forest/mobility/ev?q=시청").json()["items"][0]
-    assert item["available"] == 0 and item["max_kw"] == 100 and item["total"] == 1
+from app.services.mobility_collection import collect, maritime
 
 
 def test_mobility_export_boundary(test_settings):
@@ -84,26 +46,6 @@ def test_mobility_export_boundary(test_settings):
         )
 
 
-async def test_linked_parking():
-    def method(**row):
-        return AsyncMock(
-            return_value=SimpleNamespace(
-                total_pages=1,
-                total_count=1,
-                page_no=1,
-                items=[SimpleNamespace(raw=row)],
-            )
-        )
-
-    api = SimpleNamespace(
-        facilities=method(prk_center_id="1", prk_plce_nm="청사"),
-        operations=method(prk_center_id="1", opertn_bs_free_time="15"),
-        realtime=method(prk_center_id="2", pkfc_Available_ParkingLots_total="0"),
-    )
-    (row,) = await lots(SimpleNamespace(parking_info=api), True, now_utc())
-    assert row["free_minutes"] == 15 and row["available_spaces"] is None
-
-
 def test_ambiguous_and_missing_codes_never_join():
     rows = [{"code": "A"}, {"code": None}, {"code": "C"}]
     attach(rows, [*(row.copy() for row in rows), rows[0]], ["code"], "spec")
@@ -116,13 +58,13 @@ def test_ambiguous_and_missing_codes_never_join():
 
 @pytest.mark.parametrize(
     "dataset",
-    ["shelters", "parking", "ev", "parking-live", "ferry", "forecast", "specs"],
+    ["shelters", "ferry", "forecast", "specs"],
 )
 def test_live_collection_and_api(client, dataset):
     if os.getenv("FOREST_MOBILITY_LIVE") != "1":
         pytest.skip("실측 선택 필요")
     key = os.getenv("DATA_GO_KR_SERVICE_KEY")
-    if dataset not in ("shelters", "parking") and not key:
+    if dataset != "shelters" and not key:
         pytest.skip("서비스 키 없음")
 
     async def run():
@@ -205,44 +147,6 @@ async def test_scoped_specs_preview_keeps_snapshot(client, monkeypatch):
             list(await session.scalars(stmt.order_by(MobilityRecord.ordinal)))
             == original
         )
-
-
-@pytest.mark.parametrize("reverse", [False, True])
-@pytest.mark.parametrize("conflict", [False, True])
-@pytest.mark.parametrize("incremental", [False, True])
-async def test_ev_status_order(client, monkeypatch, reverse, conflict, incremental):
-    from app.models import MobilityRecord
-
-    factory = client.app.state.session_factory
-    station = {
-        "provider_id": "S",
-        "chargers": [{"id": "1", "updated": "20261220120000", "status": "2", "kw": 50}],
-    }
-    async with factory.begin() as session:
-        await publish(session, "ev", [station], now_utc())
-    rows = [("20261220121000", "3"), ("20261220120500", "2"), ("20261320121500", "2")]
-    if conflict:
-        rows.append(("20261220121000", "2"))
-
-    async def fetch(*args):
-        for stamp, status in reversed(rows) if reverse else rows:
-            yield {
-                "statId": "S",
-                "chgerId": "1",
-                "statUpdDt": stamp,
-                "stat": status,
-                "statNm": "충전소",
-            }
-
-    monkeypatch.setattr("app.services.ev_collection.fetch", fetch)
-    assert await collect(factory, "ev", "fixture", incremental=incremental) == 1
-    async with factory() as session:
-        item = await session.scalar(
-            select(MobilityRecord.payload).where(MobilityRecord.dataset == "ev")
-        )
-        assert item["available"] == 0
-        assert item["chargers"][0]["updated"] == "20261220121000"
-        assert item["chargers"][0]["status"] == (None if conflict else "3")
 
 
 async def test_short_forecast_page_preserves_entire_snapshot(client, monkeypatch):
@@ -385,7 +289,7 @@ async def test_morning_forecast_uses_kst_sailing_day_and_both_feeds(client, monk
     assert all(r["forecast_date"] == "20270101" for r in saved)
 
 
-async def test_three_parking_feeds_and_full_ship_specs_via_sdk(monkeypatch):
+async def test_full_ship_specs_via_sdk(monkeypatch):
     from contextlib import asynccontextmanager
 
     from app.services import mobility_collection
@@ -404,17 +308,6 @@ async def test_three_parking_feeds_and_full_ship_specs_via_sdk(monkeypatch):
         assert request.url.scheme == "https" and request.url.host == "apis.data.go.kr"
         operation = request.url.path.split("/")[-1]
         called.append(operation)
-        if operation.startswith("Prk"):
-            fields = {
-                "PrkSttusInfo": {"prk_plce_nm": "청사"},
-                "PrkOprInfo": {"opertn_bs_free_time": "15"},
-                "PrkRealtimeInfo": {"pkfc_ParkingLots_total": 50, "pkfc_Available_ParkingLots_total": 0},
-            }
-            kind = operation.removesuffix("_v1")
-            return httpx.Response(200, request=request, json={"response": {
-                "resultCode": "00", "pageNo": 1, "numOfRows": 100, "totalCount": 1,
-                kind: {"Prk": {"prk_center_id": "001", **fields[kind]}},
-            }})
         ship = dict(psnshp_cd="001", psnshp_nm="바다")
         if operation == "get-ferry-route-info-v4":
             day = request.url.params["rlvtYmd"]
@@ -430,12 +323,8 @@ async def test_three_parking_feeds_and_full_ship_specs_via_sdk(monkeypatch):
 
     monkeypatch.setattr(httpx.AsyncClient, "send", respond)
     monkeypatch.setattr(mobility_collection, "publish", save)
-    for dataset in ("parking-live", "specs"):
-        assert await collect(SimpleNamespace(begin=begin), dataset, "fixture") == 1
-    assert called == ["PrkSttusInfo_v1", "PrkOprInfo_v1", "PrkRealtimeInfo_v1",
-                      "get-ferry-route-info-v4", "get-psnshpspec-v3"]
-    lot, = saved["parking-live"]
-    assert (lot["capacity"], lot["available_spaces"], lot["free_minutes"]) == (50, 0, 15)
+    assert await collect(SimpleNamespace(begin=begin), "specs", "fixture") == 1
+    assert called == ["get-ferry-route-info-v4", "get-psnshpspec-v3"]
     spec, = saved["specs"]
     assert spec["passenger_capacity"] == "200"
     assert "excluded" not in str(saved)
@@ -523,28 +412,6 @@ async def test_basic_only_routes_with_missing_codes_remain_distinct(monkeypatch)
     assert await maritime(api, "forecast", datetime(2026, 12, 20).date(), None) == basic
 
 
-async def test_ev_generation_fences_equal_and_out_of_order_writes(client):
-    from app.models import MobilityRecord
-    from app.services.ev_collection import apply_delta
-
-    factory = client.app.state.session_factory
-    at = now_utc()
-    station = {"provider_id": "S", "chargers": []}
-    async with factory.begin() as session:
-        await publish(session, "ev", [station], at)
-    with pytest.raises(ValueError, match="최근 세대"):
-        await apply_delta(factory, {}, at - timedelta(seconds=1))
-    newer = at + timedelta(seconds=1)
-    assert await apply_delta(factory, {}, newer) == 0
-    for start in (at, newer):
-        with pytest.raises(ValueError, match="최근 세대"):
-            async with factory.begin() as session:
-                await publish(session, "ev", [{"provider_id": "old"}], start)
-    async with factory() as session:
-        row = await session.get(MobilityRecord, ("ev", 0))
-        assert row.payload == station and serialize_utc(row.collected_at) == newer
-
-
 async def test_postgres_empty_dataset_publication_lock(client):
     from sqlalchemy import text
 
@@ -557,7 +424,7 @@ async def test_postgres_empty_dataset_publication_lock(client):
         async with factory.begin() as other:
             probe = text("SELECT pg_try_advisory_xact_lock(hashtext('kor_travel_forest:mobility'), hashtext(:dataset))")
             assert not await other.scalar(probe, {"dataset": "shelters"})
-            assert await other.scalar(probe, {"dataset": "parking"})
+            assert await other.scalar(probe, {"dataset": "ferry"})
     with pytest.raises(ValueError, match="최근 세대"):
         async with factory.begin() as older:
             await publish(older, "shelters", [{"name": "A"}], at - timedelta(seconds=1))

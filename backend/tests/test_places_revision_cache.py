@@ -15,15 +15,16 @@ from app.core.time_utils import now_utc
 from app.db.session import ALEMBIC_HEAD
 from app.models import (
     Airport, BusTerminalReference, FerryPort, FuelLatestPrice, FuelStation,
-    HighwayIncident, HighwayIncidentSnapshot, PublicParkingLot, RailStationReference,
+    HighwayIncident, HighwayIncidentSnapshot, RailStationReference,
     ReferenceExportInputRevision, RestAreaReference, ForestCollectionState,
 )
 from app.services import fuel_map_validation as validation, place_map_cache
 from app.services.forest_collection import OPINET_SOURCE, FUEL_STALE_AFTER
+from migration_steps import _engine, reversible_database_url  # noqa: F401
 from test_place_map_validation import _seed_places_and_prices
 
 MODELS = (FuelStation, FuelLatestPrice, RailStationReference, FerryPort,
-          BusTerminalReference, Airport, RestAreaReference, PublicParkingLot,
+          BusTerminalReference, Airport, RestAreaReference,
           HighwayIncidentSnapshot, HighwayIncident, ForestCollectionState)
 PATH = "/v1/forest/features/places?limit=5000"
 
@@ -140,7 +141,6 @@ def test_all_input_tables_mutations_rebuild_before_reusing(cached, monkeypatch, 
                 "bus_terminal_references": ("city_name", "수정 도시"),
                 "airports": ("name_ko", "수정 공항"),
                 "rest_area_references": ("has_gas_station", False),
-                "public_parking_lots": ("fee_info", "수정 요금"),
                 "highway_incidents": ("last_seen_at", clock[0]),
                 "highway_incident_snapshots": ("message", "수정 돌발"),
                 "forest_collection_states": ("last_error", "실패"),
@@ -203,16 +203,16 @@ def test_clock_rollback_cannot_reuse_a_future_selection(cached, monkeypatch):
 
 
 def test_success_cohort_and_failure_recovery_are_fresh(cached, monkeypatch):
-    from app.public_parking_routes import SOURCE
+    from app.services.rest_area_collection import REST_AREA_SOURCE as SOURCE
     c, clock = cached
     first = body(c.get(PATH))
     stamp = clock[0] + timedelta(minutes=1)
     async def new_generation(s):
-        row = (await s.execute(select(PublicParkingLot.__table__).limit(1))).mappings().one()
+        row = (await s.execute(select(RestAreaReference.__table__).limit(1))).mappings().one()
         values = dict(row)
         values.pop("id")
-        values.update(source_key="new-cohort", provider_id="new-cohort", name="새 완결 집합", last_seen_at=stamp)
-        await s.execute(insert(PublicParkingLot).values(**values))
+        values.update(identity_key="new-cohort", name="새 완결 집합", last_seen_at=stamp)
+        await s.execute(insert(RestAreaReference).values(**values))
     run(c, new_generation)
     assert body(c.get(PATH)) == first  # 성공 pointer 교체 전에는 이전 집합.
     async def publish(s):
@@ -222,8 +222,8 @@ def test_success_cohort_and_failure_recovery_are_fresh(cached, monkeypatch):
     run(c, publish)
     selected = c.get(PATH)
     assert builds(selected) == 1 and body(selected) == canonical(c, monkeypatch)
-    parking = [v for v in selected.json()["items"] if v["kind"] == "public_parking_lot"]
-    assert len(parking) == 1 and parking[0]["name"] == "새 완결 집합"
+    current = [v for v in selected.json()["items"] if v["kind"] == "rest_area"]
+    assert len(current) == 1 and current[0]["name"] == "새 완결 집합"
     async def failure(s):
         await s.execute(update(ForestCollectionState).where(
             ForestCollectionState.source == OPINET_SOURCE,
@@ -485,15 +485,12 @@ def migration_step(connection, target):
 
 
 @pytest.mark.parametrize("lock_failure", [False, True])
-def test_actual_migration_up_down_and_lock_failure_rollback(cached, record_property, lock_failure):
+def test_actual_migration_up_down_and_lock_failure_rollback(reversible_database_url, record_property, lock_failure):
     import time
     from sqlalchemy.exc import DBAPIError
-    c, _ = cached
-    first = body(c.get(PATH))
-    assert builds(c.get(PATH)) == 0
 
     async def verify():
-        engine = c.app.state.engine
+        engine = _engine(reversible_database_url)
         async with engine.connect() as conn:
             async with conn.begin():
                 old = (await conn.execute(text("SELECT component,epoch,revision FROM reference_export_input_revisions "
@@ -532,16 +529,8 @@ def test_actual_migration_up_down_and_lock_failure_rollback(cached, record_prope
                                                "WHERE component LIKE 'places.%' ORDER BY component"))).scalars().all()
                 assert len(new) == 10 and new != epochs
                 assert await conn.scalar(text("SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'kt_places_revision_%'")) == 40
-    try:
-        asyncio.run(verify())
-    finally:
-        # 실패해도 다음 독립 fixture를 위해 본래 head를 실제 upgrade한다.
-        async def restore():
-            async with c.app.state.engine.begin() as conn:
-                await conn.run_sync(lambda sync: migration_step(sync, ALEMBIC_HEAD))
-        asyncio.run(restore())
-    fresh = c.get(PATH)
-    assert builds(fresh) == 1 and body(fresh) == first
+    asyncio.run(verify())
+
 
 def test_warm_limit5000_keeps_full_body_with_one_statement_and_no_assembly(
     client, monkeypatch, record_property,
@@ -578,7 +567,7 @@ def test_warm_limit5000_keeps_full_body_with_one_statement_and_no_assembly(
     expected = body(first)
     work = {"first": first.headers["server-timing"], "warm": []}
     assert builds(first) == 1
-    assert len(first.content) > 2_000_000 and len(expected["items"]) > 4000
+    assert len(first.content) > 2_000_000 and len(expected["items"]) > 3500
     engine = client.app.state.engine.sync_engine
     statements = []
     def seen(conn, cursor, sql, parameters, context, many):

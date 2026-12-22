@@ -1,7 +1,7 @@
 """조회 밖에서 canonical 본문을 준비한다. provider 호출·source head 갱신은 하지 않는다.
 
 준비는 HTTP 첫 페이지의 대체 경로일 뿐이다. 준비가 없거나 실패해도 첫 HTTP 페이지가 같은 입력으로 같은 본문을
-직접 만든다(느리지만 정확하다). 그래서 한 종류의 실패는 다른 종류의 준비와 이 단계를 부른 수집 run(5분 공항 수집 등)을
+직접 만든다(느리지만 정확하다). 그래서 한 종류의 실패는 다른 종류의 준비와 이 단계를 부른 수집 run(5분 실시간 수집 등)을
 막지 않는다 — 종류별로 격리하고 결과(status·duration_ms·error_type)를 남긴다.
 """
 import asyncio
@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 #: 시간 예산은 한 번의 준비 **전체**(모든 종류·경합 재시도·정리)에 하나다. 종류마다 새로 시작하지 않고, 남은 예산이
 #: 모자라면 그 뒤 종류는 `deferred`로 남긴다(호출자의 run 상한보다 먼저 끝나 step이 metadata 없이 끊기지 않게).
 #: - 전용 준비 job·배포 직후·주소 갱신 뒤: 120초(호출자가 run 상한에 맞춰 더 줄인다).
-#: - 수집 job 꼬리(5분 공항 수집 등): 60초 — 꼬리가 길면 run이 STARTED로 남아 coalescing schedule이 주차 tick을 버린다.
+#: - 수집 job 꼬리(5분 실시간 수집 등): 60초 — 꼬리가 길면 run이 STARTED로 남아 coalescing schedule이 다음 tick을 버린다.
 PREPARE_TOTAL_BUDGET_SECONDS = 120
 COLLECTION_TAIL_PREPARE_BUDGET_SECONDS = 60
 #: 남은 예산이 이보다 적으면 그 종류를 시작하지 않고 `deferred`로 둔다.
@@ -49,7 +49,7 @@ PREPARE_LOCK_TIMEOUT_MS = 5_000
 #: 요청 경로는 첫 페이지마다 하나씩만 지우므로 준비가 대부분을 맡아 요청 경로의 GC를 드물게 만든다.
 GC_MAX_VICTIMS = 50
 GC_BUDGET_SECONDS = 10
-#: 같은 본문(kind·scope·input revision)을 다른 준비(배포 직후 준비·5분 공항 수집·다른 수집 job)나 첫 HTTP 페이지가
+#: 같은 본문(kind·scope·input revision)을 다른 준비(배포 직후 준비·5분 실시간 수집·다른 수집 job)나 첫 HTTP 페이지가
 #: 동시에 만들 때의 신호다. 잠금 대기 상한(55P03)·교착(40P01)·RR 직렬화 실패(40001)·admission/head CAS 경합(SnapshotRace).
 #: 한 번 새 transaction으로 다시 보고(대개 그사이 끝난 본문을 재사용한다), 그래도 겹치면 실패가 아니라 `busy`다 —
 #: 상대가 같은 본문을 만들고 있고, 다음 준비·첫 페이지가 그 본문을 재사용한다. busy는 명시 결과로 남기고(Dagster는
@@ -57,7 +57,7 @@ GC_BUDGET_SECONDS = 10
 #: transaction) 같은 지속 문제를 성공으로 숨기지 않는다.
 CONTENTION_SQLSTATES = frozenset({"40001", "40P01", "55P03"})
 CONTENTION_RETRY_DELAY_SECONDS = (0.3, 1.0)
-#: Map(kor-travel-map)이 읽는 T3는 철도역·여객선 터미널뿐이다(bus-terminals·parking/current는 소비자 없음).
+#: Map(kor-travel-map)이 읽는 T3는 철도역·여객선 터미널뿐이다(bus-terminals는 소비자 없음).
 #: 기동 warmup과 배포 직후 준비의 대상이고, 모든 준비에서 이 순서로 먼저 한다(예산이 모자라면 소비자 없는 종류가 밀린다).
 MAP_EXPORT_KINDS = ("rail-stations-v1", "ferry-ports-v1")
 STARTUP_WARM_KINDS = MAP_EXPORT_KINDS
@@ -68,7 +68,7 @@ KIND_STATUSES = ("prepared", "reused", "busy", "deferred", "failed", "source_una
 BUDGET_REASON = "준비 시간 예산을 다 써 다음 준비로 미뤘습니다."
 #: 예산 끝 무렵의 시간 상한 오류만 `deferred`로 본다(예산이 넉넉한데 난 상한 초과는 실패다).
 _BUDGET_TOLERANCE_SECONDS = 2.0
-#: 같은 종류가 이 횟수만큼 연속(이번 포함) busy면 실패로 올린다. 5분 공항 수집이면 약 15분이다.
+#: 같은 종류가 이 횟수만큼 연속(이번 포함) busy면 실패로 올린다. 5분 실시간 수집이면 약 15분이다.
 BUSY_ESCALATION_STREAK = 3
 
 
@@ -283,7 +283,7 @@ async def prepare_reference_exports(session, *, settings, kinds=None, collect_ga
 
     예외로 빠져나가는 것은 중단 신호(취소·run 상한)와 회수된 Dagster 실행(`CollectionLeaseLost`)뿐이다.
     나머지는 종류별 status(`KIND_STATUSES`)로 남고 전체 status는 success·partial_success·failed·deferred·not_ready다
-    (`_summarize`). 경합(`busy`)·예산 소진(`deferred`)은 실패가 아니다 — 배포 직후 준비와 5분 공항 수집의 준비가
+    (`_summarize`). 경합(`busy`)·예산 소진(`deferred`)은 실패가 아니다 — 배포 직후 준비와 5분 실시간 수집의 준비가
     같은 본문을 두고 겹쳐도 어느 쪽도 실패하지 않는다. 전체 예산(`total_budget_seconds`)은 모든 종류와 정리가 나눠 쓴다.
     """
     if not settings.forest_map_current_enabled:

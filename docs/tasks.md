@@ -26,14 +26,6 @@ transport에서 복사해 온 것이며 FOREST-TRANSPORT-REMOVAL에서 정리한
 
 ## P0/P1 — 지금 할 일
 
-- [ ] **PARKING-ANALYTICS-INCREMENTAL-0062 / P1 / 배포 담당** — 0062 배포(0059~0062 묶음 배포의 마지막 버전). 첫 공항 갱신이 22일
-  재구성(운영 30~120초 예상). 배포 뒤 1주: 21일 원본 조회 0회, 공항 run의 사전집계 갱신 시간·DB 시간, 사전집계 경보 `ok`. [journal](journal.md) 2026-12-11.
-  후속 시계열 payload UPDATE는 0063(아래)에서 고쳤다.
-- [ ] **PARKING-ANALYTICS-PAYLOAD-0063 / P1 / 배포 담당** — 0063 단독 배포(운영은 0062, 2026-12-12 배포; T4·#374, deployment.md "0063 단독 배포" —
-  quiesce 필수). 7일 시계열을 읽을 때 칸 표에서 만들고 payload에서 생성 시각을 뺐다. 첫 공항 run `rollup.airport_slots_backfilled: true`. 배포 뒤 하루: `UPDATE analytics_caches ... payload_json=` 공항 run당 약 172 → 약 60회(요일×시간 58행이
-  남는다 — 지금 시각 묶음이 관측마다 바뀐다), 공개 `/v1/dashboard/analytics` p95가 배포 전과 같은 범위, 칸 표 읽기 문장 평균.
-  [journal](journal.md) 2026-12-12. 남은 것(선택): 요일×시간 payload(행당 JSONB 3.5 KB)도 1시간 묶음 표에서 읽을 때 만들 수 있으나 창 앞 1시간
-  미만 원본 조각을 읽는 시점 일관성이 필요하다.
 - [ ] **HIGHWAY-HOTSPOT-T5-VERIFY / P1 / 배포 담당** — T5(`claude/t5-highway-db-hotspots`, 스키마 변경 없음) 배포 뒤 하루: `pg_stat_statements`에서
   돌발 최근 행 문장(`unnest … JOIN LATERAL … highway_incident_snapshots`) 평균이 수 ms·읽기 블록 ≈0(이전 20~34초), 교통 이력 쌍 문장(`observed_at = $2 AND identity_key = ANY ($3::VARCHAR[])`,
   드물게 `JOIN unnest(…)`) 평균·계획 시간(이전 0.56~1.08초, 6번째 실행 일반 계획 생성 약 2.6초). 당일 분할 통계가 지금 시각을 몰라 묶음 문장이
@@ -96,11 +88,6 @@ transport에서 복사해 온 것이며 FOREST-TRANSPORT-REMOVAL에서 정리한
   snapshot→pause-long→drain-long→pause→drain→apply-core-candidate→restore(2단계 drain, 2026-12-03)를 처음 실제로 쓰고 결과(1단계에
   남은 짧은 주기 schedule, drain-long·drain 시간, 5분 주기 tick 공백, restore 뒤 `status`)를 기록.
   2026-11-30에는 읽기 전용 `status`만 확인(Forest schedule 17·sensor 6, 모두 명시 RUNNING). 절차는 [deployment.md](runbooks/deployment.md).
-- [ ] **PUBLIC-PARKING-MONTHLY-CHECK-20270104 / P2** — 전국주차장 월 1회 수집(매월 4일 04:45 KST)이 2027-01-04 KST 안에
-  `forest_collection_states.source='datagokr_parking_lots'`의 `last_success_at`을 옮기는지. 2026-12-11 점검에서 장애 아님 확인
-  ([journal](journal.md) 2026-12-11 전국주차장 점검).
-- [ ] **PARKING-HISTORY-INCREMENTAL-20261124 / P1** — #284. odroid 로그 `parking_history_rebuild mode=incremental` 시간과 수집 직후
-  ICN·GMP p95·504. 공개 전체 이력이 br 대신 gzip(약 1.7배)인 것은 소유자 확인. [journal](journal.md) 2026-11-24.
 - [ ] **ISOLATION-FOLLOWUP-20261124 / P1** — #269. 관리 화면에서 격리만 있는 공항·고속도로가 "부분 성공(격리 N건)"으로 보이는지,
   같은 주차장이 계속 격리되는지.
 - [ ] **COLLECTION-PARTIAL-20261124 / P1** — #263. 격리 건수 metadata·실패율 운영 수용.
@@ -120,14 +107,9 @@ transport에서 복사해 온 것이며 FOREST-TRANSPORT-REMOVAL에서 정리한
 - [ ] **COLLECTION-AUDIT-20261123-§2.5-P2 / P2** — #262. KAC 429 시 `airport_kac_quota.last_error`가 `HTTP 429: Retry-After Ns`이고
   그 전에는 KAC를 부르지 않는지, 휴게소 유가 run metadata의 `fuel_statistics_cleanup`·`fuel_statistics_pruned_rows`, 실패 시 경고 안내.
   유가(opinet) run metadata 두 키는 12-01 확인(최근 20 run 모두 기록).
-- [ ] **PARKING-ARCHIVE-BACKFILL-20261201 / P2 / 운영 담당** — 소유자 결정(12-01): 밀린 보관분(10-15부터, 12-01 기준 약 45일)을 새벽에 1회 수동 backfill하고
-  정기 적재는 매일(05:10 KST, #320)로 바꾼다. 실행 설정·예상 시간(약 1.5~2.5시간, 그동안 공항 실시간 관측 공백 감수)·결과 판정은
-  [parking-retention](architecture/parking-retention.md) "1회 수동 backfill". 수용: 그 run의 `stop_reason`이 `no_new_rows`/`deferred`, 이후 1주 동안 매일 run의
-  `oldest_pending_at`(없으면 따라잡음)이 그날 기준 약 3일 안에 머무는지 — 대기 시간 차이로 작은 둘째 배치가 생겨 `time_budget`·부분 완료로
-  끝나는 날은 남은 양이 없으면 정상이다. backfill 전까지 매일 run은 부분 완료 태그·경고를 남긴다(예상된 것). 후속 경보·원본 정리 자동화는 소유자·Manager.
 - [ ] **ANALYTICS-REFRESH-ALERT-20261124 / P2** — #283 배포 뒤 확인(공항 run 태그·metadata, 관리 홈 경보, providers
   `airport_analytics_cache.alerting`). Manager 경보 규칙은 아래 Manager 의존 항목.
-- [ ] **FUEL-HISTORY-PUBLIC-UI-VERIFY / P2** — 1440px는 11-28 통과. 남은 것: https://fuel.digitie.mywire.org/statistics 390px에서
+- [ ] **FUEL-HISTORY-PUBLIC-UI-VERIFY / P2** — 1440px는 11-28 통과. 남은 것: https://forest-public.digitie.mywire.org/statistics 390px에서
   전국·시군구·고속도로 LPG, 1년·전체 추이, "지도에서 보기"가 고른 유종으로 열리는지.
 - [ ] **FUEL-MCP-APPS-UI-VERIFY / P2** — 개인 플러그인 UI 게시·기존 공개 범위 유지, 새 API 이미지 뒤 native 목록/리소스, fuel web 이미지 뒤
   공유 상세 확인. Android/iOS 마이현대 실제 위치 수신은 실기기 후속. [구현 경계](reports/2026-11-28-fuel-mcp-app-ui.md).
@@ -228,10 +210,6 @@ transport에서 복사해 온 것이며 FOREST-TRANSPORT-REMOVAL에서 정리한
   `features/places`의 `fuel_regions`.
 - [ ] **READ-1S / P2** — 저장 데이터 API 1초 목표(무제한 주차 이력만 3초): 유가 목록·지도 최대 `limit`, 유종 필터, 주차 통합 분석·30일 이력·
   90일 시계열의 odroid 냉·온 측정. 초과 경로는 원인 분석 없이 완료하지 않는다. T-READ-TRN-02와 한 작업.
-- [ ] **T-PARK-RET-01 / P2** — 주차 원본 48시간·통계 영구. 지금은 적재만 매일(12-01부터), prune OFF·운영 삭제 0. reader 전환(분석/전망/현재/Map export),
-  raw 48h·커서·해상도·coverage, 검산 후 bounded prune·자연 실행 수용 전에는 완료로 옮기지 않는다.
-  [설계](architecture/parking-retention.md), [검증 원장](reports/2026-10-27-parking-statistics-archive.md),
-  [현행 감사](reports/2026-10-28-parking-retention-resume.md), [0037 격리](reports/2026-10-28-parking-0037-isolation-guard.md).
 - [ ] **T-OPINET-30 / P2** — 전국 오피넷 수집 약 62분(2026-10-25)의 추가 병목 확인과 30분 목표 검증. [원장](reports/2026-10-24-vadahub-ferry.md).
 - [ ] **T-RAIL-04 / P3** — 퇴역한 `rail_station_references` 행의 현재 집합 정의·수동 매핑 의미·FK 재계산·Map 철도 export 정합(별도 PR).
 - [ ] **T-RAIL-GUIDE-LINK-A/B / P3** — 단계 A(Guide 출발/도착 의도→이름 hint→TAGO 실제 후보 명시 확인): 원장은 WSL/Docker 14·타입·린트·
@@ -250,8 +228,6 @@ transport에서 복사해 온 것이며 FOREST-TRANSPORT-REMOVAL에서 정리한
     공항 마커에 주차 현황과 현재 기준 ±10분~±1시간 출도착/비행편 표시), T-ACCESS-01(역/휴게소/항구 접근·시설 자료).
 - [ ] **FUEL-REGIONAL-SCHEDULING / P3** — [준비 메모](plans/fuel-regional-scheduling.md)의 시군구별 무작위 간격(주간 30분~2시간·최하위 2~90초,
   20:00~06:00 KST 60~180분·10~120초, 순서 무작위), 진행 위치·다음 허용 시각 영속화. 아직 운영 미적용, 호출 제한 우회 금지.
-- [ ] **T-PARKING-MOBILE-AXIS-20261113 / P3** — 11-13 실제 터치 375에서 차트 shell 1180px/scrollLeft 0. 이후 화면 변경(#191 등)으로
-  해결됐는지 확인하고 필요하면 조상 폭·축/컨트롤 가시성을 보정.
 - [ ] **T-MAP-DETAIL-ORACLE-20261113 / P3** — shared-map-ui 상세 overlay의 panel bbox·제목·overflow·Escape·목록 opener focus QA. 과거 7aec
   geometry/focus FAIL은 PASS로 소급하지 않는다.
 - [ ] **T-CPU-PLAIN-01 / P3** — #138 머지됨. 전체 수집 CPU/RSS 효과의 실제 비교만 남음. [원장](reports/2026-10-26-plain-json-scalar-cpu.md).
@@ -267,9 +243,6 @@ transport에서 복사해 온 것이며 FOREST-TRANSPORT-REMOVAL에서 정리한
   [기록](runbooks/pr52-validation.md)), provider 브라우저 진단(비숫자 지역 순번, DOM/파싱·초기 navigation 오류).
 - [ ] **OPS-SMALL / P3** — `.env.example` `FERRY_TIMETABLE_MAX_DAYS_AHEAD=7`을 `.env.prod.example`의 9와 정렬하고 10일 조회 계약 검증,
   API 백업 `BACKUP_COMMAND_TIMEOUT_SECONDS`·`BACKUP_STORAGE_LIMIT_BYTES`를 실제 dump 크기에 맞춰 검토, 이미지 크기·빌드 시간(옛 #81).
-- [ ] **PARKING-RADAR-UI-LEFTOVERS / P3** — T-035~T-039가 남긴 사소한 UI 후속(analytics 라우트 간 캐시 없음, 백업 진행 상태 소실, 날짜범위
-  팝오버 자동 닫힘, dark-mode 차트 팔레트, `transition-all` 3곳, 980–1024px 경계 시험, 320px 새로고침 tap target 등). 목록은 보관본 끝 절과
-  tasks-done T-035~T-039.
 
 ## 참고 — 운영 제약 및 미해결 위험
 

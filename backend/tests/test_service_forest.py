@@ -23,7 +23,7 @@ from test_service_exports import (
 )
 
 from app.core.time_utils import now_utc
-from app.main import _ev_log_target
+from app.main import _log_target
 from app.services.forest_valkey import Store
 from app.forest_index import Index
 from app.forest_records import coordinate
@@ -37,7 +37,7 @@ def test_read_gate_before_body_and_status(export_client):
     client = export_client
     assert client.post(FUEL + "/near-batch", content=b"{").status_code == 404
     assert client.get(ROOT + "/airports").status_code == 404
-    assert _ev_log_target(FUEL + "/abc/price-history?cursor=test") == ROOT + "/{resource}"
+    assert _log_target(FUEL + "/abc/price-history?cursor=test") == ROOT + "/{resource}"
     result = client.get(ROOT + "/status", headers=HEADERS).json()["data"]
     assert len(result["datasets"]) == 6
     assert not result["datasets"][0]["loaded"]

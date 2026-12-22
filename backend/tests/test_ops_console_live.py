@@ -63,7 +63,7 @@ def test_ticket_key_validation(secret: str) -> None:
 
 def test_live_disabled_and_http_admin_boundary(tmp_path: Path) -> None:
     settings = Settings(_env_file=None, database_url=f"sqlite+aiosqlite:///{tmp_path / 'test.db'}",
-                        enable_scheduler=False, seed_sample_data=False, forest_admin_write_token=TOKEN,
+                        enable_scheduler=False, forest_admin_write_token=TOKEN,
                         kt_ops_live_ticket_secret=KEY, kt_ops_live_allowed_origins=ORIGIN)
     headers = {"X-Forest-Admin-Token": TOKEN}
     with TestClient(create_app(settings)) as client:
@@ -109,7 +109,7 @@ def test_live_order_and_registered_topics_survive_cursor_outage(monkeypatch):
 @pytest.mark.skipif(not PG_URL.startswith("postgres") or os.getenv("KOR_TRAVEL_FOREST_TEST_DATABASE") != "1",
                     reason="PostgreSQL 통합 시험(TEST_DATABASE_URL)")
 def test_live_ticket_replay_polling_and_ledger_replacement() -> None:
-    settings = Settings(_env_file=None, database_url=PG_URL, enable_scheduler=False, seed_sample_data=False,
+    settings = Settings(_env_file=None, database_url=PG_URL, enable_scheduler=False,
                         ops_telemetry_enabled=True, ops_purge_interval_seconds=0, forest_admin_write_token=TOKEN,
                         kt_ops_live_ticket_secret=KEY, kt_ops_live_allowed_origins=ORIGIN)
     headers = {"X-Forest-Admin-Token": TOKEN}

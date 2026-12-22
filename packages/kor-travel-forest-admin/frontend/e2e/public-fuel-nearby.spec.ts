@@ -38,7 +38,7 @@ async function setup(page: Page, product = "B027") {
     } });
   });
   // 개별 장소 조회와 지도 묶음 양쪽 모두 가격 순위 응답과 다르게 둔다.
-  await page.route("**/api/public/fuel/places?*", route => {
+  await page.route("**/api/public/forest/places?*", route => {
     const query = new URL(route.request().url()).searchParams;
     if (query.get("cluster") === "false" && query.get("zoom") === "19") {
       const last = stations[stations.length - 1];
@@ -59,13 +59,13 @@ async function setup(page: Page, product = "B027") {
       fuel_statistics: [], fuel_prices_stale: false,
     } });
   });
-  await page.route("**/api/public/fuel/stations/*/price-history?*", route => route.fulfill({ json: {
+  await page.route("**/api/public/forest/stations/*/price-history?*", route => route.fulfill({ json: {
     station_id: Number(stations.at(-1)!.station_key), source: "opinet_browser",
     window: { from_at: "2026-11-07T00:00:00Z", to_at: generated }, items: [], latest_prices: [], next_cursor: null,
   } }));
-  await page.route("**/api/public/fuel/price-distribution?*", route => route.fulfill({ status: 404, json: {} }));
+  await page.route("**/api/public/forest/price-distribution?*", route => route.fulfill({ status: 404, json: {} }));
   const queries: RankQuery[] = [];
-  await page.route("**/api/public/fuel/nearby", route => {
+  await page.route("**/api/public/forest/nearby", route => {
     const q = route.request().postDataJSON() as RankQuery;
     queries.push(q);
     const candidates = q.self_only ? stations.slice(-2) : q.search_area === "viewport" ? stations.slice(-13) : stations;

@@ -15,7 +15,7 @@ from app.dagster import definitions as dag
 from app.mobility import Dataset
 from test_common_recovery_adoption import origin
 
-MONTHLY = ("parking", "parking-live", "shelters", "ev", "ferry", "specs")
+MONTHLY = {"shelters": 7, "ferry": 9, "specs": 10}
 KST = ZoneInfo("Asia/Seoul")
 
 
@@ -23,8 +23,8 @@ def test_mobility_inventory_and_calendar():
     defs = dag.definitions
     Definitions.validate_loadable(defs)
     names = {s.name for s in defs.schedules}
-    assert len(defs.jobs) == 27
-    assert len(names) == len(defs.schedules) == 24 + int("rest_area_menu_recommendations_job_schedule" in names)
+    assert len(defs.jobs) == 22
+    assert len(names) == len(defs.schedules) == 19 + int("rest_area_menu_recommendations_job_schedule" in names)
     assert set(dag.MOBILITY_JOBS) == set(get_args(Dataset)) == {*MONTHLY, "forecast"}
     assert {n for n in names if n.startswith("mobility_")} == {
         job.name + "_schedule" for job in dag.MOBILITY_JOBS.values()
@@ -46,7 +46,7 @@ def test_mobility_inventory_and_calendar():
             assert schedule.cron_schedule == "0 7 * * *"
             assert [next(ticks) for _ in range(29)] == [datetime(2028, 2, day, 7, tzinfo=KST) for day in range(1, 30)]
         else:
-            day = 5 + MONTHLY.index(dataset)
+            day = MONTHLY[dataset]
             assert [next(ticks) for _ in range(3)] == [datetime(2028, month, day, 2, 10, tzinfo=KST) for month in (2, 3, 4)]
 
 
@@ -63,14 +63,12 @@ def test_mobility_op_uses_full_collect_once(monkeypatch, dataset):
     assert collect.await_count == 1
     _, actual, key = collect.await_args.args
     assert actual == dataset
-    public = dataset in {"parking", "shelters"}
+    public = dataset == "shelters"
     assert key == (None if public else "fixture")
     assert refresh.call_count == int(not public)
     kwargs = collect.await_args.kwargs.copy()
     if dataset in ("ferry", "specs"):
         assert callable(kwargs.pop("maritime_log").warning)
-    if dataset == "parking-live":
-        assert callable(kwargs.pop("parking_log").warning)
     assert kwargs == {
         "forecast_today": dataset == "forecast", "check_owner": dag.ensure_collection_owner_active,
     }
@@ -126,34 +124,34 @@ async def test_deferred_fetch_cannot_overwrite_replacement(client, monkeypatch, 
     second = first.replace(minute=11)
     monkeypatch.setattr(source, "now_utc", Mock(side_effect=[first, second]))
 
-    async def delayed(_client, _live, at):
-        if at == first:
+    async def delayed(_client):
+        if not started.is_set():
             started.set()
             await resume.wait()
             return [{"name": "A"}]
         return [{"name": "B"}]
 
-    monkeypatch.setattr(source, "lots", delayed)
+    monkeypatch.setattr(source, "shelters", delayed)
     factory = client.app.state.session_factory
-    job = dag.MOBILITY_JOBS["parking"]
+    job = dag.MOBILITY_JOBS["shelters"]
     with DagsterInstance.local_temp() as instance:
         run = instance.create_run_for_job(job, status=DagsterRunStatus.STARTED, tags=job.tags,
                                           remote_job_origin=origin(job.name))
         with collection_owner(run.run_id, instance):
-            old = asyncio.create_task(dag._run_mobility("parking", client.app.state.settings, None))
+            old = asyncio.create_task(dag._run_mobility("shelters", client.app.state.settings, None))
         try:
             await asyncio.wait_for(started.wait(), 10)
             if terminal:
                 instance.report_run_failed(run)
             # CLI와 정기 실행이 같은 DB 세대를 읽고 쓴다.
-            assert await source.collect(factory, "parking") == 1
+            assert await source.collect(factory, "shelters") == 1
         finally:
             resume.set()
         with pytest.raises(CollectionLeaseLost if terminal else ValueError,
                            match="종료된" if terminal else "최근 세대"):
             await old
     async with factory() as session:
-        stmt = select(MobilityRecord).where(MobilityRecord.dataset == "parking")
+        stmt = select(MobilityRecord).where(MobilityRecord.dataset == "shelters")
         row, = list(await session.scalars(stmt))
         assert row.payload == {"name": "B"}
         assert serialize_utc(row.collected_at) == second
@@ -166,9 +164,9 @@ async def test_owner_terminated_during_insert_rolls_back(client, monkeypatch):
     from app.models import MobilityRecord
 
     source = dag.mobility_collection
-    monkeypatch.setattr(source, "lots", AsyncMock(return_value=[{"name": "A"}]))
+    monkeypatch.setattr(source, "shelters", AsyncMock(return_value=[{"name": "A"}]))
     with DagsterInstance.local_temp() as instance:
-        job = dag.MOBILITY_JOBS["parking"]
+        job = dag.MOBILITY_JOBS["shelters"]
         run = instance.create_run_for_job(job, status=DagsterRunStatus.STARTED, tags=job.tags,
                                           remote_job_origin=origin(job.name))
         publish = source.publish
@@ -179,33 +177,7 @@ async def test_owner_terminated_during_insert_rolls_back(client, monkeypatch):
 
         monkeypatch.setattr(source, "publish", terminate_after_insert)
         with collection_owner(run.run_id, instance), pytest.raises(CollectionLeaseLost):
-            await dag._run_mobility("parking", client.app.state.settings, None)
+            await dag._run_mobility("shelters", client.app.state.settings, None)
     async with client.app.state.session_factory() as session:
-        assert await session.scalar(select(MobilityRecord).where(MobilityRecord.dataset == "parking")) is None
+        assert await session.scalar(select(MobilityRecord).where(MobilityRecord.dataset == "shelters")) is None
 
-
-@pytest.mark.parametrize(("status", "count"), [(503, 6), (None, 6), (429, 3)])
-def test_parking_live_sdk_exhaustion_in_dagster(monkeypatch, capsys, caplog, status, count):
-    import httpx
-
-    settings = SimpleNamespace(database_url="sqlite+aiosqlite:///:memory:", data_go_kr_service_key="fixture-private")
-    monkeypatch.setattr(dag, "_settings", lambda: settings)
-    calls = []
-
-    async def send(self, request, **kwargs):
-        calls.append(request.url)
-        if status is None:
-            raise httpx.ReadTimeout("fixture-private", request=request)
-        return httpx.Response(status, request=request, text="fixture-private")
-
-    monkeypatch.setattr(httpx.AsyncClient, "send", send)
-    result = dag.MOBILITY_JOBS["parking-live"].execute_in_process(raise_on_error=False)
-    assert not result.success
-    assert len(calls) == count and len(set(calls)) == 1
-    output = str(result.all_events) + str(capsys.readouterr()) + caplog.text
-    assert "fixture-private" not in output
-    assert "stage=facilities page=1 size=100 attempt=1" in output
-    reason = "reason=network_exhausted status=-" if status is None else f"reason=http status={status}"
-    assert f"{reason} retry=False" in output
-    assert (f"{reason} retry=True" in output) == (count == 6)
-    assert ("attempt=2" in output) == (count == 6)

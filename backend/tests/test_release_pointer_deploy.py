@@ -114,7 +114,7 @@ def test_backend_deploy_verifies_before_any_change_and_publishes_only_after_heal
     assert check < remote.index("DEPLOYMENT_REPLACEMENT_STARTED=true")
     publish = remote.index('publish_release_pointer "${migrate_image_id}"')
     assert remote.index("\nDEPLOYMENT_VERIFIED=true\n") < publish
-    assert remote.rindex("frontend did not become ready") < publish
+    assert remote.rindex("backend did not become ready") < publish
 
 
 def test_admin_deploy_verifies_before_sync_and_publishes_only_after_health() -> None:

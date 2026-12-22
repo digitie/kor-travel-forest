@@ -59,7 +59,7 @@ receipt의 구조는 다음과 같다. 표의 key는 기계 계약이므로 원�
 |---|---|
 | `version` | `1` |
 | `release_sha` | 전체 candidate SHA |
-| `images` | `backend`, `frontend`, `dagster-code-server` 정확 세 key와 `sha256:<64hex>` ID |
+| `images` | `backend`, `dagster-code-server` 정확 두 key와 `sha256:<64hex>` ID |
 | `schema_revisions` | 실제 운영 `alembic_version` 목록 |
 | `instigators` | 새로 저장한 전체 목록; 각 행의 `location`, `repository`, `kind`, `name`, `status` |
 | `state.source_container` | 실제 복사 원본 CS의64자리 CID |
@@ -75,8 +75,8 @@ uid/gid/mode와 두 시각을 넣는다. symlink는 따라가지 않으며 특�
 
 ## 교체 직전 검사와 실패
 
-준비 때와 실제 교체 직전에 receipt를 다시 읽는다. backend release tag와 frontend
-기본 tag의 ID·arm64를 확인하고 backend/CS의 ID가 같아야 한다. 운영 backend에서
+준비 때와 실제 교체 직전에 receipt를 다시 읽는다. backend release tag와 code-server
+tag의 ID·arm64를 확인하고 backend/CS의 ID가 같아야 한다. 운영 backend에서
 읽기 전용 transaction으로 Alembic revision을 읽고 고정 candidate image의 network
 없는 정적 Alembic heads와 비교한다. migrate 서비스나 DDL을 실행하지 않는다.
 

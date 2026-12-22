@@ -239,7 +239,7 @@ def main() -> None:
         await engine.dispose()
     asyncio.run(prepare())
 
-    settings = Settings(database_url=url, seed_sample_data=False, enable_scheduler=False, manual_collect_enabled=False,
+    settings = Settings(database_url=url, enable_scheduler=False,
                         data_go_kr_service_key=None, use_sample_client_when_no_key=True, airport_codes_csv="GMP",
                         cors_origins_csv="http://localhost:3000")
     filters = "&brands=SKE,GSC,HDO,ALT,NHO,RTX,NCO,ETC&self_only=true"

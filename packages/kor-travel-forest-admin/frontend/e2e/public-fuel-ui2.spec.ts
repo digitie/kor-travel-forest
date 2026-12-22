@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Request, type Route } from "@playwright/test";
 import { isolatePublicFuel, openFuelMapTools } from "./public-fuel-isolation";
 
-// 공개 유가(FOREST_UI_MODE=fuel) 소유자 요청 2026-11-23 묶음(격리 응답):
+// 공개 유가(FOREST_UI_MODE=public) 소유자 요청 2026-11-23 묶음(격리 응답):
 // 1) "오래됨"·"업데이트"를 유종·필터 옆 아이콘 하나로(오래됨=빨간 ClockAlert·누르면 업데이트, 최신·불가=포커스 가능한 비활성+툴팁 이유·시각)
 // 2) 장소 정보 영역을 낮게, 사용자가 고른 지역 칩은 brand 색, 통계 대화상자·지역 이동 대화상자의 "해제"
 // 3) 주유소 상세를 지도·목록 위에, 여러 유종이면 유종마다 시군구 등급 안내(한 번의 요청 product_grades)
@@ -62,12 +62,12 @@ const tokenColor = (page: Page, token: string) => page.evaluate(name => {
   return value;
 }, token);
 const noHorizontalScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
-const isDistribution = (request: Request) => new URL(request.url()).pathname.endsWith("/api/public/fuel/price-distribution");
+const isDistribution = (request: Request) => new URL(request.url()).pathname.endsWith("/api/public/forest/price-distribution");
 
 type Options = { stale?: boolean; stations?: boolean; statisticsProducts?: string[] };
 async function mockFuel(page: Page, { stale = false, stations = false, statisticsProducts = ["B027", "D047"] }: Options = {}) {
   const refreshes: unknown[] = [];
-  await page.route("**/api/public/fuel/places?*", (route: Route) => {
+  await page.route("**/api/public/forest/places?*", (route: Route) => {
     const url = new URL(route.request().url());
     const detailed = Number(url.searchParams.get("zoom")) >= 10;
     return route.fulfill({ json: {
@@ -81,13 +81,13 @@ async function mockFuel(page: Page, { stale = false, stations = false, statistic
       ...(url.searchParams.has("center_longitude") ? { fuel_center_sigungu: CENTER_CHIP } : {}),
     } });
   });
-  await page.route("**/api/public/fuel/area-catalog", (route: Route) => route.fulfill({ json: catalog }));
-  await page.route("**/api/public/fuel/price-distribution?*", (route: Route) =>
+  await page.route("**/api/public/forest/area-catalog", (route: Route) => route.fulfill({ json: catalog }));
+  await page.route("**/api/public/forest/price-distribution?*", (route: Route) =>
     route.fulfill({ json: distribution(new URL(route.request().url()).searchParams.get("product_code") ?? "B027") }));
-  await page.route("**/api/public/fuel/stations/*/price-history?*", (route: Route) => route.fulfill({ json: {
+  await page.route("**/api/public/forest/stations/*/price-history?*", (route: Route) => route.fulfill({ json: {
     station_id: 7, source: "opinet_browser", window: { from_at: "2026-10-23T00:00:00Z", to_at: generated }, items: [], latest_prices: [], next_cursor: null,
   } }));
-  await page.route("**/api/public/fuel/refresh", (route: Route) => {
+  await page.route("**/api/public/forest/refresh", (route: Route) => {
     refreshes.push(route.request().postDataJSON());
     return route.fulfill({ json: { results: [{ station_id: 7, status: "updated" }] } });
   });
@@ -95,7 +95,7 @@ async function mockFuel(page: Page, { stale = false, stations = false, statistic
 }
 
 test.beforeEach(async ({ page }) => {
-  test.skip(process.env.E2E_PUBLIC_FUEL !== "true", "공개 유가(FOREST_UI_MODE=fuel) 격리 UI 테스트");
+  test.skip(process.env.E2E_PUBLIC_FUEL !== "true", "공개 유가(FOREST_UI_MODE=public) 격리 UI 테스트");
   await isolatePublicFuel(page);
 });
 
@@ -323,7 +323,7 @@ test.describe("320×568 주유소 위치 이동", () => {
 
   test("전체 유종 통계를 표시한 지도에서 이동한 마커를 한 번 탭하면 상세가 열린다", async ({ page }) => {
     await mockFuel(page, { stations: true, statisticsProducts: ["B027", "D047", "B034", "K015", "C004"] });
-    await page.route("**/api/public/fuel/nearby", route => route.fulfill({ json: {
+    await page.route("**/api/public/forest/nearby", route => route.fulfill({ json: {
       collection: { status: "ready", stale: false },
       products: [{ product_code: "B027", station_count: 1, ranked_stations: [{
         station_key: String(station.id), name: station.name, address: station.address, ...CENTER, price: 1819, distance_m: 180,
@@ -334,7 +334,7 @@ test.describe("320×568 주유소 위치 이동", () => {
 
     const centerAction = page.getByRole("button", { name: `${station.name} 지도 위치로 이동`, exact: true });
     const centeredRanking = page.waitForResponse(response => {
-      if (!response.url().endsWith("/api/public/fuel/nearby")) return false;
+      if (!response.url().endsWith("/api/public/forest/nearby")) return false;
       // 직전 위치(경도 +0.002)와 주유소를 함께 담으므로 중심은 둘 사이다.
       const query = response.request().postDataJSON();
       return Math.abs(query.longitude - CENTER.longitude - 0.001) < 0.0001;
@@ -401,7 +401,7 @@ for (const width of [320, 390, 1440] as const) for (const state of ["failed", "p
   test(`${width}px 가격 상태를 아직 모르면(places ${state === "failed" ? "실패" : "대기"}) 가격 아이콘은 회색 '최신'·비활성 모양이 아니다`, async ({ page }, testInfo) => {
     await mockFuel(page);
     // 나중에 등록한 route가 먼저 처리된다.
-    await page.route("**/api/public/fuel/places?*", (route: Route) => state === "failed"
+    await page.route("**/api/public/forest/places?*", (route: Route) => state === "failed"
       ? route.fulfill({ status: 503, json: { detail: "unavailable" } })
       : new Promise<void>(() => { /* 응답하지 않는다(대기) */ }));
     await page.setViewportSize(at(width));
@@ -444,7 +444,7 @@ test("390px 오래된 가격에서 유종을 바꿔 재조회하는 동안에도
   // 경유로 바꾼 재조회는 응답을 붙잡아 둔다.
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
-  await page.route("**/api/public/fuel/places?*", async (route: Route) => {
+  await page.route("**/api/public/forest/places?*", async (route: Route) => {
     if (new URL(route.request().url()).searchParams.get("product_codes") !== "D047") return route.fallback();
     await held;
     return route.fallback();

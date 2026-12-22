@@ -66,5 +66,5 @@ GC/admission 이후 항목 partition 경계에서15초 경과를 검사한다. �
 ## 검증 정산과 운영 잔여
 
 migration0031은 신규 작은 표만 만들고 이력 backfill을 수행하지 않는다. PR114의 두 리뷰·
-정확 CI/PG·Compose·실제 TCP와 후속 parking/T3 구현 상태는 [수용 정산](reports/2026-10-23-map-t2-t3-acceptance.md)에 모았다.
+정확 CI/PG·Compose·실제 TCP와 후속 T3 구현 상태는 [수용 정산](reports/2026-10-23-map-t2-t3-acceptance.md)에 모았다.
 운영 미배포/defaultOFF이며 source bootstrap·Map consumer UI·비용3쌍/ARM CPU·peakRAM은 남았다.

@@ -177,7 +177,7 @@ test.describe("인증된 관리 proxy 행렬과 UI", () => {
     await expect(mapPage.locator("canvas.maplibregl-canvas")).toBeVisible({ timeout: 20_000 });
     await expect.poll(() => mapPlaceRequests.size).toBe(1);
     const mapRequest = [...mapPlaceRequests.values()][0];
-    expect(mapRequest.searchParams.get("kinds")).toBe("rail_station,ferry_port,bus_terminal,airport,rest_area,highway_incident,public_parking_lot");
+    expect(mapRequest.searchParams.get("kinds")).toBe("rail_station,ferry_port,bus_terminal,airport,rest_area,highway_incident");
     expect(mapRequest.searchParams.get("zoom")).toBeTruthy();
     // 합계 상한은 종류별 상한 × 종류 수(최대 900, 공개 gateway 상한). 7종이면 896이다.
     expect(Number(mapRequest.searchParams.get("limit"))).toBeGreaterThan(0);
@@ -226,7 +226,7 @@ test.describe("공개 gateway 쓰기·비허용 경계", () => {
       expect((await request.post(`${apiBase}/v1/${path}`)).status()).toBe(403);
     });
   }
-  for (const path of ["/v1/admin/backups", "/v1/forest/admin/collect", "/v1/parking/airports"]) {
+  for (const path of ["/v1/admin/backups", "/v1/forest/admin/collect", "/v1/airports/collect"]) {
     test(`public GET ${path} is hidden`, async ({ request }) => {
       expect((await request.get(`${apiBase}${path}`)).status()).toBe(404);
     });

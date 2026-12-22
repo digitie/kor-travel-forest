@@ -43,7 +43,6 @@ from app.models import (
 )
 from app.services import export_current, export_references
 from app.services.bus_collection import TAGO_BUS_SOURCE
-from app.services.public_parking_collection import SOURCE as PUBLIC_PARKING_SOURCE
 from app.services.forest_collection import OPINET_SOURCE, TRAFFIC_SOURCE, highway_scope_key
 from test_export_current import PATH as TRAFFIC_PATH
 from test_export_current import _enable, _seed
@@ -439,17 +438,6 @@ def test_fuel_export_grace_is_public_freshness_plus_one_fuel_run() -> None:
     assert REFERENCE_STALE_AFTER[OPINET_SOURCE] < timedelta(hours=48)
 
 
-def test_public_parking_export_codes(export_client) -> None:
-    path = "/v1/service/exports/parking-lots"
-    never = export_client.get(path, headers=HEADERS)
-    assert never.status_code == 503 and _problem(never) == ("EXPORT_NO_HISTORY", "3600")
-    assert never.json()["detail"] == "완료된 최신 주차장 기준정보가 없습니다."
-    _run(export_client, lambda s: _set_state(s, PUBLIC_PARKING_SOURCE, last_success_at=now_utc() - timedelta(days=91),
-                                             next_due_at=None))
-    stale = export_client.get(path, headers=HEADERS)
-    assert stale.status_code == 503 and _problem(stale) == ("EXPORT_SOURCE_NOT_CURRENT", "1800")
-
-
 # ---------------------------------------------------------------------------
 # T2 교통 current: disabled·no head·크기·membership·예산·57014·55P03·경합
 
@@ -664,8 +652,8 @@ def test_handler_deadline_covers_t2_t3_t4_but_not_t1(export_client) -> None:
     from app.core.export_guard import EXPORT_HANDLER_DEADLINE_SECONDS, ExportDeadlineRoute
     from app.service_exports import build_service_export_router
     assert EXPORT_HANDLER_DEADLINE_SECONDS < 30  # Map read timeout
-    t1 = {"/ev-stations", "/fuel-stations", "/rest-areas", "/rest-area-fuel-prices", "/rest-area-food", "/highway-incidents/active",
-          "/airports", "/parking-lots"}
+    t1 = {"/fuel-stations", "/rest-areas", "/rest-area-fuel-prices", "/rest-area-food", "/highway-incidents/active",
+          "/airports"}
     routes = {}
 
     def walk(items):  # FastAPI 0.165는 포함한 router를 그대로(_IncludedRouter.original_router) 둔다.
@@ -949,24 +937,6 @@ def test_reference_head_membership_codes(export_client, members, code, retry_aft
     assert response.status_code == 503 and _problem(response) == (code, retry_after)
 
 
-def test_parking_current_without_sources_is_disabled_and_waits_five_minutes_for_first_success(test_settings) -> None:
-    path = "/v1/service/exports/parking/current"
-    test_settings.forest_service_export_token = TOKEN
-    test_settings.trusted_hosts_csv = "testserver,127.0.0.1"
-    test_settings.forest_map_current_enabled = True
-    with TestClient(create_app(test_settings), client=LOOPBACK_CLIENT) as client:
-        # 설정된 주차장 source가 있는데 첫 성공 전이면 5분 주기 집합이라 300초다.
-        if export_references.parking_sources(test_settings):
-            first = client.get(path, headers=HEADERS)
-            assert first.status_code == 503 and _problem(first) == ("EXPORT_NO_HISTORY", "300")
-    test_settings.airport_codes_csv = "ICN"
-    test_settings.enable_incheon_collection = False
-    assert export_references.parking_sources(test_settings) == ()
-    with TestClient(create_app(test_settings), client=LOOPBACK_CLIENT) as client:
-        none = client.get(path, headers=HEADERS)
-        assert none.status_code == 503 and _problem(none) == ("EXPORT_DISABLED", "3600")
-
-
 # ---------------------------------------------------------------------------
 # T4 가격 이력: export 경로만 code를 더하고 meta는 그대로, native 경로는 바뀌지 않는다
 
@@ -1059,7 +1029,6 @@ def test_every_export_503_carries_a_code_at_runtime(export_client, refused_datab
         for path in routes:
             call(path)
     assert "EXPORT_NO_HISTORY" in seen["/v1/service/exports/mobility/{dataset}"]
-    assert "EXPORT_NO_HISTORY" in seen["/v1/service/exports/ev-stations"]
     # 2) T4 이력 없음 503은 meta(source_status=failed)를 유지하면서 code도 싣는다.
     _run(c, lambda s: _seed_fuel_station(s, seen_at=now_utc()))
     t4 = call("/v1/service/exports/fuel-stations/{station_key}/price-history")

@@ -54,7 +54,6 @@ _WRITES: tuple[tuple[str, re.Pattern[str], Role], ...] = (
     ("PATCH", re.compile(r"^/v1/admin/settings$"), "admin"),
     ("POST", re.compile(r"^/v1/admin/backups/restore$"), "admin"),
     ("POST", re.compile(r"^/v1/admin/backups$"), "operator"),
-    ("POST", re.compile(r"^/v1/admin/collect$"), "operator"),
     # 좌표 보정·역 매핑 수동/자동 적용(운영 데이터 보정).
     ("POST", re.compile(r"^/v1/forest/admin/.+$"), "operator"),
     # 운영 콘솔 동작. 동작별 세부(강제 종료는 admin)는 `OPS_ACTION_ROLES`가 정한다.

@@ -7,10 +7,10 @@
 
 | 계층 | 도구 | DB | 대상 | 실행 위치 |
 |---|---|---|---|---|
-| Backend unit/API | `pytest` | 기본 SQLite(`tmp_path`), `TEST_DATABASE_URL`/`DATABASE_URL` 지정 시 PostgreSQL | 파서, 수집 서비스, 분석 로직, 요금 계산, FastAPI 라우트 | WSL2 (1차), CI (PostgreSQL 컨테이너) |
-| Frontend component/API | `Vitest` | 없음(모킹) | API 클라이언트, 대시보드/차트 렌더링, 반응형 분기, 로컬 설정 저장 | WSL2 (1차), CI |
-| Backend/frontend Docker | `docker compose run --rm --no-deps ...` | PostgreSQL(backend) | 1차와 같은 테스트를 실제 컨테이너 이미지 안에서 재실행 | WSL2 + Docker (2차) |
-| Live E2E | `Playwright` | 실제 n150 PostgreSQL | 실제 배포된 n150를 대상으로 한 브라우저 시나리오 | WSL2 또는 Windows (원격 URL 호출이라 위치 무관), CI `live-e2e` job |
+| Backend unit/API | `pytest` | 기본 SQLite(`tmp_path`), `TEST_DATABASE_URL`/`DATABASE_URL` 지정 시 PostgreSQL | 수집 서비스, 통계 로직, FastAPI 라우트 | WSL2 (1차), CI (PostgreSQL 컨테이너) |
+| Frontend component/API | `Vitest` | 없음(모킹) | API 클라이언트, 지도/차트 렌더링, 반응형 분기, 로컬 설정 저장 | WSL2 (1차), CI |
+| Backend Docker | `docker compose run --rm --no-deps ...` | PostgreSQL(backend) | 1차와 같은 테스트를 실제 컨테이너 이미지 안에서 재실행 | WSL2 + Docker (2차) |
+| Live E2E | `Playwright` | 운영 PostgreSQL | 실제 배포된 관리 화면을 대상으로 한 브라우저 시나리오 | WSL2 또는 Windows (원격 URL 호출이라 위치 무관), `forest-admin-live-e2e.yml` 수동 실행 |
 
 Alembic 스키마 검증(`alembic upgrade head`, `alembic check`)은 CI의 `backend` job 안에서
 매 PR마다 실행되어 로컬 SQLite 기준 통과와 실제 PostgreSQL 스키마 상태를 분리해서 검증한다.
@@ -23,8 +23,8 @@ CI PostgreSQL은 버리는 데이터라 `fsync`·`synchronous_commit`·`full_pag
 
 ## 계층별 책임 경계
 
-- **파싱/분석/요금 계산 로직**은 backend unit test가 책임진다. 외부 API 응답 형태 변화,
-  분석 집계 공식, 요금 규칙 매칭은 여기서 검증한다.
+- **수집/통계 로직**은 backend unit test가 책임진다. 외부 API 응답 형태 변화와 통계 집계 공식은
+  여기서 검증한다.
 - **API 계약**(요청/응답 스키마, 상태 코드, 캐시 헤더)은 backend API test(`TestClient` 기반)가
   책임진다.
 - **UI 상호작용과 반응형**(모바일/데스크톱 분기, 토글, 툴팁, 접힘 섹션)은 frontend component
@@ -57,7 +57,7 @@ PostgreSQL을 대상으로 하는 backend 테스트는 각 실행 전 관련 테
 - 새 데이터 패널이나 UI 상호작용을 추가하면 컴포넌트 테스트를 함께 갱신한다(`AGENTS.md`).
 - 스키마를 바꾸면 Alembic revision + 테스트 + `docs/architecture/data-model.md`를 함께
   갱신한다([ADR-001](adr/001-postgresql-as-primary-db.md)).
-- CI green 전에는 머지하지 않는다(`backend`, `frontend`, `live-e2e` 3개 job 모두).
+- CI green 전에는 머지하지 않는다([branch-protection](runbooks/branch-protection.md)의 job 모두).
 
 ## 커버리지 현황
 
@@ -69,7 +69,7 @@ PostgreSQL을 대상으로 하는 backend 테스트는 각 실행 전 관련 테
 
 ## Live E2E의 한계
 
-`frontend/e2e/live-dashboard.spec.ts`는 실제 배포를 대상으로 하는 만큼 페이지 렌더링과 핵심
+관리 UI의 live spec은 실제 배포를 대상으로 하는 만큼 페이지 렌더링과 핵심
 플로우 위주의 스모크 성격이 크다. 통과 수치(`N passed`)가 UI 전체 커버리지를 뜻하지는
 않는다 — 세부 계산 로직의 정확성은 backend unit test가, 세부 상호작용 분기는 frontend
 component test가 담당한다.

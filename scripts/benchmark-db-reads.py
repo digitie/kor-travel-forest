@@ -6,20 +6,11 @@ import argparse
 import statistics
 import sys
 import time
-from datetime import datetime, timedelta
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
-from zoneinfo import ZoneInfo
 
 
 DEFAULT_PATHS = (
-    "/v1/parking/current",
-    "/v1/parking/history?airport_code=GMP&days=7&limit=1000",
-    "/v1/parking/history?airport_code=GMP&days=30&limit=1000",
-    "/v1/parking/history?days=30&limit=1000",
-    "/v1/dashboard/bootstrap",
-    "/v1/dashboard/analytics?airport_code=GMP",
-    "/v1/parking/analytics/holiday-patterns?airport_code=GMP",
     "/v1/forest/highways/traffic?days=7&limit=1000",
     "/v1/forest/highways/incidents?days=7&limit=1000",
     "/v1/forest/fuel/stations?days=7&limit=1000",
@@ -38,13 +29,6 @@ DEFAULT_PATHS = (
 )
 
 
-def default_paths() -> tuple[str, ...]:
-    today = datetime.now(ZoneInfo("Asia/Seoul")).date()
-    start = today - timedelta(days=89)
-    base = f"/v1/parking/analytics/timeseries?airport_code=GMP&start_date={start}&end_date={today}"
-    return (*DEFAULT_PATHS, base, base + "&interval_minutes=10")
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     # 기본 경로의 places limit=5000은 backend 직접(12302)에서만 그대로다. 공개 gateway(12301·12307)는
@@ -58,7 +42,7 @@ def main() -> int:
     args = parser.parse_args()
     if args.samples < 1 or args.threshold_seconds <= 0:
         parser.error("samples와 threshold-seconds는 양수여야 합니다")
-    paths = args.path or default_paths()
+    paths = args.path or DEFAULT_PATHS
     failed = False
     print("상태\t최대초\t중앙값초\t본문KB\tServer-Timing\t경로", flush=True)
     for path in paths:

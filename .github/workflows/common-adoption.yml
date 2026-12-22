@@ -35,16 +35,13 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           cd consumer && python3 -IB ../common/tools/consumer_adoption.py --base "$BASE" \
-          --repo kor-travel-transport --app frontend \
-          --lock npm frontend/package-lock.json root \
+          --repo kor-travel-transport --app packages/kor-travel-forest-admin/frontend \
           --lock npm packages/kor-travel-forest-admin/frontend/package-lock.json root \
-          --lock npm packages/kor-travel-fuel-mcp-ui/package-lock.json root \
+          --lock npm packages/kor-travel-forest-mcp-ui/package-lock.json root \
           --lock uv backend/uv.lock backend \
-          --palette frontend/src/app/tokens.css both text-primary text-secondary surface-page \
           --palette packages/kor-travel-forest-admin/frontend/app/forest-palette.css light text-primary text-secondary surface-page \
-          --ux frontend \
           --ux packages/kor-travel-forest-admin/frontend \
-          --ux packages/kor-travel-fuel-mcp-ui
+          --ux packages/kor-travel-forest-mcp-ui
 
   migrations:
     uses: digitie/kor-travel-common/.github/workflows/alembic-check.yml@b9239dac55388d343a9cc60bafeac1540fd4e40b

@@ -7,7 +7,6 @@ import statistics
 import sys
 from pathlib import Path
 from time import perf_counter, process_time
-from unittest.mock import patch
 from uuid import uuid4
 
 from sqlalchemy.engine import make_url
@@ -40,15 +39,11 @@ def main():
     from sqlalchemy import event, select, text, update
     from sqlalchemy.ext.asyncio import create_async_engine
     token = "synthetic-benchmark-token-" * 2
-    app = create_app(Settings(database_url=url, seed_sample_data=False, enable_scheduler=False,
+    app = create_app(Settings(database_url=url, enable_scheduler=False,
         data_go_kr_service_key=None, use_sample_client_when_no_key=True,
         forest_map_current_enabled=True, release_sha="local-reference-304-benchmark",
         forest_service_export_token=token))
-    from app.services.parking_history_cache import ParkingHistoryReadCache
-    async def quiet_history_cache(_self):
-        # 로컬 export microbenchmark만 격리한다. 제품/운영 설정은 변경하지 않는다.
-        return None
-    with patch.object(ParkingHistoryReadCache, "run", quiet_history_cache), TestClient(app, client=("127.0.0.1", 20000)) as client:
+    with TestClient(app, client=("127.0.0.1", 20000)) as client:
         async def seed():
             async with app.state.session_factory() as session:
                 now = now_utc()
@@ -94,7 +89,7 @@ def main():
             assert response.status_code == 304 and not page_reads and not fingerprints
             samples.append({"wall_seconds": perf_counter()-started, "cpu_seconds": process_time()-cpu,
                             "sql_count": len(statements), "page_reads": page_reads, "fingerprint_calculations": fingerprints})
-        result = {"scope": "local_synthetic_only", "history_cache_background_disabled": True, "unrelated_commits_per_sample": int(args.unrelated_commits), "items": len(first.json()["items"]), "samples": samples,
+        result = {"scope": "local_synthetic_only", "unrelated_commits_per_sample": int(args.unrelated_commits), "items": len(first.json()["items"]), "samples": samples,
                   "median_seconds": statistics.median(row["wall_seconds"] for row in samples)}
         args.output.write_text(json.dumps(result, indent=2)+"\n")
         print(json.dumps(result))

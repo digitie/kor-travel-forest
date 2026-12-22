@@ -2,7 +2,7 @@
 
 `kortravelcommon.dagster_runtime`(py 0.1.0.dev5)의 일반 계약 — 단일 프로세스 executor, 독립 사슬의 실패 격리·실행 순서·별칭,
 job 수준 `op_retry_policy` 대기, run 요약 태그의 단조 상향 — 은 kortravelcommon 시험이 소유한다. 여기서는 forest 배선만 본다:
-모든 job이 단일 프로세스 executor(재시도 대기가 있는 job만 `RETRY_WAIT_EXECUTOR`)이고, 5분 실시간 수집은 고속도로 → 공항 → 기준정보
+모든 job이 단일 프로세스 executor(재시도 대기가 있는 job만 `RETRY_WAIT_EXECUTOR`)이고, 5분 실시간 수집은 고속도로 → 기준정보
 본문 준비 순서로 한 run에서 돌며 한쪽 실패가 다른 쪽을 막지 않는다.
 """
 
@@ -47,8 +47,8 @@ def test_five_minute_collections_are_one_job_and_one_schedule():
                    if schedule.cron_schedule.split()[0].count(",") >= 11 or "/5" in schedule.cron_schedule.split()[0]]
     assert [schedule.job.name for schedule in five_minute] == [dagster_definitions.REALTIME_COLLECTION_JOB]
     graph = dagster_definitions.realtime_collection_job.graph
-    assert set(graph.node_names()) == {*dagster_definitions.REALTIME_AIRPORT_OPS, *dagster_definitions.REALTIME_HIGHWAY_OPS}
-    # 두 원천의 회수 sensor 판정은 같은 schedule을 본다.
+    assert set(graph.node_names()) == {*dagster_definitions.REALTIME_PREPARE_OPS, *dagster_definitions.REALTIME_HIGHWAY_OPS}
+    # 회수 sensor 판정은 같은 schedule을 본다.
     assert set(dagster_definitions._TRIGGER_SCHEDULES.values()) == {"realtime_collection_job_schedule"}
 
 
@@ -57,16 +57,10 @@ def _realtime_settings() -> Settings:
                     forest_map_current_enabled=False)
 
 
-@pytest.mark.parametrize("failing", ["dagster_airport", "dagster_highway"])
-def test_realtime_job_runs_highway_then_airport_and_isolates_a_failed_source(monkeypatch, failing):
-    calls: list[str] = []
-
+def test_realtime_job_prepares_exports_even_when_highway_fails(monkeypatch):
     async def fake_run_with_session(_settings, _action, *args, **kwargs):
-        trigger = kwargs.get("trigger")
-        calls.append(trigger)
-        if trigger == failing:
-            return {"status": "failed", "collection_run_id": 1, "errors": ["boom"]}
-        return {"status": "success", "collection_run_id": 1}
+        assert kwargs.get("trigger") == "dagster_highway"
+        return {"status": "failed", "collection_run_id": 1, "errors": ["boom"]}
 
     settings = _realtime_settings()
     monkeypatch.setattr(dagster_definitions, "_settings", lambda: settings)
@@ -75,16 +69,9 @@ def test_realtime_job_runs_highway_then_airport_and_isolates_a_failed_source(mon
     with DagsterInstance.ephemeral() as instance:
         result = dagster_definitions.realtime_collection_job.execute_in_process(instance=instance, raise_on_error=False)
     assert not result.success
-    # 실패와 무관하게 두 원천 모두 시도한다(고속도로 → 공항).
-    assert calls == ["dagster_highway", "dagster_airport"]
     failed = [event.step_key for event in result.all_events if event.event_type == DagsterEventType.STEP_FAILURE]
-    started = _started(result)
-    if failing == "dagster_airport":
-        assert failed == ["collect_airport_parking"]
-        assert started == ["collect_highway_forest", "collect_airport_parking"]  # 공항 꼬리(준비)만 건너뛴다
-    else:
-        assert failed == ["collect_highway_forest"]
-        assert started == ["collect_highway_forest", "collect_airport_parking", "prepare_reference_exports"]
+    assert failed == ["collect_highway_forest"]
+    assert _started(result) == ["collect_highway_forest", "prepare_reference_exports"]
 
 
 def test_realtime_ops_use_their_own_runtime_caps(monkeypatch):
@@ -99,8 +86,7 @@ def test_realtime_ops_use_their_own_runtime_caps(monkeypatch):
     monkeypatch.setattr(dagster_definitions, "get_settings", lambda: settings)
     monkeypatch.setattr(dagster_definitions, "_run_with_session", fake_run_with_session)
     assert dagster_definitions.realtime_collection_job.execute_in_process().success
-    assert caps == {"dagster_airport": dagster_definitions.OP_MAX_RUNTIME_SECONDS["collect_airport_parking"],
-                    "dagster_highway": dagster_definitions.OP_MAX_RUNTIME_SECONDS["collect_highway_forest"]}
+    assert caps == {"dagster_highway": dagster_definitions.OP_MAX_RUNTIME_SECONDS["collect_highway_forest"]}
 
 
 @pytest.mark.parametrize("name", ["realtime_collection_job", "rest_area_reference_collection_job"])

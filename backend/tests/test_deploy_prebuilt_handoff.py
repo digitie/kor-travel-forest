@@ -34,7 +34,7 @@ def receipt(guard, tmp_path):
     (state / "run.json").write_text("latest")
     fingerprint = guard.scan_state(state)
     return {"version": 1, "release_sha": _SHA,
-        "images": {"backend": _ID, "frontend": "sha256:" + "b" * 64, "dagster-code-server": _ID},
+        "images": {"backend": _ID, "dagster-code-server": _ID},
         "schema_revisions": ["0072_head"],
         "instigators": [{"location": guard.LOCATION, "repository": "forest", "kind": "schedule",
                           "name": "airport", "status": "RUNNING"}],
@@ -51,8 +51,7 @@ class Runtime:
         self.workers = []
         self.cid = _CID
         self.state = copy.deepcopy(value["state"]["fingerprint"])
-        self.image_ids = {"kor-travel-forest-backend:rel-" + _SHA[:12]: _ID,
-                          "kor-travel-forest-frontend": value["images"]["frontend"]}
+        self.image_ids = {"kor-travel-forest-backend:rel-" + _SHA[:12]: _ID}
         self.schema = value["schema_revisions"]
         self.heads = value["schema_revisions"]
         self.calls = []
@@ -129,7 +128,7 @@ def test_changed_handoff_refuses_even_when_no_run_remains(guard, tmp_path, chang
     if change == "running": runtime.states[0]["status"] = "RUNNING"
     if change == "catalog": runtime.states[0]["name"] = "changed"
     if change == "cid": runtime.cid = "e" * 64
-    if change == "image": runtime.image_ids["kor-travel-forest-frontend"] = _ID
+    if change == "image": runtime.image_ids["kor-travel-forest-backend:rel-" + _SHA[:12]] = "sha256:" + "b" * 64
     if change == "schema": runtime.schema = ["old"]
     if change == "heads": runtime.heads = ["new"]
     if change == "state": runtime.state["entries"]["run.json"]["sha256"] = "f" * 64
@@ -236,7 +235,7 @@ def test_old_or_incomplete_receipt_never_falls_back(guard, tmp_path, change):
     value = receipt(guard, tmp_path)
     runtime = Runtime(guard, value)
     if change == "short-release": value["release_sha"] = _SHA[:12]
-    if change == "missing-role": del value["images"]["frontend"]
+    if change == "missing-role": del value["images"]["backend"]
     if change == "extra-role": value["images"]["migrate"] = _ID
     if change == "different-cs": value["images"]["dagster-code-server"] = "sha256:" + "e" * 64
     if change == "missing-times": del value["state"]["fingerprint"]["entries"]["run.json"]["ctime_ns"]
@@ -308,7 +307,7 @@ def test_official_strict_branch_has_no_build_wait_fallback_or_child_rollback(tmp
         if not mounted:
             expected.append("probe")
         if not busy and not mounted:
-            expected.append("up -d --no-build --pull never --no-deps backend frontend dagster-code-server")
+            expected.append("up -d --no-build --pull never --no-deps backend dagster-code-server")
         assert calls == expected
 
 

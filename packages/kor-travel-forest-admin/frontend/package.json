@@ -14,13 +14,11 @@
     "test:e2e:live": "playwright test --config playwright.live.config.ts",
     "predev": "node node_modules/@kor-travel/ui/copy-maplibre-worker.mjs",
     "prebuild": "node node_modules/@kor-travel/ui/copy-maplibre-worker.mjs",
-    "test:e2e:parking": "playwright test --config playwright.parking.config.ts",
-    "check:dependencies": "node node_modules/@kor-travel/ui/check-dependencies.mjs --lock package-lock.json --workspace \"\" --artifacts common-artifacts.json --source app --source components --source lib --source ../../../frontend/src",
+    "check:dependencies": "node node_modules/@kor-travel/ui/check-dependencies.mjs --lock package-lock.json --workspace \"\" --artifacts common-artifacts.json --source app --source components --source lib",
     "doctor": "react-doctor . --scope full --yes --no-telemetry --no-supply-chain --no-parallel --blocking warning",
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@kor-travel/parking-ui": "file:../../../frontend/src",
     "@kor-travel/toast": "file:vendor/kor-travel-toast-1.7.3.tgz",
     "@kor-travel/tokens": "file:vendor/kor-travel-tokens-1.7.3.tgz",
     "@kor-travel/ui": "file:vendor/kor-travel-ui-1.7.3.tgz",

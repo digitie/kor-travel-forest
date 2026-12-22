@@ -419,7 +419,7 @@ def _build_flight_api_error_message(exc: Exception, service_key: str | None) -> 
 
 
 def sanitize_upstream_error(error: Exception | str, service_key: str | None) -> str:
-    """제공기관 오류를 키 없이 한 줄로. 비행편 외에 주차·유가 수집도 쓴다(`collection.py` 등)."""
+    """제공기관 오류를 키 없이 한 줄로. 비행편 외에 유가 수집도 쓴다."""
     if isinstance(error, httpx.HTTPStatusError):
         response = error.response
         body = sanitize_upstream_error(response.text, service_key) if response is not None else ""

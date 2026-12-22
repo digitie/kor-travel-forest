@@ -16,7 +16,7 @@ from pathlib import Path
 
 LOCATION = "kor-travel-forest"
 CODE_SERVER = LOCATION + "-dagster-code-server-1"
-ROLES = {"backend", "frontend", "dagster-code-server"}
+ROLES = {"backend", "dagster-code-server"}
 RUN_STATUSES = ("NOT_STARTED", "QUEUED", "STARTING", "STARTED", "CANCELING")
 RECEIPT_UID = 0
 
@@ -24,16 +24,15 @@ RECEIPT_UID = 0
 # live state·적용 권한은 기존 handoff/Manager가 소유한다.
 BUILD_RECIPES = {
     "backend": ("backend/Dockerfile", None, "RELEASE_SHA"),
-    "frontend": ("frontend/Dockerfile", "runner", "RELEASE_SHA"),
     "forest-admin-web": ("packages/kor-travel-forest-admin/frontend/Dockerfile", "runner", "FOREST_ADMIN_RELEASE_SHA"),
     "dagster-gateway": ("backend/Dockerfile.dagster-gateway", None, "RELEASE_SHA"),
-    "fuel-api-gateway": ("deploy/forest-fuel/Dockerfile.gateway", None, "RELEASE_SHA"),
+    "forest-public-api-gateway": ("deploy/forest-public/Dockerfile.gateway", None, "RELEASE_SHA"),
 }
 BUILD_ROLE_IMAGE = {
     "backend": "backend", "dagster-code-server": "backend", "migrate": "backend",
-    "frontend": "frontend", "forest-admin-web": "forest-admin-web",
+    "forest-admin-web": "forest-admin-web",
     "dagster-gateway": "dagster-gateway",
-    "fuel-api-gateway": "fuel-api-gateway", "fuel-web": "forest-admin-web",
+    "forest-public-api-gateway": "forest-public-api-gateway", "forest-public-web": "forest-admin-web",
 }
 LEGACY_BUILD_ROLES = {"dagster-gateway"}
 BUILD_SOURCE = "https://github.com/digitie/kor-travel-forest.git"
@@ -233,7 +232,7 @@ def verify_drained(value: dict, run, request) -> None:
 
 def verify(value: dict, revision: str, run=command, request=graphql) -> None:
     validate_receipt(value, revision)
-    tags = {"backend": LOCATION + "-backend:rel-" + revision[:12], "frontend": LOCATION + "-frontend"}
+    tags = {"backend": LOCATION + "-backend:rel-" + revision[:12]}
     for role, tag in tags.items():
         image = run(["docker", "image", "inspect", tag])[0]
         if image["Id"] != value["images"][role] or image["Architecture"] != "arm64":
@@ -307,7 +306,7 @@ def validate_normal_build_image(image: dict, role: str, revision: str, architect
     config = image.get("Config") or {}
     if any((config.get("Labels") or {}).get(k) != v for k, v in expected.items()):
         raise ContractError("image OCI/source/tree/role/input 불일치")
-    if role in {"frontend", "forest-admin-web"} and config.get("User") != "node":
+    if role == "forest-admin-web" and config.get("User") != "node":
         raise ContractError("web image의 최종 USER node가 아닙니다")
     name = BUILD_RECIPES[role][2]
     releases = [v.split("=", 1)[1] for v in config.get("Env", []) if v.startswith(name + "=")]

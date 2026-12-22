@@ -39,7 +39,6 @@ OTHER_CIPHER_KEY = SecretCipher.generate_key()
 def _settings(tmp_path: Path, **overrides) -> Settings:
     values = {
         "database_url": f"sqlite+aiosqlite:///{tmp_path / 'settings.sqlite3'}",
-        "seed_sample_data": False,
         "enable_scheduler": False,
         "data_go_kr_service_key": None,
         "use_sample_client_when_no_key": True,
@@ -449,20 +448,17 @@ def test_db_override_applies_immediately_and_clear_is_audited(tmp_path: Path) ->
 def test_db_value_is_loaded_at_startup_and_public_key_transition_rebuilds_clients(tmp_path: Path) -> None:
     settings = _settings(tmp_path)
     with TestClient(create_app(settings)) as client:
-        assert client.app.state.collection_service.client_mode == "sample"
         before = client.app.state.holiday_service
         _seed_overrides(client, {"data_go_kr_service_key": "db-public-key-7777"})
         assert client.patch("/v1/admin/settings", headers=HEADERS, json={}).status_code == 200
         # 키가 없다가 생기면 sample/실제 client를 생성 때 고르는 서비스를 다시 만든다.
         assert client.app.state.holiday_service is not before
         assert isinstance(client.app.state.holiday_service.client, KasiHolidayClient)
-        assert client.app.state.collection_service.client_mode == "live"
 
     # 새 프로세스(같은 DB, env에는 키 없음)는 기동 때 DB 값을 적용한다.
     restarted = _settings(tmp_path)
     with TestClient(create_app(restarted)) as client:
         assert restarted.data_go_kr_service_key == "db-public-key-7777"
-        assert client.app.state.collection_service.client_mode == "live"
 
 
 def test_auth_events_record_and_page_newest_first(tmp_path: Path) -> None:
@@ -590,7 +586,7 @@ def test_settings_serialization_and_dagster_secret_forms_cover_db_values(monkeyp
 @pytest.mark.parametrize("make_withheld", ["unreadable", "never_loaded"])
 def test_withheld_keys_do_not_fall_back_to_sample_clients(make_withheld: str) -> None:
     """읽을 수 없어 빈 키는 '설정 없음'이 아니다 — 표본(fixture) client로도 대신하지 않는다(가짜 자료 방지)."""
-    from app.services import collection, flight_status, holidays, forest_collection
+    from app.services import flight_status, holidays, forest_collection
 
     settings = Settings(database_url="sqlite+aiosqlite:///unused.db", data_go_kr_service_key="env-public-key-0001",
                         kex_ex_api_key="env-kex-key-00001", use_sample_client_when_no_key=True,
@@ -603,9 +599,6 @@ def test_withheld_keys_do_not_fall_back_to_sample_clients(make_withheld: str) ->
     assert settings.data_go_kr_service_key is None
     assert runtime_settings.withheld(settings)
     assert not runtime_settings.sample_clients_allowed(settings)
-    assert isinstance(collection.build_public_data_client(settings), collection.WithheldPublicDataClient)
-    # 표본 적재(`seed_sample_data`)는 client_mode == "sample"일 때만 돈다 — 읽을 수 없는 키는 "withheld"라 적재하지 않는다.
-    assert collection.CollectionService(settings).client_mode == "withheld"
     assert flight_status._build_client(settings) is None
     assert holidays._build_client(settings) is None
     assert not isinstance(forest_collection.build_forest_provider(settings),
@@ -613,10 +606,10 @@ def test_withheld_keys_do_not_fall_back_to_sample_clients(make_withheld: str) ->
 
 
 def test_missing_keys_still_use_sample_clients_when_allowed() -> None:
-    from app.services import collection
+    from app.services import flight_status
 
     settings = Settings(database_url="sqlite+aiosqlite:///unused.db", data_go_kr_service_key=None,
                         use_sample_client_when_no_key=True)
     runtime_settings.apply_overrides(settings, {})
     assert not runtime_settings.withheld(settings)
-    assert isinstance(collection.build_public_data_client(settings), collection.FixturePublicDataClient)
+    assert isinstance(flight_status._build_client(settings), flight_status.FixtureFlightStatusClient)

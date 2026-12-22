@@ -31,12 +31,10 @@ from app.core.config import Settings
 from app.core.time_utils import now_utc, serialize_utc
 from app.main import create_app
 from app.models import (
-    Airport,
     FuelLatestPrice,
     FuelPriceSnapshot,
     FuelStation,
     HighwayIncidentSnapshot,
-    ParkingLot,
     RestAreaFuelPrice,
     RestAreaReference,
 )
@@ -237,9 +235,6 @@ def _legacy_router() -> APIRouter:
 
     @router.get("/airports", response_model=AirportExportResponse)
     async def export_airports(session: AsyncSession = Depends(get_db)) -> AirportExportResponse:
-        with_parking = set((await session.scalars(
-            select(Airport.code).join(ParkingLot, ParkingLot.airport_id == Airport.id).distinct()
-        )).all())
         client = KrairportClient()
         try:
             airports = client.airports(active=True)
@@ -251,7 +246,7 @@ def _legacy_router() -> APIRouter:
             longitude=airport.coordinate.lon if airport.coordinate else None,
             latitude=airport.coordinate.lat if airport.coordinate else None,
             airport_type=getattr(airport.airport_type, "value", airport.airport_type),
-            metadata_source=airport.source, has_parking_data=airport.code in with_parking,
+            metadata_source=airport.source,
         ) for airport in sorted(airports, key=lambda value: value.code)]
         return AirportExportResponse(generated_at=se.now_utc(), items=items)
 
@@ -501,7 +496,7 @@ def test_grouped_dump_matches_a_single_dump_json() -> None:
 
 
 def test_small_bodies_stay_uncompressed() -> None:
-    body, compressed = se._encode(lambda: ExportAirport(code="X", name_english="x", has_parking_data=False), True)
+    body, compressed = se._encode(lambda: ExportAirport(code="X", name_english="x"), True)
     assert compressed is False and json.loads(body)["code"] == "X"
 
 
@@ -660,7 +655,7 @@ def _request(messages: list[dict[str, Any]] | None = None) -> Request:
 
 
 def _airport_build() -> ExportAirport:
-    return ExportAirport(code="X", name_english="x", has_parking_data=False)
+    return ExportAirport(code="X", name_english="x")
 
 
 def test_render_queue_wait_is_bounded_and_disconnects_skip_the_build(monkeypatch: pytest.MonkeyPatch) -> None:

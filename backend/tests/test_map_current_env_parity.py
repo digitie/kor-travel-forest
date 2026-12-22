@@ -1,8 +1,8 @@
 """Map current 플래그와 수집 범위 env가 API(backend)와 code-server에 같은 정본으로 들어가는지 본다.
 
-플래그가 code-server에만 있으면 수집기는 Map 모드(head 승격·엄격 주차 경로)로 바뀌는데 API의
-`/v1/service/exports/*`는 Settings 기본값 False로 계속 503이다. 주차·교통 export의 scope hash도
-`AIRPORT_CODES_CSV`·`ENABLE_INCHEON_COLLECTION`·`FOREST_ROUTE_NOS_CSV`·`FOREST_CONZONE_IDS_CSV`로
+플래그가 code-server에만 있으면 수집기는 Map 모드(head 승격)로 바뀌는데 API의
+`/v1/service/exports/*`는 Settings 기본값 False로 계속 503이다. 교통 export의 scope hash도
+`FOREST_ROUTE_NOS_CSV`·`FOREST_CONZONE_IDS_CSV`로
 프로세스마다 따로 계산하므로, env 파일에서 키가 빠졌을 때의 기본값까지 같아야 API가 수집기의 head를 찾는다.
 운영 렌더(`docker-compose.yml` + `docker-compose.shared.yml`)의 서비스별 유효 env를 비교한다.
 """
@@ -25,8 +25,6 @@ ROOT = (
 #: API와 수집기가 함께 읽어야 export 활성·scope hash가 맞는 키.
 _SCOPE_KEYS = (
     "FOREST_MAP_CURRENT_ENABLED",
-    "AIRPORT_CODES_CSV",
-    "ENABLE_INCHEON_COLLECTION",
     "FOREST_ROUTE_NOS_CSV",
     "FOREST_CONZONE_IDS_CSV",
 )

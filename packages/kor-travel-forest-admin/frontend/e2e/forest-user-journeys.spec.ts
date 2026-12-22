@@ -175,19 +175,13 @@ test("버스 출발·도착 양방향 저장 연결과 이후 출발", async ({ 
   await expect(page.getByText("45,000원", { exact: true })).toBeVisible();
 });
 
-test("공항은 주차·항공편을 자동 조회하고 이후 편부터 표시", async ({ page }) => {
+test("공항은 항공편을 자동 조회하고 이후 편부터 표시", async ({ page }) => {
   test.setTimeout(90_000); test.skip(!password, "로그인 암호 필요"); await login(page);
   await page.route("**/forest/features/places?**", (route) => route.fulfill({ json: { items: [airport] } }));
-  await page.route("**/parking/current?**", (route) => route.fulfill({ json: { items: [{ parking_lot_id: 1, parking_lot_name: "국내선 주차장", available_spaces: 52, total_spaces: 100, observed_at: now() }] } }));
-  await page.route("**/parking/outlook?**", (route) => route.fulfill({ json: { generated_at: now(), hour: 12, weekday: 5, items: [{ parking_lot_id: 1, parking_lot_name: "국내선 주차장", average_available_spaces: 40, minimum_available_spaces: 0, maximum_available_spaces: 80, sample_days: 4, full_days: 1, full_day_ratio: 25, observations: 40, minimum_capacity: 100, maximum_capacity: 100 }] } }));
   await page.route("**/flights/status?**", (route) => route.fulfill({ json: { status: "success", items: [{ flight_number: "FUTURE101", direction: "arrival", origin_airport: "PUS", destination_airport: "GMP", scheduled_at: new Date(Date.now() + 3600_000).toISOString(), estimated_at: null }, { flight_number: "PAST999", direction: "arrival", origin_airport: "PUS", destination_airport: "GMP", scheduled_at: new Date(Date.now() - 3600_000).toISOString(), estimated_at: null }] } }));
   await page.goto("/flights");
-  // SectionCard 설명은 map 구성대로 제목 아래 문장으로 보인다(도움말 대화상자 아님).
-  await expect(page.getByText(/최근 28일의 같은 요일·시간대 관측입니다/)).toBeVisible();
   await expect(page.getByText("FUTURE101", { exact: false })).toBeVisible();
   await expect(page.getByText("PAST999", { exact: false })).toHaveCount(0);
-  await expect(page.getByText("52", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("1/4일 (25%)", { exact: true })).toBeVisible();
   await page.getByLabel("지금 이후만").uncheck();
   await expect(page.getByText("PAST999", { exact: false })).toBeVisible();
 });

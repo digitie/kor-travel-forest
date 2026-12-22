@@ -2,9 +2,9 @@
 # 베이스 이미지는 common 권장안(docs/standards/container-base-images.md §3·§4)을 따른다 — tag에 배포판을 적고
 # multi-arch index digest(linux/amd64·linux/arm64 포함, 2026-12-19 `docker buildx imagetools inspect`로 확인)를 병기한다.
 # node:26.13.1-trixie-slim(Debian 13) · python:3.12-slim-trixie(Python 3.12, Debian 13). 갱신 절차는 권장안 §4.3.
-FROM --platform=$BUILDPLATFORM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS fuel-mcp-ui
-WORKDIR /ui/packages/kor-travel-fuel-mcp-ui
-COPY packages/kor-travel-fuel-mcp-ui/package.json packages/kor-travel-fuel-mcp-ui/package-lock.json packages/kor-travel-fuel-mcp-ui/.npmrc ./
+FROM --platform=$BUILDPLATFORM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS forest-mcp-ui
+WORKDIR /ui/packages/kor-travel-forest-mcp-ui
+COPY packages/kor-travel-forest-mcp-ui/package.json packages/kor-travel-forest-mcp-ui/package-lock.json packages/kor-travel-forest-mcp-ui/.npmrc ./
 # 배포 입력 검사는 정적 COPY만 허용한다. 패키지 갱신 시 MCP UI 잠금 파일과 함께 아래 파일명을 바꾼다.
 COPY packages/kor-travel-forest-admin/frontend/vendor/kor-travel-tokens-1.7.3.tgz \
      packages/kor-travel-forest-admin/frontend/vendor/kor-travel-ui-1.7.3.tgz \
@@ -14,15 +14,15 @@ COPY packages/kor-travel-forest-admin/frontend/vendor/kor-travel-tokens-1.7.3.tg
 RUN --mount=type=cache,id=kor-travel-web-npm-v2,target=/root/.npm,sharing=locked \
     npm install --global npm@12.0.1 \
     && npm ci --engine-strict --prefer-offline --no-audit --no-fund
-COPY packages/kor-travel-fuel-mcp-ui/build.mjs packages/kor-travel-fuel-mcp-ui/tsconfig.json ./
-COPY packages/kor-travel-fuel-mcp-ui/src ./src
+COPY packages/kor-travel-forest-mcp-ui/build.mjs packages/kor-travel-forest-mcp-ui/tsconfig.json ./
+COPY packages/kor-travel-forest-mcp-ui/src ./src
 COPY packages/kor-travel-forest-admin/frontend/app/forest-palette.css /ui/packages/kor-travel-forest-admin/frontend/app/forest-palette.css
 COPY packages/kor-travel-forest-admin/frontend/lib/fuel-station-links.ts /ui/packages/kor-travel-forest-admin/frontend/lib/fuel-station-links.ts
 RUN npm run type-check && npm run build
 
 # 무비밀 UI 산출물만 꺼내는 검증 target. Python 런타임 이미지와 별개다.
-FROM scratch AS fuel-mcp-ui-export
-COPY --from=fuel-mcp-ui /ui/backend/app/fuel_widget/index.html /index.html
+FROM scratch AS forest-mcp-ui-export
+COPY --from=forest-mcp-ui /ui/backend/app/fuel_widget/index.html /index.html
 
 FROM ghcr.io/astral-sh/uv:0.11.21@sha256:ff07b86af50d4d9391d9daf4ff89ce427bc544f9aae87057e69a1cc0aa369946 AS uv
 
@@ -107,7 +107,7 @@ RUN playwright install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/*
 
 COPY backend /app
-COPY --from=fuel-mcp-ui /ui/backend/app/fuel_widget/index.html /app/app/fuel_widget/index.html
+COPY --from=forest-mcp-ui /ui/backend/app/fuel_widget/index.html /app/app/fuel_widget/index.html
 COPY scripts /app/scripts
 # Backend regression container also verifies the committed shared Dagster environment contract.
 # This file contains no credentials; runtime secrets stay in the host-only env file.
@@ -131,7 +131,6 @@ RUN python -I -m kortravelcommon.build_bytecode --stdlib --source /app/app
 COPY .env.prod.example /app/compose-contract/.env.prod.example
 COPY docs/openapi.json /app/compose-contract/openapi.json
 # 이미지 안의 기존 regression도 네 역할 Dockerfile 계약을 같은 소스에서 검사한다.
-COPY frontend/Dockerfile /app/compose-contract/frontend/Dockerfile
 COPY docker-compose.yml /app/compose-contract/docker-compose.yml
 COPY docker-compose.forest-admin.yml /app/compose-contract/docker-compose.forest-admin.yml
 # 회귀 컨테이너에서 legacy DB와 실험 fixture의 간격을 구분해 확인한다.
@@ -139,8 +138,8 @@ COPY docker-compose.db.yml docker-compose.live.yml /app/compose-contract/
 # Odroid code-server 포트 overlay 계약(test_forest_override_contract.py)도 같은 무비밀 계약 사본으로 둔다.
 COPY forest.override.yml /app/compose-contract/forest.override.yml
 COPY deploy/forest-admin /app/compose-contract/deploy/forest-admin
-COPY docker-compose.fuel.yml /app/compose-contract/docker-compose.fuel.yml
-COPY deploy/forest-fuel /app/compose-contract/deploy/forest-fuel
+COPY docker-compose.forest-public.yml /app/compose-contract/docker-compose.forest-public.yml
+COPY deploy/forest-public /app/compose-contract/deploy/forest-public
 COPY packages/kor-travel-forest-admin/frontend /app/compose-contract/packages/kor-travel-forest-admin/frontend
 
 COPY backend/entrypoint.sh /entrypoint.sh

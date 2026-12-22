@@ -215,19 +215,19 @@ def test_budget_deferred_kinds_are_an_explicit_deferred_outcome(monkeypatch):
         {"kind": "rail-stations-v1", "status": "reused", "duration_ms": 3},
         {"kind": "ferry-ports-v1", "status": "reused", "duration_ms": 3},
         {"kind": "bus-terminals-v1", "status": "deferred", "duration_ms": 0, "reason": "준비 시간 예산을 다 써 다음 준비로 미뤘습니다."},
-        {"kind": "parking-current-v1", "status": "deferred", "duration_ms": 0},
+        {"kind": "fixture-v1", "status": "deferred", "duration_ms": 0},
     ]}
     run, tag, _warnings = _run_prepare_job(monkeypatch, result, _collection_tail_job)
     metadata = _step_metadata(run, "STEP_OUTPUT")
     assert run.success and tag == "deferred"
     assert metadata["error_code"].value == "REFERENCE_EXPORT_DEFERRED"
-    assert metadata["deferred_kinds"].value == "bus-terminals-v1,parking-current-v1"
+    assert metadata["deferred_kinds"].value == "bus-terminals-v1,fixture-v1"
 
 
 def test_all_kinds_ready_is_plain_success(monkeypatch):
     result = {"status": "success", "prepared": 0, "reused": 4, "failed": 0, "kinds": [
         {"kind": kind, "status": "reused", "duration_ms": 3}
-        for kind in ("bus-terminals-v1", "ferry-ports-v1", "rail-stations-v1", "parking-current-v1")
+        for kind in ("bus-terminals-v1", "ferry-ports-v1", "rail-stations-v1", "fixture-v1")
     ]}
     run, tag, warnings = _run_prepare_job(monkeypatch, result)
     assert run.success and tag is None and warnings == []

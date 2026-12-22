@@ -15,6 +15,7 @@ from app.services import export_current, export_references as refs
 from app.services.reference_artifacts import _store_items, collect_unused_artifact
 from app.services.reference_export_preparation import prepare_reference_exports
 from test_reference_export_reuse import _prepare, _get
+from migration_steps import _engine, _step, reversible_database_url  # noqa: F401
 from test_rail_export import seed
 from test_service_exports import _run, export_client  # noqa: F401
 
@@ -196,11 +197,10 @@ def test_same_input_first_readers_publish_one_body(export_client, monkeypatch):
     _run(c,check)
 
 
-def test_additive_migration_preserves_legacy_snapshot_and_refuses_destructive_downgrade(test_settings):
+def test_additive_migration_preserves_legacy_snapshot_and_refuses_destructive_downgrade(reversible_database_url):
     import asyncio
     from sqlalchemy import text
-    from test_parking_coverage_migration import _engine, _step
-    engine=_engine(test_settings)
+    engine=_engine(reversible_database_url)
     async def run():
         try:
             async with engine.begin() as connection:
@@ -218,8 +218,5 @@ def test_additive_migration_preserves_legacy_snapshot_and_refuses_destructive_do
                 async with engine.begin() as connection:
                     await connection.run_sync(lambda c:_step(c,"downgrade","0041_public_parking_lots"))
         finally:
-            from app.db.session import ALEMBIC_HEAD
-            async with engine.begin() as connection:
-                await connection.run_sync(lambda c:_step(c,"upgrade",ALEMBIC_HEAD))
             await engine.dispose()
     asyncio.run(run())

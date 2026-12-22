@@ -15,7 +15,7 @@ from app.dagster.recovery import CollectionLeaseLost
 from app.services import export_current, reference_artifacts
 from app.services import reference_export_preparation as prep
 
-KINDS = ("bus-terminals-v1", "ferry-ports-v1", "rail-stations-v1", "parking-current-v1")
+KINDS = ("bus-terminals-v1", "ferry-ports-v1", "rail-stations-v1", "fixture-v1")
 
 
 class FakeSession:
@@ -60,7 +60,7 @@ def test_one_failing_kind_does_not_stop_the_others(monkeypatch):
         seen.append(spec.kind)
         if spec.kind == "ferry-ports-v1":
             raise HTTPException(503, "reference 본문 구성 시간 상한을 초과했습니다.")
-        if spec.kind == "parking-current-v1":
+        if spec.kind == "fixture-v1":
             raise _db_error("57014")
         return {"status": "reused" if spec.kind == "rail-stations-v1" else "source_unavailable"}
 
@@ -68,7 +68,7 @@ def test_one_failing_kind_does_not_stop_the_others(monkeypatch):
     session = FakeSession()
     result = asyncio.run(prep.prepare_reference_exports(session, settings=_settings(), collect_garbage=False))
     # 실패 뒤 종류도 계속 준비한다. Map이 읽는 철도역·여객선을 먼저 한다.
-    assert seen == ["rail-stations-v1", "ferry-ports-v1", "bus-terminals-v1", "parking-current-v1"]
+    assert seen == ["rail-stations-v1", "ferry-ports-v1", "bus-terminals-v1", "fixture-v1"]
     assert result["status"] == "partial_success"
     assert (result["prepared"], result["reused"], result["failed"]) == (0, 1, 2)
     by_kind = {row["kind"]: row for row in result["kinds"]}
@@ -76,8 +76,8 @@ def test_one_failing_kind_does_not_stop_the_others(monkeypatch):
         "kind": "ferry-ports-v1", "status": "failed", "error_type": "HTTPException",
         "reason": "reference 본문 구성 시간 상한을 초과했습니다.", "duration_ms": by_kind["ferry-ports-v1"]["duration_ms"],
     }
-    assert by_kind["parking-current-v1"]["sqlstate"] == "57014"
-    assert by_kind["parking-current-v1"]["error_type"] == "DBAPIError"
+    assert by_kind["fixture-v1"]["sqlstate"] == "57014"
+    assert by_kind["fixture-v1"]["error_type"] == "DBAPIError"
     assert all(type(row["duration_ms"]) is int and row["duration_ms"] >= 0 for row in result["kinds"])
     assert session.rollbacks == 2  # 실패한 종류마다 transaction을 비운다.
     assert "gc" not in result
@@ -269,7 +269,7 @@ def test_preparation_runs_bounded_gc_after_all_kinds(monkeypatch):
     monkeypatch.setattr(prep, "_prepare_kind", prepare_kind)
     monkeypatch.setattr(prep, "collect_reference_garbage", gc)
     result = asyncio.run(prep.prepare_reference_exports(FakeSession(), settings=_settings()))
-    assert calls == ["rail-stations-v1", "ferry-ports-v1", "bus-terminals-v1", "parking-current-v1", "gc"]
+    assert calls == ["rail-stations-v1", "ferry-ports-v1", "bus-terminals-v1", "fixture-v1", "gc"]
     assert result["gc"]["unused_artifacts"] == 1
 
 
@@ -389,10 +389,10 @@ def test_total_budget_is_shared_and_later_kinds_are_deferred_not_cancelled(monke
     result = asyncio.run(prep.prepare_reference_exports(
         FakeSession(), settings=_settings(), total_budget_seconds=60,
     ))
-    # 철도역(남은 60초) → 여객선(남은 20초) → 버스·주차는 남은 예산이 없어 시작하지 않는다.
+    # 철도역(남은 60초) → 여객선(남은 20초) → 버스와 그 뒤 종류는 남은 예산이 없어 시작하지 않는다.
     assert seen == [("rail-stations-v1", 60), ("ferry-ports-v1", 20)]
     by_kind = {row["kind"]: row for row in result["kinds"]}
-    assert by_kind["bus-terminals-v1"]["status"] == by_kind["parking-current-v1"]["status"] == "deferred"
+    assert by_kind["bus-terminals-v1"]["status"] == by_kind["fixture-v1"]["status"] == "deferred"
     assert by_kind["bus-terminals-v1"]["reason"] == prep.BUDGET_REASON
     assert result["status"] == "success" and (result["reused"], result["deferred"]) == (2, 2)
     assert result["gc"] == {"expired_handles": 0, "unused_artifacts": 0, "duration_ms": 0, "skipped": "budget"}

@@ -57,8 +57,8 @@ def test_a_kind_that_fails_in_the_database_does_not_poison_the_next_kind(export_
     result = _prepare_all(c)
     rail = next(row for row in result["kinds"] if row["kind"] == "rail-stations-v1")
     assert rail["status"] == "failed" and rail["sqlstate"] == "42P01"
-    # 실패 뒤 종류(parking)도 새 transaction에서 판정되고, 정리도 같은 session으로 끝난다.
-    assert [row["kind"] for row in result["kinds"]][-1] == "parking-current-v1"
+    # 실패 뒤 종류(bus)도 새 transaction에서 판정되고, 정리도 같은 session으로 끝난다.
+    assert [row["kind"] for row in result["kinds"]][-1] == "bus-terminals-v1"
     assert result["kinds"][-1]["status"] != "failed"
     assert "error" not in result["gc"]
     assert result["status"] == "failed"  # 준비·재사용한 종류가 없다

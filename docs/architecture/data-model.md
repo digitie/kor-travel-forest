@@ -16,7 +16,7 @@ ACCESS EXCLUSIVE 잠근 뒤 검사하며, DROP·Alembic 버전 commit까지 잠�
 
 현재 head 또는 하나라도 남은 handle이 참조한 artifact는 GC하지 않는다. 만료 handle 정리는 기존처럼 제한하며
 사용되지 않는 본문도 한 번에 하나만 정리한다. FK/key-share/skip-locked가 참조 생성과 삭제 경합을 보호한다.
-이 테이블은 원천이나 영구 통계가 아닌 재생성 가능한 파생 본문이다. 주차 원본/영구 통계 정책과 섞지 않는다.
+이 테이블은 원천이나 영구 통계가 아닌 재생성 가능한 파생 본문이다.
 제품7a5d0c4/운영 DB0042에서 실제 수용했다. [결정](../adr/016-reference-export-artifact-lifetime.md)과
 [구 cursor·GC·ARM64·실제 HTTP 검산](../reports/2026-11-10-reference-artifact-improvement.md)을 따른다.
 
@@ -32,48 +32,6 @@ KRIC가 연결한 코레일 검증 좌표만 사용한다. 미제공 좌표는nu
 `raw_item_json`에 보존한다. 새 테이블·열·index·migration은 없다.
 [완결성·실패·운영 수용](../reports/2026-11-09-kric-general-rail-reference.md).
 미배포 [TAGO 후보](../reports/2026-11-09-tago-general-rail-reference.md)는 사용자 지시로 대체된 이력이다.
-
-## 전국주차장 기준정보 (`0041_public_parking_lots`)
-
-`public_parking_lots`는 공공데이터포털 전국주차장표준데이터를 Forest가 직접 수집한 기준정보다.
-공항 `parking_lots`·`parking_snapshots`의 실시간 잔여면과 분리한다. `capacity`는 정적 총면수다.
-안정 내부 ID와 `(source, source_key)` 고유키를 사용하며 공식 번호가 있어도 기관·이름·주소와
-함께 식별한다. 번호가 없으면 기관·이름·주소를 사용한다. 같은 식별값의 ID는 보존하고 이름·주소가
-바뀐 이전 행도 남긴다. 번호·기관 코드 하나로 여러 주차장을 합치지 않는다. 요금의 무료 0·분수 시간·자유 표기는
-각각 숫자와 원문으로 보존하며 좌표가 잘못된 행도 기준정보에는 남긴다.
-
-한 월간 수집의 모든 페이지와 마지막 성공 시각을 한 transaction으로 게시한다. 현재 목록·지도는
-`last_seen_at = forest_collection_states.last_success_at`인 완료 집합만 읽는다. 누락·동일 원문의 반복·0건·실패는
-이전 완료 집합을 바꾸지 않는다. 사라진 항목의 이전 행과 과거 원문도 삭제하지 않는다.
-일반 조회는 큰 `raw_json`을 읽지 않고, 원문은 인증된 서비스 export에서만 제공한다.
-같은 식별값의 서로 다른 원문은 공통 항목만 typed 열에 투영하고 충돌 항목은 NULL로 둔다.
-비고에 불일치 안내를 넣고 인증 `raw`의 `source_records`·`conflicting_fields`에 모든 원문과
-충돌 경로를 보존한다. 전체 원문 수와 고유 시설 수는 다르며 원본 페이지는 축약하지 않는다.
-페이지 커서는 완료 세대와 검색 조건에 묶이며 수집 교체 시 409로 첫 페이지 재조회를 요청한다.
-수집 후 90일은 월간 기준정보의 신선도 경계이며 제공기관 자료 기준일과 구분한다.
-자세한 소유권·API는 [이식 설계](../design/2026-11-03-public-parking-owner.md)를 따른다.
-
-## 주차 영구 통계 (`0036_parking_statistics_archive`, 선행 저장 단계)
-
-`parking_statistics_buckets`는 `(airport_id, bucket_at)` PK의 UTC 10분 영구 통계다.
-주차장별 표본 가중 충분통계·용량>0 전망 통계·첫/마지막 추이점·동시각 공항 합산 통계·
-원관측 기준 임계 이벤트와 수량/hash 검산을 보존한다. 개별 관측 배열·원천 JSON은 복사하지 않는다.
-TTL·자동 삭제가 없으며 데이터가 든 downgrade와 공항 삭제를 거절한다.
-원본 48시간 정책의 선행 단계여서 기존 읽기는 아직 원본에 의존하고 삭제는 항상 차단된다.
-[보존·해상도·전환 수용 조건](parking-retention.md)을 따른다.
-
-## 주차 전국 통계·보류·현재 요약 (`0037_parking_archive_coverage`)
-
-- `parking_global_statistics_buckets`: UTC10분 PK, 전국의 같은 관측시각 합계 count/sum/min/max와
-  raw 수량/hash·공항별 검산 proof를 영구 보존한다. 공항별 min/max 합산으로 대체하지 않는다.
-- `parking_archive_issues`: scope/bucket PK의 보류 reason·최초/마지막 발견시각·최대id다.
-  관측 원문·배열 없이 sealed 재삽입/검산 실패를 드러내고 다음 실행의 성공 위장을 막는다.
-- `parking_latest_states`: lot PK와 RESTRICT lot/airport 복합FK의 작은 현재 파생 상태다.
-  기존 public current의 observed/id 선택과 원래 시각·혼잡도를 보존하고, 지연 관측의 수신 watermark는 분리한다.
-  snapshot/raw FK나 payload는 없다. reader 전환은2B이며 현재 API는 아직 원본을 읽는다.
-
-세 표의 데이터가 있으면 downgrade를 거절한다. 통계 적재 job은 수동 + 매일 정기 실행(2026-11-24 소유자 결정, 12-01 주 1회 → 매일)이고, 원본 삭제는 없다.
-[저장·검산·현재 요약 계약](parking-archive-coverage.md)을 따른다.
 
 ## 수집 실행 소유권 (`0024_collection_run_owner`)
 
@@ -244,40 +202,6 @@ SQLite dialect를 허용한다.
 - 공항 기본 정보
 - 예: `GMP`, `CJU`, `PUS`, `ICN`
 
-### `parking_lots`
-
-- 공항별 주차장 정보
-- 터미널, 카테고리, 원본 소스 식별자 포함
-- 가능한 한 공항의 실제 사용자용 구획 이름을 그대로 유지한다.
-- 예:
-  - 김해국제공항: `P1 여객주차장`, `P2 여객주차장`, `P3 여객(화물)주차장`
-  - 김포국제공항: `국내선 제1주차장`, `국내선 제2주차장`, `국제선 지하주차장`, `국제선 주차빌딩`
-
-### `parking_snapshots`
-
-- 주차 현황 스냅샷 저장
-- 주요 필드:
-  - `airport_id`
-  - `parking_lot_id`
-  - `observed_at`
-  - `collected_at`
-  - `occupied_spaces`
-  - `total_spaces`
-  - `available_spaces`
-  - `congestion_label`
-  - `congestion_ratio`
-
-### `parking_fee_rules`
-
-- 공항별/주차장별 요금 규칙
-- 소형/대형, 평일/휴일 요금 계산에 사용
-- 이름 있는 원천 규칙은 확인된 주차장에만 저장하며 매칭 실패를 공항 공통(NULL) 규칙으로 승격하지 않는다.
-  과거의 이름 있는 공통 행도 계산에서 제외하고 원행은 삭제하지 않는다.
-- `source_updated_at`은 KAC typed 요금의 수집 확인 시각이다. 인천은 원천의 게시 시각을 사용하되
-  모든 `datetime`이 없거나 12자리 미만이면 수집 확인 시각을 대신 저장한다. 이 대체값을 실제 게시 시각으로 해석하지 않는다.
-  API는 선택한 규칙의 최소 시각을 `rule_updated_at`으로 제공한다. 규칙 부재·평일/휴일 불완전,
-  인천의 일 최대요금 누락·미지원 차량은 임의 금액 대신 미가용 응답으로 구분한다.
-
 ### `collection_runs`
 
 - 수집 실행 단위 기록
@@ -417,69 +341,12 @@ provider 원본(주유소는 Opinet `katec_x/y`·경위도 `services/forest_coll
 `PORT_CALL_TARGETS`(`services/rail_maritime_collection.py:51-71`)는 행정구역 개편(시도 명칭·통합) 때 사람이 갱신한다.
 geo 릴리스는 이를 알려 주지 않는다.
 
-### 주차 분석 누적 집계 (`0062_parking_analytics_rollup`, 2026-12-11)
-
-공항 수집 run마다 기본 범위 사전집계(`analytics_caches`)를 다시 만들 때 공항별 원본 21일을 다시 읽지 않도록, 바뀐 관측 범위만 다시
-계산해 두는 파생 표다(PARKING-ANALYTICS-INCREMENTAL, 근거·측정은 [journal 2026-12-11](../journal.md)). 코드는
-`app/services/analytics_rollup.py`. 모든 시각은 UTC이고 22일(`ROLLUP_RETENTION`)보다 오래된 행은 갱신이 지운다.
-
-- `parking_analytics_lot_slots`(주차장 × 10분 UTC 칸): 칸 시각 t의 값은 `[t-10분, t]`의 마지막 관측(시계열 bucket 값과 같은 규칙)과 그
-  관측 시각. 창 하한은 "관측 시각 ≥ 하한"으로 거른다 — 하한으로 잘린 원본에서 계산한 값과 같다.
-- `parking_analytics_lot_hours`(주차장 × UTC 1시간): 관측 수·잔여면 합·최솟값·최댓값(요일×시간 패턴). 14일 창 앞 1시간 미만 조각은 원본을 읽는다.
-- `parking_analytics_observation_crossings`: 한 주차장의 연속한 두 관측 사이 임계치(10·50) 통과. 창 안 판정은 직전 관측 시각 ≥ 하한.
-- `parking_analytics_series_crossings`: 10분 합계 시계열(공항 전체 `scope_lot_id=0`, 주차장별)의 하향 통과(임계치 인사이트). 창 하한
-  근처 두 칸과 마지막 칸·최신 관측 항목은 갱신 때 직접 계산한다.
-- `parking_analytics_dirty`: 다시 계산할 (주차장, 관측 범위). `parking_snapshots`의 문장 단위 trigger(INSERT·UPDATE·DELETE, PostgreSQL은
-  TRUNCATE도)가 넣는다. UPDATE는 분석에 쓰는 열이 바뀐 행만 남긴다. `parking_lot_id IS NULL`은 전체 재구성 표지(migration이 하나 넣는다,
-  TRUNCATE). 갱신은 공항 수집 advisory lock 아래에서 `DELETE ... RETURNING`으로 꺼내 같은 transaction에서 반영한다. 표지는 관측과 같은
-  transaction에서 commit되므로 관측 id·commit 순서에 기대지 않는다. SQLite(개발·시험)는 `create_all` 뒤 같은 trigger를 건다.
-- 같은 관측 시각의 중복은 분석과 같은 소스 우선순위로 한 행만 쓴다. 칸·묶음이 UTC 격자라 설정 시간대 오프셋이 정시 단위여야 한다
-  (Asia/Seoul). 아니면 갱신이 예전처럼 원본 21일로 계산한다(`rollup_supported`).
-- **계산 규칙을 바꾸는 코드 변경은 migration에서 전체 재구성 표지를 넣는다**(`INSERT INTO parking_analytics_dirty (parking_lot_id) VALUES (NULL)`).
-  표가 낡아도 스스로 다시 맞추지 않는다.
-- `parking_analytics_rollup_state`(한 행): 마지막 갱신이 본 trigger 정의 지문(pg_trigger·함수 xmin). 바뀌면(꺼졌다 켜짐 등) 전체 재구성한다.
-  trigger가 없거나 꺼졌거나 갱신 세션이 `session_replication_role <> origin`이면, 시간대가 맞지 않으면, 누적 집계 갱신이 실패하면(PostgreSQL은
-  savepoint로 되돌림) 그 갱신은 예전처럼 원본 21일로 계산한다(결과 metadata `analytics_rollup_fallback`). 앞의 둘은 표지를 재구성 표지 하나로 줄인다.
-  다른 세션이 trigger를 지나친 쓰기(replica 역할, 데이터만 복원)는 알 수 없으므로 그 뒤에는 재구성 표지를 손으로 넣는다(deployment.md 0062 절).
-- `analytics_caches.payload_digest`: 정렬한 JSON의 SHA-256. 갱신은 payload 본문을 읽지 않고(예전에는 갱신마다 전체 payload를 읽었다) 같은
-  결과의 재기록을 건너뛴다.
-
-### 7일 시계열을 읽을 때 칸 표에서 (`0063_parking_series_from_slots`, 2026-12-12)
-
-- 사전집계 payload에는 생성 시각(`generated_at`)을 넣지 않는다. 시계열·임계치 인사이트 응답의 `generated_at`은 읽을 때 행을 쓴
-  시각(`analytics_caches.updated_at` — 갱신이 `generated_at`과 같은 값으로 쓴다. 예전 payload의 `generated_at`과 같다)으로 채운다 — 내용이 같으면 `payload_digest`가 같아 본문을 다시 쓰지 않는다.
-- `parking_analytics_airport_slots`(공항 × 10분 UTC 칸): 그 칸 값이 있는 주차장의 잔여·점유·전체면 합과 주차장 수. 갱신이 주차장 칸을
-  다시 계산한 범위(`_recompute_series_crossings`가 이미 읽는 공항 칸 범위)에서 같이 다시 쓴다. 칸 값이 없는 칸은 행이 없다. 22일 보존.
-- 누적 집계 경로의 7일 시계열 행(`metric='timeseries'`)은 payload에 범위 정보만 두고 항목(`items`)을 저장하지 않는다. 읽는 쪽
-  (`analytics_cache.cached_payload` → `analytics_rollup.load_timeseries_items`)이 칸 합계(공항 전체는 공항 칸 합계 + 창 하한 바로 뒤 칸 하나만
-  주차장 칸에서 관측 시각으로 걸러 합한 값, 주차장은 주차장 칸)·주차장별 최신 칸(주차장마다 기본키 역방향 max)과
-  `parking_analytics_rollup_state.synced_at`을 한 문장으로 읽고, 행의 `updated_at`과 `synced_at`이 같을 때만 항목을 만든다. 칸 표는 갱신
-  transaction 안에서만 바뀌고 그 갱신이 모든 사전집계 행의 `generated_at`·`updated_at`과 `synced_at`을 같은 값으로 쓰므로, 같으면 칸 표가 그 생성 시점
-  그대로다(결과는 그때 원본으로 계산한 시계열과 같다). 다르면 행을 다시 고르고(사이에 갱신 commit), 그래도 다르면(갱신에서 빠진 범위 —
-  비활성 주차장 등) 사전집계 없음으로 보고 원본으로 계산한다.
-- 원본 계산 대체 경로(`analytics_rollup_fallback`)는 예전처럼 항목을 저장한다(칸 표를 믿지 않는다).
-- `parking_analytics_rollup_state.lot_count`·`lot_id_sum`: 동기화 때의 `parking_lots` 행 수·id 합. 주차장 삭제(CASCADE)는 갱신 밖에서 주차장 칸을
-  지워 공항 칸 합계와 어긋나게 하므로, 읽는 문장이 지금 값과 다르면 칸 표를 쓰지 않는다(다음 갱신까지 원본 계산).
-- 0063은 공항 칸 합계를 주차장 칸에서 바로 채우고 재구성 표지를 넣지 않는다. 새 코드는 `synced_at`이 비어 있으면(0063 직후 첫 갱신)
-  공항 칸 합계를 주차장 칸에서 통째로 다시 만든다 — migrate와 새 이미지 사이 옛 코드 갱신이 주차장 칸만 바꿨어도 맞춘다.
-- 요일×시간(14일)은 그대로 저장한다 — 지금 시각의 묶음이 관측마다 바뀌어 run마다 본문을 다시 쓴다(행 58개 × JSONB 약 3.5 KB).
-
-## 분석 데이터 처리 원칙
-
-- 현재 조회는 원본을 사용한다. `0036`의 영구 10분 통계는 선행 저장이며 아직 조회 전환을 하지 않았다.
-- 최근 7일 10분 시계열은 `parking_snapshots`에서 조회 시점에 계산한다.
-- 같은 10분 구간 안에서 주차장별 최신 상태를 사용해 공항 합산 값을 만든다.
-
 ## Query indexes
 
 Alembic migration이 PostgreSQL 인덱스를 생성한다. SQLite 테스트에서는 같은 모델을
 사용하되 dialect 호환 인덱스 생성만 수행한다.
 
-- `parking_snapshots (airport_id, parking_lot_id, observed_at)`은 공항별 이력·분석 범위 조회에 쓴다.
-- `parking_snapshots (airport_id, parking_lot_id, observed_at DESC, id DESC)`는 `/v1/parking/current`의 주차장별 최신 행 선택에 쓴다.
-- `parking_snapshots (airport_id, observed_at) INCLUDE (parking_lot_id, id, collected_at, source, occupied_spaces, total_spaces, available_spaces)`는 30일 원본 이력의 순위·응답 열을 포함한다.
-- `parking_snapshots (collected_at)`은 수집 신선도에 쓴다.
-- `parking_snapshots (collection_run_id)`와 `raw_api_responses (collection_run_id)`는 최근 수집 실행 요약에 쓴다.
+- `raw_api_responses (collection_run_id)`는 최근 수집 실행 요약에 쓴다.
 - `raw_api_responses (source, endpoint, received_at DESC, id DESC)`는 대상별 마지막 영수증, `(source, received_at)`은 원천별 하루 호출 수(0059).
 
 통합 교통정보 조회를 위해 다음 인덱스를 함께 둔다.
@@ -495,9 +362,6 @@ Alembic migration이 PostgreSQL 인덱스를 생성한다. SQLite 테스트에�
 
 ## Migration and backup contract
 
-- 기존 SQLite를 옮길 때는 `scripts/migrate_sqlite_to_postgres.py`를 n150에서 실행한다.
-- exact dump를 얻지 못하면 `scripts/migrate_http_history.py`로 관측 시계열을 먼저
-  가져오고, 원본 응답·collection run·fee rule 보존 한계를 `docs/journal.md`에 기록한다.
 - 백업은 PostgreSQL custom format(`pg_dump -Fc`)이며 복원 전 자동 pre-restore backup을
   생성한다.
 
@@ -547,8 +411,7 @@ TIMESTAMPTZ 최근 시도, nullable 실패 종류를 보존한다. 원천별 bou
 `general_rail_query_snapshots`는 `(operation,request_key)` PK와 fetched_at index, JSONB 정상 응답을 보존한다.
 operation은 catalog/stations/timetable/station_guide CHECK로 제한한다. TAGO와 코레일 공개 안내의
 source 식별자를 섞지 않으며 실패·인증키·원문 오류는 저장하지 않는다. 32일 경과 캐시만 정리하고
-수집 원천/이력과 분리한다. 주차 패턴 집계는 기존 airport_id/observed_at cover index를 이용해
-선택 요일·시간대만 읽는다. 상세 TTL·표본 기준은 [검증 원장](../reports/2026-10-24-forest-user-journeys.md)을 따른다.
+수집 원천/이력과 분리한다. 상세 TTL·표본 기준은 [검증 원장](../reports/2026-10-24-forest-user-journeys.md)을 따른다.
 
 ## 0037 지역 유가·철도 일일 수집
 
