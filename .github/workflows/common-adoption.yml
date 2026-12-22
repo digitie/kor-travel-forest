@@ -44,7 +44,7 @@ jobs:
           --ux packages/kor-travel-forest-mcp-ui
 
   migrations:
-    uses: digitie/kor-travel-common/.github/workflows/alembic-check.yml@b9239dac55388d343a9cc60bafeac1540fd4e40b
+    uses: digitie/kor-travel-common/.github/workflows/alembic-check.yml@420d7c7acd542ee3daa1339942b4504b5d25e170
     with:
       name: migration-contract
       common-ref: b9239dac55388d343a9cc60bafeac1540fd4e40b
