@@ -19,7 +19,6 @@ def build_settings(tmp_path: Path, **overrides) -> Settings:
             "database_url": f"sqlite+aiosqlite:///{tmp_path / 'test.sqlite3'}",
             "enable_scheduler": False,
             "data_go_kr_service_key": None,
-            "use_sample_client_when_no_key": True,
             "cors_origins_csv": "http://localhost:3000",
             **overrides,
         }
@@ -85,7 +84,6 @@ def test_committed_openapi_schema_matches_runtime() -> None:
     runtime = create_app(Settings(
         database_url="sqlite+aiosqlite:///:memory:",
         data_go_kr_service_key=None,
-        use_sample_client_when_no_key=True,
         enable_api_docs=True,
     )).openapi()
     assert committed == runtime

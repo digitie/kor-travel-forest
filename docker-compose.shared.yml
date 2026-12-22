@@ -29,14 +29,9 @@ x-dagster-shared-environment: &dagster-shared-environment
   # Application schema DDL belongs only to the migrate one-shot service.
   RUN_DB_MIGRATIONS: "false"
 
-# Map current 플래그와 수집 범위. API(`backend`)와 code-server가 이 앵커 하나를 함께 병합해 **같은 정본**을 읽는다.
-# 플래그가 code-server에만 있으면 수집기는 Map 모드로 바뀌는데 API의 `/v1/service/exports/*`는 계속 503이다.
-# 교통 export의 scope hash도 프로세스마다 이 값으로 따로 계산하므로 기본값까지 같아야 API가 head를 찾는다.
+# API(`backend`)와 code-server가 이 앵커 하나를 함께 병합해 **같은 정본**을 읽는다.
 x-forest-scope-environment: &forest-scope-environment
   OPS_TELEMETRY_ENABLED: "${OPS_TELEMETRY_ENABLED:-false}"
-  FOREST_MAP_CURRENT_ENABLED: "${FOREST_MAP_CURRENT_ENABLED:-false}"
-  FOREST_ROUTE_NOS_CSV: "${FOREST_ROUTE_NOS_CSV:-}"
-  FOREST_CONZONE_IDS_CSV: "${FOREST_CONZONE_IDS_CSV:-}"
 
 # code-server와 그 run worker만 provider·application DB·RustFS secrets를 받는다.
 # 공용 webserver/daemon은 이 값을 모른다 — gRPC workspace로만 이 code-server에 닿는다.
@@ -45,17 +40,13 @@ x-dagster-execution-environment: &dagster-execution-environment
   DATABASE_URL: "${DATABASE_URL:?set the application database DSN}"
   SCHEDULER_MODE: dagster
   ENABLE_SCHEDULER: "true"
-  USE_SAMPLE_CLIENT_WHEN_NO_KEY: "false"
   APP_TIMEZONE: "${APP_TIMEZONE:-Asia/Seoul}"
-  API_TIMEOUT_SECONDS: "${API_TIMEOUT_SECONDS:-15}"
-  UPSTREAM_RATE_LIMIT_BACKOFF_SECONDS: "${UPSTREAM_RATE_LIMIT_BACKOFF_SECONDS:-3600}"
   DATA_GO_KR_SERVICE_KEY: "${DATA_GO_KR_SERVICE_KEY:-}"
   VWORLD_API_KEY: "${VWORLD_API_KEY:-}"
   KAKAO_REST_API_KEY: "${KAKAO_REST_API_KEY:-}"
   ADDRESS_REFRESH_AUTO_ENABLED: "${ADDRESS_REFRESH_AUTO_ENABLED:-true}"
   ADDRESS_REFRESH_BATCH_SIZE: "${ADDRESS_REFRESH_BATCH_SIZE:-50}"
   ADDRESS_REFRESH_TIMEOUT_SECONDS: "${ADDRESS_REFRESH_TIMEOUT_SECONDS:-5}"
-  KEX_EX_API_KEY: "${KEX_EX_API_KEY:-}"
   # 관리자 설정 provider 키 암호문을 푸는 key(API와 같은 값, 쉼표 목록 = 회전 중). 없으면 키 저장은 503이고, 이미 DB에 저장된 키는 env로 대신하지 않고 비운다.
   FOREST_CREDENTIAL_ENCRYPTION_KEY: "${KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY:-${FOREST_CREDENTIAL_ENCRYPTION_KEY:-}}"
   # 숲·산 원천의 전체 집합에서 이유를 모르는 부재가 이 비율을 넘으면 저장하지 않고 직전 집합을 유지한다.
@@ -67,13 +58,6 @@ x-dagster-execution-environment: &dagster-execution-environment
   COLLECTION_FIELD_COMPLETENESS_ACKNOWLEDGED_CSV: "${COLLECTION_FIELD_COMPLETENESS_ACKNOWLEDGED_CSV:-}"
   FOREST_COLLECTION_ENABLED: "${FOREST_COLLECTION_ENABLED:-false}"
   FOREST_COLLECT_INTERVAL_SECONDS: "${FOREST_COLLECT_INTERVAL_SECONDS:-300}"
-  FOREST_QUOTA_BACKOFF_SECONDS: "${FOREST_QUOTA_BACKOFF_SECONDS:-3600}"
-  # 소통 5분 통계 장기 어긋남 복구 지평(시간, 0이면 끔). 고속도로 실행 끝의 예산 조각이 하루 한 바퀴 돈다.
-  FOREST_TRAFFIC_STATISTICS_REPAIR_HORIZON_HOURS: "${FOREST_TRAFFIC_STATISTICS_REPAIR_HORIZON_HOURS:-168}"
-  # 고속도로 관측 이력 보존(`highway_retention_job`, code-server). 소통 ≥31일·돌발 ≥91일.
-  HIGHWAY_TRAFFIC_RETENTION_DAYS: "${HIGHWAY_TRAFFIC_RETENTION_DAYS:-35}"
-  HIGHWAY_INCIDENT_RETENTION_DAYS: "${HIGHWAY_INCIDENT_RETENTION_DAYS:-100}"
-  HIGHWAY_PARTITION_PREMAKE_DAYS: "${HIGHWAY_PARTITION_PREMAKE_DAYS:-7}"
   OPINET_BROWSER_ENABLED: "${OPINET_BROWSER_ENABLED:-true}"
   OPINET_QUERY_LEVEL: "${OPINET_QUERY_LEVEL:-sigungu}"
   OPINET_BROWSER_CHANNEL: "${OPINET_BROWSER_CHANNEL:-}"
@@ -138,7 +122,6 @@ services:
       # export에 접속할 수 있는 peer 대역(CIDR). 운영은 Map이 host network라 loopback만 연다.
       SERVICE_EXPORT_ALLOWED_CLIENTS_CSV: "${SERVICE_EXPORT_ALLOWED_CLIENTS_CSV:-127.0.0.1/32,::1/128}"
       # 휴게소 수집 상태(/v1/forest/providers)가 Dagster 수집기와 같은 설정을 보도록 backend에도 준다.
-      KEX_EX_API_KEY: "${KEX_EX_API_KEY:-}"
       FOREST_STATISTICS_CACHE_SECONDS: "${FOREST_STATISTICS_CACHE_SECONDS:-60}"
       FOREST_STATISTICS_MAX_CONCURRENT_MISSES: "${FOREST_STATISTICS_MAX_CONCURRENT_MISSES:-2}"
       FOREST_STATISTICS_TIMEOUT_SECONDS: "${FOREST_STATISTICS_TIMEOUT_SECONDS:-20}"

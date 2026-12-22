@@ -101,8 +101,3 @@ _validated_items = ValidatedFuelMapItems()
 
 def validated_fuel_map_items(raw: str) -> tuple[bytes, int]:
     return _validated_items.read(raw)
-
-
-def validated_place_map_items(raw: bytes) -> tuple[bytes, int]:
-    """현재 DB에서 조립한 다중 종류 항목도 같은 DTO·바이트 검산으로 재사용한다."""
-    return _validated_items.read(raw)

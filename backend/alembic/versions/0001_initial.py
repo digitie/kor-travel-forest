@@ -6,7 +6,7 @@ transport에서 물려받은 76단계(0001~0075)를 그 단계들이 만들던 �
 
 - 첫 운영 배포 전에 스키마가 바뀌면 이 파일을 고친다. **첫 배포 뒤에는 이 파일을 고치지 않고** 0002부터 새로 만든다.
 - PostgreSQL 전용이다. SQLite 시험은 모델의 `create_all`을 쓴다.
-- 표 정의는 `app/models.py`와 같아야 한다(`alembic check`). `ops_console` 스키마·분할·trigger는 모델에 없고 여기에만 있다.
+- 표 정의는 `app/models.py`와 같아야 한다(`alembic check`). `ops_console` 스키마와 trigger는 모델에 없고 여기에만 있다.
 
 Revision ID: 0001_initial
 Revises: 없음
@@ -322,143 +322,12 @@ FUEL: tuple[str, ...] = (
 )""",
 )
 
-#: 고속도로 소통·돌발. 소통 관측 이력(`highway_traffic_snapshots`)은 아래 `_PARTITIONS`가 분할을 붙인다.
-HIGHWAY: tuple[str, ...] = (
-    """CREATE TABLE highway_traffic_snapshots (
-    id serial,
-    collection_run_id integer,
-    source varchar(40) NOT NULL,
-    identity_key varchar(240) NOT NULL,
-    observed_at timestamptz NOT NULL,
-    collected_at timestamptz NOT NULL,
-    route_no varchar(40),
-    route_name varchar(120),
-    conzone_id varchar(80),
-    conzone_name varchar(160),
-    direction varchar(20),
-    speed double precision,
-    free_flow_speed double precision,
-    congestion_level varchar(20),
-    CONSTRAINT uq_highway_traffic_snapshot UNIQUE (source, observed_at, identity_key)
-) PARTITION BY RANGE (observed_at)""",
-    """CREATE INDEX ix_highway_traffic_statistics_observed
-    ON highway_traffic_snapshots (observed_at, route_no, direction)
-    INCLUDE (speed, free_flow_speed)""",
-    """CREATE INDEX ix_highway_traffic_statistics_route_observed
-    ON highway_traffic_snapshots (route_no, observed_at, direction)
-    INCLUDE (speed, free_flow_speed)""",
-    """CREATE TABLE highway_traffic_current (
-    source varchar(40) NOT NULL,
-    scope_key varchar(64) NOT NULL,
-    identity_key varchar(240) NOT NULL,
-    snapshot_id integer,
-    snapshot_order integer NOT NULL,
-    observed_at timestamptz NOT NULL,
-    collected_at timestamptz NOT NULL,
-    route_no varchar(40),
-    route_name varchar(120),
-    conzone_id varchar(80),
-    conzone_name varchar(160),
-    direction varchar(20),
-    speed double precision,
-    free_flow_speed double precision,
-    congestion_level varchar(20),
-    carried boolean DEFAULT false NOT NULL,
-    PRIMARY KEY (source, scope_key, identity_key)
-) WITH (fillfactor=70)""",
-    """CREATE TABLE highway_traffic_current_states (
-    source varchar(40) NOT NULL,
-    scope_key varchar(64) NOT NULL,
-    generation varchar(36) NOT NULL,
-    attempt_started_at timestamptz NOT NULL,
-    attempt_order integer NOT NULL,
-    confirmed_at timestamptz NOT NULL,
-    member_count integer NOT NULL,
-    PRIMARY KEY (source, scope_key)
-)""",
-    """CREATE TABLE highway_traffic_five_minute_statistics (
-    id serial PRIMARY KEY,
-    bucket_start timestamptz NOT NULL,
-    route_no_key varchar(40) DEFAULT '' NOT NULL,
-    direction_key varchar(20) DEFAULT '' NOT NULL,
-    observations bigint NOT NULL,
-    speed_observations bigint NOT NULL,
-    speed_sum double precision,
-    minimum_speed double precision,
-    maximum_speed double precision,
-    free_flow_speed_observations bigint NOT NULL,
-    free_flow_speed_sum double precision,
-    latest_observed_at timestamptz,
-    CONSTRAINT uq_highway_traffic_five_minute_statistics UNIQUE (bucket_start, route_no_key, direction_key)
-)""",
-    """CREATE TABLE highway_incident_snapshots (
-    id serial PRIMARY KEY,
-    collection_run_id integer,
-    source varchar(40) NOT NULL,
-    identity_key varchar(240) NOT NULL,
-    observed_at timestamptz NOT NULL,
-    collected_at timestamptz NOT NULL,
-    occurred_date varchar(20),
-    occurred_time varchar(20),
-    incident_type varchar(120),
-    incident_type_code varchar(40),
-    direction varchar(120),
-    message text,
-    point_name varchar(160),
-    route_no varchar(40),
-    route_name varchar(120),
-    process_status varchar(120),
-    process_status_code varchar(40),
-    latitude double precision,
-    longitude double precision,
-    congestion_length double precision,
-    series_no integer,
-    raw_item_json jsonb,
-    CONSTRAINT uq_highway_incident_snapshot UNIQUE (source, identity_key, observed_at)
-)""",
-    "CREATE INDEX ix_highway_incidents_collected_at ON highway_incident_snapshots (collected_at)",
-    "CREATE INDEX ix_highway_incidents_route_observed ON highway_incident_snapshots (route_no, observed_at)",
-    "CREATE INDEX ix_highway_incidents_statistics_observed ON highway_incident_snapshots (observed_at, route_no)",
-    """CREATE TABLE highway_incidents (
-    source varchar(40) NOT NULL,
-    identity_key varchar(240) NOT NULL,
-    route_no varchar(40),
-    latest_snapshot_id integer NOT NULL,
-    first_seen_at timestamptz NOT NULL,
-    last_seen_at timestamptz NOT NULL,
-    PRIMARY KEY (source, identity_key)
-)""",
-    "CREATE INDEX ix_highway_incidents_last_seen_at ON highway_incidents (last_seen_at)",
-)
-
-#: 서비스 내보내기의 고정 집합과 장소 지도 입력 revision.
-EXPORTS: tuple[str, ...] = (
+#: 장소 지도 입력 revision.
+REVISIONS: tuple[str, ...] = (
     """CREATE TABLE input_revisions (
     component varchar(40) PRIMARY KEY,
     epoch varchar(36) NOT NULL,
     revision bigint DEFAULT '0'::bigint NOT NULL
-)""",
-    """CREATE TABLE service_export_snapshots (
-    id varchar(36) PRIMARY KEY,
-    kind varchar(40) NOT NULL,
-    scope_key varchar(64) NOT NULL,
-    generation varchar(36) NOT NULL,
-    source_collected_at timestamptz NOT NULL,
-    created_at timestamptz NOT NULL,
-    expires_at timestamptz NOT NULL,
-    item_count integer NOT NULL,
-    content_digest varchar(64) NOT NULL,
-    CONSTRAINT uq_service_export_snapshot_generation UNIQUE (kind, scope_key, generation)
-)""",
-    "CREATE INDEX ix_service_export_snapshot_expires ON service_export_snapshots (expires_at)",
-    """CREATE INDEX ix_service_export_snapshot_generation
-    ON service_export_snapshots (kind, scope_key, generation, expires_at)""",
-    """CREATE TABLE service_export_snapshot_items (
-    snapshot_id varchar(36) NOT NULL,
-    ordinal integer NOT NULL,
-    payload jsonb NOT NULL,
-    PRIMARY KEY (snapshot_id, ordinal),
-    CONSTRAINT service_export_snapshot_items_snapshot_id_fkey FOREIGN KEY (snapshot_id) REFERENCES service_export_snapshots (id) ON DELETE CASCADE
 )""",
 )
 
@@ -906,38 +775,10 @@ OPS_BRIDGE: tuple[str, ...] = (
     "REVOKE ALL ON TABLE ops_console.ops_alert_delivery FROM PUBLIC",
 )
 
-#: 소통 관측 이력의 분할. 지난 관측과 앞으로 나흘은 첫 분할(`_legacy`, 하한 없음) 하나가 받고, 그 뒤 7일치 하루 분할을 미리
-#: 만든다. 이후는 매일 `app.services.highway_retention`이 이어 만들고 지난 분할을 지운다. 경계는 UTC 자정이다.
-_PARTITIONS = """DO $$
-DECLARE
-  bound timestamptz := date_trunc('day', (now() AT TIME ZONE 'UTC') + interval '4 days') AT TIME ZONE 'UTC';
-  day timestamptz;
-BEGIN
-  CREATE TABLE highway_traffic_snapshots_legacy (LIKE highway_traffic_snapshots INCLUDING DEFAULTS);
-  ALTER TABLE highway_traffic_snapshots_legacy
-    ADD CONSTRAINT highway_traffic_snapshots_legacy_pkey PRIMARY KEY (id),
-    ADD CONSTRAINT uq_highway_traffic_snapshot_legacy UNIQUE (source, observed_at, identity_key);
-  EXECUTE 'ALTER TABLE highway_traffic_snapshots_legacy ADD CONSTRAINT ck_highway_traffic_snapshots_legacy_bound '
-          'CHECK (observed_at < ' || quote_literal(bound) || '::timestamptz)';
-  CREATE INDEX ix_highway_traffic_statistics_observed_legacy ON highway_traffic_snapshots_legacy
-    (observed_at, route_no, direction) INCLUDE (speed, free_flow_speed);
-  CREATE INDEX ix_highway_traffic_statistics_route_observed_legacy ON highway_traffic_snapshots_legacy
-    (route_no, observed_at, direction) INCLUDE (speed, free_flow_speed);
-  EXECUTE 'ALTER TABLE highway_traffic_snapshots ATTACH PARTITION highway_traffic_snapshots_legacy '
-          'FOR VALUES FROM (MINVALUE) TO (' || quote_literal(bound) || ')';
-  FOR offset_days IN 0..6 LOOP
-    day := bound + offset_days * interval '1 day';
-    EXECUTE 'CREATE TABLE ' || quote_ident('highway_traffic_snapshots_p' || to_char(day AT TIME ZONE 'UTC', 'YYYYMMDD'))
-            || ' PARTITION OF highway_traffic_snapshots FOR VALUES FROM (' || quote_literal(day) || ') TO ('
-            || quote_literal(day + interval '1 day') || ')';
-  END LOOP;
-END $$"""
-
 #: 장소 지도 입력. 어떤 문장이든 그 표의 revision을 올린다(`app.services.place_map_cache.TABLES`와 같다). 수집 상태 표는 모든
 #: 수집기가 쓰므로 trigger 대신 내용 digest로 본다.
 _PLACES_TABLES = (
     "fuel_stations", "fuel_latest_prices", "fuel_refresh_prices",
-    "highway_incident_snapshots", "highway_incidents",
 )
 
 
@@ -969,10 +810,9 @@ def _seed() -> None:
 
 
 def upgrade() -> None:
-    for group in (COLLECTION, FOREST_SOURCES, ADDRESSES, FUEL, HIGHWAY, EXPORTS, ADMIN):
+    for group in (COLLECTION, FOREST_SOURCES, ADDRESSES, FUEL, REVISIONS, ADMIN):
         for statement in group:
             op.execute(statement)
-    op.execute(_PARTITIONS)
     _seed()
     _create_places_revision_triggers()
     op.execute("CREATE SCHEMA ops_console")
@@ -985,7 +825,7 @@ def downgrade() -> None:
     """빈 DB로 되돌린다. 모든 자료가 지워진다."""
     op.execute("DROP SCHEMA ops_console CASCADE")
     tables = [statement.split()[2] for group in (COLLECTION, FOREST_SOURCES, ADDRESSES, FUEL,
-                                                 HIGHWAY, EXPORTS, ADMIN)
+                                                 REVISIONS, ADMIN)
               for statement in group if statement.startswith("CREATE TABLE ")]
     for table in reversed(tables):
         op.drop_table(table)

@@ -28,17 +28,11 @@ class ProblemCode(StrEnum):
     #: T1 참조 집합(주유소, 숲·산 원천)의 근거 수집 마지막 성공이 stale 기준을 넘었다.
     #: 다음 정기 수집이 성공하기 전에는 풀리지 않는다.
     EXPORT_SOURCE_NOT_CURRENT = "EXPORT_SOURCE_NOT_CURRENT"
-    #: 근거 수집이 한 번도 성공하지 않았다(T2/T3는 설정에 활성인 scope의 승인 head가 아직 없다).
+    #: 근거 수집이 한 번도 성공하지 않았다.
     EXPORT_NO_HISTORY = "EXPORT_NO_HISTORY"
     #: T4 가격 분포: 공개 유가 통계 세대(`fuel_statistics_states`)가 아직 없다. 수집 이력 없음(`EXPORT_NO_HISTORY`, T4 가격
     #: 이력 503은 meta를 싣는다)과 달리 meta가 없다. 다음 수집 뒤 공개가 끝나면 풀린다.
     EXPORT_NO_PUBLISHED_STATISTICS = "EXPORT_NO_PUBLISHED_STATISTICS"
-    #: 고속도로 돌발 활성 집합이 "지금"이 아니다(마지막 시도 실패·30분 초과). #265 뒤 0건 수집도 실패(last_error)로
-    #: 남으므로 0건은 대부분 이 code로 나온다.
-    EXPORT_INCIDENTS_NOT_CURRENT = "EXPORT_INCIDENTS_NOT_CURRENT"
-    #: 상태는 현재인데 낼 집합이 0건이라 삭제로 읽히지 않게 내지 않는다. 돌발은 INCIDENT-EMPTY-SET 안전망(옛 "0건
-    #: 성공" 상태 등), T3 기준정보는 완결 증거가 있는 head의 membership이 0건인 경우다.
-    EXPORT_EMPTY_SET = "EXPORT_EMPTY_SET"
     #: snapshot admission 경합(55P03·40P01 재시도 뒤, 반복 40001·SnapshotRace, 경합 뒤 재시도가 예산을 다 씀).
     #: 수 초 안에 풀린다.
     EXPORT_BUSY = "EXPORT_BUSY"
@@ -48,13 +42,6 @@ class ProblemCode(StrEnum):
     #: T4 가격 이력 transaction의 문장 상한(`fuel_price_history_statement_timeout_ms`, 기본 3초)에 걸린 57014.
     #: 같은 조회를 곧바로 반복하지 않도록 짧게(5초) 기다린 뒤 다시 묻는다.
     EXPORT_QUERY_TIMEOUT = "EXPORT_QUERY_TIMEOUT"
-    #: T2/T3 export가 설정(`FOREST_MAP_CURRENT_ENABLED=false`)으로 꺼져 있거나, 그 기준정보의 source가 하나도
-    #: 설정되지 않았다. 운영 설정을 바꿔야 풀린다.
-    EXPORT_DISABLED = "EXPORT_DISABLED"
-    #: 승인 head·membership·본문·handle이 서로 맞지 않거나 필수 이름·코드가 비었다. 다음 수집·준비가 고친다.
-    EXPORT_SOURCE_INCONSISTENT = "EXPORT_SOURCE_INCONSISTENT"
-    #: 고정 집합이 export 행 수·바이트 상한을 넘었다. 데이터·상한이 바뀌기 전에는 결정적으로 같다.
-    EXPORT_TOO_LARGE = "EXPORT_TOO_LARGE"
     #: `/v1/service/exports/*`에서 pool checkout timeout·DB 접속 실패·PG 기동 중(57P03)·접속 수 초과(53300)·끊긴
     #: 연결 같은 일시 DB 불가, 또는 본문 구성 밖에서 export handler 전체 상한(25초) 초과. 다른 경로는 예전처럼 500이다.
     TRANSIENT_DB = "TRANSIENT_DB"
@@ -62,19 +49,14 @@ class ProblemCode(StrEnum):
 
 #: code별 기본 `Retry-After`(초). **힌트다** — 소비자가 정기 polling을 멈출 근거가 아니고, 값은 계약이 아니라 운영
 #: 중에 바뀔 수 있다(계약은 code의 뜻이다). EXPORT_SOURCE_NOT_CURRENT는 수집 상태로 `source_retry_after_seconds`를
-#: 계산하고, EXPORT_NO_HISTORY는 5분 주기 집합이면 `FAST_SOURCE_RETRY_AFTER_SECONDS`를 쓴다.
+#: 계산한다.
 RETRY_AFTER_SECONDS: dict[ProblemCode, int] = {
     ProblemCode.EXPORT_SOURCE_NOT_CURRENT: 1800,
     ProblemCode.EXPORT_NO_HISTORY: 3600,
     ProblemCode.EXPORT_NO_PUBLISHED_STATISTICS: 3600,
-    ProblemCode.EXPORT_INCIDENTS_NOT_CURRENT: 300,
-    ProblemCode.EXPORT_EMPTY_SET: 300,
     ProblemCode.EXPORT_BUSY: 10,
     ProblemCode.EXPORT_PREPARE_TIMEOUT: 60,
     ProblemCode.EXPORT_QUERY_TIMEOUT: 5,
-    ProblemCode.EXPORT_DISABLED: 3600,
-    ProblemCode.EXPORT_SOURCE_INCONSISTENT: 300,
-    ProblemCode.EXPORT_TOO_LARGE: 3600,
     ProblemCode.TRANSIENT_DB: 15,
 }
 #: TRANSIENT_DB 503과 snapshot 57014 503을 적용하는 경로 접두어. 공개·관리 경로는 일시 DB 오류도 예전처럼
@@ -89,8 +71,6 @@ SOURCE_RETRY_AFTER_MAX_SECONDS = 3600
 SOURCE_RUN_OVERRUN_RETRY_SECONDS = 300
 #: 진행 중 판정에서 실패 기록(`updated_at`)과 시작 기록(`last_started_at`)의 시계 차이 허용(같은 claim의 두 now_utc()).
 _START_RECORD_TOLERANCE = timedelta(seconds=5)
-#: 5분 주기 집합(교통 current·고속도로 돌발)의 이력 없음 Retry-After(초).
-FAST_SOURCE_RETRY_AFTER_SECONDS = 300
 
 TRANSIENT_DB_DETAIL = "데이터베이스에 잠시 연결할 수 없습니다. 잠시 후 다시 요청하세요."
 
@@ -190,7 +170,7 @@ def is_transient_db_error(exc: BaseException) -> bool:
 
 
 __all__ = [
-    "FAST_SOURCE_RETRY_AFTER_SECONDS", "RETRY_AFTER_SECONDS", "SERVICE_EXPORT_PATH_PREFIX", "TRANSIENT_DB_DETAIL",
+    "RETRY_AFTER_SECONDS", "SERVICE_EXPORT_PATH_PREFIX", "TRANSIENT_DB_DETAIL",
     "CodedHTTPException", "DatabaseConnectError", "DatabaseConnectTimeout", "ProblemCode", "coded_not_found",
     "database_sqlstate", "is_transient_db_error", "problem_body", "source_retry_after_seconds", "transient_cause",
     "unavailable",

@@ -45,13 +45,11 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.core.problems import FAST_SOURCE_RETRY_AFTER_SECONDS, ProblemCode, source_retry_after_seconds, unavailable
+from app.core.problems import ProblemCode, source_retry_after_seconds, unavailable
 from app.core.time_utils import now_utc, serialize_utc
 from app.models import (
     FuelLatestPrice,
     FuelStation,
-    HighwayIncident,
-    HighwayIncidentSnapshot,
     ForestCollectionState,
     SourceFeature,
 )
@@ -59,27 +57,22 @@ from app.schemas import (
     ExportCollectionState,
     ExportFuelPrice,
     ExportFuelStation,
-    ExportHighwayIncident,
     ExportSourceDataset,
     ExportSourceFeature,
     FuelStationExportPage,
-    HighwayIncidentActiveSet,
     SourceFeatureExportPage,
 )
-from app.services.current_projection import fuel_rows, projected_rows
+from app.services.current_projection import fuel_rows
 from app.services.export_addresses import build_admin_addresses, fetch_admin_address_rows
-from app.services.export_current import build_current_export_router
 from app.services.export_price_distribution import build_price_distribution_router
 from app.services.export_price_history import build_price_history_router
 from app.core.conditional import accepts_gzip
-from app.services.highway_incidents import current_incidents
 from app.services.source_features import DATASETS
 from app.services.source_feature_types import SourceDataset
 from app.services.source_geometry import to_geojson
 from app.services.forest_collection import (
     FUEL_FETCH_TIMEOUT_SECONDS,
     FUEL_STALE_AFTER,
-    INCIDENT_SOURCE,
     OPINET_SOURCE,
 )
 
@@ -88,8 +81,6 @@ MIN_SERVICE_TOKEN_LENGTH = 32
 #: 참조 데이터는 마지막 성공 수집보다 이만큼 이전까지 본 행을 현재 집합으로 본다. 한 번의 부분
 #: 수집(일부 지역 실패)으로 행이 사라졌다고 판단하지 않기 위한 여유다.
 CURRENT_SET_WINDOW = timedelta(days=3)
-#: 돌발 활성 집합은 5분 수집이 이보다 오래 성공하지 못하면 내주지 않는다(소비자가 해소로 오판).
-INCIDENT_ACTIVE_SET_MAX_AGE = timedelta(minutes=30)
 #: 참조 데이터 stale 기준 — 마지막 **성공** 수집에서 이만큼 지나면 503(그 사이의 실패한 시도는 503 사유가
 #: 아니다). 정기 주기(유가 8시간, 숲·산은 데이터셋마다 다름)의 약 3배. 오피넷은 공개 API의 유가
 #: 신선도(`FUEL_STALE_AFTER`, 24시간)에 유가 수집 한 번의 상한(`FUEL_FETCH_TIMEOUT_SECONDS`, 3.5시간)을 더한다.
@@ -167,15 +158,6 @@ _SOURCE_FEATURE_COLUMNS = (
     SourceFeature.first_seen_at, SourceFeature.last_seen_at, SourceFeature.raw_payload_hash,
     _raw_text(SourceFeature.attributes_json), _raw_text(SourceFeature.raw_item_json),
 )
-#: 활성 집합 열. `collected_at`은 사건 행의 마지막 확인 시각이다(`incident_column`, ADR-020).
-_INCIDENT_COLUMN_NAMES = (
-    "identity_key", "source", "occurred_date", "occurred_time", "incident_type", "incident_type_code", "direction",
-    "message", "point_name", "route_no", "route_name", "process_status", "process_status_code", "latitude",
-    "longitude", "congestion_length", "series_no", "observed_at", "collected_at",
-    _raw_text(HighwayIncidentSnapshot.raw_item_json),
-)
-
-
 def build_service_export_router(
     settings: Settings, get_db: Callable[..., AsyncIterator[AsyncSession]],
 ) -> APIRouter:
@@ -220,43 +202,6 @@ def build_service_export_router(
             _fuel_station_page, collection, page, has_more, prices, addresses,
         ))
 
-    @router.get("/highway-incidents/active", response_model=HighwayIncidentActiveSet)
-    @_bounded
-    async def export_active_highway_incidents(
-        request: Request, session: AsyncSession = Depends(get_db),
-    ) -> Response:
-        """마지막 성공 돌발 수집의 활성 사건 전체(페이지 없음).
-
-        수집이 실패했거나 30분 넘게 성공하지 못했으면 503이다 — 오래된 집합을 주면 소비자가
-        사라진 사건을 해소로 오판한다. 전국 활성 돌발 0건은 상류 이상으로 보고 수집이 성공으로 받지 않으므로
-        빈 목록 대신 503이 된다(INCIDENT-EMPTY-SET-20261124).
-        """
-        await _begin_snapshot(session)
-        state = await _state(session, INCIDENT_SOURCE)
-        if state is None or state.last_success_at is None:
-            raise unavailable(ProblemCode.EXPORT_NO_HISTORY, "고속도로 돌발 수집이 최근에 성공하지 않았습니다.",
-                              retry_after=FAST_SOURCE_RETRY_AFTER_SECONDS)
-        if (state.last_error is not None
-                or now_utc() - serialize_utc(state.last_success_at) > INCIDENT_ACTIVE_SET_MAX_AGE):
-            raise unavailable(ProblemCode.EXPORT_INCIDENTS_NOT_CURRENT, "고속도로 돌발 수집이 최근에 성공하지 않았습니다.")
-        collected_at = serialize_utc(state.last_success_at)
-        # 마지막 성공 수집이 다시 본 사건(사건 행 `last_seen_at`)마다 최신 상태 행 하나(ADR-020).
-        query = (
-            current_incidents(_INCIDENT_COLUMN_NAMES, since=collected_at)
-            .where(HighwayIncident.source == INCIDENT_SOURCE)
-            .order_by(HighwayIncidentSnapshot.id)
-        )
-        rows = await projected_rows(session, query, HighwayIncidentSnapshot, "highway_incidents",
-                                    ("incident_type", "direction", "route_name", "process_status"))
-        # `state`는 ORM 객체라 snapshot을 닫으면(rollback) 만료된다 — 응답에 쓸 값은 그 전에 꺼낸다.
-        collection = _collection(INCIDENT_SOURCE, state, False)
-        await _end_snapshot(session)
-        if not rows:
-            # 수집이 0건을 성공으로 받지 않지만(INCIDENT-EMPTY-SET-20261124), 배포 직전의 옛 "0건 성공" 상태나 다른 경로가
-            # 행 없이 성공 시각만 올린 경우에도 빈 집합을 전량 해소로 내보내지 않는다.
-            raise unavailable(ProblemCode.EXPORT_EMPTY_SET, "고속도로 돌발 활성 집합이 비었습니다(상류 이상으로 보고 내지 않습니다).")
-        return await _render(request, session, render_limiter, partial(_incident_set, collection, collected_at, rows))
-
     @router.get("/source-features/{dataset}", response_model=SourceFeatureExportPage)
     @_bounded
     async def export_source_features(
@@ -284,7 +229,6 @@ def build_service_export_router(
             _source_feature_page, spec, collection, rows[:limit], len(rows) > limit,
         ))
 
-    router.include_router(build_current_export_router(settings, get_db))
     router.include_router(build_price_history_router(settings, get_db))
     router.include_router(build_price_distribution_router(get_db))
     return router
@@ -588,26 +532,3 @@ def _source_feature_page(
         ) for row in page],
         next_cursor=str(page[-1].id) if has_more else None, has_more=has_more,
     )
-
-
-def _incident_set(
-    collection: ExportCollectionState, collected_at: datetime, rows: Sequence[Any],
-) -> HighwayIncidentActiveSet:
-    items = [ExportHighwayIncident(
-        identity_key=row.identity_key, source=row.source, occurred_date=row.occurred_date,
-        occurred_time=row.occurred_time, incident_type=row.incident_type,
-        incident_type_code=row.incident_type_code, direction=row.direction, message=row.message,
-        point_name=row.point_name, route_no=row.route_no, route_name=row.route_name,
-        process_status=row.process_status, process_status_code=row.process_status_code,
-        latitude=row.latitude, longitude=row.longitude, congestion_length=row.congestion_length,
-        series_no=row.series_no, observed_at=serialize_utc(row.observed_at),
-        collected_at=serialize_utc(row.collected_at),
-        raw=_incident_raw(_loads(row.raw_item_json)),
-    ) for row in rows]
-    return HighwayIncidentActiveSet(
-        generated_at=now_utc(), collection=collection, collected_at=collected_at, items=items,
-    )
-
-
-def _incident_raw(value: Any) -> Any:
-    return (value or {}).get("raw") if isinstance(value, dict) else None

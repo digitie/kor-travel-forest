@@ -90,10 +90,7 @@ HOST_TARGETS: tuple[tuple[str, str], ...] = (
     ("api.data.go.kr", "data.go.kr"),
     ("api.odcloud.kr", "data.go.kr"),
     ("data.go.kr", "data.go.kr"),
-    ("data.ex.co.kr", "krex"),
-    ("ex.co.kr", "krex"),
     ("opinet.co.kr", "opinet"),
-    ("its.go.kr", "krits"),
     ("vworld.kr", "vworld"),
     ("dapi.kakao.com", "kakao"),
     ("telegram.org", "telegram"),
@@ -138,7 +135,7 @@ def _secret_variants(value: str) -> set[str]:
 
 def configured_secrets(settings: Any) -> tuple[str, ...]:
     names = (
-        "data_go_kr_service_key", "kex_ex_api_key",
+        "data_go_kr_service_key",
         "vworld_api_key", "kakao_rest_api_key", "forest_admin_write_token", "forest_service_export_token",
         "fuel_refresh_internal_token",
         "forest_fuel_mcp_vworld_browser_key",

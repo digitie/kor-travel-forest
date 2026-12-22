@@ -148,14 +148,14 @@ def build_forest_router(settings, get_db):
                     TypeError,
                     ResponseValidationError,
                 ) as exc:
-                    logger.warning("교통 상태 조회 실패 %s %s", self.name, type(exc).__name__)
+                    logger.warning("유가 상태 조회 실패 %s %s", self.name, type(exc).__name__)
                     return problem(
-                        request, 503, "FOREST_STATE_UNAVAILABLE", "교통 상태를 조회할 수 없습니다."
+                        request, 503, "FOREST_STATE_UNAVAILABLE", "유가 상태를 조회할 수 없습니다."
                     )
 
             return internal
 
-    router = APIRouter(prefix="/service/forest", route_class=ServiceRoute, tags=["교통 상태"])
+    router = APIRouter(prefix="/service/forest", route_class=ServiceRoute, tags=["유가 상태"])
 
     async def snapshot(session=Depends(get_db)):
         await se._begin_snapshot(session)
@@ -188,7 +188,6 @@ def build_forest_router(settings, get_db):
             return response(request, data) if data else missing(request)
 
     register(state.FUEL, dto.FuelStationListResponse, dto.FuelStationDetailResponse)
-    register(state.INCIDENTS, dto.HighwayIncidentListResponse, dto.HighwayIncidentDetailResponse)
 
     @router.get(
         "/fuel-stations/{feature_id}/price-history", response_model=dto.ServiceStationPriceHistoryResponse

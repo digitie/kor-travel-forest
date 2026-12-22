@@ -33,7 +33,6 @@ def build_client(tmp_path: Path, *, raise_server_exceptions: bool = True, **over
             "database_url": f"sqlite+aiosqlite:///{tmp_path / 'test.sqlite3'}",
             "enable_scheduler": False,
             "data_go_kr_service_key": None,
-            "use_sample_client_when_no_key": True,
             "cors_origins_csv": "http://localhost:3000",
             **overrides,
         }

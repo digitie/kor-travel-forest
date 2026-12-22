@@ -24,8 +24,6 @@ dependencies = [
   "mcp==2.3.0",
   "python-datagokr-api @ git+https://github.com/digitie/python-datagokr-api@15663cd1d3db64ddd52d0ba6776b4aeeb72a127e",
   "python-krmount-api @ git+https://github.com/digitie/python-krmount-api@942ff346bb3f5f1bdc816255749d927bb9fb4804",
-  "python-krits-api @ git+https://github.com/digitie/python-krits-api@417e3d5dc1a897f770e9c832eb39d8ff9c40e92a",
-  "python-krex-api @ git+https://github.com/digitie/python-krex-api@9ef46801ecff3009082bbddf4037130820a1ab94",
   "python-opinet-api[browser] @ git+https://github.com/digitie/python-opinet-api@f7b7c3f994ac6e44e6af5f10d66d2e8fc4883d95",
   "python-vworld-api @ git+https://github.com/digitie/python-vworld-api@f38411a5ef5e7ad72090d3bc74ef04d34f56cc20",
   "redis==8.2.1",

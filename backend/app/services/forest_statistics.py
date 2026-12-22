@@ -1,25 +1,14 @@
-"""통합 교통 통계(`GET /v1/forest/statistics`)의 집계.
+"""유가 통계(`GET /v1/forest/statistics`)의 집계.
 
-응답 계약(경로·질의·모양·값의 의미)은 그대로이고, 운영 PostgreSQL에서 한 번의 캐시 미적중이 읽는 양을
-조회 기간(`days`)에 비례하지 않게 바꾼다(2026-12-03 odroid 공개 GET: `days=1` 12.7초, 노선 필터로 교통·돌발을
-비운 `days=1` 4.9초·`days=2` 20초 504 — 유가 집계가 기간이 늘면 계획이 무너진다).
+운영 PostgreSQL에서 한 번의 캐시 미적중이 읽는 양을 조회 기간(`days`)에 비례하지 않게 한다. `collected_at`은 수집 실행마다 한
+값이고(한 실행의 행은 모두 같은 시각) 유가 원본은 오피넷 저장 한 곳에서만, 성공 시각(`forest_collection_states.last_success_at` =
+그 실행의 `collected_at`)과 같은 transaction에서 바뀐다. 그래서 "세대"(성공 시각 + 원본 최대 id)가 같으면 수집 시각별 부분 집계는
+변하지 않는다. 세대 안에서 수집 시각마다 부분 집계(건수·합·최소·최대·최신 관측)를 한 번만 만들고, 주유소 수(`count(DISTINCT)`)는
+유종·주유소별 마지막 수집 시각으로 센다(마지막 수집 시각 >= cutoff ⇔ 창 안에 가격 행이 있다). 결과는 단일 문장과 같다. 부분 집계
+문장은 수집 시각 등호(최대 3개)만 써서 기간이 길어도 `ix_fuel_prices_statistics_priced` 범위 탐색에 머문다(단일 문장은 기간이 늘면
+수 GB 표 전체 순차 스캔 + `count(DISTINCT)` 외부 정렬로 바뀐다).
 
-- **유가**: `collected_at`은 수집 실행마다 한 값이고(한 실행의 행은 모두 같은 시각) 유가 원본은 오피넷 저장 한
-  곳에서만, 성공 시각(`forest_collection_states.last_success_at` = 그 실행의 `collected_at`)과 같은
-  transaction에서 바뀐다. 그래서 "세대"(성공 시각 + 원본 최대 id)가 같으면 수집 시각별 부분 집계는 변하지 않는다. 세대 안에서 수집 시각마다 부분 집계(건수·합·
-  최소·최대·최신 관측)를 한 번만 만들고, 주유소 수(`count(DISTINCT)`)는 유종·주유소별 마지막 수집 시각으로
-  센다(마지막 수집 시각 >= cutoff ⇔ 창 안에 가격 행이 있다). 결과는 옛 단일 문장과 같다. 부분 집계 문장은
-  수집 시각 등호(최대 3개)만 써서 기간이 길어도 `ix_fuel_prices_statistics_priced` 범위 탐색에 머문다(옛 문장은
-  기간이 늘면 수 GB 표 전체 순차 스캔 + `count(DISTINCT)` 외부 정렬로 바뀌었다).
-- **교통(5분 사전 집계)·돌발**: 안정 지연(`SEGMENT_STABLE_LAG`, 5분 통계 재대조 창 2시간 + 여유)보다 오래된
-  UTC 하루 구간과 오늘의 정시 구간 부분 집계를 프로세스 안에 둔다(모든 기간이 같은 구간을 나눠 쓴다). 요청은
-  첫날의 남은 부분(하루 미만)과 최근 몇 시간만 직접 읽는다. 오래된 bucket을 고치는 경로(지연 관측의 bucket
-  재계산, 7일 지평 repair)는 드물고 그 반영 지연은 TTL(최근 8일 10분, 그보다 오래된 구간 6시간)로 묶인다(응답
-  자체도 이미 60초 캐시다). 그래서 교통 값은 그 지연 동안만 옛 문장과 다를 수 있고, 평균 속도는 float 합의 순서가
-  달라 마지막 자리에서 다를 수 있다. 유가·돌발은 옛 문장과 같다(유가 평균은 PostgreSQL `numeric` 나눗셈으로 낸다). 비어 있는 구간은 하루 3개씩 끊어 읽고 읽은 만큼 저장해, 시한에 끊겨도 다음 요청이
-  이어 읽는다. 같은 종류의 채우기는 한 번에 하나만 돈다(동시 미적중이 같은 구간을 두 번 읽지 않는다).
-
-SQLite(단위 시험)는 `date_bin`·`array_agg`가 없어 옛 단일 문장을 그대로 쓴다.
+SQLite(단위 시험)는 `array_agg`가 없어 단일 문장을 그대로 쓴다.
 """
 
 from __future__ import annotations
@@ -27,106 +16,28 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
 
-from sqlalchemy import and_, func, literal_column, or_, select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
     FuelPriceSnapshot,
-    HighwayIncident,
-    HighwayTrafficFiveMinuteStatistic,
-    HighwayTrafficSnapshot,
     ForestCollectionState,
 )
 from app.services.forest_collection import OPINET_SOURCE
 
 logger = logging.getLogger(__name__)
 
-HOUR = timedelta(hours=1)
-DAY = timedelta(days=1)
-FIVE_MINUTES = timedelta(minutes=5)
-SEGMENT_ORIGIN = datetime(2000, 1, 1, tzinfo=UTC)
-#: 이 시각보다 오래된 정시 구간만 캐시한다. 5분 통계 재대조 창(`TRAFFIC_STATISTICS_RECENT_WINDOW` 2시간)과
-#: 수집 transaction의 commit 지연을 넘는다. 돌발 관측 시각은 저장 시각이라 더 짧아도 되지만 같은 값을 쓴다.
-SEGMENT_STABLE_LAG = timedelta(hours=3)
-SEGMENT_TTL_SECONDS = 10 * 60
-#: 5분 통계 repair 지평(`forest_traffic_statistics_repair_horizon_hours` 기본 168시간)보다 오래된 구간은 거의
-#: 바뀌지 않으므로 길게 둔다(한꺼번에 만료돼 긴 기간 전체를 다시 읽는 일을 줄인다).
-SEGMENT_SETTLED_AFTER = timedelta(days=8)
-SEGMENT_SETTLED_TTL_SECONDS = 6 * 60 * 60
-#: 종류(교통·돌발)마다 하루 구간 ≤ 90 + 오늘 정시 구간 ≤ 24라 여유 있게 잡는다.
-MAX_SEGMENT_ENTRIES = 512
-#: 비어 있는 구간을 한 문장에서 읽는 최대 길이. 끊겨도 읽은 만큼은 남는다.
-MAX_SEGMENT_RUN = {DAY: 3, HOUR: 24}
 #: 유가 부분 집계 한 문장이 다루는 수집 시각 수. 하루 3회 수집 기준 하루치다.
 FUEL_COLLECTIONS_PER_QUERY = 3
-_SEGMENT_SQL = {HOUR: "INTERVAL '1 hour'", DAY: "INTERVAL '1 day'"}
-_SEGMENT_ORIGIN_SQL = "TIMESTAMPTZ '2000-01-01 00:00:00+00'"
-
-Segment = tuple[datetime, timedelta]
-TrafficKey = tuple[str, str]
-#: observations, speed_observations, speed_sum, minimum_speed, maximum_speed,
-#: free_flow_speed_observations, free_flow_speed_sum, latest_observed_at
-TrafficValues = tuple[int, int, float, float | None, float | None, int, float, datetime | None]
 #: observations, price_sum, minimum_price, maximum_price, latest_observed_at
 FuelValues = tuple[int, Decimal, Decimal, Decimal, datetime | None]
-
-
-def _floor(value: datetime, step: timedelta) -> datetime:
-    return SEGMENT_ORIGIN + ((value - SEGMENT_ORIGIN) // step) * step
-
-
-def _ceil(value: datetime, step: timedelta) -> datetime:
-    floored = _floor(value, step)
-    return floored if floored == value else floored + step
-
-
-@dataclass(frozen=True, slots=True)
-class SegmentPlan:
-    """`[start, ∞)`를 직접 읽을 머리 `[start, head_end)`, 캐시 구간들, 직접 읽을 꼬리 `[tail_start, ∞)`로 나눈다."""
-
-    head_end: datetime
-    segments: tuple[Segment, ...]
-    tail_start: datetime
-
-
-def plan_segments(start: datetime, stable_end: datetime) -> SegmentPlan:
-    """캐시 구간을 고른다: 첫 자정부터 하루 구간, 안정 지연 정시까지 남은 부분은 1시간 구간.
-
-    머리(첫 자정 전, 하루 미만)는 직접 읽는다. 그래서 구간은 cutoff와 무관하게 모든 기간이 같이 쓴다.
-    """
-    first = _ceil(start, DAY)
-    last = _floor(stable_end, HOUR)
-    if last <= first:
-        return SegmentPlan(head_end=start, segments=(), tail_start=start)
-    segments: list[Segment] = []
-    cursor = first
-    while cursor + DAY <= last:
-        segments.append((cursor, DAY))
-        cursor += DAY
-    while cursor < last:
-        segments.append((cursor, HOUR))
-        cursor += HOUR
-    return SegmentPlan(head_end=first, segments=tuple(segments), tail_start=last)
-
-
-def _contiguous_runs(segments: Iterable[Segment]) -> list[tuple[timedelta, datetime, datetime]]:
-    """같은 길이로 이어지는 구간을 한 문장으로 읽도록 묶는다(빈틈을 넘어 읽지 않고, 한 문장은 `MAX_SEGMENT_RUN`까지)."""
-    runs: list[tuple[timedelta, datetime, datetime]] = []
-    for start, length in sorted(segments):
-        if (runs and runs[-1][0] == length and runs[-1][2] == start
-                and (start - runs[-1][1]) // length < MAX_SEGMENT_RUN[length]):
-            runs[-1] = (length, runs[-1][1], start + length)
-        else:
-            runs.append((length, start, start + length))
-    return runs
 
 
 @dataclass(slots=True)
@@ -140,302 +51,21 @@ class _FuelGeneration:
 
 
 class ForestStatisticsPartials:
-    """프로세스 안 부분 집계 캐시. API는 단일 프로세스·단일 event loop다(uvicorn worker 1개).
+    """프로세스 안 유가 부분 집계. API는 단일 프로세스·단일 event loop다(uvicorn worker 1개). 읽기는 한 번에 하나만 돈다."""
 
-    읽기는 잠금 없이 하고, 비어 있는 구간 채우기와 유가 부분 집계 읽기는 종류마다 잠금 하나로 한 번에 하나만 돈다.
-    """
-
-    def __init__(
-        self,
-        *,
-        ttl_seconds: float = SEGMENT_TTL_SECONDS,
-        settled_ttl_seconds: float = SEGMENT_SETTLED_TTL_SECONDS,
-        max_entries: int = MAX_SEGMENT_ENTRIES,
-    ) -> None:
-        self.ttl_seconds = ttl_seconds
-        self.settled_ttl_seconds = settled_ttl_seconds
-        self.max_entries = max_entries
-        #: (종류, 구간) → (저장 monotonic 시각, 오래 안정된 구간인가, 값)
-        self._segments: OrderedDict[tuple[str, Segment], tuple[float, bool, dict[Any, Any]]] = OrderedDict()
+    def __init__(self) -> None:
         self.fuel: _FuelGeneration | None = None
-        self.locks: dict[str, asyncio.Lock] = {}
-
-    def lock(self, kind: str) -> asyncio.Lock:
-        return self.locks.setdefault(kind, asyncio.Lock())
-
-    def segment(self, kind: str, segment: Segment) -> dict[Any, Any] | None:
-        key = (kind, segment)
-        entry = self._segments.get(key)
-        if entry is None:
-            return None
-        stored_at, settled, values = entry
-        if time.monotonic() - stored_at > (self.settled_ttl_seconds if settled else self.ttl_seconds):
-            self._segments.pop(key, None)
-            return None
-        self._segments.move_to_end(key)
-        return values
-
-    def store_segment(self, kind: str, segment: Segment, values: dict[Any, Any], *, settled: bool = False) -> None:
-        key = (kind, segment)
-        self._segments[key] = (time.monotonic(), settled, values)
-        self._segments.move_to_end(key)
-        while len(self._segments) > self.max_entries:
-            self._segments.popitem(last=False)
+        self.lock = asyncio.Lock()
 
 
 def _is_postgresql(session: AsyncSession) -> bool:
     return session.get_bind().dialect.name == "postgresql"
 
 
-def _segment_bin(column: Any, length: timedelta) -> Any:
-    # 간격·기준 시각을 bind 변수 없이 써야 SELECT와 GROUP BY의 식이 같은 문장이 된다.
-    return func.date_bin(literal_column(_SEGMENT_SQL[length]), column, literal_column(_SEGMENT_ORIGIN_SQL))
-
-
-async def _cached_segments(
-    session: AsyncSession,
-    partials: ForestStatisticsPartials,
-    kind: str,
-    segments: Sequence[Segment],
-    fetch_run: Callable[[AsyncSession, timedelta, datetime, datetime], Awaitable[dict[datetime, dict[Any, Any]]]],
-    *,
-    now: datetime,
-) -> list[dict[Any, Any]]:
-    found: dict[Segment, dict[Any, Any]] = {}
-
-    def collect_missing() -> list[Segment]:
-        missing: list[Segment] = []
-        for segment in segments:
-            if segment in found:
-                continue
-            values = partials.segment(kind, segment)
-            if values is None:
-                missing.append(segment)
-            else:
-                found[segment] = values
-        return missing
-
-    # 잠금은 한 문장(한 묶음)마다 잡는다. 긴 기간의 채우기가 도는 동안 짧은 요청도 묶음 사이에 끼어들어
-    # 자기 빈 구간만 채운다(잠금을 채우기 전체 동안 쥐면 짧은 요청까지 시한에 걸린다).
-    started = time.monotonic()
-    filled = 0
-    while collect_missing():
-        async with partials.lock(kind):
-            # 잠금을 기다리는 동안 다른 미적중이 채웠을 수 있다.
-            missing = collect_missing()
-            if not missing:
-                break
-            # 최근 구간부터 채워 짧은 기간의 요청이 먼저 쓸 수 있게 한다.
-            length, run_start, run_end = max(_contiguous_runs(missing), key=lambda run: run[1])
-            by_start = await fetch_run(session, length, run_start, run_end)
-            cursor = run_start
-            while cursor < run_end:
-                values = by_start.get(cursor, {})
-                partials.store_segment(kind, (cursor, length), values,
-                                       settled=cursor + length <= now - SEGMENT_SETTLED_AFTER)
-                found[(cursor, length)] = values
-                filled += 1
-                cursor += length
-    if filled:
-        logger.info("forest statistics segment refill kind=%s segments=%d seconds=%.2f",
-                    kind, filled, time.monotonic() - started)
-    return [found[segment] for segment in segments]
-
-
 # ---------------------------------------------------------------- 교통
 
 
-def _traffic_aggregate_columns() -> list[Any]:
-    table = HighwayTrafficFiveMinuteStatistic
-    return [
-        func.sum(table.observations).label("observations"),
-        func.sum(table.speed_observations).label("speed_observations"),
-        func.sum(table.speed_sum).label("speed_sum"),
-        func.min(table.minimum_speed).label("minimum_speed"),
-        func.max(table.maximum_speed).label("maximum_speed"),
-        func.sum(table.free_flow_speed_observations).label("free_flow_speed_observations"),
-        func.sum(table.free_flow_speed_sum).label("free_flow_speed_sum"),
-        func.max(table.latest_observed_at).label("latest_observed_at"),
-    ]
-
-
-def _traffic_values(row: Any) -> TrafficValues:
-    return (
-        int(row.observations or 0),
-        int(row.speed_observations or 0),
-        float(row.speed_sum or 0.0),
-        row.minimum_speed,
-        row.maximum_speed,
-        int(row.free_flow_speed_observations or 0),
-        float(row.free_flow_speed_sum or 0.0),
-        row.latest_observed_at,
-    )
-
-
-async def _fetch_traffic_run(
-    session: AsyncSession, length: timedelta, start: datetime, end: datetime,
-) -> dict[datetime, dict[TrafficKey, TrafficValues]]:
-    table = HighwayTrafficFiveMinuteStatistic
-    segment_start = _segment_bin(table.bucket_start, length)
-    rows = (
-        await session.execute(
-            select(segment_start.label("segment_start"), table.route_no_key, table.direction_key,
-                   *_traffic_aggregate_columns())
-            .where(table.bucket_start >= start, table.bucket_start < end)
-            .group_by(segment_start, table.route_no_key, table.direction_key)
-        )
-    ).all()
-    result: dict[datetime, dict[TrafficKey, TrafficValues]] = {}
-    for row in rows:
-        result.setdefault(row.segment_start, {})[(row.route_no_key, row.direction_key)] = _traffic_values(row)
-    return result
-
-
-def _raw_traffic_query(cutoff: datetime, route_no: str | None) -> Any:
-    query = (
-        select(
-            HighwayTrafficSnapshot.route_no,
-            HighwayTrafficSnapshot.direction,
-            func.count().label("observations"),
-            func.avg(HighwayTrafficSnapshot.speed).label("average_speed"),
-            func.min(HighwayTrafficSnapshot.speed).label("minimum_speed"),
-            func.max(HighwayTrafficSnapshot.speed).label("maximum_speed"),
-            func.avg(HighwayTrafficSnapshot.free_flow_speed).label("average_free_flow_speed"),
-            func.max(HighwayTrafficSnapshot.observed_at).label("latest_observed_at"),
-        )
-        .where(HighwayTrafficSnapshot.observed_at >= cutoff)
-    )
-    if route_no:
-        query = query.where(HighwayTrafficSnapshot.route_no == route_no)
-    return query.group_by(HighwayTrafficSnapshot.route_no, HighwayTrafficSnapshot.direction).order_by(
-        HighwayTrafficSnapshot.route_no, HighwayTrafficSnapshot.direction,
-    )
-
-
-class _TrafficTotals:
-    def __init__(self) -> None:
-        self.values: dict[TrafficKey, list[Any]] = {}
-
-    def merge(self, key: TrafficKey, values: TrafficValues) -> None:
-        current = self.values.get(key)
-        if current is None:
-            self.values[key] = list(values)
-            return
-        for index in (0, 1, 2, 5, 6):
-            current[index] += values[index]
-        for index, reducer in ((3, min), (4, max)):
-            candidate = values[index]
-            if candidate is not None:
-                current[index] = candidate if current[index] is None else reducer(current[index], candidate)
-        latest = values[7]
-        if latest is not None and (current[7] is None or latest > current[7]):
-            current[7] = latest
-
-    def rows(self) -> list[SimpleNamespace]:
-        return [
-            SimpleNamespace(
-                route_no=route_key or None,
-                direction=direction_key or None,
-                observations=values[0],
-                average_speed=values[2] / values[1] if values[1] else None,
-                minimum_speed=values[3],
-                maximum_speed=values[4],
-                average_free_flow_speed=values[6] / values[5] if values[5] else None,
-                latest_observed_at=values[7],
-            )
-            for (route_key, direction_key), values in sorted(self.values.items())
-        ]
-
-
-async def traffic_statistics_rows(
-    session: AsyncSession,
-    partials: ForestStatisticsPartials | None,
-    *,
-    cutoff: datetime,
-    route_no: str | None,
-    now: datetime,
-) -> list[Any]:
-    """5분 사전 집계와 시작 경계의 원본만 결합해 정확한 통계를 만든다.
-
-    사전 집계가 없는 SQLite 단위 시험/첫 배포 직후에는 원본 집계를 그대로 실행한다. 운영 PostgreSQL에서는
-    시작 경계 최대 5분의 원본 행과, 캐시 구간 밖 5분 집계(머리 1시간 미만 + 최근 몇 시간)만 읽는다.
-    """
-    table = HighwayTrafficFiveMinuteStatistic
-    bucket_start = _floor(cutoff, FIVE_MINUTES)
-    first_complete_bucket = bucket_start + FIVE_MINUTES
-    totals = _TrafficTotals()
-
-    def accept(key: TrafficKey) -> bool:
-        return not route_no or key[0] == route_no
-
-    if partials is not None and _is_postgresql(session):
-        plan = plan_segments(first_complete_bucket, now - SEGMENT_STABLE_LAG)
-        for values_by_key in await _cached_segments(session, partials, "traffic", plan.segments, _fetch_traffic_run,
-                                                    now=now):
-            for key, values in values_by_key.items():
-                if accept(key):
-                    totals.merge(key, values)
-        live_filter = table.bucket_start >= plan.tail_start
-        if plan.head_end > first_complete_bucket:
-            live_filter = or_(and_(table.bucket_start >= first_complete_bucket, table.bucket_start < plan.head_end),
-                              live_filter)
-    else:
-        live_filter = table.bucket_start >= first_complete_bucket
-    live_query = select(table.route_no_key, table.direction_key, *_traffic_aggregate_columns()).where(live_filter)
-    if route_no:
-        live_query = live_query.where(table.route_no_key == route_no)
-    for row in (await session.execute(live_query.group_by(table.route_no_key, table.direction_key))).all():
-        totals.merge((row.route_no_key, row.direction_key), _traffic_values(row))
-
-    if not totals.values:
-        return list((await session.execute(_raw_traffic_query(cutoff, route_no))).all())
-
-    snapshot = HighwayTrafficSnapshot
-    boundary_query = select(
-        snapshot.route_no,
-        snapshot.direction,
-        func.count().label("observations"),
-        func.count(snapshot.speed).label("speed_observations"),
-        func.sum(snapshot.speed).label("speed_sum"),
-        func.min(snapshot.speed).label("minimum_speed"),
-        func.max(snapshot.speed).label("maximum_speed"),
-        func.count(snapshot.free_flow_speed).label("free_flow_speed_observations"),
-        func.sum(snapshot.free_flow_speed).label("free_flow_speed_sum"),
-        func.max(snapshot.observed_at).label("latest_observed_at"),
-    ).where(snapshot.observed_at >= cutoff, snapshot.observed_at < first_complete_bucket)
-    if route_no:
-        boundary_query = boundary_query.where(snapshot.route_no == route_no)
-    for row in (await session.execute(boundary_query.group_by(snapshot.route_no, snapshot.direction))).all():
-        totals.merge((row.route_no or "", row.direction or ""), _traffic_values(row))
-    return totals.rows()
-
-
 # ---------------------------------------------------------------- 돌발
-
-
-async def incident_statistics_rows(
-    session: AsyncSession,
-    partials: ForestStatisticsPartials | None,
-    *,
-    cutoff: datetime,
-    route_no: str | None,
-    now: datetime,
-) -> list[Any]:
-    """노선별로 기간 안에 본 돌발 사건 수와 마지막 확인 시각(ADR-020).
-
-    사건 행(`highway_incidents`, 사건당 한 행)에서 마지막 확인이 `cutoff` 이후인 사건을 센다 — 기간 동안 한 번이라도
-    보인 서로 다른 사건 수다. 옛 값은 상태 이력 행 수였고, identity가 응답 순번(`seriesNM`)이던 동안 수집 주기마다
-    거의 모든 사건이 새 행이 되어 사건 수가 아니었다. 사건 행은 보존 기간(91일 이상) 동안의 사건 수만큼이라 구간
-    캐시(`partials`) 없이 `last_seen_at` 인덱스로 바로 센다.
-    """
-    del partials  # 돌발은 구간 캐시를 쓰지 않는다(위 설명).
-    table = HighwayIncident
-    query = select(table.route_no, func.count().label("incidents"),
-                   func.max(table.last_seen_at).label("latest_observed_at")).where(
-        table.last_seen_at >= cutoff, table.first_seen_at <= now)
-    if route_no:
-        query = query.where(table.route_no == route_no)
-    return list((await session.execute(query.group_by(table.route_no).order_by(table.route_no))).all())
 
 
 # ---------------------------------------------------------------- 유가
@@ -605,7 +235,7 @@ async def _fuel_rows_chunked(
     started = time.monotonic()
     loaded = 0
     while True:
-        async with partials.lock("fuel"):
+        async with partials.lock:
             key = await _fuel_generation_key(session)
             generation = partials.fuel
             if generation is None or generation.key != key:

@@ -11,14 +11,11 @@ from urllib.request import Request, urlopen
 
 
 DEFAULT_PATHS = (
-    "/v1/forest/highways/traffic?days=7&limit=1000",
-    "/v1/forest/highways/incidents?days=7&limit=1000",
     "/v1/forest/fuel/stations?days=7&limit=1000",
     "/v1/forest/features/places?limit=5000",
     "/v1/forest/features/places?kind=fuel_station&limit=300",
     "/v1/forest/features/places?kind=fuel_station&limit=5000",
     "/v1/forest/features/places?kind=fuel_station&product_code=B027&limit=300",
-    "/v1/forest/bus/terminals?service_type=express&limit=100",
     "/v1/forest/statistics?days=7",
     "/v1/forest/statistics?days=90",
     "/v1/forest/providers",

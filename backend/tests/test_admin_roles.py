@@ -25,7 +25,7 @@ def _client(tmp_path: Path, *, required: bool) -> TestClient:
     return TestClient(create_app(Settings(
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'roles.sqlite3'}",
         enable_scheduler=False, data_go_kr_service_key=None,
-        use_sample_client_when_no_key=True, backup_dir=str(backup_dir),
+        backup_dir=str(backup_dir),
         forest_admin_write_token=TOKEN, forest_admin_roles_required=required, ops_telemetry_enabled=False,
     )))
 

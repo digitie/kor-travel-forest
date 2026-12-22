@@ -493,19 +493,17 @@ def probe_admin(gw: Gateway) -> None:
     check_render(gw)
     places = "/v1/forest/features/places"
     check_limit_cap(gw, places)
-    check_listener(gw, [places, "/v1/forest/highways/traffic", "/v1/forest/fuel/stations", HISTORY])
-    check_server_timing(gw, hidden=["/health", places, "/v1/forest/highways/traffic",
-                                    "/mcp", HISTORY],
-                        kept=["/v1/service/exports/highway-incidents/active"])
+    check_listener(gw, [places, "/v1/forest/fuel/stations", HISTORY])
+    check_server_timing(gw, hidden=["/health", places, "/mcp", HISTORY],
+                        kept=["/v1/service/exports/fuel-stations"])
 
     state = "/v1/service/forest/"
-    check("admin: 내부 교통 상태 GET", request(gw.port, state + "status")[0] == 200)
-    for dataset in ("fuel-stations", "highway-incidents"):
-        path = state + dataset + "/near-batch"
-        status, _, _ = request(gw.port, path, method="POST", payload=b"{}")
-        check("admin: 근처 일괄 POST", status == 200 and RECORDER.last()["path"] == path)
-        check("admin: 일괄 본문 상한", request(gw.port, path, method="POST", payload=b"x" * 16385)[0] == 413)
-    check("admin: 다른 교통 POST 거절", request(gw.port, state + "status", method="POST")[0] == 405)
+    check("admin: 내부 유가 상태 GET", request(gw.port, state + "status")[0] == 200)
+    path = state + "fuel-stations/near-batch"
+    status, _, _ = request(gw.port, path, method="POST", payload=b"{}")
+    check("admin: 근처 일괄 POST", status == 200 and RECORDER.last()["path"] == path)
+    check("admin: 일괄 본문 상한", request(gw.port, path, method="POST", payload=b"x" * 16385)[0] == 413)
+    check("admin: 다른 상태 경로 POST 거절", request(gw.port, state + "status", method="POST")[0] == 405)
 
     ws_path = "/v1/ops/live"
     ws_headers = [("Connection", "Upgrade"), ("Upgrade", "websocket"),
@@ -536,7 +534,7 @@ def probe_admin(gw: Gateway) -> None:
         status, _, _ = request(gw.port, HISTORY)
         check("admin: 추이 몫이 찬 동안 다음 추이 429", status == 429, status)
         check("admin: 추이 몫이 찬 동안 stations 200", request(gw.port, "/v1/forest/fuel/stations")[0] == 200)
-        check("admin: 추이 몫이 찬 동안 export 200", request(gw.port, "/v1/service/exports/highway-incidents/active")[0] == 200)
+        check("admin: 추이 몫이 찬 동안 export 200", request(gw.port, "/v1/service/exports/fuel-stations")[0] == 200)
         held = [future.result()[0] for future in holders]
     check(f"admin: 추이 몫을 채운 {ADMIN_HISTORY_CONN_LIMIT}건 200", held == [200] * ADMIN_HISTORY_CONN_LIMIT, held)
     status, headers, body = request(gw.port, f"{HISTORY}?status=429")
@@ -544,7 +542,7 @@ def probe_admin(gw: Gateway) -> None:
           status == 429 and headers.get("retry-after") == ["7"] and b'"stub": true' in body, (status, headers))
     check_history_log(gw, 2)
 
-    status, _, _, seen = upstream_after(gw.port, "/v1/service/exports/highway-incidents/active?cursor=SECRET",
+    status, _, _, seen = upstream_after(gw.port, "/v1/service/exports/fuel-stations?cursor=SECRET",
                                         [("X-Forwarded-For", "10.0.0.1")])
     check("admin: export는 클라이언트 XFF를 지우고 전달", status == 200 and seen and seen["xff"] in ([], [""]), seen)
 

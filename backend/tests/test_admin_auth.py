@@ -52,7 +52,6 @@ def _client(tmp_path: Path, token: str | None) -> TestClient:
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'test.sqlite3'}",
         enable_scheduler=False,
         data_go_kr_service_key=None,
-        use_sample_client_when_no_key=True,
         cors_origins_csv="http://localhost:3000",
         backup_dir=str(backup_dir),
         forest_admin_write_token=token,

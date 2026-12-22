@@ -77,7 +77,6 @@ require_exact PUBLIC_API_PORT 12402
 require_exact ENABLE_SCHEDULER true
 require_exact SCHEDULER_MODE dagster
 require_exact RUN_DB_MIGRATIONS true
-require_exact USE_SAMPLE_CLIENT_WHEN_NO_KEY false
 require_exact BACKUP_DIR /app/backups
 if [[ ! "${DATABASE_URL:-}" =~ ^postgresql\+asyncpg://[^@]+@127\.0\.0\.1:11000/kor_travel_forest$ ]]; then
   echo "Refusing production deployment: DATABASE_URL must target the Manager shared application DB." >&2

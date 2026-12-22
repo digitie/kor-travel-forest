@@ -23,11 +23,10 @@ from app.core.time_utils import now_utc, serialize_utc
 from app.models import COLLECTION_RUN_RUNNING, CollectionRun, ForestCollectionState
 from app.services.forest_collection import (
     DAGSTER_FUEL_TRIGGER,
+    FUEL_COLLECTION_ADVISORY_LOCK_KEY,
     FUEL_IN_FLIGHT_WINDOW,
     LOST_FUEL_ATTEMPT_ERROR,
     OPINET_SOURCE,
-    FOREST_COLLECTION_ADVISORY_LOCK_KEY,
-    FOREST_TRIGGER_PREFIX,
     _fuel_last_attempt_failed,
     fuel_claim_owner,
     fuel_runs_in_flight,
@@ -65,14 +64,6 @@ STEP_RESERVE_SECONDS = METADATA_TIMEOUT_SECONDS + 3 * RECOVERY_STATEMENT_TIMEOUT
 #: `asyncio.timeout`으로 `예산 - 이 값`에서 끊고, 엔진 dispose는 이 안에서 끝나게 상한을 둔다
 #: (`app.dagster.definitions._reconcile_workers`). 그래서 콜백 thread는 느린 DB에서도 예산 안에 돌아온다.
 CLEANUP_RESERVE_SECONDS = 5
-#: 5분 주기 수집 op가 서비스에 넘기는 trigger. definitions.py가 이 상수를 그대로 쓴다.
-HIGHWAY_TRIGGER = "dagster_highway"
-#: 저장되는 `CollectionRun.trigger`. 교통 서비스는 접두를 붙여 저장한다(`ForestCollectionService.collect`).
-#: 실행이 시작되면 행이 생긴다(건너뜀 포함).
-FIVE_MINUTE_TRIGGERS = (f"{FOREST_TRIGGER_PREFIX}{HIGHWAY_TRIGGER}",)
-#: 마지막 시작이 이보다 오래되면 5분 수집 정체로 본다(4주기 누락). 정체 시계가 이어서
-#: `stall_after_seconds`(900초)를 더 기다린 뒤 경보하므로 마지막 시작 뒤 약 35분에 첫 경보가 난다.
-COLLECTION_STALE_AFTER = timedelta(minutes=20)
 #: 정체 경보의 안정적인 event 이름(로그 검색·런북 기준). 형식은 `format_stall_alert`가 정본이다.
 STALL_EVENT = "forest_worker_recovery.stalled"
 
@@ -234,10 +225,6 @@ class RecoveryMetadataUnavailable(RuntimeError):
     """Dagster metadata 조회 장애. 소유권은 회수하지 않고 정체 시계에만 남긴다."""
 
 
-class CollectionStalled(RuntimeError):
-    """5분 주기 수집이 오래 시작되지 않았다. 메시지에는 trigger 이름과 경과 분만 담는다."""
-
-
 class ScanPosition:
     """회수 keyset 위치. code-server 프로세스 안에서 tick 사이에 유지한다.
 
@@ -262,39 +249,10 @@ def _has_budget(remaining: Callable[[], float] | None) -> bool:
     return remaining is None or remaining() > STEP_RESERVE_SECONDS
 
 
-async def stale_five_minute_triggers(
-    session_factory, *, now: datetime | None = None
-) -> list[tuple[str, int]]:
-    """마지막 시작이 `COLLECTION_STALE_AFTER`보다 오래된 5분 수집 trigger와 경과 분.
-
-    행이 하나도 없는 trigger(새 DB)는 판단하지 않는다. 실행 중·실패·건너뜀도 '시작'으로 센다.
-    실행이 상한까지 매달려 coalescing이 새 실행을 막는 경우도 정체로 잡힌다. 다만 5분 job의 상한이 20~30분이 된 뒤에는
-    매번 상한에서 끊기는 run이 정체 경보(마지막 시작 20분 + 연속 900초)까지 가지 않을 수 있다 — 그 경우는 run FAILURE
-    (max_runtime 초과)로 보인다.
-    """
-    now = now or now_utc()
-    stale: list[tuple[str, int]] = []
-    async with session_factory() as session:
-        for trigger in FIVE_MINUTE_TRIGGERS:
-            latest = await session.scalar(
-                select(CollectionRun.started_at)
-                .where(CollectionRun.trigger == trigger)
-                .order_by(CollectionRun.started_at.desc())
-                .limit(1)
-            )
-            if latest is None:
-                continue
-            age = now - serialize_utc(latest)
-            if age > COLLECTION_STALE_AFTER:
-                stale.append((trigger, int(age.total_seconds() // 60)))
-    return stale
-
-
 # ---------------------------------------------------------------------------
 # 유가 시도 소실 기록과 신선도 단계 (2026-11-24 감사 G1-F5·G1-F6)
 #
-# 2026-11-23 08:17Z~11-24 00:17Z T1 주유소 export가 16.6시간 503이었는데 아무 경보도 없었다(정체 경보는 5분 수집만
-# 본다). 유가 신선도는 이 sensor tick에서 회수 뒤에 같이 본다 — 새 run이나 schedule을 만들지 않고, 오피넷을 더 부르지도 않는다.
+# 2026-11-23 08:17Z~11-24 00:17Z T1 주유소 export가 16.6시간 503이었는데 아무 경보도 없었다. 유가 신선도는 이 sensor tick에서 회수 뒤에 같이 본다 — 새 run이나 schedule을 만들지 않고, 오피넷을 더 부르지도 않는다.
 
 
 @dataclass(frozen=True)
@@ -334,7 +292,7 @@ class FuelFreshnessReport:
     - `lost_failure`·`failure`: 소실 기록 단계·판정 단계의 실패 서명(형식 이름[:SQLSTATE]).
     - `checked`: 판정 단계를 끝까지 했는가. 점검을 하지 못한 tick(예산 부족·앞 단계 장애)은 `levels`가 비어도 "판단 대상
       없음"이 아니다 — 경보 기억을 지우거나 회복으로 보지 않는다.
-    - `paused`: provider가 꺼졌거나 schedule이 STOPPED라 경보에서 뺀 원천(정체 판정의 `paused`와 같은 뜻).
+    - `paused`: provider가 꺼졌거나 schedule이 켜져 있지 않아 경보에서 뺀 원천.
     """
 
     recorded: LostFuelAttempt | None = None
@@ -399,7 +357,7 @@ async def record_lost_fuel_attempt(session_factory, *, now: datetime | None = No
       닫은 실행 — 같은 tick의 회수 직후에 기록한다
     - 실패 기록 commit 자체가 실패한 실행(실행 행은 failed인데 상태 행에는 오류가 없다)
 
-    경합: PostgreSQL에서는 유가 수집기가 claim·저장에 쓰는 advisory lock(`FOREST_COLLECTION_ADVISORY_LOCK_KEY + 1`)을
+    경합: PostgreSQL에서는 유가 수집기가 claim·저장에 쓰는 advisory lock(`FUEL_COLLECTION_ADVISORY_LOCK_KEY`)을
     try로 먼저 잡는다. 못 잡으면 수집기가 claim·저장 중이므로 이번 tick은 건너뛴다(기다리지 않는다). 갱신은 읽은 claim
     그대로이고 결과가 여전히 없으며 진행 중인 유가 실행이 없을 때만 한다(CAS + NOT EXISTS) — 그 사이의 새 claim·성공·실패를
     덮지 않는다. 늦게 도착한 실패 처리는 원래 오류 문장으로 이 값을 덮는다.
@@ -409,7 +367,7 @@ async def record_lost_fuel_attempt(session_factory, *, now: datetime | None = No
         if session.get_bind().dialect.name == "postgresql":
             locked = await session.scalar(
                 text("SELECT pg_try_advisory_xact_lock(:lock_key)"),
-                {"lock_key": FOREST_COLLECTION_ADVISORY_LOCK_KEY + 1},
+                {"lock_key": FUEL_COLLECTION_ADVISORY_LOCK_KEY},
             )
             if not locked:
                 return None
@@ -510,7 +468,7 @@ async def check_fuel_freshness(
     (`remaining`)이 두 단계를 다 담지 못하면 소실 기록을 건너뛰고 판정만 한다(위험·만료 경보가 우선). 판정 단계도 담지
     못하면 아무것도 하지 않는다(`checked=False`). tick 전체의 취소(`CancelledError`)는 그대로 올린다.
 
-    `monitored(source)`는 경고 이상인 원천에만 부른다. False면(provider 꺼짐·schedule STOPPED) `paused`로 옮긴다. 확인
+    `monitored(source)`는 경고 이상인 원천에만 부른다. False면(provider 꺼짐·schedule 정지) `paused`로 옮긴다. 확인
     자체가 실패하면 경보 쪽(감시 중)으로 본다.
     """
 
@@ -763,30 +721,16 @@ async def run_recovery_tick(
     *,
     position: ScanPosition,
     remaining: Callable[[], float] | None = None,
-    collection_scheduled: Callable[[str], bool] | None = None,
-    paused: list[str] | None = None,
     fuel_report: FuelFreshnessReport | None = None,
     fuel_monitored: Callable[[str], bool] | None = None,
 ) -> int:
-    """회수 sensor 한 tick.
-
-    수집 신선도를 먼저 본다(회수가 예산을 다 써도 정체 판단은 매 tick 한다). 이어서 회수를 예산 안에서
-    이어 하고, 정체면 `CollectionStalled`로 정체 시계에 알린다.
-
-    `collection_scheduled(trigger)`가 False인 trigger(예: 점검으로 schedule을 STOPPED)는 수집이 멈춘 것이
-    의도이므로 정체로 세지 않고 `paused`에 담는다. 판정은 오래된 trigger가 있을 때만 부른다.
+    """회수 sensor 한 tick. 끝난 Dagster 실행이 남긴 running 행을 예산 안에서 이어서 닫는다.
 
     `fuel_report`를 주면 회수 **뒤에** 유가 시도 소실 기록과 신선도 판정(`check_fuel_freshness`)을 해 담는다. 회수가
     예산을 먼저 쓰므로 회수는 굶지 않고, 이번 tick에 회수가 닫은 유가 실행의 소실도 같은 tick에 기록한다. 회수가 metadata
     장애 등으로 실패해도 유가 점검은 하고 그 예외를 다시 올린다. 유가 신선도는 정체가 아니다 — 정체 시계에 알리지 않고
     경보 줄만 남긴다(`definitions._report_fuel_freshness`). `fuel_monitored`는 `check_fuel_freshness(monitored=)`다.
     """
-    stale = await stale_five_minute_triggers(session_factory)
-    if stale and collection_scheduled is not None:
-        scheduled = [(trigger, minutes) for trigger, minutes in stale if collection_scheduled(trigger)]
-        if paused is not None:
-            paused.extend(trigger for trigger, minutes in stale if (trigger, minutes) not in scheduled)
-        stale = scheduled
     reconcile_error: Exception | None = None
     try:
         recovered = await reconcile_collection_runs(
@@ -798,9 +742,6 @@ async def run_recovery_tick(
         await check_fuel_freshness(session_factory, fuel_report, remaining=remaining, monitored=fuel_monitored)
     if reconcile_error is not None:
         raise reconcile_error
-    if stale:
-        detail = ", ".join(f"{trigger}={minutes}분" for trigger, minutes in stale)
-        raise CollectionStalled(f"5분 수집의 마지막 시작이 오래됐습니다: {detail}")
     return recovered
 
 

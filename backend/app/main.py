@@ -15,7 +15,7 @@ import json
 import logging
 import traceback
 from collections import OrderedDict
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 from contextlib import suppress
 from datetime import date, datetime, timedelta
@@ -36,7 +36,7 @@ from kortravelcommon.validation import safe_validation_errors
 from kortravelcommon.web.security_headers import apply_security_headers
 from pydantic_core import to_json
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from sqlalchemy import exists, func, or_, select, union_all
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core import admin_roles, ops_console, ops_live, ops_rest
@@ -47,8 +47,6 @@ from app.core.read_timing import ReadTimingMiddleware
 from app.core.export_guard import ExportTransientDbMiddleware
 from app.core.problems import SERVICE_EXPORT_PATH_PREFIX, problem_body
 from kortravelcommon.web.problems import ProblemException
-from app.services.highway_incidents import MAP_INCIDENT_WINDOW, current_incidents, incident_history
-from app.services.place_map_reads import place_queries, read_place_plans, place_sources
 from app.services import runtime_settings
 from app.core.time_utils import now_utc, serialize_utc
 from app.db.ops_console_restore import reset_restored_ledger
@@ -58,7 +56,6 @@ from app.db.session import ALEMBIC_HEAD, create_engine_and_session_factory, init
 from app.service_exports import build_service_export_router
 from app.service_forest import build_forest_router
 from app.services.source_feature_routes import build_source_feature_router
-from app.highway_map_routes import build_highway_map_router
 from app.services.fuel_price_history import build_fuel_price_history_router
 from app.services.export_price_history import document_history_retry_after
 from app.services.fuel_price_distribution import build_fuel_price_distribution_router, viewport_sigungu
@@ -72,8 +69,6 @@ from app.services.fuel_refresh_prices import effective_fuel_prices, fuel_viewpor
 from app.models import (
     ForestCollectionState,
     FuelStation,
-    HighwayIncidentSnapshot,
-    HighwayTrafficSnapshot,
 )
 from app.schemas import (
     BackupFile,
@@ -90,12 +85,6 @@ from app.schemas import (
     FuelStationItem,
     FuelStationResponse,
     HealthResponse,
-    HighwayIncidentItem,
-    HighwayIncidentResponse,
-    HighwayIncidentStatistics,
-    HighwayTrafficItem,
-    HighwayTrafficResponse,
-    HighwayTrafficStatistics,
     ProviderStatusResponse,
     ForestCollectorStatus,
     ForestPlaceMapItem,
@@ -108,7 +97,7 @@ from app.schemas import (
 from app.services.fuel_map import FUEL_FACILITY_LABELS, fuel_map_items_statement
 from app.services import place_map_cache
 from app.core.read_timing import observe_page_build
-from app.services.fuel_map_validation import validated_fuel_map_items, validated_place_map_items
+from app.services.fuel_map_validation import validated_fuel_map_items
 from app.services.place_map_admission import PlaceMapGate, place_map_admission, run_in_thread_holding
 from app.services.startup_warmup import run_startup_warmup
 from app.services.provider_status import provider_status
@@ -128,10 +117,8 @@ from app.services.upstream_errors import sanitize_upstream_error
 from app.services.forest_statistics import (
     ForestStatisticsPartials,
     fuel_price_statistics_rows,
-    incident_statistics_rows,
-    traffic_statistics_rows,
 )
-from app.services.forest_collection import CollectionScope, OPINET_SOURCE, ForestCollectionService, fuel_read_model_freshness
+from app.services.forest_collection import OPINET_SOURCE, ForestCollectionService, fuel_read_model_freshness
 
 logger = logging.getLogger(__name__)
 # 장소 지도 200 응답에 실제로 적용한 limit을 알리는 header(공개 gateway 상한 900에 묶였는지 확인용).
@@ -199,7 +186,7 @@ def _redact_access_target(record: logging.LogRecord) -> bool:
 def _install_exception_log_redaction(settings: Settings) -> None:
     secrets_to_hide = tuple(
         secret
-        for secret in (settings.data_go_kr_service_key, settings.kex_ex_api_key,
+        for secret in (settings.data_go_kr_service_key,
                        settings.fuel_refresh_internal_token,
                        *(v.get_secret_value() for v in (settings.forest_valkey_url,
                                                         settings.forest_valkey_password) if v),
@@ -220,15 +207,12 @@ ADMIN_PATH_PREFIXES = ("/v1/admin", "/v1/forest/admin", ops_live.OPS_PREFIX)
 ADMIN_NOT_FOUND_DETAIL = "사용할 수 없는 관리자 경로입니다."
 ADMIN_FORBIDDEN_DETAIL = "이 작업을 할 수 있는 관리 역할이 없습니다."
 MAX_FOREST_STATISTICS_CACHE_ENTRIES = 128
-#: 관리자 설정의 키 교체로 다시 만든 서비스의 옛 인스턴스를 닫기 전 기다리는 시간(진행 중 요청 몫).
-RETIRED_SERVICE_GRACE_SECONDS = 120
 
 
 def cached_forest_statistics(handler):
     @wraps(handler)
     async def wrapped(
         request: Request,
-        route_no: str | None = None,
         days: int = 7,
         session: AsyncSession | None = None,
     ) -> ForestStatisticsResponse:
@@ -240,18 +224,18 @@ def cached_forest_statistics(handler):
             # asyncio.Semaphore는 값이 남아 있을 때 acquire가 suspend하지 않는다.
             # 따라서 이 admission check는 요청을 대기열에 쌓지 않고 포화 시 즉시 거절한다.
             if semaphore.locked():
-                raise HTTPException(status_code=429, detail="교통 통계 집계가 혼잡합니다. 잠시 후 다시 시도하세요.")
+                raise HTTPException(status_code=429, detail="유가 통계 집계가 혼잡합니다. 잠시 후 다시 시도하세요.")
             await semaphore.acquire()
             try:
                 # 프록시가 포기한 뒤에도 집계가 계속 슬롯과 DB 연결을 점유하지 않게 한다.
                 async with asyncio.timeout_at(deadline):
-                    return await handler(request=request, route_no=route_no, days=days, session=session)
+                    return await handler(request=request, days=days, session=session)
             except TimeoutError as exc:
                 if session is not None:
                     await session.rollback()
                 raise HTTPException(
                     status_code=504,
-                    detail="교통 통계 조회 시간이 초과되었습니다. 조회 기간을 줄여 다시 시도하세요.",
+                    detail="유가 통계 조회 시간이 초과되었습니다. 조회 기간을 줄여 다시 시도하세요.",
                 ) from exc
             finally:
                 semaphore.release()
@@ -259,7 +243,7 @@ def cached_forest_statistics(handler):
         if settings.forest_statistics_cache_seconds == 0:
             return await calculate()
 
-        cache_key = (route_no.strip() if route_no else None, days)
+        cache_key = days
         statistics_cache = request.app.state.forest_statistics_cache
 
         def get_cached() -> ForestStatisticsResponse | None:
@@ -296,7 +280,7 @@ def cached_forest_statistics(handler):
                 entry.lock.release()
         except TimeoutError as exc:
             # 동일 키를 기다린 시간도 요청 제한에 포함하며 대기 실패를 캐시하지 않는다.
-            raise HTTPException(status_code=504, detail="교통 통계 조회 시간이 초과되었습니다. 조회 기간을 줄여 다시 시도하세요.") from exc
+            raise HTTPException(status_code=504, detail="유가 통계 조회 시간이 초과되었습니다. 조회 기간을 줄여 다시 시도하세요.") from exc
         finally:
             entry.users -= 1
             if entry.users == 0:
@@ -328,8 +312,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def refresh_provider_keys(app: FastAPI, *, force: bool) -> None:
         """관리자 설정의 provider 키 DB 값을 다시 읽어 `resolved_settings`에 제자리 적용한다(`runtime_settings`).
 
-        모든 서비스가 같은 `Settings` 객체를 호출 때 읽으므로 키 교체는 재시작 없이 반영된다. 공공데이터 키가 없다가
-        생기거나(또는 그 반대) 하면 sample/실제 client를 생성 때 고르는 서비스만 다시 만든다.
+        모든 서비스가 같은 `Settings` 객체를 호출 때 읽으므로 키 교체는 재시작 없이 반영된다.
         """
         was_withheld = runtime_settings.withheld(resolved_settings)
         changed = await runtime_settings.refresh(resolved_settings, session_factory, force=force)
@@ -338,26 +321,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return
         _install_exception_log_redaction(resolved_settings)
         ops_console.remember_secrets(runtime_settings.secret_values(resolved_settings))
-        if ((changed & {"kex_ex_api_key", "data_go_kr_service_key"} or withheld_flipped)
-                and hasattr(app.state, "forest_collection_service")):
-            # 고속도로·유가 provider는 생성 때 키를 잡는다 — 새 키로 다시 만들고 옛 것은 유예 뒤 닫는다.
-            retire_later(app, app.state.forest_collection_service.close)
-            app.state.forest_collection_service = ForestCollectionService(resolved_settings)
         logger.info("provider_keys_applied changed=%s", ",".join(sorted(changed)))
-
-    def retire_later(app: FastAPI, close: Callable[[], Awaitable[Any]]) -> None:
-        """키 교체로 물러난 서비스를 진행 중 요청이 끝날 시간(`RETIRED_SERVICE_GRACE_SECONDS`) 뒤 닫는다."""
-        async def close_after_grace() -> None:
-            await asyncio.sleep(RETIRED_SERVICE_GRACE_SECONDS)
-            with suppress(Exception):
-                await close()
-
-        if not hasattr(app.state, "retired_services"):
-            app.state.retired_services = {}
-        retired = app.state.retired_services
-        task = asyncio.create_task(close_after_grace())
-        retired[task] = close
-        task.add_done_callback(lambda done: retired.pop(done, None))
 
     async def refresh_provider_keys_safely(app: FastAPI, *, force: bool) -> None:
         try:
@@ -383,10 +347,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # 백업·복원은 한 번에 하나만 돈다.
         app.state.maintenance_lock = asyncio.Lock()
         app.state.forest_collection_service = ForestCollectionService(resolved_settings)
-        app.state.forest_statistics_cache: OrderedDict[
-            tuple[str | None, int], tuple[datetime, ForestStatisticsResponse]
-        ] = OrderedDict()
-        app.state.forest_statistics_locks: dict[tuple[str | None, int], asyncio.Lock] = {}
+        app.state.forest_statistics_cache: OrderedDict[int, tuple[datetime, ForestStatisticsResponse]] = OrderedDict()
+        app.state.forest_statistics_locks: dict[int, asyncio.Lock] = {}
         # 미적중 집계가 기간에 비례해 읽지 않게 하는 부분 집계(app/services/forest_statistics.py).
         app.state.forest_statistics_partials = ForestStatisticsPartials()
         app.state.forest_statistics_miss_semaphore = asyncio.Semaphore(
@@ -412,14 +374,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "enabled" if gate.admin_lane_enabled else "disabled", gate.max_waiting, gate.admin_max_waiting,
             gate.deadline_seconds,
         )
-        app.state.forest_scheduler_task = None
         app.state.fuel_scheduler_task = None
 
         if resolved_settings.enable_scheduler and resolved_settings.scheduler_mode == "in_process":
-            if app.state.forest_collection_service.enabled:
-                app.state.forest_scheduler_task = asyncio.create_task(_run_forest_scheduler(app, "highway"))
-                if OPINET_SOURCE in app.state.forest_collection_service.enabled_sources:
-                    app.state.fuel_scheduler_task = asyncio.create_task(_run_forest_scheduler(app, "fuel"))
+            if OPINET_SOURCE in app.state.forest_collection_service.enabled_sources:
+                app.state.fuel_scheduler_task = asyncio.create_task(_run_fuel_scheduler(app))
         elif resolved_settings.enable_scheduler:
             logger.info("in-process scheduler disabled; Dagster owns collection execution")
 
@@ -440,25 +399,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.provider_key_task.cancel()
             with suppress(asyncio.CancelledError):
                 await app.state.provider_key_task
-            # 유예 중인 옛 서비스는 기다리지 않고 바로 닫는다.
-            for task, close in list(getattr(app.state, "retired_services", {}).items()):
-                task.cancel()
-                with suppress(Exception):
-                    await close()
             if startup_warmup_task is not None:
                 startup_warmup_task.cancel()
                 with suppress(asyncio.CancelledError):
                     await startup_warmup_task
-            forest_tasks = (app.state.forest_scheduler_task, app.state.fuel_scheduler_task)
-            for task in forest_tasks:
-                if task is not None:
-                    task.cancel()
-            for task in forest_tasks:
-                if task is None:
-                    continue
+            if app.state.fuel_scheduler_task is not None:
+                app.state.fuel_scheduler_task.cancel()
                 with suppress(asyncio.CancelledError):
-                    await task
-            await app.state.forest_collection_service.close()
+                    await app.state.fuel_scheduler_task
             await engine.dispose()
 
     app = FastAPI(
@@ -660,8 +608,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         "가산 확장: 기계 판독 사유(UPPER_SNAKE, ADR-005·ADR-013 개정 2026-11-24). 없거나 모르는 값이면 "
                         "예전과 같은 뜻으로 다룬다. /v1/service/exports/* 503은 EXPORT_SOURCE_NOT_CURRENT·"
                         "EXPORT_NO_HISTORY·EXPORT_NO_PUBLISHED_STATISTICS·"
-                        "EXPORT_INCIDENTS_NOT_CURRENT·EXPORT_EMPTY_SET·EXPORT_BUSY·"
-                        "EXPORT_PREPARE_TIMEOUT·EXPORT_QUERY_TIMEOUT·EXPORT_DISABLED·EXPORT_SOURCE_INCONSISTENT·EXPORT_TOO_LARGE·"
+                        "EXPORT_BUSY·"
+                        "EXPORT_PREPARE_TIMEOUT·EXPORT_QUERY_TIMEOUT·"
                         "TRANSIENT_DB이며 Retry-After(초) 헤더를 함께 준다."
                     ),
                 },
@@ -699,7 +647,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ("/v1/service/exports/rest-areas", "get"): (404, 503),
             ("/v1/service/exports/rest-area-fuel-prices", "get"): (404, 503),
             ("/v1/service/exports/rest-area-food", "get"): (404, 503),
-            ("/v1/service/exports/highway-incidents/active", "get"): (404, 503),
             # 일시 DB 불가(pool·접속·PG 기동 중)는 export 경로에서 503 TRANSIENT_DB다(ADR-013 개정 2026-11-24).
             ("/v1/service/exports/source-features/{dataset}", "get"): (404, 503),
         }
@@ -832,85 +779,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def address_refresh_summary() -> AddressRefreshSummary:
         # sync endpoint는 FastAPI threadpool에서 실행된다.
         return AddressRefreshSummary(**address_summary(resolved_settings))
-
-    @router.get("/forest/highways/traffic", response_model=HighwayTrafficResponse)
-    async def forest_highway_traffic(
-        route_no: str | None = Query(default=None),
-        days: int = Query(default=1, ge=1, le=30),
-        limit: int = Query(default=200, ge=1, le=1000),
-        session: AsyncSession = Depends(get_db),
-    ) -> HighwayTrafficResponse:
-        cutoff = now_utc() - timedelta(days=days)
-        query = select(HighwayTrafficSnapshot).where(HighwayTrafficSnapshot.observed_at >= cutoff)
-        if route_no:
-            query = query.where(HighwayTrafficSnapshot.route_no == route_no.strip())
-        query = query.order_by(
-            HighwayTrafficSnapshot.observed_at.desc(), HighwayTrafficSnapshot.id.desc()
-        ).limit(limit)
-        rows = (await session.execute(query)).scalars().all()
-        return HighwayTrafficResponse(
-            generated_at=now_utc(),
-            days=days,
-            route_no=route_no.strip() if route_no else None,
-            items=[
-                HighwayTrafficItem(
-                    source=row.source,
-                    identity_key=row.identity_key,
-                    observed_at=serialize_utc(row.observed_at),
-                    collected_at=serialize_utc(row.collected_at),
-                    route_no=row.route_no,
-                    route_name=row.route_name,
-                    conzone_id=row.conzone_id,
-                    conzone_name=row.conzone_name,
-                    direction=row.direction,
-                    speed=row.speed,
-                    free_flow_speed=row.free_flow_speed,
-                    congestion_level=row.congestion_level,
-                )
-                for row in rows
-            ],
-        )
-
-    @router.get("/forest/highways/incidents", response_model=HighwayIncidentResponse)
-    async def forest_highway_incidents(
-        route_no: str | None = Query(default=None),
-        days: int = Query(default=1, ge=1, le=30),
-        limit: int = Query(default=200, ge=1, le=1000),
-        session: AsyncSession = Depends(get_db),
-    ) -> HighwayIncidentResponse:
-        cutoff = now_utc() - timedelta(days=days)
-        route_no = route_no.strip() if route_no else None
-        query = incident_history(since=cutoff, route_no=route_no, limit=limit)
-        rows = (await session.execute(query)).all()
-        return HighwayIncidentResponse(
-            generated_at=now_utc(),
-            days=days,
-            route_no=route_no,
-            items=[
-                HighwayIncidentItem(
-                    source=row.source,
-                    identity_key=row.identity_key,
-                    observed_at=serialize_utc(row.observed_at),
-                    collected_at=serialize_utc(row.last_seen_at or row.collected_at),
-                    occurred_date=row.occurred_date,
-                    occurred_time=row.occurred_time,
-                    incident_type=row.incident_type,
-                    incident_type_code=row.incident_type_code,
-                    direction=row.direction,
-                    message=row.message,
-                    point_name=row.point_name,
-                    route_no=row.route_no,
-                    route_name=row.route_name,
-                    process_status=row.process_status,
-                    process_status_code=row.process_status_code,
-                    latitude=row.latitude,
-                    longitude=row.longitude,
-                    congestion_length=row.congestion_length,
-                    series_no=row.series_no,
-                )
-                for row in rows
-            ],
-        )
 
     @router.post("/forest/fuel/nearby", response_model=FuelRankedSearchResponse | PublicFuelPageResponse)
     async def forest_nearby_fuel(
@@ -1120,7 +988,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @place_map_admission
     async def forest_place_features(
         request: Request,
-        kind: str | None = Query(default=None, description="fuel_station, highway_incident 중 하나. 돌발은 최근 24시간 최신 저장 관측"),
+        kind: str | None = Query(default=None, description="지도 종류. 지금은 fuel_station뿐이다"),
         kinds: str | None = Query(default=None, max_length=280, description="지도 종류를 쉼표로 구분해 한 요청으로 조회"),
         limit: int = Query(default=1000, ge=1, le=5000, description=(
             "반환할 최대 개수(backend 기본 1000, 최대 5000). 공개 gateway(forest-api 12401, fuel-api 12407)는 "
@@ -1152,7 +1020,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # 붙이므로 backend가 받은 값이 곧 적용 값이다. 클라이언트는 요청한 값과 비교해 상한에 묶였는지 안다.
         # 낮은 축척 요약(clustered=true)은 limit을 쓰지 않으므로 붙이지 않는다.
         applied_limit_headers = {PLACES_LIMIT_APPLIED_HEADER: str(limit)}
-        supported = {"fuel_station", "highway_incident"}
+        supported = {"fuel_station"}
         def filter_values(single: str | None, multiple: str | None, maximum: int, length: int) -> list[str]:
             if multiple is None:
                 return [single] if single else []
@@ -1166,10 +1034,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if kind is not None and kinds is not None:
             raise HTTPException(status_code=422, detail="kind와 kinds는 함께 지정할 수 없습니다.")
         if selected_kind is not None and selected_kind not in supported:
-            raise HTTPException(status_code=422, detail="지원하지 않는 교통 장소 종류입니다.")
-        selected_kinds = filter_values(None, kinds, 8, 32)
-        if any(value not in supported for value in selected_kinds):
-            raise HTTPException(status_code=422, detail="지원하지 않는 교통 장소 종류입니다.")
+            raise HTTPException(status_code=422, detail="지원하지 않는 장소 종류입니다.")
+        if any(value not in supported for value in filter_values(None, kinds, 8, 32)):
+            raise HTTPException(status_code=422, detail="지원하지 않는 장소 종류입니다.")
         bounds = (min_longitude, min_latitude, max_longitude, max_latitude)
         if any(value is not None for value in bounds) and any(value is None for value in bounds):
             raise HTTPException(status_code=422, detail="지도 범위는 최소·최대 경도와 위도를 모두 지정해야 합니다.")
@@ -1180,29 +1047,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if (center_longitude is None) != (center_latitude is None):
             raise HTTPException(status_code=422, detail="지도 중심은 경도와 위도를 함께 지정해야 합니다.")
         include_center = center_longitude is not None
-        requested_kinds = tuple(sorted(selected_kinds)) if selected_kinds else (selected_kind,) if selected_kind else tuple(sorted(supported))
-        if station_filters.active and requested_kinds != ("fuel_station",):
-            raise HTTPException(status_code=422, detail="주유소 필터는 주유소만 조회할 때 사용할 수 있습니다.")
         # 전용 지도에서 장소와 가격을 나누어 읽어도 같은 게시본이어야 한다.
-        share_fuel = requested_kinds == ("fuel_station",) and active(session) and not session.in_transaction()
+        share_fuel = active(session) and not session.in_transaction()
         if share_fuel and session.bind.dialect.name == "postgresql":
             await session.connection(execution_options={"isolation_level": "REPEATABLE READ", "postgresql_readonly": True})
         station_filters = await resolve_price_ceiling(
             session, station_filters, bounds if min_longitude is not None else None, selected_products,
             selected_sources, query)
-        # 전용 유가 지도는 실제 10부터 가격을 공개한다. 혼합/다른 종류는 기존 경계다.
-        detail_zoom = 10 if requested_kinds == ("fuel_station",) else 12
+        # 유가 지도는 실제 10부터 가격을 공개한다.
+        detail_zoom = 10
         read_at = now_utc()
         page_key = page_boundary = proof = None
         # 통계/클러스터는 각자의 기존 신선도 경로를 유지한다.
         if not include_fuel_statistics and not include_viewport_sigungu and not include_center and (zoom is None or zoom >= detail_zoom):
-            proof = await place_map_cache.snapshot(
-                session, read_at, resolved_settings.release_sha, "highway_incident" in requested_kinds,
-                fuel="fuel_station" in requested_kinds,
-            )
+            proof = await place_map_cache.snapshot(session, read_at, resolved_settings.release_sha)
             if proof is not None:
                 stamp, page_boundary = proof
-                page_key = (stamp, selected_kind, requested_kinds, limit, zoom, include_sources, include_unlocated,
+                page_key = (stamp, selected_kind, limit, zoom, include_sources, include_unlocated,
                     tuple(selected_sources), tuple(selected_products), query, bounds, station_filters.key())
                 cached = place_map_cache.get(page_key, read_at)
                 if cached is not None:
@@ -1210,62 +1071,52 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                                     media_type="application/json", headers=applied_limit_headers)
         observe_page_build()
         fuel_statistics = []
-        if include_fuel_statistics and "fuel_station" in requested_kinds and min_longitude is not None:
+        if include_fuel_statistics and min_longitude is not None:
             fuel_statistics = await viewport_fuel_statistics(session, bounds, selected_sources, selected_products, query,
                                                              station_filters)
         sigungu_fields: dict[str, Any] = {}
         # 요청하지 않은 소비자(관리 지도 등)의 응답 바이트는 그대로 둔다.
         sigungu_exclude = set() if include_viewport_sigungu else {"fuel_viewport_sigungu", "fuel_viewport_sigungu_total"}
-        if include_viewport_sigungu and "fuel_station" in requested_kinds and min_longitude is not None:
+        if include_viewport_sigungu and min_longitude is not None:
             visible_sigungu, visible_sigungu_total = await viewport_sigungu(
                 session, bounds, selected_sources, selected_products, query, filters=station_filters)
             sigungu_fields = {"fuel_viewport_sigungu": visible_sigungu, "fuel_viewport_sigungu_total": visible_sigungu_total}
         # 지도 중심 시군구(가까운 주유소 근사)도 요청한 공개 유가 화면에만 싣는다.
-        if not include_center or "fuel_station" not in requested_kinds:
+        if not include_center:
             sigungu_exclude.add("fuel_center_sigungu")
         else:
             sigungu_fields["fuel_center_sigungu"] = await center_sigungu(session, center_longitude, center_latitude)
-        # 전체 지도는 한 종류가 limit을 모두 소모하지 않도록 균등하게 읽는다. 프런트가
-        # 수천 개의 DOM marker를 만들지 않게 하는 API 경계이기도 하다.
-        per_kind_limit = (limit + len(requested_kinds) - 1) // len(requested_kinds)
         items: list[ForestPlaceMapItem | dict[str, Any]] = []
         validated_items_json = None
         validated_items_count = 0
         fuel_items_raw = None
-        total = 0
-        kind_totals: dict[str, int] = {}
 
-        def coordinate_conditions(model) -> list[Any]:
-            conditions = [] if include_unlocated else [
-                model.latitude.between(-90, 90), model.longitude.between(-180, 180),
+        def station_conditions() -> list[Any]:
+            conditions: list[Any] = [] if include_unlocated else [
+                FuelStation.latitude.between(-90, 90), FuelStation.longitude.between(-180, 180),
             ]
             if selected_sources:
-                conditions.append(model.source.in_(selected_sources))
+                conditions.append(FuelStation.source.in_(selected_sources))
             if query and query.strip():
-                fields = {
-                    FuelStation: [FuelStation.name, FuelStation.brand_name, FuelStation.address],
-                    HighwayIncidentSnapshot: [HighwayIncidentSnapshot.point_name, HighwayIncidentSnapshot.route_no, HighwayIncidentSnapshot.route_name, HighwayIncidentSnapshot.message],
-                }[model]
-                conditions.append(or_(*(field.icontains(query.strip(), autoescape=True) for field in fields)))
-            if model is FuelStation and selected_products:
+                conditions.append(or_(*(field.icontains(query.strip(), autoescape=True)
+                                        for field in (FuelStation.name, FuelStation.brand_name, FuelStation.address))))
+            if selected_products:
                 # 유종 행은 가격 미제공(NULL)도 저장된다. 과거 가격 존재가 아니라
                 # 상세 응답과 동일한 최신 행을 기준으로 실제 판매 가격을 확인한다.
                 conditions.append(has_visible_fuel_product(selected_products, read_at))
-            if model is FuelStation and station_filters.active:
+            if station_filters.active:
                 # 공개 화면 필터: 통계·지역 카드·시군구 칩과 같은 조건(app/services/fuel_station_filters.py).
                 conditions.extend(station_filters.marker_conditions(read_at))
             if min_longitude is not None:
-                conditions.extend(fuel_viewport_conditions(bounds) if model is FuelStation else (
-                    model.longitude >= min_longitude,
-                    model.longitude <= max_longitude,
-                    model.latitude >= min_latitude,
-                    model.latitude <= max_latitude,
-                ))
+                conditions.extend(fuel_viewport_conditions(bounds))
             return conditions
 
+        async def station_sources() -> list[str]:
+            if not include_sources:
+                return []
+            return sorted((await session.scalars(select(FuelStation.source).distinct())).all())
+
         # 낮은 축척에서는 marker별 설명·가격 payload를 싣지 않고 좌표 셀별 개수만 반환한다.
-        # map admin처럼 bbox를 기준으로 조회하되, 한 종류마다 별도 API를 호출하지 않도록
-        # 선택한 종류의 집계를 한 SQL union으로 묶는다.
         if zoom is not None and zoom < detail_zoom and min_longitude is not None:
             # 지역 카드는 전체 지역 평균이다. 상호·주소·브랜드 검색은 실제 일치
             # 지점의 묶음을 남겨야 지역명과 다르더라도 검색·확대 경로가 유지된다.
@@ -1273,253 +1124,115 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             fuel_regions = await regional_fuel_prices(
                 session, zoom=zoom, bounds=bounds, sources=selected_sources,
                 products=selected_products, query=query, filters=station_filters,
-            ) if "fuel_station" in requested_kinds and use_fuel_regions else []
-            grid_size = viewport_cluster_grid_size(
-                min_longitude=min_longitude,
-                min_latitude=min_latitude,
-                max_longitude=max_longitude,
-                max_latitude=max_latitude,
-                zoom=zoom,
+            ) if use_fuel_regions else []
+            cluster_items: list[ForestPlaceMapCluster] = []
+            if use_fuel_regions:
+                total = int(await session.scalar(
+                    select(func.count()).select_from(FuelStation).where(*station_conditions())) or 0)
+            else:
+                rows = (await session.execute(coordinate_cluster_select(
+                    longitude=FuelStation.longitude, latitude=FuelStation.latitude, conditions=station_conditions(),
+                    grid_size=viewport_cluster_grid_size(
+                        min_longitude=min_longitude, min_latitude=min_latitude,
+                        max_longitude=max_longitude, max_latitude=max_latitude, zoom=zoom,
+                    ),
+                ))).all()
+                cluster_items = sorted((
+                    ForestPlaceMapCluster(longitude=float(row.longitude), latitude=float(row.latitude),
+                                          count=int(row.point_count), kind_counts={"fuel_station": int(row.point_count)})
+                    for row in rows
+                ), key=lambda item: (-item.count, item.longitude, item.latitude))
+                total = sum(item.count for item in cluster_items)
+            available_sources = await station_sources()
+            fuel_prices_stale, read_model = await fuel_read_model_freshness(session)
+            fuel_prices_last_refreshed_at = (
+                serialize_utc(read_model.last_success_at) if read_model and read_model.last_success_at else None
             )
-            cluster_cells: dict[tuple[int, int], dict[str, Any]] = {}
-
-            def add_cluster(kind_name: str, cell: tuple[int, int], count: int, lon: float, lat: float) -> None:
-                summary = cluster_cells.setdefault(
-                    cell,
-                    {"count": 0, "longitude_sum": 0.0, "latitude_sum": 0.0, "kind_counts": {}},
-                )
-                summary["count"] += count
-                summary["longitude_sum"] += lon * count
-                summary["latitude_sum"] += lat * count
-                summary["kind_counts"][kind_name] = summary["kind_counts"].get(kind_name, 0) + count
-
-            cluster_models = {
-                "fuel_station": FuelStation,
-            }
-            cluster_queries = []
-            for requested_kind in requested_kinds:
-                if requested_kind == "fuel_station" and use_fuel_regions:
-                    kind_totals[requested_kind] = int(await session.scalar(
-                        select(func.count()).select_from(FuelStation).where(*coordinate_conditions(FuelStation))
-                    ) or 0)
-                    continue
-                model = cluster_models.get(requested_kind)
-                if model is None:
-                    continue
-                conditions = coordinate_conditions(model)
-                cluster_queries.append(coordinate_cluster_select(
-                    kind=requested_kind,
-                    longitude=model.longitude,
-                    latitude=model.latitude,
-                    conditions=conditions,
-                    grid_size=grid_size,
-                ))
-
-            if "highway_incident" in requested_kinds:
-                observed_until = now_utc()
-                incident_rows = current_incidents(
-                    ("source", "identity_key", "point_name", "route_no", "route_name", "incident_type", "message",
-                     "longitude", "latitude"),
-                    since=observed_until - MAP_INCIDENT_WINDOW, until=observed_until,
-                ).subquery()
-                incident_conditions = [
-                    incident_rows.c.latitude.between(-90, 90),
-                    incident_rows.c.longitude.between(-180, 180),
-                    incident_rows.c.longitude >= min_longitude,
-                    incident_rows.c.longitude <= max_longitude,
-                    incident_rows.c.latitude >= min_latitude,
-                    incident_rows.c.latitude <= max_latitude,
-                ]
-                if selected_sources:
-                    incident_conditions.append(incident_rows.c.source.in_(selected_sources))
-                if query and query.strip():
-                    incident_conditions.append(or_(*(
-                        field.icontains(query.strip(), autoescape=True)
-                        for field in (incident_rows.c.point_name, incident_rows.c.route_no, incident_rows.c.route_name, incident_rows.c.message)
-                    )))
-                cluster_queries.append(coordinate_cluster_select(
-                    kind="highway_incident",
-                    longitude=incident_rows.c.longitude,
-                    latitude=incident_rows.c.latitude,
-                    conditions=incident_conditions,
-                    grid_size=grid_size,
-                    from_clause=incident_rows,
-                ))
-
-            if cluster_queries:
-                combined_clusters = cluster_queries[0] if len(cluster_queries) == 1 else union_all(*cluster_queries)
-                rows = (await session.execute(combined_clusters)).all()
-                for row in rows:
-                    count = int(row.point_count)
-                    kind_totals[row.kind] = kind_totals.get(row.kind, 0) + count
-                    add_cluster(row.kind, (int(row.cell_x), int(row.cell_y)), count, float(row.longitude), float(row.latitude))
-
-            for requested_kind in requested_kinds:
-                kind_totals.setdefault(requested_kind, 0)
-            cluster_items = [
-                ForestPlaceMapCluster(
-                    longitude=summary["longitude_sum"] / summary["count"],
-                    latitude=summary["latitude_sum"] / summary["count"],
-                    count=summary["count"],
-                    kind_counts=summary["kind_counts"],
-                )
-                for summary in cluster_cells.values()
-            ]
-            cluster_items.sort(key=lambda item: (-item.count, item.longitude, item.latitude))
-            total = sum(kind_totals.values())
-            available_sources: set[str] = set()
-            if include_sources:
-                source_models = {
-                    "fuel_station": FuelStation,
-                    "highway_incident": HighwayIncidentSnapshot,
-                }
-                available_sources = await place_sources(session, requested_kinds, source_models)
-            fuel_prices_stale = False
-            fuel_prices_last_refreshed_at = None
-            if "fuel_station" in requested_kinds:
-                fuel_prices_stale, read_model = await fuel_read_model_freshness(session)
-                fuel_prices_last_refreshed_at = (
-                    serialize_utc(read_model.last_success_at) if read_model and read_model.last_success_at else None
-                )
             result = ForestPlaceMapResponse(
                 generated_at=now_utc(), kind=selected_kind, total=total, truncated=False,
-                fuel_regions=fuel_regions, fuel_statistics=with_publication_status(fuel_statistics, fuel_prices_last_refreshed_at), clustered=True, kind_totals=kind_totals, clusters=cluster_items, items=[],
-                available_sources=sorted(available_sources), fuel_prices_stale=fuel_prices_stale,
+                fuel_regions=fuel_regions, fuel_statistics=with_publication_status(fuel_statistics, fuel_prices_last_refreshed_at), clustered=True, kind_totals={"fuel_station": total}, clusters=cluster_items, items=[],
+                available_sources=available_sources, fuel_prices_stale=fuel_prices_stale,
                 fuel_prices_last_refreshed_at=fuel_prices_last_refreshed_at, **sigungu_fields,
             )
             return Response(content=result.model_dump_json(exclude=sigungu_exclude), media_type="application/json")
 
-        prefetched = None
-        if len(requested_kinds) > 1 and session.get_bind().dialect.name == "postgresql":
-            prefetched = await read_place_plans(session, place_queries(
-                requested_kinds, coordinate_conditions, read_at, per_kind_limit,
-            ))
-
-        async def count_places(kind_name, statement):
-            return prefetched[kind_name][0] if prefetched is not None else int(await session.scalar(statement) or 0)
-
-        async def rows_places(kind_name, statement, *, entities=False):
-            if prefetched is not None:
-                return prefetched[kind_name][1]
-            result = await session.execute(statement)
-            return result.scalars().all() if entities else result.all()
-
-        if "fuel_station" in requested_kinds:
-            conditions = coordinate_conditions(FuelStation)
-            kind_totals["fuel_station"] = await count_places("fuel_station", select(func.count()).select_from(FuelStation).where(*conditions))
-            total += kind_totals["fuel_station"]
-            station_query = (
-                select(
-                    FuelStation.id, FuelStation.source, FuelStation.name,
-                    FuelStation.longitude, FuelStation.latitude, FuelStation.address,
-                    FuelStation.brand_name, FuelStation.brand_code, FuelStation.phone, FuelStation.is_self,
-                    FuelStation.is_24h, FuelStation.has_carwash,
-                    FuelStation.has_maintenance, FuelStation.has_cvs,
-                    FuelStation.is_kpetro, FuelStation.is_electronic,
-                    FuelStation.last_seen_at,
-                ).where(*conditions)
-                .order_by(FuelStation.last_seen_at.desc(), FuelStation.id.desc()).limit(per_kind_limit)
-            )
-            # 작은 단일 범위만 행 단위로 공유한다. 전국 대량 응답은 기존 DB 집계를 유지한다.
-            single = requested_kinds == ("fuel_station",)
-            shared = share_fuel and min(kind_totals["fuel_station"], per_kind_limit) <= 1000
-            if single and not shared and session.get_bind().dialect.name == "postgresql":
-                # PostgreSQL이 만든 항목 JSON의 검증은 아래에서 모든 SQL을 끝내고 연결을 반납한 뒤 한다.
-                fuel_items_raw, validated_items_count = (await session.execute(
-                    fuel_map_items_statement(station_query, read_at),
-                )).one()
-            else:
-                stations = await fuel_rows(session, station_query) if shared else await rows_places("fuel_station", station_query)
-                station_ids = [station.id for station in stations]
-                latest: dict[int, list[Any]] = {}
-                if station_ids:
-                    version = await price_version(session, read_at, resolved_settings.release_sha, proof) if shared else None
-                    rows = await effective_rows(session, station_ids, read_at, version)
-                    # SQLAlchemy Row 필드 조회를 가격마다 반복하지 않고 한 번 풀어
-                    # 현재 요청의 응답 투영을 만든다. 가격 조회·정렬·검증 경계는 유지한다.
-                    for station_id, code, value, updated, observed, collected in rows:
-                        latest.setdefault(station_id, []).append(dict(
-                            product_code=code, price=value,
-                            provider_updated_at=serialize_utc(updated) if updated else None,
-                            observed_at=serialize_utc(observed), collected_at=serialize_utc(collected),
-                        ))
-                for station in stations:
-                    prices = sorted(latest.get(station.id, []), key=lambda row: row["product_code"])
-                    price = next((row for row in prices if row["product_code"] == "B027"), prices[0] if prices else None)
-                    # 장소와 가격을 부모의 동일 중첩 validator에서 한 번만 구성한다.
-                    items.append(dict(
-                        id=station.id, kind="fuel_station", source=station.source, name=station.name,
-                        longitude=station.longitude, latitude=station.latitude, subtitle=station.address,
-                        brand_name=station.brand_name, brand_code=station.brand_code, latest_price=float(price["price"]) if price and price["price"] is not None else None,
-                        price_product_code=price["product_code"] if price else None, address=station.address,
-                        # 부모 모델의 C validator가 가격까지 한 번에 검증한다. 유종별 Python 모델 생성은 반복하지 않는다.
-                        prices=prices,
-                        phone=station.phone,
-                        facilities=[label for field, label in FUEL_FACILITY_LABELS if getattr(station, field) is True],
-                        is_kpetro=station.is_kpetro, is_electronic=station.is_electronic,
-                        updated_at=serialize_utc(station.last_seen_at),
+        conditions = station_conditions()
+        total = int(await session.scalar(select(func.count()).select_from(FuelStation).where(*conditions)) or 0)
+        station_query = (
+            select(
+                FuelStation.id, FuelStation.source, FuelStation.name,
+                FuelStation.longitude, FuelStation.latitude, FuelStation.address,
+                FuelStation.brand_name, FuelStation.brand_code, FuelStation.phone, FuelStation.is_self,
+                FuelStation.is_24h, FuelStation.has_carwash,
+                FuelStation.has_maintenance, FuelStation.has_cvs,
+                FuelStation.is_kpetro, FuelStation.is_electronic,
+                FuelStation.last_seen_at,
+            ).where(*conditions)
+            .order_by(FuelStation.last_seen_at.desc(), FuelStation.id.desc()).limit(limit)
+        )
+        # 작은 단일 범위만 행 단위로 공유한다. 전국 대량 응답은 기존 DB 집계를 유지한다.
+        shared = share_fuel and min(total, limit) <= 1000
+        if not shared and session.get_bind().dialect.name == "postgresql":
+            # PostgreSQL이 만든 항목 JSON의 검증은 아래에서 모든 SQL을 끝내고 연결을 반납한 뒤 한다.
+            fuel_items_raw, validated_items_count = (await session.execute(
+                fuel_map_items_statement(station_query, read_at),
+            )).one()
+        else:
+            stations = await fuel_rows(session, station_query) if shared else (await session.execute(station_query)).all()
+            station_ids = [station.id for station in stations]
+            latest: dict[int, list[Any]] = {}
+            if station_ids:
+                version = await price_version(session, read_at, resolved_settings.release_sha, proof) if shared else None
+                rows = await effective_rows(session, station_ids, read_at, version)
+                # SQLAlchemy Row 필드 조회를 가격마다 반복하지 않고 한 번 풀어
+                # 현재 요청의 응답 투영을 만든다. 가격 조회·정렬·검증 경계는 유지한다.
+                for station_id, code, value, updated, observed, collected in rows:
+                    latest.setdefault(station_id, []).append(dict(
+                        product_code=code, price=value,
+                        provider_updated_at=serialize_utc(updated) if updated else None,
+                        observed_at=serialize_utc(observed), collected_at=serialize_utc(collected),
                     ))
-
-                if shared and session.get_bind().dialect.name == "postgresql":
-                    fuel_items_raw, validated_items_count = to_json(items).decode(), len(items)
-                    items.clear()
-
-        if "highway_incident" in requested_kinds:
-            observed_until = read_at
-            latest_incidents = current_incidents(
-                ("id", "source", "identity_key", "point_name", "incident_type", "longitude", "latitude", "route_no",
-                 "route_name", "process_status", "direction", "message", "collected_at", "observed_at"),
-                since=observed_until - MAP_INCIDENT_WINDOW, until=observed_until,
-            ).where(*coordinate_conditions(HighwayIncidentSnapshot))
-            kind_totals["highway_incident"] = await count_places("highway_incident", select(func.count()).select_from(latest_incidents.subquery()))
-            total += kind_totals["highway_incident"]
-            rows = await rows_places("highway_incident", latest_incidents.order_by(HighwayIncidentSnapshot.observed_at.desc(), HighwayIncidentSnapshot.id.desc()).limit(per_kind_limit))
-            for row in rows:
-                route = " · ".join(value for value in [row.route_no, row.route_name] if value)
+            for station in stations:
+                prices = sorted(latest.get(station.id, []), key=lambda row: row["product_code"])
+                price = next((row for row in prices if row["product_code"] == "B027"), prices[0] if prices else None)
+                # 장소와 가격을 부모의 동일 중첩 validator에서 한 번만 구성한다.
                 items.append(dict(
-                    id=row.id, kind="highway_incident", source=row.source, provider_id=row.identity_key,
-                    name=row.point_name or row.incident_type or "도로 돌발", longitude=row.longitude, latitude=row.latitude,
-                    line_names=[route] if route else [],
-                    subtitle=" · ".join(value for value in [row.incident_type, row.process_status, row.direction] if value),
-                    address=row.message, updated_at=serialize_utc(row.collected_at),
+                    id=station.id, kind="fuel_station", source=station.source, name=station.name,
+                    longitude=station.longitude, latitude=station.latitude, subtitle=station.address,
+                    brand_name=station.brand_name, brand_code=station.brand_code, latest_price=float(price["price"]) if price and price["price"] is not None else None,
+                    price_product_code=price["product_code"] if price else None, address=station.address,
+                    # 부모 모델의 C validator가 가격까지 한 번에 검증한다. 유종별 Python 모델 생성은 반복하지 않는다.
+                    prices=prices,
+                    phone=station.phone,
+                    facilities=[label for field, label in FUEL_FACILITY_LABELS if getattr(station, field) is True],
+                    is_kpetro=station.is_kpetro, is_electronic=station.is_electronic,
+                    updated_at=serialize_utc(station.last_seen_at),
                 ))
+
+            if shared and session.get_bind().dialect.name == "postgresql":
+                fuel_items_raw, validated_items_count = to_json(items).decode(), len(items)
+                items.clear()
         visible_items = items[:limit]
-        source_models = {"fuel_station": FuelStation, "highway_incident": HighwayIncidentSnapshot}
-        available_sources: set[str] = set()
-        if include_sources:
-            available_sources = await place_sources(session, requested_kinds, source_models)
-        fuel_prices_stale = False
-        fuel_prices_last_refreshed_at = None
-        if "fuel_station" in requested_kinds:
-            fuel_prices_stale, read_model = await fuel_read_model_freshness(session, at=read_at)
-            fuel_prices_last_refreshed_at = (
-                serialize_utc(read_model.last_success_at) if read_model and read_model.last_success_at else None
-            )
-        if fuel_items_raw is not None or prefetched is not None:
+        available_sources = await station_sources()
+        fuel_prices_stale, read_model = await fuel_read_model_freshness(session, at=read_at)
+        fuel_prices_last_refreshed_at = (
+            serialize_utc(read_model.last_success_at) if read_model and read_model.last_success_at else None
+        )
+        if fuel_items_raw is not None:
             # 모든 SQL이 끝났다. limiter 대기와 thread 검증 동안 풀 연결·transaction을 쥐지 않게 먼저
             # 반납한다(MUI-02). close는 읽은 객체를 만료시키지 않으며 이후 DB를 다시 읽지 않는다.
             await session.close()
             # 연결이 끊기거나 시한이 지나 취소돼도 검증 thread는 끝까지 돈다. limiter 토큰은 thread가 끝날 때
             # 반납해 끊김이 잦아도 동시 검증 수가 limiter 안에 머문다(run_in_thread_holding).
-            limiter = request.app.state.fuel_map_limiter
-            if fuel_items_raw is not None:
-                validated_items_json, validated_count = await run_in_thread_holding(
-                    limiter, validated_fuel_map_items, fuel_items_raw,
-                )
-                if validated_count != validated_items_count:
-                    raise RuntimeError("유가 지도 JSON 항목 수가 조회 결과와 다릅니다.")
-            else:
-                # 현재 DB 행 전체로 만든 입력만 재사용한다. TTL 없이 가격·위치·원문 투영의
-                # 변경을 즉시 검증하며, 매 요청 바뀌는 metadata는 캐시에 넣지 않는다.
-                validated_items_json, validated_items_count = await run_in_thread_holding(
-                    limiter, validated_place_map_items, to_json(visible_items),
-                )
-                if validated_items_count != len(visible_items):
-                    raise RuntimeError("장소 지도 JSON 항목 수가 조회 결과와 다릅니다.")
+            validated_items_json, validated_count = await run_in_thread_holding(
+                request.app.state.fuel_map_limiter, validated_fuel_map_items, fuel_items_raw,
+            )
+            if validated_count != validated_items_count:
+                raise RuntimeError("유가 지도 JSON 항목 수가 조회 결과와 다릅니다.")
         result = ForestPlaceMapResponse(
             generated_at=now_utc(), kind=selected_kind, total=total,
-            fuel_statistics=with_publication_status(fuel_statistics, fuel_prices_last_refreshed_at), truncated=total > (validated_items_count if validated_items_json is not None else len(visible_items)), kind_totals=kind_totals,
-            items=[] if validated_items_json is not None else visible_items, available_sources=sorted(available_sources),
+            fuel_statistics=with_publication_status(fuel_statistics, fuel_prices_last_refreshed_at), truncated=total > (validated_items_count if validated_items_json is not None else len(visible_items)), kind_totals={"fuel_station": total},
+            items=[] if validated_items_json is not None else visible_items, available_sources=available_sources,
             fuel_prices_stale=fuel_prices_stale, fuel_prices_last_refreshed_at=fuel_prices_last_refreshed_at,
             **sigungu_fields,
         )
@@ -1567,55 +1280,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @cached_forest_statistics
     async def forest_statistics(
         request: Request,
-        route_no: str | None = Query(default=None),
         days: int = Query(default=7, ge=1, le=90),
         session: AsyncSession = Depends(get_db),
     ) -> ForestStatisticsResponse:
         request_time = now_utc()
         cutoff = request_time - timedelta(days=days)
-        normalized_route_no = route_no.strip() if route_no else None
         partials = request.app.state.forest_statistics_partials
-        traffic_rows = await traffic_statistics_rows(
-            session, partials, cutoff=cutoff, route_no=normalized_route_no, now=request_time,
-        )
-        incident_rows = await incident_statistics_rows(
-            session, partials, cutoff=cutoff, route_no=normalized_route_no, now=request_time,
-        )
         fuel_rows = await fuel_price_statistics_rows(session, partials, cutoff=cutoff)
 
         response = ForestStatisticsResponse(
             generated_at=now_utc(),
             days=days,
-            route_no=normalized_route_no,
-            traffic=[
-                HighwayTrafficStatistics(
-                    route_no=row.route_no,
-                    direction=row.direction,
-                    observations=int(row.observations),
-                    average_speed=float(row.average_speed) if row.average_speed is not None else None,
-                    minimum_speed=float(row.minimum_speed) if row.minimum_speed is not None else None,
-                    maximum_speed=float(row.maximum_speed) if row.maximum_speed is not None else None,
-                    average_free_flow_speed=(
-                        float(row.average_free_flow_speed)
-                        if row.average_free_flow_speed is not None
-                        else None
-                    ),
-                    latest_observed_at=(
-                        serialize_utc(row.latest_observed_at) if row.latest_observed_at else None
-                    ),
-                )
-                for row in traffic_rows
-            ],
-            incidents=[
-                HighwayIncidentStatistics(
-                    route_no=row.route_no,
-                    incidents=int(row.incidents),
-                    latest_observed_at=(
-                        serialize_utc(row.latest_observed_at) if row.latest_observed_at else None
-                    ),
-                )
-                for row in incident_rows
-            ],
             fuel_prices=[
                 FuelPriceStatistics(
                     product_code=row.product_code,
@@ -1738,7 +1413,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lambda: refresh_provider_keys_safely(app, force=True),
     ), prefix="/v1")
     app.include_router(build_source_feature_router(get_db), prefix="/v1")
-    app.include_router(build_highway_map_router(), prefix="/v1")
     app.include_router(build_fuel_price_history_router(resolved_settings, get_db), prefix="/v1")
     app.include_router(build_fuel_price_distribution_router(get_db), prefix="/v1")
     app.include_router(build_fuel_area_catalog_router(get_db), prefix="/v1")
@@ -1762,7 +1436,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     return app
 
 
-async def _run_forest_scheduler(app: FastAPI, scope: CollectionScope = "highway") -> None:
+async def _run_fuel_scheduler(app: FastAPI) -> None:
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
     service: ForestCollectionService = app.state.forest_collection_service
     settings: Settings = app.state.settings
@@ -1771,25 +1445,23 @@ async def _run_forest_scheduler(app: FastAPI, scope: CollectionScope = "highway"
         delay = float(settings.forest_collect_interval_seconds)
         async with session_factory() as session:
             try:
-                summary = await service.collect(session, trigger=f"forest_{scope}_scheduler", scope=scope)
+                summary = await service.collect(session, trigger="forest_fuel_scheduler")
                 logger.info(
-                    "forest scheduler tick completed run_id=%s status=%s mode=%s traffic=%s incidents=%s stations=%s prices=%s",
+                    "fuel scheduler tick completed run_id=%s status=%s mode=%s stations=%s prices=%s",
                     summary["collection_run_id"],
                     summary["status"],
                     summary["client_mode"],
-                    summary["traffic_snapshot_count"],
-                    summary["incident_snapshot_count"],
                     summary["fuel_station_count"],
                     summary["fuel_price_count"],
                 )
-                delay = await service.next_collection_delay(session, scope)
-                if scope == "fuel" and (summary["status"] in {"failed", "partial_success"}
-                                        or summary.get("skip_reason") == "collector_busy"):
+                delay = await service.next_collection_delay(session)
+                if (summary["status"] in {"failed", "partial_success"}
+                        or summary.get("skip_reason") == "collector_busy"):
                     # 기존 예약은 보존하되 저장 실패·다른 작성자 대기를 1초마다 반복하지 않는다.
                     delay = max(delay, float(settings.forest_collect_interval_seconds))
             except Exception:
                 await session.rollback()
-                logger.exception("forest scheduler tick failed")
+                logger.exception("fuel scheduler tick failed")
         await asyncio.sleep(delay)
 
 

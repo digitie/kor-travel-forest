@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import Integer, cast, func, literal, select
+from sqlalchemy import Integer, cast, func, select
 from sqlalchemy.sql import ColumnElement, Select
 
 
@@ -29,25 +29,19 @@ def viewport_cluster_grid_size(
 
 def coordinate_cluster_select(
     *,
-    kind: str,
     longitude: ColumnElement[Any],
     latitude: ColumnElement[Any],
     conditions: Sequence[ColumnElement[bool]],
     grid_size: float,
-    from_clause: Any | None = None,
 ) -> Select[Any]:
     """상세 행 대신 셀별 개수와 중심만 반환하는 SQL을 만든다."""
 
     cell_x = cast(func.floor(longitude / grid_size), Integer).label("cell_x")
     cell_y = cast(func.floor(latitude / grid_size), Integer).label("cell_y")
-    statement = select(
-        literal(kind).label("kind"),
+    return select(
         cell_x,
         cell_y,
         func.count().label("point_count"),
         func.avg(longitude).label("longitude"),
         func.avg(latitude).label("latitude"),
-    )
-    if from_clause is not None:
-        statement = statement.select_from(from_clause)
-    return statement.where(*conditions).group_by(cell_x, cell_y)
+    ).where(*conditions).group_by(cell_x, cell_y)

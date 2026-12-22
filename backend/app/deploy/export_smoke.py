@@ -37,10 +37,6 @@ PREFIX = "/v1/service/exports"
 #: 현재 집합 경로(limit=1).
 ROUTES = (
     "/fuel-stations?limit=1",
-    "/rest-areas?limit=1",
-    "/rest-area-fuel-prices?limit=1",
-    "/rest-area-food?limit=1",
-    "/highway-incidents/active",
 )
 EXIT_OK, EXIT_UNREACHABLE, EXIT_CONFIG, EXIT_SKIPPED, EXIT_UNAVAILABLE = 0, 1, 3, 4, 5
 _PROBLEM_CODE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")

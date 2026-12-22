@@ -1277,8 +1277,6 @@ dependencies = [
     { name = "pydantic-core" },
     { name = "pydantic-settings" },
     { name = "python-datagokr-api" },
-    { name = "python-krex-api" },
-    { name = "python-krits-api" },
     { name = "python-krmount-api" },
     { name = "python-multipart" },
     { name = "python-opinet-api", extra = ["browser"] },
@@ -1318,8 +1316,6 @@ requires-dist = [
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=1.4,<2.0" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=7.1,<8.0" },
     { name = "python-datagokr-api", git = "https://github.com/digitie/python-datagokr-api?rev=15663cd1d3db64ddd52d0ba6776b4aeeb72a127e" },
-    { name = "python-krex-api", git = "https://github.com/digitie/python-krex-api?rev=9ef46801ecff3009082bbddf4037130820a1ab94" },
-    { name = "python-krits-api", git = "https://github.com/digitie/python-krits-api?rev=417e3d5dc1a897f770e9c832eb39d8ff9c40e92a" },
     { name = "python-krmount-api", git = "https://github.com/digitie/python-krmount-api?rev=942ff346bb3f5f1bdc816255749d927bb9fb4804" },
     { name = "python-multipart", specifier = ">=0.0.32,<1.0" },
     { name = "python-opinet-api", extras = ["browser"], git = "https://github.com/digitie/python-opinet-api?rev=f7b7c3f994ac6e44e6af5f10d66d2e8fc4883d95" },
@@ -2228,23 +2224,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/74/26/2fbeedb218a787a5eea551c7532cac4e009f83d689dd2faa0d0353473f86/python_dotenv-1.2.4.tar.gz", hash = "sha256:f0d53e69935a851c0dcc78f3ab7aaccd8cabef0b92382b576b824212902873c0", size = 60824, upload-time = "2026-10-01T05:36:10Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/60/d1/38f3a3405989a89ac18390803e70c6ad7c7760da4f9b83cbeca0c44a0c72/python_dotenv-1.2.4-py3-none-any.whl", hash = "sha256:42269a8a5b3fd54ffa6f3d84b18abed50064717576b4ecf03dc4a55d8aa04fdc", size = 23266, upload-time = "2026-10-01T05:36:08.633Z" },
-]
-
-[[package]]
-name = "python-krex-api"
-version = "0.1.0"
-source = { git = "https://github.com/digitie/python-krex-api?rev=9ef46801ecff3009082bbddf4037130820a1ab94#9ef46801ecff3009082bbddf4037130820a1ab94" }
-dependencies = [
-    { name = "httpx" },
-    { name = "pydantic" },
-]
-
-[[package]]
-name = "python-krits-api"
-version = "0.1.0"
-source = { git = "https://github.com/digitie/python-krits-api?rev=417e3d5dc1a897f770e9c832eb39d8ff9c40e92a#417e3d5dc1a897f770e9c832eb39d8ff9c40e92a" }
-dependencies = [
-    { name = "playwright" },
 ]
 
 [[package]]

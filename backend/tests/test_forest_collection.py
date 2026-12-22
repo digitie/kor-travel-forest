@@ -171,7 +171,6 @@ def build_settings(tmp_path: Path) -> Settings:
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'forest.sqlite3'}",
         enable_scheduler=False,
         forest_collection_enabled=True,
-        use_sample_client_when_no_key=True,
         forest_collect_interval_seconds=300,
     )
 

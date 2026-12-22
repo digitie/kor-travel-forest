@@ -11,8 +11,7 @@
   op 시작 때 읽는다(같은 프로세스 안에서는 `REFRESH_TTL_SECONDS` 동안 다시 읽지 않는다).
 - 읽기에 실패하면(표 없음·DB 일시 불가) 마지막으로 적용한 값을 그대로 둔다. 한 번도 읽지 못했으면 env로 넘어가지 않는다
   (AC-16 — 저장한 키가 있을 수 있으므로 env가 몰래 대신하지 않는다): API는 provider 키를 모두 비운 채 다음 확인을
-  기다리고(`fail_closed`), Dagster op은 `ProviderKeysUnavailable`로 실패한다(다음 실행에서 다시 읽는다). 읽을 수 없어 빈 키는
-  표본(fixture) client로도 대신하지 않는다(`sample_clients_allowed`).
+  기다리고(`fail_closed`), Dagster op은 `ProviderKeysUnavailable`로 실패한다(다음 실행에서 다시 읽는다).
 - 응답·감사에는 비밀 원문을 내지 않는다: 상태는 `configured` + 짧은 `hint`(끝 4자, 12자 미만이면 null), 감사는 `[REDACTED]`(common 1.7.0 규칙).
 - DB에는 암호문만 둔다(`runtime_settings.ciphertext`, 공용 `kortravelcommon.secrets.SecretCipher` — common AC-16).
   key는 env `FOREST_CREDENTIAL_ENCRYPTION_KEY`(`credential_key_env_name("FOREST_")`, `Settings`가 `.env`로도 받으므로
@@ -70,7 +69,6 @@ PROVIDER_KEYS: tuple[ProviderKey, ...] = (
     ProviderKey("data_go_kr_service_key",
                 "공공데이터포털 공통 서비스 키 — 숲길 지점",
                 "DATA_GO_KR_SERVICE_KEY"),
-    ProviderKey("kex_ex_api_key", "한국도로공사 고속도로 공공데이터 키 — 소통·돌발", "KEX_EX_API_KEY"),
     ProviderKey("vworld_api_key", "VWorld 키 — 주소 보강", "VWORLD_API_KEY"),
     ProviderKey("kakao_rest_api_key", "카카오 로컬 REST 키 — 주소 보강", "KAKAO_REST_API_KEY"),
 )
@@ -261,11 +259,6 @@ def withheld(settings: Settings) -> bool:
     if state is None:
         return False
     return (state.blanked and not state.loaded) or bool(state.unreadable)
-
-
-def sample_clients_allowed(settings: Settings) -> bool:
-    """키가 없을 때 표본 client를 써도 되는가(`use_sample_client_when_no_key` + 키를 읽을 수 없는 상태가 아님)."""
-    return bool(settings.use_sample_client_when_no_key) and not withheld(settings)
 
 
 async def _refresh_from_database(settings: Settings) -> set[str]:

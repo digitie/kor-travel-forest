@@ -187,59 +187,6 @@ class PublicFuelPageResponse(BaseModel):
     products: list[PublicFuelPageProduct]
 
 
-class HighwayTrafficItem(BaseModel):
-    source: str
-    identity_key: str
-    observed_at: datetime
-    collected_at: datetime = Field(
-        description="이 관측을 처음 저장했거나 값을 정정한 시각 — 마지막 확인 시각이 아니다(원천이 같은 관측을 되풀이해도 바뀌지 않는다).",
-    )
-    route_no: str | None = None
-    route_name: str | None = None
-    conzone_id: str | None = None
-    conzone_name: str | None = None
-    direction: str | None = None
-    speed: float | None = None
-    free_flow_speed: float | None = None
-    congestion_level: str | None = None
-
-
-class HighwayTrafficResponse(BaseModel):
-    generated_at: datetime
-    days: int
-    route_no: str | None = None
-    items: list[HighwayTrafficItem]
-
-
-class HighwayIncidentItem(BaseModel):
-    source: str
-    identity_key: str = Field(description="돌발 사건 식별자. 소비자는 불투명한 문자열로 취급한다.")
-    observed_at: datetime
-    collected_at: datetime = Field(description="이 상태를 마지막으로 확인한 시각")
-    occurred_date: str | None = None
-    occurred_time: str | None = None
-    incident_type: str | None = None
-    incident_type_code: str | None = None
-    direction: str | None = None
-    message: str | None = None
-    point_name: str | None = None
-    route_no: str | None = None
-    route_name: str | None = None
-    process_status: str | None = None
-    process_status_code: str | None = None
-    latitude: float | None = None
-    longitude: float | None = None
-    congestion_length: float | None = None
-    series_no: int | None = Field(default=None, description="이 상태를 처음 저장한 KREX 응답 안의 순번")
-
-
-class HighwayIncidentResponse(BaseModel):
-    generated_at: datetime
-    days: int
-    route_no: str | None = None
-    items: list[HighwayIncidentItem]
-
-
 FuelRefreshProduct = Annotated[str, StringConstraints(pattern=r"^[A-Z0-9]{1,20}$")]
 FuelRefreshStationStatus = Literal["updated", "unchanged", "cooldown", "unsupported", "rate_limited", "error"]
 
@@ -356,9 +303,8 @@ class ForestPlaceMapItem(BaseModel):
     """kor-travel-map·PinVi가 지도 marker로 바로 소비할 저장 장소 요약."""
 
     id: int
-    kind: Literal["fuel_station", "highway_incident"]
+    kind: Literal["fuel_station"]
     source: str
-    provider_id: str | None = None
     name: str
     longitude: float | None
     latitude: float | None
@@ -378,7 +324,6 @@ class ForestPlaceMapItem(BaseModel):
         default=None,
         description="주유소 거래상황 전산보고 표시(오피넷 KPETRO_DP_YN). 주유소가 아니거나 원천에서 확인되지 않으면 null.",
     )
-    line_names: list[str] = Field(default_factory=list)
     address: str | None = None
     updated_at: datetime
 
@@ -632,41 +577,6 @@ class ForestPlaceMapResponse(BaseModel):
     items: list[ForestPlaceMapItem]
 
 
-class HighwayRoad(BaseModel):
-    road_id: str
-    road_number: str
-    name: str
-
-
-class HighwayRoadCatalog(BaseModel):
-    fetched_at: datetime
-    source_url: str
-    stale: bool = False
-    items: list[HighwayRoad]
-
-
-class HighwayTrafficLink(BaseModel):
-    link_id: str
-    section_id: str
-    section_name: str
-    direction: str
-    speed_kmh: float | None
-    length_m: float
-    path: list[tuple[float, float]] = Field(default_factory=list, max_length=20_000)
-
-
-class HighwayRoadTraffic(BaseModel):
-    fetched_at: datetime
-    source_url: str
-    stale: bool = False
-    road_id: str
-    road_number: str
-    road_name: str
-    direction: str
-    complete: Literal[False] = False
-    items: list[HighwayTrafficLink]
-
-
 class ProviderCollectionStatus(BaseModel):
     source: str
     job_status: str | None = None
@@ -681,10 +591,6 @@ class ProviderCollectionStatus(BaseModel):
     next_due_at: datetime | None = None
     #: `collection_failed`·`collection_lost`·`field_completeness_degraded`, 숲·산 원천 축소 가드는 `source_feature_shrink_refused`.
     error_code: str | None = None
-    #: 최근 실행이 무효 원천 행을 격리하고 나머지를 저장했을 때 그 원천의 격리 행 수(`status`는 부분 성공).
-    isolated_rows: int | None = None
-    #: 최근 job 실행이 무효 원천 행 격리 말고는 오류가 없는 부분 성공이면 그 실행 전체의 격리 행 수(`job_status` 해석용).
-    job_isolated_rows: int | None = None
     #: 최근 실행이 저장한 배치의 필드 채움률 판정. 게이트를 쓰지 않는 원천이나 보고서 없는 실행(실패 등)은 null.
     #: `degraded`면(실패가 아닐 때) `error_code`가 `field_completeness_degraded`다. 수집·export는 막지 않는다.
     field_completeness_status: Literal["ok", "degraded"] | None = None
@@ -731,23 +637,6 @@ class ForestSourceStatus(BaseModel):
     last_error: str | None = None
 
 
-class HighwayTrafficStatistics(BaseModel):
-    route_no: str | None = None
-    direction: str | None = None
-    observations: int
-    average_speed: float | None = None
-    minimum_speed: float | None = None
-    maximum_speed: float | None = None
-    average_free_flow_speed: float | None = None
-    latest_observed_at: datetime | None = None
-
-
-class HighwayIncidentStatistics(BaseModel):
-    route_no: str | None = None
-    incidents: int = Field(description="조회 기간 안에 확인한 서로 다른 돌발 사건 수")
-    latest_observed_at: datetime | None = Field(default=None, description="해당 노선 돌발 사건의 마지막 확인 시각 중 최댓값")
-
-
 class FuelPriceStatistics(BaseModel):
     product_code: str
     stations: int
@@ -762,9 +651,6 @@ class FuelPriceStatistics(BaseModel):
 class ForestStatisticsResponse(BaseModel):
     generated_at: datetime
     days: int
-    route_no: str | None = None
-    traffic: list[HighwayTrafficStatistics]
-    incidents: list[HighwayIncidentStatistics]
     fuel_prices: list[FuelPriceStatistics]
 
 
@@ -773,8 +659,6 @@ class ForestCollectionSummary(BaseModel):
     status: str
     client_mode: str
     raw_response_count: int
-    traffic_snapshot_count: int
-    incident_snapshot_count: int
     fuel_station_count: int
     fuel_price_count: int
     errors: list[str]
@@ -960,38 +844,6 @@ class FuelStationExportPage(BaseModel):
     has_more: bool
 
 
-class ExportHighwayIncident(BaseModel):
-    identity_key: str = Field(description="돌발 사건 식별자. 소비자는 불투명한 문자열로 취급한다.")
-    source: str
-    occurred_date: str | None = None
-    occurred_time: str | None = None
-    incident_type: str | None = None
-    incident_type_code: str | None = None
-    direction: str | None = None
-    message: str | None = None
-    point_name: str | None = None
-    route_no: str | None = None
-    route_name: str | None = None
-    process_status: str | None = None
-    process_status_code: str | None = None
-    latitude: float | None = None
-    longitude: float | None = None
-    congestion_length: float | None = None
-    series_no: int | None = Field(default=None, description="이 상태를 처음 저장한 KREX 응답 안의 순번")
-    observed_at: datetime = Field(description="이 상태를 처음 관측한 시각")
-    collected_at: datetime = Field(description="활성 집합의 이 사건을 마지막으로 확인한 시각")
-    raw: dict | None = None
-
-
-class HighwayIncidentActiveSet(BaseModel):
-    """마지막 성공 돌발 수집이 본 활성 사건 전체. 여기에 없는 사건은 해소된 것이다."""
-
-    generated_at: datetime
-    collection: ExportCollectionState
-    collected_at: datetime
-    items: list[ExportHighwayIncident]
-
-
 class AddressRefreshSummary(BaseModel):
     total: int
     due: int
@@ -1073,31 +925,6 @@ class FuelStationPriceHistoryResponse(BaseModel):
     latest: list[FuelPriceItem] = Field(description="현재 저장 가격. 조회 창 밖의 오래된 관측일 수 있어 이력 그래프와 구분합니다.")
     items: list[FuelPriceItem] = Field(description="창 안 실제 관측의 최신순 페이지. null/0은 유효 가격으로 그리지 않습니다.")
     next_cursor: str | None = None
-    has_more: bool
-
-
-class ExportHighwayTrafficCurrent(BaseModel):
-    identity_key: str
-    source: str
-    route_no: str | None
-    route_name: str | None
-    conzone_id: str | None
-    conzone_name: str | None
-    direction: str | None
-    speed: float | None
-    free_flow_speed: float | None
-    congestion_level: str | None
-    observed_at: datetime
-    collected_at: datetime
-
-
-class HighwayTrafficCurrentExportPage(BaseModel):
-    meta: ServiceExportMeta
-    snapshot_id: str
-    snapshot_expires_at: datetime
-    total_count: int
-    items: list[ExportHighwayTrafficCurrent]
-    next_cursor: str | None
     has_more: bool
 
 

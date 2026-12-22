@@ -44,7 +44,7 @@ def main():
     from sqlalchemy import event, insert
     from test_read_performance import seed_places
     settings = Settings(database_url=url, enable_scheduler=False,
-                        data_go_kr_service_key=None, use_sample_client_when_no_key=True)
+                        data_go_kr_service_key=None)
     app = create_app(settings)
     with TestClient(app) as candidate:
         async def seed():

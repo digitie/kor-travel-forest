@@ -12,13 +12,13 @@ from sqlalchemy import select  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
 from app.db.session import create_engine_and_session_factory  # noqa: E402
 from app.models import FuelStatisticsState, ForestCollectionState  # noqa: E402
-from app.services.fuel_statistics import HIGHWAY, OPINET, cleanup_fuel_statistics, publish_fuel_statistics  # noqa: E402
+from app.services.fuel_statistics import OPINET, cleanup_fuel_statistics, publish_fuel_statistics  # noqa: E402
 
 
-async def rebuild(source: str | None) -> None:
+async def rebuild() -> None:
     engine, factory = create_engine_and_session_factory(get_settings().database_url, collector=True)
     try:
-        for name in [source] if source else [OPINET, HIGHWAY]:
+        for name in [OPINET]:
             async with factory() as session:
                 state = await session.scalar(select(ForestCollectionState).where(ForestCollectionState.source == name))
                 if state is None or state.last_success_at is None:
@@ -40,5 +40,5 @@ async def rebuild(source: str | None) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", choices=[OPINET, HIGHWAY])
-    asyncio.run(rebuild(parser.parse_args().source))
+    parser.parse_args()
+    asyncio.run(rebuild())

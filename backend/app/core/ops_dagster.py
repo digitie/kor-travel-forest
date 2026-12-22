@@ -25,7 +25,7 @@ from app.core.ops_bridge import REPOSITORY, _graphql_url
 ACTIVE = ACTIVE_RUN_STATUSES
 TERMINAL = TERMINAL_RUN_STATUSES
 LAUNCHABLE = frozenset({
-    "realtime_collection_job", "fuel_collection_job", "address_refresh_job",
+    "fuel_collection_job", "address_refresh_job",
     "recreation_forest_collection_job", "mountain_course_collection_job", "trail_point_collection_job",
 })
 # 앱에서 독립적으로 재개해야 하는 실행은 공용 전체 재실행에 넘기지 않는다.

@@ -52,12 +52,6 @@ run_coordinator:
         value: fuel
         limit: 1
       - key: kortravelforest/run_group
-        value: realtime
-        limit: 1
-      - key: kortravelforest/run_group
-        value: highway
-        limit: 1
-      - key: kortravelforest/run_group
         value: reference
         limit: 1
 

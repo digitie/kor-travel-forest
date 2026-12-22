@@ -881,7 +881,7 @@ def test_price_history_no_history_code_only_on_export_route(export_client) -> No
 def test_openapi_declares_optional_code_and_export_retry_after(tmp_path) -> None:
     from app.core.config import Settings
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'openapi.sqlite3'}",
-                        data_go_kr_service_key=None, use_sample_client_when_no_key=True, enable_api_docs=True)
+                        data_go_kr_service_key=None, enable_api_docs=True)
     schema = create_app(settings).openapi()
     problem = schema["components"]["schemas"]["ProblemDetails"]
     assert "code" in problem["properties"] and "code" not in problem["required"]

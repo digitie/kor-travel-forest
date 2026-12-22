@@ -11,16 +11,10 @@ from app.core.time_utils import now_utc, serialize_utc
 from app.models import InputRevision as Revision
 from app.forest_index import Index
 
-FUEL, INCIDENTS = "fuel_stations", "highway_incidents"
-SOURCES = {
-    FUEL: se.OPINET_SOURCE,
-    INCIDENTS: se.INCIDENT_SOURCE,
-}
-MAX_AGE = {FUEL: 172800, INCIDENTS: 1800}
-INPUTS = {
-    FUEL: ("fuel_stations", "fuel_latest_prices"),
-    INCIDENTS: ("highway_incidents", "highway_incident_snapshots"),
-}
+FUEL = "fuel_stations"
+SOURCES = {FUEL: se.OPINET_SOURCE}
+MAX_AGE = {FUEL: 172800}
+INPUTS = {FUEL: ("fuel_stations", "fuel_latest_prices")}
 MAX_ROWS = 30000
 
 
@@ -31,7 +25,7 @@ class Missing(Exception):
 class Cache:
     def __init__(self):
         self.entries = {}
-        self.locks = {k: asyncio.Lock() for k in (FUEL, INCIDENTS)}
+        self.locks = {k: asyncio.Lock() for k in SOURCES}
 
     async def current(self, session):
         state = se.ForestCollectionState
@@ -71,33 +65,25 @@ class Snapshot:
                 return entry
             entry = await self.build(k, stamp)
             if not entry.keys or len(entry.keys) > MAX_ROWS:
-                raise ValueError("교통 색인 크기 오류")
+                raise ValueError("유가 색인 크기 오류")
             self.cache.entries[k] = entry
             return entry
 
     async def build(self, k, stamp):
-        if k == FUEL:
-            s = se.FuelStation
-            stmt = (
-                select(s.id, s.source_station_id, s.name, s.longitude, s.latitude)
-                .where(
-                    s.source == se.OPINET_SOURCE,
-                    s.source_station_id.is_not(None),
-                    s.last_seen_at >= self.times[k] - se.CURRENT_SET_WINDOW,
-                )
-                .order_by(s.id)
+        s = se.FuelStation
+        stmt = (
+            select(s.id, s.source_station_id, s.name, s.longitude, s.latitude)
+            .where(
+                s.source == se.OPINET_SOURCE,
+                s.source_station_id.is_not(None),
+                s.last_seen_at >= self.times[k] - se.CURRENT_SET_WINDOW,
             )
-        else:
-            stmt = (
-                se.current_incidents(se._INCIDENT_COLUMN_NAMES, since=self.times[k])
-                .where(se.HighwayIncident.source == se.INCIDENT_SOURCE)
-                .order_by(se.HighwayIncidentSnapshot.id)
-            )
+            .order_by(s.id)
+        )
         rows = (await self.session.execute(stmt.limit(MAX_ROWS + 1))).all()
         if len(rows) > MAX_ROWS:
-            raise ValueError("교통 색인 상한 초과")
-        items = map(records.station, rows) if k == FUEL else records.incidents(rows)
-        return await asyncio.to_thread(Index, k, stamp, items)
+            raise ValueError("유가 색인 상한 초과")
+        return await asyncio.to_thread(Index, k, stamp, map(records.station, rows))
 
     def freshness(self, k, index):
         source = self.times[k]
@@ -134,16 +120,12 @@ class Snapshot:
     async def page(self, k, selection):
         index = await self.index(k)
         selected, truncated, cursor = index.listing(selection)
-        items = [dict(index.by_id[key], distance_m=d) for key, d in selected]
-        if k == FUEL:
-            items = await records.hydrate(self.session, items)
+        items = await records.hydrate(self.session, [dict(index.by_id[key], distance_m=d) for key, d in selected])
         return dict(items=items, truncated=truncated, freshness=self.freshness(k, index)), cursor
 
     async def detail(self, k, key):
         index = await self.index(k)
         if key not in index.by_id:
             return None
-        item = dict(index.by_id[key])
-        if k == FUEL:
-            (item,) = await records.hydrate(self.session, [item])
+        (item,) = await records.hydrate(self.session, [dict(index.by_id[key])])
         return dict(item=item, freshness=self.freshness(k, index))

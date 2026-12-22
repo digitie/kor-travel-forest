@@ -1,15 +1,10 @@
 """내부 교통 조회용 최소 색인과 현재 페이지의 공개 필드."""
 
-import json
 import unicodedata
-from collections import Counter, defaultdict
-from datetime import datetime
-from hashlib import sha256
-from zoneinfo import ZoneInfo
+from collections import defaultdict
 
 from kortravelcommon.feature import GeoPoint
-from kortravelcommon.feature.dto.notice import normalize_notice_type
-from kortravelcommon.feature.markers import FUEL_STATION, HIGHWAY_INCIDENT
+from kortravelcommon.feature.markers import FUEL_STATION
 from sqlalchemy import select
 
 from app import service_exports as se
@@ -108,84 +103,3 @@ async def hydrate(session, selected):
         )
         result.append(item)
     return result
-
-
-def occurrence(row):
-    day = (row.occurred_date or "").strip()
-    clock = (row.occurred_time or "").strip()
-    for fmt in ("%Y.%m.%d", "%Y-%m-%d", "%Y%m%d"):
-        for time in ("%H:%M:%S", "%H:%M", "%H%M%S"):
-            try:
-                return datetime.strptime(f"{day} {clock}", f"{fmt} {time}").replace(
-                    tzinfo=ZoneInfo("Asia/Seoul")
-                )
-            except ValueError:
-                continue
-    return None
-
-
-def _incident_key(row):
-    parts = (
-        row.occurred_date,
-        row.occurred_time,
-        row.route_no,
-        row.direction,
-        row.point_name,
-        row.incident_type_code,
-    )
-    key = "::".join(v.strip().lower() for v in parts if v and v.strip())
-    if not key:
-        raw = se._incident_raw(se._loads(row.raw_item_json)) or {}
-        encoded = json.dumps(raw, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
-        key = "raw::" + sha256(encoded.encode()).hexdigest()[:32]
-    return key
-
-
-def incidents(rows):
-    """전체 활성 집합에서 옛 키가 모호한 사건만 원장의 안정된 식별자로 구분한다."""
-    keys = [_incident_key(row) for row in rows]
-    counts = Counter(keys)
-    for row, key in zip(rows, keys, strict=True):
-        if counts[key] > 1:
-            # 순번·선택 범위에 의존하지 않고 원장 식별자 자체도 응답에 내보내지 않는다.
-            key = "identity::" + sha256(row.identity_key.encode()).hexdigest()
-        yield incident(row, key)
-
-
-def incident(row, key=None):
-    if key is None:
-        key = _incident_key(row)
-    route = (row.route_name or row.route_no or "").strip()
-    kind = (row.incident_type or "").strip()
-    try:
-        notice = normalize_notice_type(kind)
-    except ValueError:
-        notice = "traffic"
-    title = (
-        f"[{route or '고속도로'}] {kind or '교통정보'}"
-        if route or kind
-        else ((row.point_name or "").strip() or (row.message or "").strip() or "고속도로 교통정보")[:80]
-    )
-    return dict(
-        **HIGHWAY_INCIDENT.fields(key),
-        natural_key=key,
-        title=clean(title),
-        notice_type=notice,
-        occurred_at=occurrence(row),
-        message=clean(row.message),
-        coord=coordinate(row),
-        **{
-            k: getattr(row, k)
-            for k in (
-                "incident_type",
-                "incident_type_code",
-                "process_status",
-                "process_status_code",
-                "route_no",
-                "route_name",
-                "direction",
-                "point_name",
-                "congestion_length",
-            )
-        },
-    )

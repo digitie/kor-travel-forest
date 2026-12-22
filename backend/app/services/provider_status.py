@@ -7,7 +7,7 @@ from app.core.time_utils import now_utc, serialize_utc
 from app.models import CollectionRun, ForestCollectionState
 from app.schemas import ProviderCollectionStatus, ProviderStatusResponse
 from app.services.field_completeness import latest_reports
-from app.services.forest_collection import LOST_FUEL_ATTEMPT_ERROR, parse_isolated_rows
+from app.services.forest_collection import LOST_FUEL_ATTEMPT_ERROR
 from app.services.source_features import DATASETS
 
 
@@ -15,8 +15,6 @@ async def provider_status(session: AsyncSession, settings: Settings) -> Provider
     forest = settings.forest_collection_enabled
     keyed = bool(settings.data_go_kr_service_key)
     catalog = [
-        ("krex_traffic_flow", "고속도로 소통", "realtime_collection_job", "forest_dagster_highway", forest and bool(settings.kex_ex_api_key), settings.forest_collect_interval_seconds),
-        ("krex_traffic_incident", "고속도로 돌발", "realtime_collection_job", "forest_dagster_highway", forest and bool(settings.kex_ex_api_key), settings.forest_collect_interval_seconds),
         ("opinet_browser", "오피넷 주유소·유가", "fuel_collection_job", "forest_dagster_fuel", forest and settings.opinet_browser_enabled, 28800),
     ]
     # 숲·산 원천. 켜고 끄는 일은 Dagster 일정이 맡는다(기본 정지).
@@ -35,22 +33,10 @@ async def provider_status(session: AsyncSession, settings: Settings) -> Provider
         run, state = by_trigger.get(trigger), states.get(source)
         last_success = state.last_success_at if state else successes.get(trigger)
         last_started = state.last_started_at if state else run.started_at if run else None
-        # 무효 원천 행만 격리한 부분 성공은 실패가 아니다(유효 행은 저장·승격). 격리가 늘 남는 행 하나 때문에
-        # 공동 job의 원천이 계속 실패로 보이지 않게, 격리 기록 말고 다른 오류가 없을 때만 실패에서 뺀다.
-        isolated, other_errors = parse_isolated_rows(run.error_message if run else None)
-        isolated_only = bool(run and run.status == "partial_success" and isolated and not other_errors)
-        if isolated_only and not state and run.finished_at is not None:
-            # 격리만 있는 실행은 정상 행을 저장·승격했다. 공동 job의 최근 성공 시각이 멈춰 신선도 신호가 사라지지 않게 한다.
-            last_success = max(filter(None, (last_success, run.finished_at)), key=serialize_utc)
-        own_isolated = isolated.get(source) if run and run.status == "partial_success" else None
         failed = bool(state.last_error) if state else bool(
-            run and run.status in {"failed", "failure", "partial", "partial_success"} and not isolated_only)
+            run and run.status in {"failed", "failure", "partial", "partial_success"})
         source_status = "failed" if failed else "success" if state and state.last_success_at else "not_collected"
         status = "disabled" if not enabled else source_status if state else run.status if run else "not_collected"
-        if enabled and not failed and own_isolated:
-            status = "partial_success"
-        elif enabled and not state and isolated_only:
-            status = "success"  # 같은 job의 다른 원천만 행을 격리했다
         next_due = state.next_due_at if state else None
         # 최근 실행이 저장한 배치의 필드 채움률(성공 실행만 보고서가 있다). 수집은 성공이라 상태는 그대로 두고, 실패가 아닐
         # 때만 고정 오류 코드로 올려 운영 화면이 주의 항목으로 보이게 한다(기본은 export를 막지 않는 경보다).
@@ -70,7 +56,5 @@ async def provider_status(session: AsyncSession, settings: Settings) -> Provider
                         else "collection_failed" if failed
                         else "field_completeness_degraded" if completeness_status == "degraded" else None),
             field_completeness_status=completeness_status if completeness_status in {"ok", "degraded"} else None,
-            degraded_fields=degraded_fields,
-            isolated_rows=own_isolated if enabled and not failed and own_isolated else None,
-            job_isolated_rows=sum(isolated.values()) if isolated_only else None))
+            degraded_fields=degraded_fields))
     return ProviderStatusResponse(generated_at=now_utc(), items=items)

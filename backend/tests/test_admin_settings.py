@@ -40,7 +40,6 @@ def _settings(tmp_path: Path, **overrides) -> Settings:
         "database_url": f"sqlite+aiosqlite:///{tmp_path / 'settings.sqlite3'}",
         "enable_scheduler": False,
         "data_go_kr_service_key": None,
-        "use_sample_client_when_no_key": True,
         "forest_admin_write_token": TOKEN,
         "ops_telemetry_enabled": False,
         "forest_credential_encryption_key": CIPHER_KEY,
@@ -584,7 +583,7 @@ def test_withheld_keys_do_not_fall_back_to_sample_clients(make_withheld: str) ->
     from app.services import forest_collection
 
     settings = Settings(database_url="sqlite+aiosqlite:///unused.db", data_go_kr_service_key="env-public-key-0001",
-                        vworld_api_key="env-vworld-key-00001", use_sample_client_when_no_key=True,
+                        vworld_api_key="env-vworld-key-00001",
                         forest_collection_enabled=True)
     if make_withheld == "unreadable":
         runtime_settings.apply_overrides(settings, {}, {"data_go_kr_service_key": "SECRET_DECRYPT_FAILED",

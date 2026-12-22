@@ -51,12 +51,11 @@ map $uri $forest_export_instance {
     ~^/v1/service/exports/[A-Za-z0-9._:/-]+$ $uri;
 }
 
-# 본문을 받는 읽기는 근처 일괄 조회 두 개뿐이다.
+# 본문을 받는 읽기는 근처 일괄 조회 하나뿐이다.
 map "$request_method:$uri" $forest_state_allowed {
     default 0;
     ~^GET:/v1/service/forest/ 1;
     POST:/v1/service/forest/fuel-stations/near-batch 1;
-    POST:/v1/service/forest/highway-incidents/near-batch 1;
 }
 
 map $http_upgrade $forest_ops_connection {
@@ -110,7 +109,7 @@ server {
 
     # 공개 forest API는 저장 장소 조회 등 읽기 endpoint만 제공한다.
     # 기본 backend의 관리·백업/복원 경로를 이 listener로 전달하지 않는다.
-    location ~ ^/v1/forest/(collector-status|providers|statistics|highways/traffic|highways/incidents|fuel/(stations|statistics|regions)|fuel/stations/[1-9][0-9]*/price-history|features/places)$ {
+    location ~ ^/v1/forest/(collector-status|providers|statistics|fuel/(stations|statistics|regions)|fuel/stations/[1-9][0-9]*/price-history|features/places)$ {
         limit_except GET { deny all; }
         proxy_pass http://127.0.0.1:12402;
         proxy_http_version 1.1;
@@ -213,7 +212,7 @@ server {
         return 503 '{"type":"about:blank","title":"Service Unavailable","status":503,"detail":"export 동시 요청 상한을 넘었습니다. Retry-After 뒤 다시 요청하세요.","instance":"$forest_export_instance","code":"EXPORT_BUSY"}';
     }
 
-    # Pinvi 서버의 직접 교통 조회에 기존 export 접근 경계와 상세 동시 상한을 적용한다.
+    # Pinvi 서버의 직접 유가 조회에 기존 export 접근 경계와 상세 동시 상한을 적용한다.
     location ^~ /v1/service/forest/ {
         include /etc/nginx/forest-export-allow.conf;
         limit_except GET POST { deny all; }

@@ -80,29 +80,6 @@ class FuelStationState(_StateModel):
     source_last_seen_at: AwareDatetime
 
 
-class HighwayIncidentState(_StateModel):
-    feature_id: str
-    kind: Literal["notice"] = "notice"
-    category: str
-    marker_icon: str
-    marker_color: str
-    title: str
-    notice_type: str
-    natural_key: str
-    occurred_at: AwareDatetime | None = None
-    incident_type: str | None = None
-    incident_type_code: str | None = None
-    process_status: str | None = None
-    process_status_code: str | None = None
-    route_no: str | None = None
-    route_name: str | None = None
-    direction: str | None = None
-    point_name: str | None = None
-    message: str | None = None
-    congestion_length: float | None = None
-    coord: StateCoordinate | None
-
-
 class ForestFreshness(BaseModel):
     model_config = ConfigDict(extra="forbid")
     dataset: str
@@ -119,20 +96,9 @@ class FuelStationOut(FuelStationState):
     distance_m: float | None = None
 
 
-class HighwayIncidentOut(HighwayIncidentState):
-    distance_m: float | None = None
-
-
 class FuelStationListData(BaseModel):
     model_config = ConfigDict(extra="forbid")
     items: list[FuelStationOut]
-    truncated: bool
-    freshness: ForestFreshness
-
-
-class HighwayIncidentListData(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    items: list[HighwayIncidentOut]
     truncated: bool
     freshness: ForestFreshness
 
@@ -143,33 +109,15 @@ class FuelStationListResponse(BaseModel):
     meta: Meta
 
 
-class HighwayIncidentListResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    data: HighwayIncidentListData
-    meta: Meta
-
-
 class FuelStationDetailData(BaseModel):
     model_config = ConfigDict(extra="forbid")
     item: FuelStationOut
     freshness: ForestFreshness
 
 
-class HighwayIncidentDetailData(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    item: HighwayIncidentOut
-    freshness: ForestFreshness
-
-
 class FuelStationDetailResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     data: FuelStationDetailData
-    meta: Meta
-
-
-class HighwayIncidentDetailResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    data: HighwayIncidentDetailData
     meta: Meta
 
 

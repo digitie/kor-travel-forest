@@ -439,8 +439,7 @@ def kept_instigators(dagster: Dagster, current: list[dict], keep: list[str],
     """1단계에서 계속 돌릴 이 location의 (kind, name)과 경고.
 
     - 짧은 주기 schedule(연속 tick 간격 `max_minutes` 이하)과 `--keep` schedule.
-    - 그 schedule들의 job만 겨누는 sensor — 5분 수집을 지키는 회수·infra 재시도 sensor다(예: forest
-      `forest_infra_retry_realtime_collection_job`). 겨누는 job이 없는 sensor(`forest_worker_recovery`처럼 run을 내지 않는
+    - 그 schedule들의 job만 겨누는 sensor — 짧은 주기 수집을 지키는 회수·infra 재시도 sensor다. 겨누는 job이 없는 sensor(`forest_worker_recovery`처럼 run을 내지 않는
       회수·정산)도 남긴다. 긴 job을 하나라도 겨누는 sensor는 멈춘다 — 1단계 동안 긴 run을 다시 띄우면 대기가 끝나지 않는다.
     - `--keep` sensor.
     """

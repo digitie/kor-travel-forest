@@ -29,10 +29,6 @@ class Settings(BaseSettings):
     app_timezone: str = "Asia/Seoul"
     enable_scheduler: bool = False
     scheduler_mode: Literal["in_process", "dagster"] = "in_process"
-    upstream_rate_limit_backoff_seconds: int = Field(default=3600, ge=0)
-    api_timeout_seconds: int = Field(default=15, gt=0)
-    # ITS 공개 지도는 SDK의 기본 Chromium을 사용한다. 개발/테스트에서만 명시 경로를 지정할 수 있다.
-    its_chromium_executable_path: str | None = None
     data_go_kr_service_key: str | None = None
     vworld_api_key: str | None = None
     kakao_rest_api_key: str | None = None
@@ -67,23 +63,8 @@ class Settings(BaseSettings):
     collection_field_completeness_acknowledged_csv: str = ""
     #: 숲·산 원천의 전체 집합에서 이유를 모르는 부재가 이 비율을 넘으면 저장하지 않고 직전 집합을 유지한다.
     source_feature_max_absent_ratio: float = Field(default=0.1, ge=0, le=1)
-    kex_ex_api_key: str | None = None
     forest_collection_enabled: bool = False
-    # Map current read model은 비용/완결 수용 전 명시 opt-in만 허용한다.
-    forest_map_current_enabled: bool = False
     forest_collect_interval_seconds: int = Field(default=300, ge=300)
-    forest_quota_backoff_seconds: int = Field(default=3600, ge=300)
-    # 소통 5분 통계 장기 어긋남 복구의 지평(시간). 최근 2시간 창보다 오래된 이 기간을 하루 한 바퀴씩 과거로 걸어가며 원본과
-    # 차이 기반으로 재대조한다(가장 오래된 원본보다 앞은 하지 않는다). 0이면 끈다. 최대 90일.
-    forest_traffic_statistics_repair_horizon_hours: int = Field(default=168, ge=0, le=2160)
-    # 고속도로 관측 이력 보존(`app.services.highway_retention`, 매일 `highway_retention_job`). 소통 원본은 공개
-    # `/forest/highways/traffic`(최대 30일)보다 길게, 돌발 원본은 통계 API(최대 90일)가 읽으므로 그보다 길게 둔다.
-    # 5분 소통 통계(사전 집계)는 지우지 않는다. 미리 만드는 하루 분할 수는 정리 job이 며칠 멈춰도 수집이 계속되게 한다.
-    highway_traffic_retention_days: int = Field(default=35, ge=31, le=3650)
-    highway_incident_retention_days: int = Field(default=100, ge=91, le=3650)
-    highway_partition_premake_days: int = Field(default=7, ge=3, le=60)
-    forest_route_nos_csv: str = ""
-    forest_conzone_ids_csv: str = ""
     fuel_refresh_internal_token: str | None = None
     fuel_refresh_daily_limit: int = Field(default=0, ge=0)
     # 가격 이력(T4 export·지도 상세 native) transaction의 SET LOCAL statement_timeout(밀리초). 넘으면 연결을 바로
@@ -118,7 +99,6 @@ class Settings(BaseSettings):
     # `/v1/service/exports/*`는 이 시간(ms) 이상일 때만 `slow_request`, 그 밖은 `export_request`로 남긴다.
     slow_export_threshold_ms: int = Field(default=5000, ge=0)
     api_prefix: str = ""
-    use_sample_client_when_no_key: bool = True
     backup_dir: str = "/app/backups"
     backup_retention_count: int = 14
     backup_command_timeout_seconds: int = 120
@@ -209,14 +189,6 @@ class Settings(BaseSettings):
             ipaddress.ip_network(value.strip(), strict=False)
             for value in self.service_export_allowed_clients_csv.split(",") if value.strip()
         )
-
-    @property
-    def forest_route_nos(self) -> list[str]:
-        return [value.strip() for value in self.forest_route_nos_csv.split(",") if value.strip()]
-
-    @property
-    def forest_conzone_ids(self) -> list[str]:
-        return [value.strip() for value in self.forest_conzone_ids_csv.split(",") if value.strip()]
 
 @lru_cache
 def get_settings() -> Settings:
