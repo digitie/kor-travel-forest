@@ -82,7 +82,7 @@ def test_rest_snapshot_real_projection(export_client):
         bjd_code=None,
         kind="place",
         category="06040101",
-        source_type="kor-travel-forest:forest_rest_areas",
+        source_type="kor-travel-transport:transport_rest_areas",
         source_natural_key="서울만남(부산)::서해안고속도로::목포방향",
     )
     assert list(data["aliases"].values()) == [item["feature_id"]]
@@ -93,7 +93,7 @@ def test_rest_snapshot_real_projection(export_client):
         bjd_code=None,
         kind="price",
         category="06040101",
-        source_type="kor-travel-forest:forest_rest_area_fuel_prices",
+        source_type="kor-travel-transport:transport_rest_area_fuel_prices",
         source_natural_key="A00001",
     )
     assert data["join"]["matched"] == data["price_count"] == 1

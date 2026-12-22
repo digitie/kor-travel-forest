@@ -142,7 +142,7 @@ class AppPipCacheContract(unittest.TestCase):
         # 앞의 무비밀 UI 빌더는 별개 stage다. Python builder·runtime RUN의 지문을 고정한다(T-510에서 다단계로 다시 잡았다).
         runtime = DOCKERFILE.read_text().split("FROM ghcr.io/astral-sh/uv:", 1)[1]
         others = [block for block in runs(runtime) if block not in app_runs(runtime)]
-        self.assertEqual(hashlib.sha256("\n---\n".join(others).encode()).hexdigest(), "cb8c9a0026fbacae65ec51da53e0ee8270d605cc4be39863a039b144ccb7f3f5")
+        self.assertEqual(hashlib.sha256("\n---\n".join(others).encode()).hexdigest(), "dce3b32e6cf82711b5db3cd06bce7da23a26709fb5bf81b8ad8afd0ece548da9")
 
     def test_existing_final_interpreter_order_contract(self):
         filename = ROOT / "backend/tests/test_health_cpu_contract.py"

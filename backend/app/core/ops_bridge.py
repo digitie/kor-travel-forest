@@ -458,7 +458,7 @@ class TelegramAlertSender:
         token, chat = self.token, self.chat_id
         if not token or not chat:
             return 0
-        kwargs: dict[str, Any] = {"forest": self._transport, "trust_env": False}
+        kwargs: dict[str, Any] = {"transport": self._transport, "trust_env": False}
         async with httpx.AsyncClient(timeout=httpx.Timeout(5.0), **kwargs) as client:
             async def send(alert: GroupAlert) -> str | None:
                 return await telegram_request(
