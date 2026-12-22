@@ -6,18 +6,18 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(
 test("서버의 정제 단계 진단은 일반 RunFailure에 덮이지 않는다", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(detailPage([
     { event_kind: "ExecutionStepFailureEvent", message: "safe", diagnostics: [
-      { label: "error_code", text: "ALL_SOURCES_FAILED" }, { label: "invalid_rows", intValue: 1 },
+      { label: "error_code", text: "SOURCE_SCHEMA_DRIFT" }, { label: "stage", text: "provider_parse" },
     ] },
     { event_kind: "RunFailureEvent", message: "general" },
   ])));
   const result = await getRunFailure(runId);
   expect(result).toMatchObject({ complete: true });
-  expect(result.message).toContain("ALL_SOURCES_FAILED");
-  expect(result.message).toContain("불량 행 수: 1");
+  expect(result.message).toContain("SOURCE_SCHEMA_DRIFT");
+  expect(result.message).toContain("제공기관 응답 해석");
 });
 
 test("job 실행 상한 태그가 오래 걸리는 정상 작업의 오탐을 막는다", () => {
-  const run = { runId: "run", jobName: "realtime_collection_job", status: "STARTED", startTime: 0, endTime: null,
+  const run = { runId: "run", jobName: "trail_point_collection_job", status: "STARTED", startTime: 0, endTime: null,
     tags: [{ key: "dagster/max_runtime", value: "14400" }] };
   expect(runStalled(run, 3600_000)).toBe(false);
   expect(runStalled(run, 14400_000)).toBe(true);
@@ -25,10 +25,10 @@ test("job 실행 상한 태그가 오래 걸리는 정상 작업의 오탐을 �
 
 test("선택한 실행에서 서버 cursor로 다음 오류 쪽을 읽는다", async () => {
   const fetch = vi.fn().mockResolvedValueOnce(detailPage([], "next")).mockResolvedValueOnce(
-    detailPage([{ event_kind: "RunFailureEvent", message: "COLLECTION_TIMEOUT" }]),
+    detailPage([{ event_kind: "RunFailureEvent", message: "REQUEST_TIMEOUT" }]),
   );
   vi.stubGlobal("fetch", fetch);
-  expect((await getRunFailure(runId)).message).toContain("COLLECTION_TIMEOUT");
+  expect((await getRunFailure(runId)).message).toContain("REQUEST_TIMEOUT");
   expect(fetch.mock.calls[1][0]).toBe(`/api/ops/dagster/runs/${runId}/events?cursor=next&errors_only=true&page_size=200`);
 });
 
@@ -44,7 +44,7 @@ function detailPage(items: object[] = [], next: string | null = null) {
 }
 
 test("홈 개요는 BFF의 별도 진행 중 목록·실행 예산을 쓴다", async () => {
-  const active = { run_id: runId, job_key: "forest:ferry_timetable_collection_job", status: "STARTED",
+  const active = { run_id: runId, job_key: "forest:trail_point_collection_job", status: "STARTED",
     started_at: new Date(Date.now() - 5 * 3600_000).toISOString(), ended_at: null, max_runtime_ms: 4 * 3600_000 };
   const fetch = vi.fn().mockResolvedValue(Response.json({
     data: { recent_runs: [], active_runs: [active], schedules: [] }, meta: {},
@@ -52,7 +52,7 @@ test("홈 개요는 BFF의 별도 진행 중 목록·실행 예산을 쓴다", a
   vi.stubGlobal("fetch", fetch);
   const result = await getDagsterOverview();
   expect(result.runs).toEqual([]);
-  expect(result.activeRuns?.[0]).toMatchObject({ runId, jobKey: active.job_key, jobName: "ferry_timetable_collection_job" });
+  expect(result.activeRuns?.[0]).toMatchObject({ runId, jobKey: active.job_key, jobName: "trail_point_collection_job" });
   expect(runStalled(result.activeRuns![0])).toBe(true);
   expect(fetch).toHaveBeenCalledExactlyOnceWith("/api/ops/dagster/diagnostics", { cache: "no-store", signal: undefined });
 });
@@ -80,11 +80,12 @@ test("상세 오류를 빈 성공으로 감추지 않는다", async () => {
 
 test("20page까지만 읽고 마지막 요약을 incomplete로 표시한다", async () => {
   let page = 0;
-  const fetch = vi.fn(async () => detailPage([{ event_kind: "ExecutionStepFailureEvent", message: "COLLECTION_TIMEOUT", diagnostics: [{ label: "requests_fetched", intValue: ++page }] }], "page-" + page));
+  const fetch = vi.fn(async () => detailPage([{ event_kind: "ExecutionStepFailureEvent",
+    message: ++page === 20 ? "PROVIDER_AUTH" : "REQUEST_TIMEOUT" }], "page-" + page));
   vi.stubGlobal("fetch", fetch);
   const result = await getRunFailure(runId);
   expect(result.complete).toBe(false);
-  expect(result.message).toContain("요청 횟수: 20");
+  expect(result.message).toContain("PROVIDER_AUTH");
   expect(fetch).toHaveBeenCalledTimes(20);
 });
 

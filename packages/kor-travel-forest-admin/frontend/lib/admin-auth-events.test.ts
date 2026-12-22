@@ -14,13 +14,13 @@ afterEach(() => {
 describe("recordAdminAuthEvent", () => {
   it("관리자 토큰으로 API 내부 주소에 기록하고 제어 문자를 지운다", async () => {
     vi.stubEnv("FOREST_ADMIN_WRITE_TOKEN", TOKEN);
-    vi.stubEnv("FOREST_API_INTERNAL_URL", "http://api.internal:12302");
+    vi.stubEnv("FOREST_API_INTERNAL_URL", "http://api.internal:12402");
     const fetchMock = vi.fn(async () => new Response("{}", { status: 201 }));
     vi.stubGlobal("fetch", fetchMock);
     await recordAdminAuthEvent({ type: "login", outcome: "failure", username: "ad\nmin", reason: "invalid_credentials", client: "192.0.2.1" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [target, init] = fetchMock.mock.calls[0] as unknown as [URL, RequestInit];
-    expect(String(target)).toBe("http://api.internal:12302/v1/admin/auth-events");
+    expect(String(target)).toBe("http://api.internal:12402/v1/admin/auth-events");
     expect(init.method).toBe("POST");
     expect(new Headers(init.headers).get("x-forest-admin-token")).toBe(TOKEN);
     expect(JSON.parse(String(init.body))).toEqual({ type: "login", outcome: "failure", username: "admin", reason: "invalid_credentials", client: "192.0.2.1" });

@@ -3,7 +3,7 @@
 """공용 운영 콘솔(kor-travel-common ops console) 관측 기록 배선 — OPS-CONSOLE-ADOPT.
 
 정본: kor-travel-common `docs/architecture/ops-console.md` §9(요청 ID·저장 레코드·호출 로그)·§10(가림)·§11(보존),
-ADR-023. 표는 migration `0064_ops_console`(common DDL 생성기 출력을 얼린 것)이 만든다.
+ADR-023. 표는 migration `0001_initial`의 `OPS_CONSOLE`(common DDL 생성기 출력)이 만든다.
 
 - **요청 ID**: common `RequestIdMiddleware`를 Starlette `ServerErrorMiddleware` 바깥에 둔다(처리되지 않은 예외의 500에도
   `X-Request-ID`). 수신 `X-Request-ID`는 관리자 토큰이 맞는 요청(관리 BFF)만 믿는다 — 공개 gateway·브라우저가 고른 값으로
@@ -12,16 +12,13 @@ ADR-023. 표는 migration `0064_ops_console`(common DDL 생성기 출력을 얼�
   요청(클라이언트가 끊음)은 499.
 - **system 로그**(`ops_log` + 원장 `log.tail`): common `OpsLogHandler`(기본 WARNING 이상)를 root와 `uvicorn.error`에 단다.
   SQLAlchemy `[parameters: …]`와 설정된 원천 키 문자열을 한 번 더 지운다.
-- **호출 로그**(`ops_call_log`): provider 라이브러리(`python-kric-api`·`python-krex-api`·`python-opinet-api`·
-  `python-datagokr-api`·`python-krairport-api`·`python-kasi-api`·`python-vworld-api`·`python-places-api`)는
-  httpx client를 각자 만든다. 라이브러리마다 client 주입 방식이 달라(ADR-004 — 라이브러리 기능을 backend에 다시 만들지 않는다)
+- **호출 로그**(`ops_call_log`): provider 라이브러리(`python-datagokr-api`·`python-krmount-api`)는 httpx client를 각자 만든다. 라이브러리마다 client 주입 방식이 달라(ADR-006 — 라이브러리 기능을 backend에 다시 만들지 않는다)
   프로세스 안 httpx 기본 transport(`AsyncHTTPTransport`·`HTTPTransport`) 한 곳에 기록 훅을 건다. 기록 sink를 연
   프로세스(API lifespan, Dagster run worker의 op 실행 구간)에서만 기록하고, 그 밖(daemon·sensor·CLI)은 원래 함수 그대로다.
   target은 요청 host에서 정한다. 본문 읽기와 닫기까지 걸린 시간·받은 바이트를 센다. 본문은 저장하지 않는다 — 원천 응답 본문 보관은 계속 `raw_api_responses`가 맡는다.
   **`raw_api_responses` 참조**: Dagster run의 호출 기록은 `run_id`(= `collection_runs.orchestrator_run_id`)와 시각으로
   그 run의 `raw_api_responses`(`collection_run_id`)를 찾는다(`raw_response_scope`). 두 표 사이에 FK는 없다 — 호출 로그는
   손실 허용 큐로 쓰이고 30일 뒤 지워진다.
-  브라우저 수집(OpiNet 브라우저·VADAHub·ITS 공개 지도 — Playwright)은 httpx가 아니라 기록되지 않는다(알려진 공백).
 - **보존**: API lifespan의 1시간 주기 loop가 원장 24시간(seq 기준 `purge_ledger`)·`ops_log` 14일·요청 로그 7일·호출 로그
   30일·`ops_action` 400일(완료 행만)을 지운다. 표마다 실패를 격리한다.
 
@@ -65,7 +62,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engin
 
 APP_NAME = "forest"
 SCHEMA = "ops_console"
-#: 원장·브리지 advisory 키의 앱 네임스페이스(int4). 0x4B545452 = 'KTTR'. migration 0064와 같은 값(시험이 대조).
+#: 원장·브리지 advisory 키의 앱 네임스페이스(int4). 0x4B545452 = 'KTTR'. `0001_initial.py`의 `OPS_CONSOLE`과 같은 값(시험이 대조).
 NAMESPACE_KEY = 0x4B545452
 LEDGER = LedgerConfig(namespace_key=NAMESPACE_KEY, schema=SCHEMA)
 
@@ -75,7 +72,7 @@ RETENTION: dict[str, tuple[str, timedelta]] = {
     "ops_request_log": ("at", timedelta(days=7)),
     "ops_call_log": ("started_at", timedelta(days=30)),
     "ops_action": ("created_at", timedelta(days=400)),
-    # Dagster 브리지 산출(migration 0065). 서명은 마지막 발생 뒤 180일 — 지우면 남은 발생·전달 행도 CASCADE로 함께 간다.
+    # Dagster 브리지 산출. 서명은 마지막 발생 뒤 180일 — 지우면 남은 발생·전달 행도 CASCADE로 함께 간다.
     # 서명을 맨 뒤에 둔다(그 전에 90일 지난 자식 행을 먼저 지워 CASCADE 묶음을 작게).
     "ops_run_summary": ("recorded_at", timedelta(days=90)),
     "ops_failure_occurrence": ("at", timedelta(days=90)),
@@ -90,20 +87,6 @@ HOST_TARGETS: tuple[tuple[str, str], ...] = (
     ("api.data.go.kr", "data.go.kr"),
     ("api.odcloud.kr", "data.go.kr"),
     ("data.go.kr", "data.go.kr"),
-    ("openapi.kric.go.kr", "kric"),
-    ("data.kric.go.kr", "kric"),
-    ("kric.go.kr", "kric"),
-    ("korail.com", "korail"),
-    ("humetro.busan.kr", "humetro"),
-    ("data.ex.co.kr", "krex"),
-    ("ex.co.kr", "krex"),
-    ("opinet.co.kr", "opinet"),
-    ("airport.co.kr", "krairport"),
-    ("airport.kr", "incheon-airport"),
-    ("its.go.kr", "krits"),
-    ("vworld.kr", "vworld"),
-    ("dapi.kakao.com", "kakao"),
-    ("vadahub.go.kr", "vadahub"),
     ("telegram.org", "telegram"),
 )
 
@@ -112,12 +95,10 @@ OPERATION_MAX_CHARS = 160
 
 _log = logging.getLogger("app.ops_console")
 
-# 이 프로세스가 기록을 쓰는 engine(API: lifespan이 연 작은 engine, run worker: run_telemetry가 연 작은 engine).
+# 이 프로세스가 기록을 쓰는 engine(API: 운영 콘솔이 함께 쓰는 engine, run worker: run_telemetry가 연 작은 engine).
 _engine: AsyncEngine | None = None
 # 설정에서 가져온 원천 키·토큰 문자열(호출 URL·로그 message에서 한 번 더 지운다 — common 규칙 뒤 backstop).
 _secret_values: tuple[str, ...] = ()
-# 설정 host → target(geo·RustFS·Dagster처럼 배포마다 다른 host).
-_configured_targets: dict[str, str] = {}
 
 
 def enabled_for(settings: Any) -> bool:
@@ -148,17 +129,14 @@ def _secret_variants(value: str) -> set[str]:
 
 def configured_secrets(settings: Any) -> tuple[str, ...]:
     names = (
-        "data_go_kr_service_key", "kric_service_key", "kex_ex_api_key",
-        "vworld_api_key", "kakao_rest_api_key", "forest_admin_write_token", "forest_service_export_token",
-        "fuel_refresh_internal_token", "rustfs_secret_access_key", "rustfs_access_key_id",
-        "forest_fuel_mcp_vworld_browser_key",
+        "data_go_kr_service_key",
+        "forest_admin_write_token", "forest_service_export_token",
     )
     raw = {str(getattr(settings, name, None) or "").strip() for name in names}
     raw.add(str(getattr(settings, "kt_ops_telegram_bot_token", None) or "").strip())
-    for name in ("openai_api_key", "forest_metrics_token"):
-        secret = getattr(settings, name, None)
-        if secret is not None and hasattr(secret, "get_secret_value"):
-            raw.add(secret.get_secret_value().strip())
+    metrics_token = getattr(settings, "forest_metrics_token", None)
+    if metrics_token is not None and hasattr(metrics_token, "get_secret_value"):
+        raw.add(metrics_token.get_secret_value().strip())
     raw.update(part.strip() for part in str(getattr(settings, "kt_ops_live_ticket_secret", None) or "").split(","))
     try:  # DB 비밀번호(예외 문장의 DSN)
         password = make_url(str(getattr(settings, "database_url", "") or "")).password
@@ -203,8 +181,8 @@ def _scrub_value(value: Any) -> Any:
     return value
 
 
-#: 호출 URL에서 값을 지우는 query 이름(소문자). 공개 요청이 넘긴 사용자 위치·검색어가 원천 호출에 실린다(유가 MCP의
-#: 역주소 `coord2address?x=&y=`, VWorld `point=` 등) — 30일 호출 로그에 사용자 위치를 남기지 않는다(§10 PII).
+#: 호출 URL에서 값을 지우는 query 이름(소문자). 위치·검색어가 원천 호출에 실려도 30일 호출 로그에
+#: 남기지 않는다(§10 PII).
 LOCATION_QUERY_PARAMS = frozenset({
     "x", "y", "lat", "lon", "lng", "latitude", "longitude", "point", "coords", "coord", "q", "query", "keyword",
     "address", "addr", "bbox", "radius", "psnshpnm",
@@ -374,9 +352,6 @@ def target_for(url: Any) -> str:
     host = _host_of(url)
     if not host:
         return "unknown"
-    configured = _configured_targets.get(host)
-    if configured:
-        return configured
     for suffix, name in HOST_TARGETS:
         if host == suffix or host.endswith("." + suffix):
             return name
@@ -827,14 +802,8 @@ _LOG_TARGETS = ("", "uvicorn.error")
 
 
 def _configure(settings: Any) -> None:
-    global _secret_values, _configured_targets
+    global _secret_values
     _secret_values = configured_secrets(settings)
-    targets: dict[str, str] = {}
-    for attr, name in (("rustfs_endpoint_url", "rustfs"),):
-        host = _host_of(getattr(settings, attr, None) or "")
-        if host:
-            targets[host] = name
-    _configured_targets = targets
 
 
 def _start_writers(engine: AsyncEngine, settings: Any) -> None:
@@ -912,17 +881,19 @@ def ops_engine(database_url: str, *, application_name: str, pool_size: int = 1, 
 
 
 def telemetry_engine(database_url: str) -> AsyncEngine:
-    """관측 기록 전용 작은 engine(1+1)."""
-    return ops_engine(database_url, application_name="kor-travel-forest-ops")
+    """수집 실행의 관측 기록 전용 engine. 기록은 차례로 저장하므로 연결 하나면 된다."""
+    return ops_engine(database_url, application_name="kor-travel-forest-ops", max_overflow=0)
 
 
 @contextlib.asynccontextmanager
-async def api_lifespan(settings: Any) -> AsyncIterator[None]:
-    """API 프로세스: 세 큐와 보존 삭제 loop의 수명. 관측이 꺼졌으면 아무것도 하지 않는다."""
-    if not enabled_for(settings):
+async def api_lifespan(settings: Any, engine: AsyncEngine | None) -> AsyncIterator[None]:
+    """API 프로세스: 세 큐와 보존 삭제 loop의 수명. 관측이 꺼졌으면 아무것도 하지 않는다.
+
+    `engine`은 운영 콘솔이 함께 쓰는 것이고 닫는 일은 부른 쪽이 맡는다.
+    """
+    if engine is None or not enabled_for(settings):
         yield
         return
-    engine = telemetry_engine(str(settings.database_url))
     _start_writers(engine, settings)
     stop = asyncio.Event()
     interval = float(settings.ops_purge_interval_seconds)
@@ -935,10 +906,7 @@ async def api_lifespan(settings: Any) -> AsyncIterator[None]:
         if purge_task is not None:
             purge_task.cancel()
             await asyncio.gather(purge_task, return_exceptions=True)
-        try:
-            await _stop_writers()
-        finally:
-            await engine.dispose()
+        await _stop_writers()
 
 
 @contextlib.asynccontextmanager

@@ -19,11 +19,6 @@
       "scope": "root"
     },
     {
-      "kind": "npm",
-      "path": "packages/kor-travel-forest-mcp-ui/package-lock.json",
-      "scope": "root"
-    },
-    {
       "kind": "uv",
       "path": "backend/uv.lock",
       "scope": "backend"

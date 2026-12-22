@@ -10,20 +10,18 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.core.config import Settings
 from app.core.ops_bridge import _graphql_url
 
-# Forest 상시 서비스와 공용 PostgreSQL·Dagster는 모두 Odroid의 호스트 네트워크를 쓴다.
+# Forest 상시 서비스와 공용 PostgreSQL·Dagster는 모두 n150의 호스트 네트워크를 쓴다.
 # 공용 인터페이스의 송수신량을 각 컨테이너의 트래픽으로 중복 집계하지 않는다.
 CONTAINERS = (
-    ("odroid", "kor-travel-forest-backend-1"),
-    ("odroid", "kor-travel-forest-dagster-code-server-1"),
-    ("odroid", "kor-travel-forest-forest-api-gateway-1"),
-    ("odroid", "kor-travel-forest-forest-admin-web-1"),
-    ("odroid", "kor-travel-forest-public-forest-public-api-gateway-1"),
-    ("odroid", "kor-travel-forest-public-forest-public-web-1"),
-    ("odroid", "kor-travel-shared-postgres"),
-    ("odroid", "kor-travel-dagster-daemon"),
-    ("odroid", "kor-travel-dagster-webserver"),
+    ("n150", "kor-travel-forest-backend-1"),
+    ("n150", "kor-travel-forest-dagster-code-server-1"),
+    ("n150", "kor-travel-forest-forest-api-gateway-1"),
+    ("n150", "kor-travel-forest-forest-admin-web-1"),
+    ("n150", "kor-travel-shared-postgres"),
+    ("n150", "kor-travel-dagster-daemon"),
+    ("n150", "kor-travel-dagster-webserver"),
 )
-MOUNTS = (*ROOT_MOUNTS, ("odroid", "/mnt/media"))
+MOUNTS = ROOT_MOUNTS
 CACHE_SECONDS = 10
 
 

@@ -31,11 +31,11 @@ Dagster daemon OFF를 유지한다. Track1·2 전체 수용 후 수집기 자원
 
 | 파일 | SHA256 |
 | --- | --- |
-| [2026-10-18-native-address-native-validation.json](evidence/2026-10-18-native-address-native-validation.json) | 1cfe4ca8f9d80a6c161b30c2a1b5951142809f1a6143549f58ab9469cf5a5157 |
-| [2026-10-18-native-address-r4-manifest.json](evidence/2026-10-18-native-address-r4-manifest.json) | a18256ee4805fbccd362dbd907e1549a08f58981277f232a1525c4ea53fd0a3c |
-| [2026-10-18-native-address-r4-reviewer-b.md](evidence/2026-10-18-native-address-r4-reviewer-b.md) | c47c59d5c8a6fc4528a852436b68664c7bedfc61ca4a2df9bc4696ebe7b27db6 |
-| [2026-10-18-native-address-r4-reviewer-c.md](evidence/2026-10-18-native-address-r4-reviewer-c.md) | cfd42192d708379bc6229cd593803cf4bbd137a4a9123cfab67d5fcf45c4714f |
-| [2026-10-18-native-address-r5-delta.json](evidence/2026-10-18-native-address-r5-delta.json) | fc7216458e4ead688dd1abaf916eea7dc155aa67868331f30f3e9608a9f6f809 |
-| [2026-10-18-native-address-r5-reviewer-b.md](evidence/2026-10-18-native-address-r5-reviewer-b.md) | 2ee36875ddf70cb937cd6bdd57d97feb92a9dd4a6ff6b8bc31b92a045af32ed4 |
-| [2026-10-18-native-address-r5-reviewer-c.md](evidence/2026-10-18-native-address-r5-reviewer-c.md) | 5cad6e4b5e5e93cfac042f62dbd6616ea547d04c431eb321a415775c6adc630e |
-| [2026-10-18-native-address-source-ci.json](evidence/2026-10-18-native-address-source-ci.json) | 9aec7e156d2fe684817c92c19cd8d17a039b3d58c6ce0001f30a19d6fd7b255d |
+| 2026-10-18-native-address-native-validation.json | 1cfe4ca8f9d80a6c161b30c2a1b5951142809f1a6143549f58ab9469cf5a5157 |
+| 2026-10-18-native-address-r4-manifest.json | a18256ee4805fbccd362dbd907e1549a08f58981277f232a1525c4ea53fd0a3c |
+| 2026-10-18-native-address-r4-reviewer-b.md | c47c59d5c8a6fc4528a852436b68664c7bedfc61ca4a2df9bc4696ebe7b27db6 |
+| 2026-10-18-native-address-r4-reviewer-c.md | cfd42192d708379bc6229cd593803cf4bbd137a4a9123cfab67d5fcf45c4714f |
+| 2026-10-18-native-address-r5-delta.json | fc7216458e4ead688dd1abaf916eea7dc155aa67868331f30f3e9608a9f6f809 |
+| 2026-10-18-native-address-r5-reviewer-b.md | 2ee36875ddf70cb937cd6bdd57d97feb92a9dd4a6ff6b8bc31b92a045af32ed4 |
+| 2026-10-18-native-address-r5-reviewer-c.md | 5cad6e4b5e5e93cfac042f62dbd6616ea547d04c431eb321a415775c6adc630e |
+| 2026-10-18-native-address-source-ci.json | 9aec7e156d2fe684817c92c19cd8d17a039b3d58c6ce0001f30a19d6fd7b255d |

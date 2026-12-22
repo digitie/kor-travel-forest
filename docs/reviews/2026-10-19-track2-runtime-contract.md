@@ -16,11 +16,11 @@ backend/admin 배포 검사 값을 현재12302/12303으로 맞췄다. 관련66�
 
 사용자의 명시적 Odroid 이전·배포 지시에 따라 이번 운영 수용은 저장소의 과거
 과거 Odroid 작업 금지·n150 정본 규칙에 대한 승인된 예외로 수행한다.
-현재 정본은 Odroid의 NVMe에 있는 checkout, /opt/kor-travel-odroid/forest.env와
+현재 정본은 Odroid의 NVMe에 있는 checkout, `<manager>/forest.env`와
 Manager override이며, 기존 정책 파일을 일괄 변경하거나 HAProxy를 수정하지 않는다.
 Dagster daemon은 중지 상태를 유지한다.
 
-원격 archive·압축 해제 디렉터리·배포 잠금은 /mnt/media/kor-travel/build/forest를 사용한다.
+원격 archive·압축 해제 디렉터리·배포 잠금은 `<disk>/kor-travel/build/forest`를 사용한다.
 승인된 checkout과 .env.prod, staging의 실제 장치가 NVMe와 같고 rootfs와 다르며
 findmnt SOURCE가 NVMe인지 확인한다. 로컬 archive의 /tmp는 WSL 실행 호스트에만
 생성하며 Odroid로 전송한 archive와 압축 해제 파일은 모두 NVMe에 둔다. symlink와 bind mount는 실제 장치 증거로
@@ -126,6 +126,6 @@ Map의 전체 ETL이나 자동 주기를 대신하는 검증은 아니다.
 
 전환 후 WSL Chromium1243 UI34/34 PASS(0 FAIL/0 NOT_RUN)를 확인했다.
 시각은2026-10-18T23:18:18.858Z~23:18:43.998Z이며 다섯 역할의 lifecycle과 daemon OFF가
-유지됐다. [공개 배포·소비자·UI 증거](../audits/2026-10-19-forest90-deployment.json)를
+유지됐다. 공개 배포·소비자·UI 증거를
 따른다. 이 수용 기록을 PR #90에 포함한다. 5role 메모리 정책과 실제 Opinet 전체 수집,
 자동 daemon·장시간 수용을 완료로 확대하지 않는다.

@@ -43,7 +43,7 @@
 
 ## 로컬 검증
 
-Windows 작업면을 WSL2 Ubuntu-26.04의 `/home/digitie/dev/forest-compact-ui-20261025`에 복사해
+Windows 작업면을 WSL2 Ubuntu-26.04의 `<home>/dev/forest-compact-ui-20261025`에 복사해
 Linux Node/npm으로 실행했다. `/mnt/c`의 느린 의존성 설치만 소유 PID를 확인해 중단하고 Linux 파일시스템에서 새로 설치했다.
 
 | 검증 | 결과와 경계 |

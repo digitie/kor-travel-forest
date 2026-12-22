@@ -5,11 +5,19 @@ name: kor-travel-forest
 #
 # Dagster는 공용 제어 평면(kor-travel-docker-manager ADR-54)이다. UI는 공용 webserver
 # (`127.0.0.1:11002`)에 이 location(`kor-travel-forest`)으로 좁힌 이름 붙은 query만 보낸다
-# (`lib/dagster-scope.ts`). 외부 Dagster UI는 공용 gateway(`dagster.digitie.mywire.org`)다 — 이 스택의
-# 옛 `forest-dagster-gateway`(12302, forest-dagster.digitie.mywire.org)는 없어졌다(redirect 없음).
+# (`lib/dagster-scope.ts`). 외부 Dagster UI는 공용 gateway(`dagster.digitie.mywire.org`)다 —
+# 이 host는 Manager 공용 gateway(11001)로 이어진다. forest 전용 Dagster gateway는 없다.
+# 컨테이너 로그가 디스크를 채우지 않게 한다. Manager compose와 같은 값이다.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
 services:
   forest-api-gateway:
-    # 상주 peak와 worker 여유를 둔 초기 한도; 실제 Opinet 수용은 별도 기록한다.
+    logging: *default-logging
+    # 상주 peak와 worker 여유를 둔 초기 한도.
     mem_limit: 64m
     memswap_limit: 65m
     # common 권장안 nginx 안정 줄 + index digest. scripts/gateway-probe.py의 NGINX_IMAGE와 같은 값이어야 한다.
@@ -17,20 +25,20 @@ services:
     restart: unless-stopped
     network_mode: host
     environment:
-      FOREST_PUBLIC_API_PORT: "${FOREST_PUBLIC_API_PORT:-12301}"
+      FOREST_PUBLIC_API_PORT: "${FOREST_PUBLIC_API_PORT:-12401}"
       FOREST_EXPORT_CONSUMER_CIDR: "${FOREST_EXPORT_CONSUMER_CIDR:-}"
-      FOREST_MCP_CONSUMER_CIDR: "${FOREST_MCP_CONSUMER_CIDR:-}"
     volumes:
       - ./deploy/forest-admin/api-gateway.conf.template:/etc/nginx/templates/default.conf.template:ro
       - ./deploy/forest-admin/19-export-allowlist.sh:/docker-entrypoint.d/19-export-allowlist.sh:ro
     healthcheck:
-      test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:${FOREST_PUBLIC_API_PORT:-12301}/health"]
+      test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:${FOREST_PUBLIC_API_PORT:-12401}/health"]
       interval: 45s
       timeout: 5s
       retries: 5
 
   forest-admin-web:
-    # 상주 peak와 worker 여유를 둔 초기 한도; 실제 Opinet 수용은 별도 기록한다.
+    logging: *default-logging
+    # 상주 peak와 worker 여유를 둔 초기 한도.
     mem_limit: 512m
     memswap_limit: 513m
     build:
@@ -43,11 +51,12 @@ services:
     restart: unless-stopped
     network_mode: host
     environment:
-      FOREST_API_INTERNAL_URL: "${FOREST_API_INTERNAL_URL:-http://127.0.0.1:12302}"
-      # 공용 Dagster webserver의 loopback(인증 없음). 옛 전용 webserver(14004)는 legacy-dagster로 내려갔다.
-      FOREST_DAGSTER_INTERNAL_URL: "${FOREST_DAGSTER_INTERNAL_URL:-http://127.0.0.1:11002}"
+      FOREST_API_INTERNAL_URL: "${FOREST_API_INTERNAL_URL:-http://127.0.0.1:12402}"
       FOREST_UI_USER: "${FOREST_UI_USER:-admin}"
-      FOREST_UI_PASSWORD: "${FOREST_UI_PASSWORD:?set the forest admin password}"
+      # 첫 비밀번호 변경 전까지 쓰는 PBKDF2 해시다. 저장소를 켰으므로 평문은 통하지 않는다(docs/admin-password-rotation.md).
+      FOREST_UI_PASSWORD: "${FOREST_UI_PASSWORD:?set the PBKDF2 hash of the initial forest admin password}"
+      # 변경한 비밀번호의 저장소. 파일이 없거나 손상되면 로그인을 막는다. 자동으로 만들지 않는다.
+      FOREST_UI_PASSWORD_DB: /var/lib/kor-travel/forest-ui/auth/password.sqlite
       FOREST_UI_SESSION_SECRET: "${FOREST_UI_SESSION_SECRET:?set a 32+ character forest admin session secret}"
       FOREST_ADMIN_WRITE_TOKEN: "${FOREST_ADMIN_WRITE_TOKEN:-}"
       # 관리 세션 역할(쉼표 구분: viewer·operator·admin, 위계 admin ⊇ operator ⊇ viewer). 기본 admin = 예전 단일 관리자.
@@ -57,14 +66,24 @@ services:
       FOREST_OPS_LIVE_URL: "${FOREST_OPS_LIVE_URL:-}"
       FOREST_UI_PUBLIC_ORIGIN: "${FOREST_UI_PUBLIC_ORIGIN:?set the public forest admin origin}"
       FOREST_UI_TRUST_PROXY: "${FOREST_UI_TRUST_PROXY:-false}"
-      FOREST_PUBLIC_WEB_PORT: "${FOREST_PUBLIC_WEB_PORT:-12305}"
-    command: ["sh", "-c", "npm run start -- --hostname 0.0.0.0 --port ${FOREST_PUBLIC_WEB_PORT:-12305}"]
+      FOREST_PUBLIC_WEB_PORT: "${FOREST_PUBLIC_WEB_PORT:-12405}"
+    volumes:
+      - type: volume
+        source: kor-travel-forest-ui-auth
+        target: /var/lib/kor-travel/forest-ui
+        volume:
+          nocopy: true
+    command: ["sh", "-c", "npm run start -- --hostname 0.0.0.0 --port ${FOREST_PUBLIC_WEB_PORT:-12405}"]
     depends_on:
       forest-api-gateway:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:${FOREST_PUBLIC_WEB_PORT:-12305}/login"]
+      test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:${FOREST_PUBLIC_WEB_PORT:-12405}/login"]
       interval: 45s
       timeout: 5s
       retries: 5
       start_period: 20s
+
+volumes:
+  # 관리자 비밀번호 저장소. 지우면 로그인이 막힌다. 배포 전에 준비한다(docs/admin-password-rotation.md).
+  kor-travel-forest-ui-auth: {}

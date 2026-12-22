@@ -56,6 +56,7 @@ async def api():
                 yield client, engine, ops_live.subject_for(settings, "operator")
         finally:
             await runtime.stop()
+            await runtime.aclose()
             await engine.dispose()
 
 

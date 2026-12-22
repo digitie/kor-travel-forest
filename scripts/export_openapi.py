@@ -36,7 +36,6 @@ def render() -> str:
     settings = Settings(
         database_url="sqlite+aiosqlite:///:memory:",
         data_go_kr_service_key=None,
-        use_sample_client_when_no_key=True,
         enable_api_docs=True,
     )
     return render_openapi(create_app(settings).openapi())

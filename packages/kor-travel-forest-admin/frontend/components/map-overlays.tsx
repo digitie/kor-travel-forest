@@ -2,10 +2,10 @@
 // SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
 "use client";
 
-// 교통 지도가 `digitie/maplibre-vworld-react`(`vworld-map-web`, vendor tarball)의 지도 위에 얹는 부품.
+// 이 저장소의 지도가 `digitie/maplibre-vworld-react`(`vworld-map-web`, vendor tarball)의 지도 위에 얹는 부품.
 // 지도 엔진·VWorld 타일 protocol·타일 대체 이미지·초기화 실패 대체는 라이브러리가 맡는다
 // (`VWorldMapView`의 `unsupportedTileFallback`·`fallback`). 여기에는 라이브러리 API로 표현하지 못하는
-// 교통 지도 고유의 겉모양과 접근성만 둔다.
+// 이 저장소 고유의 겉모양과 접근성만 둔다.
 // - 마커 겉모양: Map 공용 `@kor-travel-map/map-marker-react`(vendored)의 maki 배지와 Common 규격의 묶음 원.
 //   라이브러리 `Marker`의 children으로 그린다.
 // - `aria-pressed`·포인터 통과: 라이브러리 `Marker`에 prop이 없어 마커 요소에 직접 단다.
@@ -55,7 +55,7 @@ function pinZIndex(host: HTMLElement, wanted: string): () => void {
 }
 
 /**
- * 라이브러리 `Marker`(role=button, Enter·Space, interactionId)에 교통 지도 접근성을 더한다.
+ * 라이브러리 `Marker`(role=button, Enter·Space, interactionId)에 지도 접근성을 더한다.
  * 라이브러리는 children을 `마커 요소 > div > children`으로 portal한다. 마커 요소는 MapLibre가 쓰기 전에
  * 이미 정해지므로(같은 div가 `new Marker({ element })`로 넘어간다) 두 단계 위가 마커 요소다.
  */
@@ -83,15 +83,14 @@ export function MapMarkerButton({ lngLat, ariaLabel, interactionId, className, t
 }
 
 /** Map 공용 마커 배지. `createMarkerElement`가 만든 요소를 그대로 붙인다. */
-export function MarkerBadge({ markerIcon, markerColor, incident, selected = false }: { markerIcon: string; markerColor: string | null; incident: boolean; selected?: boolean }) {
+export function MarkerBadge({ markerIcon, markerColor, selected = false }: { markerIcon: string; markerColor: string | null; selected?: boolean }) {
   const hostRef = useRef<HTMLSpanElement | null>(null);
   useLayoutEffect(() => {
     const host = hostRef.current;
     if (host === null) return;
-    const size = incident ? MAP_MARKERS.transportSize : MAP_MARKERS.placeSize;
-    const element = createMarkerElement({ markerIcon, markerColor, size });
+    const element = createMarkerElement({ markerIcon, markerColor, size: MAP_MARKERS.placeSize });
     // 원본 팩토리의 글리프는 텍스트이므로 지름과 별도로 크기를 맞춘다.
-    element.style.fontSize = `${incident ? MAP_MARKERS.transportIconSize : MAP_MARKERS.placeIconSize}px`;
+    element.style.fontSize = `${MAP_MARKERS.placeIconSize}px`;
     // 접근 이름은 바깥 마커 버튼이 갖는다. 배지는 장식이다.
     element.removeAttribute("role");
     element.setAttribute("aria-hidden", "true");
@@ -99,7 +98,7 @@ export function MarkerBadge({ markerIcon, markerColor, incident, selected = fals
     if (selected) { element.style.outline = SELECTED_OUTLINE; element.style.outlineOffset = "2px"; }
     host.replaceChildren(element);
     return () => element.remove();
-  }, [markerIcon, markerColor, incident, selected]);
+  }, [markerIcon, markerColor, selected]);
   return <span ref={hostRef} className="contents" />;
 }
 
@@ -124,18 +123,7 @@ export function OverlapPopup({ lngLat, onClose, children }: { lngLat: [number, n
  */
 export type CameraTarget = {
   center: [number, number]; zoom?: number; id: string | number;
-  /** 있으면 center와 직전 위치를 함께 담는다. 직전 위치는 화면 안의 현위치(user), 없으면 옮기기 전 지도 중심이다. */
-  withPrevious?: { user?: [number, number] };
 };
-
-/** 직전 위치와 목표가 요약 패널 아래에 함께 보이는 카메라. 지금보다 확대하지는 않는다. */
-function cameraWithPrevious(map: maplibregl.Map, target: [number, number], user?: [number, number]) {
-  const previous = user && map.getBounds().contains(user) ? user : map.getCenter();
-  // 요약 패널은 통계가 도착하면 다섯 유종까지 커진다(최대 지도 절반 − 40px, globals.css data-station-centered). 지금 높이가 아닌 그 최대를 비운다.
-  const top = Math.min(map.getContainer().clientHeight / 2 + 8, 360);
-  return map.cameraForBounds(new maplibregl.LngLatBounds(target, target).extend(previous),
-    { padding: { top, bottom: 64, left: 56, right: 56 }, maxZoom: map.getZoom(), bearing: map.getBearing() });
-}
 
 /** 지도가 준비된 뒤 첫 요청은 바로 옮기고(초기 카메라), 그 뒤 요청은 부드럽게 옮긴다. */
 export function CameraRequest({ target }: { target: CameraTarget | undefined }) {
@@ -146,7 +134,6 @@ export function CameraRequest({ target }: { target: CameraTarget | undefined }) 
   const lat = target?.center[1];
   const zoom = target?.zoom;
   const id = target?.id;
-  const withPrevious = target?.withPrevious;
   useEffect(() => {
     if (map === null) return;
     const first = firstRef.current;
@@ -155,14 +142,14 @@ export function CameraRequest({ target }: { target: CameraTarget | undefined }) 
     appliedRef.current = id;
     const camera = { center: [lng, lat] as [number, number], zoom: zoom === undefined ? map.getZoom() : Math.min(zoom, map.getMaxZoom()) };
     if (first) map.jumpTo(camera);
-    else map.easeTo((withPrevious && cameraWithPrevious(map, camera.center, withPrevious.user)) || camera);
-  }, [map, lng, lat, zoom, id, withPrevious]);
+    else map.easeTo(camera);
+  }, [map, lng, lat, zoom, id]);
   return null;
 }
 
 export type BoundsTarget = { bounds: [number, number, number, number]; id: string | number };
 
-/** 공개 유가 "지역 이동": [서, 남, 동, 북] 범위를 화면에 맞춘다(한 점뿐인 범위도 너무 확대하지 않게 상한 14). */
+/** 코스 선 전체 보기: [서, 남, 동, 북] 범위를 화면에 맞춘다(한 점뿐인 범위도 너무 확대하지 않게 상한 14). */
 export function FitBoundsRequest({ target }: { target: BoundsTarget | undefined }) {
   const map = useMap();
   const appliedRef = useRef<string | number | undefined>(undefined);
@@ -176,32 +163,7 @@ export function FitBoundsRequest({ target }: { target: BoundsTarget | undefined 
   return null;
 }
 
-/** 내 위치 점. 상호작용 없는 MapLibre 마커라 지도 끌기·확대를 막지 않는다. */
-export function UserLocationMarker({ position }: { position: [number, number] | undefined }) {
-  const map = useMap();
-  const markerRef = useRef<maplibregl.Marker | null>(null);
-  const lng = position?.[0];
-  const lat = position?.[1];
-  useEffect(() => {
-    if (map === null) return;
-    if (lng === undefined || lat === undefined) { markerRef.current?.remove(); markerRef.current = null; return; }
-    if (!markerRef.current) {
-      const element = document.createElement("div");
-      element.className = "user-location-marker";
-      element.setAttribute("role", "img");
-      element.setAttribute("aria-label", "내 위치");
-      // 주유소 마커(선택 4·묶음 3)보다 위에 그려 주유소 위에 서 있어도 가려지지 않게 한다.
-      element.style.zIndex = "6";
-      markerRef.current = new maplibregl.Marker({ element }).setLngLat([lng, lat]).addTo(map);
-    } else {
-      markerRef.current.setLngLat([lng, lat]);
-    }
-  }, [map, lng, lat]);
-  useEffect(() => () => { markerRef.current?.remove(); markerRef.current = null; }, [map]);
-  return null;
-}
-
-/** 나침반 없는 확대·축소 버튼. 공개 유가 지도는 오른쪽 아래에 배치한다. */
+/** 나침반 없는 확대·축소 버튼. */
 export function ZoomButtons({ position = "top-right" }: { position?: maplibregl.ControlPosition }) {
   const map = useMap();
   useEffect(() => {
@@ -216,14 +178,5 @@ export function ZoomButtons({ position = "top-right" }: { position?: maplibregl.
       try { map.removeControl(control); } catch { /* 지도가 이미 지워졌다 */ }
     };
   }, [map, position]);
-  return null;
-}
-
-/** 지도 출처를 ⓘ 하나로 접은 채 시작한다. MapLibre는 좁은 표시를 처음 한 번 펼치고, 접은 뒤에는 누를 때만 다시 펼친다. */
-export function CollapsedAttribution() {
-  const map = useMap();
-  useEffect(() => {
-    map?.getContainer().querySelector(".maplibregl-ctrl-attrib.maplibregl-compact-show")?.classList.remove("maplibregl-compact-show");
-  }, [map]);
   return null;
 }

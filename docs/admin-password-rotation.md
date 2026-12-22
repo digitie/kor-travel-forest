@@ -1,49 +1,65 @@
-# Forest 관리 UI 비밀번호 교체
+# 관리자 비밀번호
 
-`FOREST_UI_PASSWORD_DB`를 생략하면 기존 로그인 설정을 사용하고 교체는 503으로 닫힌다.
-빈 값도 설정으로 간주한다. 활성화한 뒤에는 파일 누락, 권한 오류, 계정 불일치 시 로그인을 거부한다.
+관리 화면의 비밀번호는 **설정 > 비밀번호·키**에서 바꾼다. 바꾼 비밀번호는 전용 볼륨의 저장소에 남아 컨테이너를 다시 만들어도 유지된다.
+운영 compose는 첫 배포부터 이 저장소를 켠다. 환경 파일로 끌 수 없다.
 
-## 최초 준비
+| 항목 | 값 |
+|---|---|
+| 저장소 경로 변수 | `FOREST_UI_PASSWORD_DB` (compose에 고정) |
+| 저장소 파일 | `/var/lib/kor-travel/forest-ui/auth/password.sqlite` |
+| 볼륨 | `kor-travel-forest-ui-auth` (실제 이름 `kor-travel-forest_kor-travel-forest-ui-auth`), `/var/lib/kor-travel/forest-ui`에 연결 |
+| 첫 비밀번호의 해시 | `FOREST_UI_PASSWORD` |
+| 계정 | `FOREST_UI_USER` (기본 `admin`) |
 
-- 기존 `FOREST_UI_PASSWORD`에 `pbkdf2_sha256$반복수$salt$hash` 해시를 사용한다. salt와 32바이트 해시의 인코딩은 패딩 없는 Base64URL이다.
-- `FOREST_UI_SESSION_SECRET`에는 독립적인 무작위 비밀을 유지한다. 계정은 `FOREST_UI_USER`의 앞뒤 공백을 제거한 값이며 기본값은 admin이다.
-- `FOREST_ADMIN_SESSION_ROLES`에서 admin 역할이 있는 세션만 교체할 수 있다. 프록시가 외부 Host와 전달 헤더를 검증하고 덮어써야 한다. POST에는 허용된 Origin이 필수다.
+**로그인이 막히는 경우(503).** 저장소 파일이 없음, 손상됨, 다른 사용자가 읽을 수 있음, 계정이 저장소와 다름, 첫 변경 전인데
+`FOREST_UI_PASSWORD`가 해시가 아님. 어느 경우에도 저장소를 새로 만들거나 환경의 값으로 되돌아가지 않는다.
 
-기존 평문 설정 `FOREST_UI_PASSWORD`만으로는 저장소를 초기 사용하지 못한다.
-활성화 전에 동일 비밀번호를 비밀 관리 도구에서 PBKDF2 해시로 변환해 `FOREST_UI_PASSWORD`에 넣고 기존 로그인으로 검증한다.
-반복 상한은 2,000,000회다. 평문 대체 설정은 제거한다.
-로그인 제한에는 FOREST_UI_TRUST_PROXY=true 및 신뢰 프록시가 덮어쓴 X-Forwarded-For가 필요하다. 공개 fuel 모드에는 이 저장소를 연결하지 않는다.
+## 첫 배포 전에 한 번
 
-단일 호스트의 전용 영속 디렉터리 `/var/lib/kor-travel/forest-ui/auth`를 컨테이너의 같은 경로에 읽기·쓰기로 연결한다.
-UI 실행 사용자 node 소유, 모드 0700으로 준비한다. SQLite 저널도 함께 쓸 수 있도록 디렉터리 전체를 연결한다.
-다른 서비스와 공유하거나 네트워크 파일시스템에 두지 않는다.
-
-서버 시작 전에 동일 마운트와 계정 설정을 사용해 한 번만 실행한다.
-Node 26과 해당 릴리스의 전체 UI 의존성이 있는 /app에서 node 사용자로 실행한다.
+**1. 해시를 만든다.** 비밀번호는 12자 이상으로 정하고 화면에 찍지 않는다. 관리 웹 이미지(`$IMAGE`)로 만든다.
 
 ```sh
-cd /app
-umask 077
-node --input-type=module <<'NODE'
-import { initializePasswordStore } from "@kor-travel/ui/admin-password-rotation";
-const actor = process.env.FOREST_UI_USER?.trim() || "admin";
-initializePasswordStore("/var/lib/kor-travel/forest-ui/auth/password.sqlite", actor);
-NODE
+read -rs PASSWORD && printf %s "$PASSWORD" | docker run --rm -i --network none --entrypoint node "$IMAGE" -e '
+  const { pbkdf2Sync, randomBytes } = require("node:crypto");
+  const password = require("node:fs").readFileSync(0, "utf8"), salt = randomBytes(16);
+  if ([...password].length < 12) throw new Error("12자 이상이어야 합니다");
+  const digest = pbkdf2Sync(password, salt, 600000, 32, "sha256");
+  console.log(["pbkdf2_sha256", 600000, salt.toString("base64url"), digest.toString("base64url")].join("$"));'
+unset PASSWORD
 ```
 
-기존 파일은 덮어쓰지 않는다. 파일 소유자와 모드 0600을 확인하고 UI 서버에 다음 값을 설정한다.
+환경 파일에는 **작은따옴표로 감싸** 넣는다. 감싸지 않으면 compose가 `$` 뒤를 변수로 읽어 해시가 깨지고 로그인이 막힌다.
 
 ```dotenv
-FOREST_UI_PASSWORD_DB=/var/lib/kor-travel/forest-ui/auth/password.sqlite
+FOREST_UI_PASSWORD='pbkdf2_sha256$600000$...$...'
 ```
 
-## 검증과 복구
+**2. 볼륨과 저장소를 만든다.** kor-travel-docker-manager의
+[docs/ui-password.md](https://github.com/digitie/kor-travel-docker-manager/blob/main/docs/ui-password.md)를 따른다
+(`ktdctl ui-password prepare forest --image <관리 화면 이미지> --confirm`, `enable forest --image <같은 이미지> --confirm`). 해시 만들기도 이 명령이 한다.
 
-로그인 후 `GET /api/auth/password`의 버전 0을 확인한다. 같은 경로에 JSON으로
-`current_password`, `new_password`, `expected_version`을 POST한다.
-10분 동안 처리 중이거나 거부된 시도 5건부터 429가 적용된다. 로그인 제한은 별도다.
-기존 세션은 유지된다. 버전 1과 새 로그인 성공, 이전 비밀번호 거부를 확인한 다음 초기 해시를 환경에서 제거한다.
-재시작 후에도 같은 계정, 마운트, DB 경로와 새 로그인을 확인한다.
+`scripts/deploy-forest-admin-prod.sh`는 해시 형식을 먼저 보고, 컨테이너를 바꾸기 직전에 `ktdctl ui-password gate forest`로 볼륨, 저장소 파일, 계정,
+이미지 기능을 확인한다. 통과가 아니면 배포하지 않는다.
 
-DB에는 해시와 감사 기록이 있다. 중지 상태에서 안전하게 백업하고 장애 시 같은 경로와 권한으로 복원한다.
-이전 백업은 당시 비밀번호를 다시 활성화할 수 있다. 초기화 재실행이나 경로 해제로 복구하지 않는다.
+**3. 배포 뒤 확인하고 바꾼다.** 첫 비밀번호로 로그인하고, 설정 화면에서 바로 바꾼다. 새 비밀번호로는 로그인되고 이전 비밀번호로는 안 되는지 본다.
+CI의 실환경 시험이 쓰는 Actions secret `FOREST_ADMIN_E2E_PASSWORD`도 새 비밀번호로 바꾼다.
+
+첫 변경 뒤에는 `FOREST_UI_PASSWORD`를 쓰지 않는다. `ktdctl ui-password retire-initial forest --confirm`으로 버릴 해시로 바꿔 둔다.
+처음 쓰던 해시를 남기면 옛 저장소를 복원했을 때 그 비밀번호가 되살아난다.
+
+## 변경 규칙
+
+- `admin` 역할이 있는 세션만 바꿀 수 있다(`FOREST_ADMIN_SESSION_ROLES`). 허용된 Origin이 아니면 403이다.
+- 지금 비밀번호를 함께 보내야 한다. 새 비밀번호는 12자 이상이고 지금 것과 달라야 한다.
+- 10분 안에 틀린 시도가 5번이면 429다. 로그인 시도 제한은 따로 센다([관리 화면](architecture/forest-admin.md#로그인)).
+- 두 사람이 동시에 바꾸면 한쪽은 409다. 화면을 새로 고치고 다시 한다.
+- 이미 로그인한 세션은 유지된다. 모두 내보내려면 `FOREST_UI_SESSION_SECRET`을 바꾸고 다시 띄운다.
+- API는 `GET /api/auth/password`(현재 버전)와 `POST /api/auth/password`(`current_password`, `new_password`, `expected_version`)다.
+
+## 백업과 복구
+
+저장소에는 해시와 변경 기록이 있다. 백업은 `ktdctl ui-password backup --keep <개수>`(켠 앱을 모두 뜬다), 복구는
+`ktdctl ui-password restore forest --from <파일> --confirm`으로 한다. 순서와 조건은 Manager의 [docs/ui-password.md](https://github.com/digitie/kor-travel-docker-manager/blob/main/docs/ui-password.md)에 있다.
+
+- 오래된 백업은 그때의 비밀번호를 되살린다. 복구한 뒤 비밀번호를 다시 바꾼다.
+- 저장소를 다시 만들거나, `FOREST_UI_PASSWORD_DB`를 지우거나, compose project 이름을 바꾸거나, `down -v`로 복구하지 않는다.

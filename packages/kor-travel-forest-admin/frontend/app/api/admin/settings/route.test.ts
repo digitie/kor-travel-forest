@@ -21,7 +21,7 @@ beforeEach(() => {
   vi.stubEnv("FOREST_UI_SESSION_SECRET", "s".repeat(32));
   vi.stubEnv("FOREST_UI_PUBLIC_ORIGIN", "http://forest.test");
   vi.stubEnv("FOREST_ADMIN_WRITE_TOKEN", TOKEN);
-  vi.stubEnv("FOREST_API_INTERNAL_URL", "http://api.internal:12302");
+  vi.stubEnv("FOREST_API_INTERNAL_URL", "http://api.internal:12402");
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
@@ -46,7 +46,7 @@ describe("관리 설정 BFF", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store, private");
     const [target, init] = fetchMock.mock.calls[0] as unknown as [URL, RequestInit & { headers: Record<string, string> }];
-    expect(String(target)).toBe("http://api.internal:12302/v1/admin/settings");
+    expect(String(target)).toBe("http://api.internal:12402/v1/admin/settings");
     expect(init.method).toBe("PATCH");
     expect(init.headers["x-forest-admin-token"]).toBe(TOKEN);
     expect(init.headers["x-forest-admin-actor"]).toBe("admin");
@@ -60,6 +60,6 @@ describe("관리 설정 BFF", () => {
     await getMe(await request("GET", "/api/admin/me"));
     await getEvents(await request("GET", "/api/admin/auth-events?limit=20&before_id=9"));
     const targets = fetchMock.mock.calls.map(call => String((call as unknown as [URL])[0]));
-    expect(targets).toEqual(["http://api.internal:12302/v1/admin/me", "http://api.internal:12302/v1/admin/auth-events?limit=20&before_id=9"]);
+    expect(targets).toEqual(["http://api.internal:12402/v1/admin/me", "http://api.internal:12402/v1/admin/auth-events?limit=20&before_id=9"]);
   });
 });

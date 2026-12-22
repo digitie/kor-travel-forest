@@ -1,23 +1,22 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const origin = process.env.E2E_BASE_URL ?? "http://127.0.0.1:12305";
+const origin = process.env.E2E_BASE_URL ?? "http://127.0.0.1:12405";
 const runId = "6a1f2b3c-4d5e-4f60-8a71-92b3c4d5e6f7";
-const partialId = "7b2a3c4d-5e6f-4071-8b82-a3c4d5e6f708";
+const degradedId = "7b2a3c4d-5e6f-4071-8b82-a3c4d5e6f708";
 const base = "/api/ops/dagster";
 const at = "2026-12-13T07:00:00+09:00";
-const failureRun = { run_id: runId, job_key: "kor-travel-forest:fuel_collection_job", status: "FAILURE", started_at: at, ended_at: at };
-const partialRun = {
-  ...failureRun, run_id: partialId, job_key: "kor-travel-forest:realtime_collection_job",
-  status: "SUCCESS", collection_outcome: "partial", field_completeness: "degraded",
+const failureRun = { run_id: runId, job_key: "kor-travel-forest:recreation_forest_collection_job", status: "FAILURE", started_at: at, ended_at: at };
+const degradedRun = {
+  ...failureRun, run_id: degradedId, job_key: "kor-travel-forest:trail_point_collection_job",
+  status: "SUCCESS", field_completeness: "degraded",
 };
 const meta = { request_id: runId, duration_ms: 0, generated_at: at };
-const diagnostics = { data: { recent_runs: [failureRun, partialRun], active_runs: [], active_limit_reached: false, schedules: [] }, meta };
+const diagnostics = { data: { recent_runs: [failureRun, degradedRun], active_runs: [], active_limit_reached: false, schedules: [] }, meta };
 
 async function fixtures(page: Page, capabilities = ["dagster"]) {
   await page.context().addCookies([{ name: "kor_travel_forest_admin_session", value: "isolated-e2e", url: origin, httpOnly: true }]);
   await page.route("**/api/forest/forest/providers", route => route.fulfill({ json: {
-    items: [], generated_at: at, ferry_window_start: "2026-12-13", ferry_window_end: "2026-12-23",
-    ferry_expected_snapshots: 0, ferry_stored_snapshots: 0,
+    items: [], generated_at: at,
   } }));
   await page.route(`**${base}/diagnostics`, route => route.fulfill({ json: diagnostics }));
   await page.route("**/api/ops/capabilities", route => route.fulfill({ json: {
@@ -30,31 +29,31 @@ test("320px에서 전체 운영 메뉴의 확장 링크를 키보드로 전환�
   await fixtures(page, ["overview", "dagster", "failures", "datasets", "resources", "calls", "logs"]);
   await page.route("**/api/ops/dagster/catalog", route => route.fulfill({ json: { data: { locations: [] }, meta } }));
   await page.goto("/ops?view=request");
-  await expect(page.getByRole("heading", { level: 1, name: "교통 - 로그·요청 타임라인" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "숲·산 - 로그·요청 타임라인" })).toBeVisible();
   const toggle = page.getByRole("button", { name: "메뉴 열기" });
   await toggle.click();
   const nav = page.getByRole("navigation", { name: "주요 메뉴" });
   const current = nav.locator('[aria-current="page"]');
   await expect(current).toHaveText("로그·요청 타임라인");
-  await expect(nav.getByRole("link")).toHaveCount(28);
-  // 공용 buildAdminMenu 순서: 홈 → 도메인 → 운영 콘솔(수집 파이프라인·모니터링·앱 전용 링크(교통 운영 도구)) → 시스템.
+  await expect(nav.getByRole("link")).toHaveCount(17);
+  // 공용 buildAdminMenu 순서: 홈 → 도메인 → 운영 콘솔(수집 파이프라인·모니터링·앱 전용 링크(숲·산 운영 도구)) → 시스템.
   const texts = await nav.getByRole("link").allTextContents();
-  expect(texts.slice(0, 3)).toEqual(["홈", "교통 지도", "고속도로 지도"]);
-  expect(texts.slice(-14)).toEqual([
+  expect(texts.slice(0, 4)).toEqual(["홈", "자연휴양림", "숲길 코스", "숲길 지점"]);
+  expect(texts.slice(-13)).toEqual([
     "운영 개요", "Dagster 카탈로그", "실패 알림", "스케줄·센서", "데이터셋 신선도",
-    "자원·실시간 지표", "API 호출", "로그·요청 타임라인", "수집 상태", "주소 갱신", "설정", "API 점검", "로그인·관리자 감사", "비밀번호·키",
+    "자원·실시간 지표", "API 호출", "로그·요청 타임라인", "수집 상태", "설정", "API 점검", "로그인·관리자 감사", "비밀번호·키",
   ]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await nav.getByRole("link", { name: "Dagster 카탈로그" }).press("Enter");
   await expect(page).toHaveURL(/view=dagster$/);
-  await expect(page.getByRole("heading", { level: 1, name: "교통 - Dagster 카탈로그" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "숲·산 - Dagster 카탈로그" })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.locator("main")).toBeFocused();
   await toggle.click();
   await nav.getByRole("link", { name: "수집 상태", exact: true }).press("Enter");
   await expect(page).toHaveURL(/\/ops\/x\/collections$/);
-  await expect(page.getByRole("heading", { level: 1, name: "교통 - 수집 상태" })).toBeVisible();
-  await expect(page.getByText("일부 자료 미완료", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "숲·산 - 수집 상태" })).toBeVisible();
+  await expect(page.getByText("원천 필드 채움률 저하", { exact: true })).toBeVisible();
   await expect(page.locator("main")).toBeFocused();
   await toggle.click();
   await expect(current).toHaveText("수집 상태");
@@ -87,9 +86,9 @@ test("home and collection use the Ops BFF; failure details load only on selectio
   await page.route(`**${base}/runs/${runId}/events?**`, route => {
     expect(new URL(route.request().url()).searchParams.get("errors_only")).toBe("true");
     return route.fulfill({ json: { data: { items: [{
-      at, level: "ERROR", event_kind: "ExecutionStepFailureEvent", event_type: "STEP_FAILURE", step_key: "collect_fuel_forest",
+      at, level: "ERROR", event_kind: "ExecutionStepFailureEvent", event_type: "STEP_FAILURE", step_key: "collect_recreation_forest",
       message: "fixture-hidden-canary", diagnostics: [
-        { label: "error_code", text: "ALL_SOURCES_FAILED" }, { label: "provider_failed", intValue: 3 },
+        { label: "error_code", text: "SOURCE_SCHEMA_DRIFT" }, { label: "stage", text: "provider_parse" },
       ],
     }] }, meta: { ...meta, page: { next_cursor: null } } } });
   });
@@ -100,13 +99,12 @@ test("home and collection use the Ops BFF; failure details load only on selectio
   const nav = page.getByRole("navigation", { name: "주요 메뉴" });
   await expect(nav.locator('[aria-current="page"]')).toHaveAttribute("href", "/ops/x/collections");
   await expect(nav.getByRole("link", { name: "로그·요청 타임라인" })).toHaveAttribute("href", "/ops?view=logs");
-  await expect(page.getByText("일부 자료 미완료", { exact: true })).toBeVisible();
   await expect(page.getByText("원천 필드 채움률 저하", { exact: true })).toBeVisible();
   expect(requested).not.toContain(`${base}/runs/${runId}/events`);
   await page.getByRole("button", { name: "실패 원인·진단 보기" }).click();
   const selected = page.getByLabel("선택한 수집 실패 상세");
-  await expect(selected).toContainText("ALL_SOURCES_FAILED");
-  await expect(selected).toContainText("실패한 호출 수: 3");
+  await expect(selected).toContainText("SOURCE_SCHEMA_DRIFT");
+  await expect(selected).toContainText("제공기관 응답 해석");
   await expect(selected).not.toContainText("fixture-hidden-canary");
   expect(requested.filter(path => path.endsWith("/events"))).toEqual([`${base}/runs/${runId}/events`]);
   expect(completed.filter(path => path === `${base}/diagnostics`)).toHaveLength(2);
@@ -120,7 +118,6 @@ test("old Dagster bookmark opens Common pipeline; run output and rerun use Ops e
   await expect(page).toHaveURL(/\/ops\?view=dagster$/);
   const nav = page.getByRole("navigation", { name: "주요 메뉴" });
   await expect(nav.getByRole("link", { name: "Dagster 카탈로그" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("link", { name: "주소 갱신", exact: true })).toHaveAttribute("href", "/ops/x/address-refresh");
   for (const path of ["/api/dagster/graphql", "/api/dagster/console"]) {
     expect((await page.request.post(path, { data: {} })).status()).toBe(404);
   }
@@ -129,12 +126,12 @@ test("old Dagster bookmark opens Common pipeline; run output and rerun use Ops e
   }, meta } }));
   await page.route(`**${base}/runs/${runId}/stall`, route => route.fulfill({ json: { data: { stalled: false }, meta } }));
   await page.route(`**${base}/runs/${runId}/events?**`, route => route.fulfill({ json: { data: { items: [{
-    at, level: "INFO", event_kind: "ExecutionStepOutputEvent", event_type: "STEP_OUTPUT", step_key: "collect_fuel_forest",
+    at, level: "INFO", event_kind: "ExecutionStepOutputEvent", event_type: "STEP_OUTPUT", step_key: "collect_recreation_forest",
     message: "raw output", diagnostics: [
-      { label: "fuel_statistics_cleanup", text: "budget_exhausted" },
-      { label: "fuel_statistics_pruned_rows", intValue: 5000 },
-      { label: "error_code", text: "INVALID_ROWS_ISOLATED" },
-      { label: "isolated_rows", intValue: 2 },
+      { label: "status", text: "success" },
+      { label: "stored", intValue: 5000 },
+      { label: "retired", intValue: 2 },
+      { label: "error_code", text: "FIELD_COMPLETENESS_DEGRADED" },
     ],
   }] }, meta: { ...meta, page: { next_cursor: null } } } }));
   let submits = 0;
@@ -144,15 +141,15 @@ test("old Dagster bookmark opens Common pipeline; run output and rerun use Ops e
     expect(id).toMatch(/^[0-9a-f-]{36}$/);
     const intent = route.request().postDataJSON();
     expect(intent).toMatchObject({ action: "run.reexecute", target: { kind: "run", id: runId } });
-    return route.fulfill({ json: { data: { ...intent, action_id: id, result: "accepted", effect: { run_id: partialId } }, meta } });
+    return route.fulfill({ json: { data: { ...intent, action_id: id, result: "accepted", effect: { run_id: degradedId } }, meta } });
   });
   await page.goto(`/ops?view=run&id=${runId}`);
   await expect(nav.locator('[aria-current="page"]')).toHaveAttribute("href", "/ops?view=dagster");
-  const output = page.getByText(/이전 유가 통계 정리 진행 중/);
+  const output = page.getByText(/자료 수집 완료/);
   await expect(output).toBeVisible();
-  await expect(output).toContainText("정리한 이전 통계 행 5,000");
-  await expect(output).toContainText("격리 행 2");
-  await expect(output).toContainText("INVALID_ROWS_ISOLATED");
+  await expect(output).toContainText("저장 5,000");
+  await expect(output).toContainText("사라짐 2");
+  await expect(output).toContainText("FIELD_COMPLETENESS_DEGRADED");
   await page.getByRole("button", { name: "재실행", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "재실행", exact: true }).click();
   await expect.poll(() => submits).toBe(1);

@@ -1,7 +1,6 @@
 /* Hallmark · redesign(관리 화면 다듬기) · genre: editorial-utilitarian · design-system: design.md · designed-as-app
  *
  * 관리 화면 공통 시각 규칙. 셸 루트의 `.ktt-admin`(components/admin-shell.tsx) 아래에만 건다.
- * 공개 유가 화면(FOREST_UI_MODE=public, /public)은 셸 클래스가 없어 영향을 받지 않는다.
  * 색은 forest-palette.css의 토큰 이름만 쓴다(새 색·인라인 색 값 금지). 장식 모션은 없다.
  *
  * `admin` 레이어는 utilities 다음이다(globals.css 첫 줄). 공용 패키지(@kor-travel/ui)의 유틸 클래스를
@@ -89,8 +88,7 @@
   /* ── 본문 컨트롤: 높이·경계·반경을 하나로 ────────────────────────────────
      페이지 본문은 --control-h(36px), 지도 작업면(kt-map-workspace) 안의 압축 툴바는 공용 규칙(30px)을 둔다.
      네이티브 select·date 입력은 접근성을 위해 그대로 두고 모양만 맞춘다. */
-  /* 본문과 관리 화면의 대화상자·팝오버(body 아래 portal)에 같은 규칙을 건다. 공개 유가 화면에는
-     .ktt-admin이 없어 body:has(.ktt-admin)도 맞지 않는다. 링크 모양 버튼(variant=link)은 높이를 두지 않는다. */
+  /* 본문과 관리 화면의 대화상자·팝오버(body 아래 portal)에 같은 규칙을 건다. 링크 모양 버튼(variant=link)은 높이를 두지 않는다. */
   :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) [data-slot="button"][data-size="default"]:not([data-variant="link"], .kt-map-workspace *) {
     height: var(--control-h);
     padding-inline: 0.875rem;
@@ -137,34 +135,10 @@
     background-color: var(--card);
     font-size: var(--text-sm);
   }
-  /* 역·항목 검색 combobox(지도 밖)도 한 줄 컨트롤 높이로 맞춘다. */
-  .ktt-admin main [data-slot="combobox-chips"]:not(.kt-map-combobox) {
-    min-height: var(--control-h);
-    padding: 0 0.25rem;
-    border-color: var(--control-line);
-    border-radius: var(--radius-control);
-    background-color: var(--card);
-  }
-  .ktt-admin main [data-slot="combobox-chips"]:not(.kt-map-combobox) [data-slot="combobox-chip-input"] {
-    height: calc(var(--control-h) - 2px);
-    min-height: 0;
-    padding-inline: 0.5rem;
-  }
   /* 검증 오류 표시(aria-invalid)는 위의 공통 경계색보다 우선한다. */
   :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) :is([data-slot="input"], [data-slot="native-select"], [data-slot="select-trigger"], [data-slot="combobox-chips"], select, input)[aria-invalid="true"],
   :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) [data-slot="combobox-chips"]:has([aria-invalid="true"]) {
     border-color: var(--destructive);
-  }
-  .ktt-admin main .train-station-search {
-    display: grid;
-    gap: 0.25rem;
-    min-width: 0;
-  }
-  .ktt-admin main .train-station-search > label {
-    color: var(--text-secondary);
-    font-size: var(--text-2xs);
-    font-weight: 500;
-    line-height: 1.2;
   }
 
   /* 지도 작업면의 필터 패널은 공용 map-controls처럼 30px 압축 줄로 맞춘다(버튼·날짜 입력이 36px로 튀지 않게). */
@@ -206,7 +180,7 @@
 
 
   /* ── 숫자 요약(StatStrip): 줄바꿈해도 구분선·들여쓰기가 맞게 ─────────────────
-     모든 항목에 왼쪽 hairline을 두고 줄 맨 앞 항목의 선만 1px 잘라 숨긴다(공개 유가 화면은 공용 모양 유지). */
+     모든 항목에 왼쪽 hairline을 두고 줄 맨 앞 항목의 선만 1px 잘라 숨긴다. */
   .ktt-admin main [data-slot="stat-strip"]:not(.rounded-panel) {
     margin-left: -1rem;
     clip-path: inset(-0.5rem -0.5rem -0.5rem 1px);
@@ -307,20 +281,6 @@
 /* 탭·보기 전환 묶음(segmented). 공용 지도 보기 탭(kt-map-view-tabs)과 같은 틀이다(공용 탭 자체는 덮지 않아 형제 앱과 같다):
    옅은 면 위에 항목을 두고, 현재 항목(aria-current/aria-pressed/aria-expanded)은 카드 면 + 컨트롤 경계 + brand 글자로 띄운다.
    현재 상태가 없는 바로가기 묶음에는 쓰지 않는다(그건 버튼·링크 줄이다). */
-.ktt-admin .ktt-segmented, .ktt-admin .metro-timetable-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .125rem; width: fit-content; max-width: 100%; margin: 0; padding: .125rem; border: 0; border-radius: var(--radius-control); background: var(--surface-subtle); }
-.ktt-admin .ktt-segmented > :is(a, button), .ktt-admin .metro-timetable-actions > button { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: .375rem; height: calc(var(--control-h) - .25rem); min-height: 0; padding: 0 .75rem; border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; box-shadow: none; color: var(--text-secondary); font-size: var(--text-sm); font-weight: 500; line-height: 1.5; text-decoration: none; white-space: nowrap; cursor: pointer; }
-.ktt-admin .ktt-segmented > :is(a, button):not([aria-current="page"], [aria-pressed="true"], [aria-expanded="true"]):hover,
-.ktt-admin .metro-timetable-actions > button:not([aria-current="page"], [aria-pressed="true"], [aria-expanded="true"]):hover { background: transparent; color: var(--text-primary); }
-.ktt-admin .ktt-segmented > :is([aria-current="page"], [aria-pressed="true"], [aria-expanded="true"]),
-.ktt-admin .metro-timetable-actions > :is([aria-pressed="true"], [aria-expanded="true"]) { border-color: var(--control-line); background: var(--card); color: var(--brand); font-weight: 600; }
-.ktt-admin .ktt-segmented > :is(a, button):focus-visible, .ktt-admin .metro-timetable-actions > button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.ktt-admin .ktt-segmented svg, .ktt-admin .metro-timetable-actions svg { width: 1rem; height: 1rem; flex-shrink: 0; }
-.ktt-admin .metro-station-sheet .metro-timetable-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; margin-top: .75rem; }
-.ktt-admin .metro-station-sheet .metro-timetable-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin-top: .75rem; }
-.ktt-admin .rail-timetable-nav { align-items: center; gap: .5rem .75rem; }
-@media (pointer: coarse) {
-  .ktt-admin .ktt-segmented > :is(a, button), .ktt-admin .metro-timetable-actions > button { height: auto; min-height: 2.75rem; }
-}
 
 /* 수집 영역·스케줄 목록: 펼침 표시 | 이름 | 상태 배지 | 수집 방식 열을 맞춰 훑어 읽게 한다. 긴 이름은 줄바꿈한다. */
 .ktt-admin .provider-row { padding: 0; }
@@ -336,30 +296,3 @@
 }
 .ktt-admin .provider-row summary::before { color: var(--text-tertiary); font-size: .75rem; text-align: center; }
 .ktt-admin .provider-row[open] > div { padding: .25rem 0 1rem 1.75rem; }
-
-/* 유가 통계: 필터 라벨은 다른 관리 화면의 FilterField처럼 컨트롤 위에 둔다. */
-.ktt-admin .fuel-stat-filters { align-items: end; gap: .5rem .75rem; }
-.ktt-admin .fuel-stat-filters label { display: grid; gap: .25rem; color: var(--text-secondary); font-size: var(--text-2xs); font-weight: 500; line-height: 1.2; }
-.ktt-admin .fuel-stat-filters select { color: var(--text-primary); font-size: var(--text-sm); font-weight: 400; }
-.ktt-admin .fuel-stat-filters .fuel-stat-refresh { font-size: var(--text-xs); }
-.ktt-admin .fuel-collection-basis { margin-block: 0; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-/* 유종별 최저가 10곳: 같은 모양의 카드 표. 본문 68rem 이상에서는 두 열로 놓는다. */
-.ktt-admin .fuel-cheapest-tables { grid-template-columns: minmax(0, 1fr); }
-@container (min-width: 68rem) { .ktt-admin .fuel-cheapest-tables { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.ktt-admin .fuel-cheapest-tables > section { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--panel); }
-.ktt-admin .fuel-cheapest-tables h3 { margin: 0; padding: .75rem 1rem; border-bottom: 1px solid var(--line); font-size: var(--text-sm); }
-.ktt-admin .fuel-cheapest-tables > section > p { margin: 0; padding: .75rem 1rem; }
-.ktt-admin .fuel-cheapest-tables :is(th, td):first-child { width: 3.5rem; padding-left: 1rem; color: var(--text-secondary); text-align: right; }
-.ktt-admin .fuel-cheapest-tables :is(th, td):nth-child(2) { width: 6.5rem; text-align: right; font-weight: 600; }
-/* 주소 칸은 줄바꿈한다. 좁은 화면에서는 최소 폭을 두지 않아 표 안 가로 스크롤 없이 접힌다. */
-.ktt-admin .fuel-cheapest-tables td:nth-child(3) { white-space: normal; overflow-wrap: anywhere; }
-@container (min-width: 40rem) { .ktt-admin .fuel-cheapest-tables td:nth-child(3) { min-width: 14rem; } }
-@container (max-width: 39.99rem) { .ktt-admin .fuel-cheapest-tables :is(th, td):first-child { width: 2.5rem; padding-left: .5rem; } .ktt-admin .fuel-cheapest-tables :is(th, td):nth-child(2) { width: 4.5rem; } }
-.ktt-admin .fuel-cheapest-tables tbody tr:last-child > td { border-bottom: 0; }
-/* 범주 비교 표도 같은 카드 표로, 숫자 열은 오른쪽 정렬한다. */
-.ktt-admin .fuel-stat-section > .fuel-stat-table { border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--panel); }
-.ktt-admin .fuel-stat-section > .fuel-stat-table :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(4), :nth-child(6), :nth-child(7)) { text-align: right; }
-.ktt-admin .fuel-stat-section > .fuel-stat-table :is(th, td):first-child { padding-left: 1rem; }
-.ktt-admin .fuel-stat-section > .fuel-stat-table :is(th, td):last-child { padding-right: 1rem; }
-.ktt-admin .fuel-stat-section > .fuel-stat-table tbody tr:last-child > td { border-bottom: 0; }
-.ktt-admin .fuel-stat-section > details.fuel-stat-table > summary { padding-inline: 1rem; }

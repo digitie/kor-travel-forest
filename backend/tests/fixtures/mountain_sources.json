@@ -1,0 +1,440 @@
+{
+ "courses": {
+  "files": {
+   "15098177": {
+    "100대명산/가리산/가리산_0000000001.gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><gpx xmlns=\"http://www.topografix.com/GPX/1/1\" version=\"1.1\"><trk><name>가리산_0000000001</name><trkseg><trkpt lat=\"37.879128\" lon=\"127.967446\"><ele>908.9</ele></trkpt><trkpt lat=\"37.879191\" lon=\"127.967531\"><ele>909.024</ele></trkpt><trkpt lat=\"37.879263\" lon=\"127.967611\"><ele>909.956</ele></trkpt><trkpt lat=\"37.879339\" lon=\"127.967722\"><ele>912.331</ele></trkpt><trkpt lat=\"37.879426\" lon=\"127.967858\"><ele>912.547</ele></trkpt></trkseg></trk></gpx>",
+    "100대명산/가리산/가리산_0000000002.gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><gpx xmlns=\"http://www.topografix.com/GPX/1/1\" version=\"1.1\"><trk><name>가리산_0000000002</name><trkseg><trkpt lat=\"37.864428\" lon=\"127.984191\"><ele>368.347</ele></trkpt><trkpt lat=\"37.86452\" lon=\"127.984105\"><ele>370.188</ele></trkpt><trkpt lat=\"37.864591\" lon=\"127.984037\"><ele>371.813</ele></trkpt><trkpt lat=\"37.864659\" lon=\"127.983884\"><ele>370.357</ele></trkpt><trkpt lat=\"37.86458\" lon=\"127.983752\"><ele>370.698</ele></trkpt></trkseg></trk></gpx>",
+    "100대명산/금정산/금정산_0000000001.gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><gpx xmlns=\"http://www.topografix.com/GPX/1/1\" version=\"1.1\"><trk><name>금정산_0000000001</name><trkseg><trkpt lat=\"35.250773\" lon=\"129.055724\"><ele>334.0</ele></trkpt><trkpt lat=\"35.250865\" lon=\"129.055751\"><ele>336.0</ele></trkpt><trkpt lat=\"35.250929\" lon=\"129.055857\"><ele>336.0</ele></trkpt><trkpt lat=\"35.251002\" lon=\"129.055994\"><ele>336.0</ele></trkpt><trkpt lat=\"35.251053\" lon=\"129.056101\"><ele>337.0</ele></trkpt></trkseg><trkseg><trkpt lat=\"35.279469\" lon=\"129.050572\"><ele>791.0</ele></trkpt><trkpt lat=\"35.279452\" lon=\"129.050417\"><ele>788.0</ele></trkpt><trkpt lat=\"35.279356\" lon=\"129.050328\"><ele>790.0</ele></trkpt><trkpt lat=\"35.27929\" lon=\"129.050215\"><ele>787.0</ele></trkpt><trkpt lat=\"35.279225\" lon=\"129.050129\"><ele>786.0</ele></trkpt></trkseg></trk></gpx>",
+    "100대명산/금정산/금정산_0000000002.gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><gpx xmlns=\"http://www.topografix.com/GPX/1/1\" version=\"1.1\"><trk><name>금정산_0000000002</name><trkseg><trkpt lat=\"35.332529\" lon=\"129.03991\"><ele>40.0</ele></trkpt><trkpt lat=\"35.332401\" lon=\"129.03993\"><ele>46.0</ele></trkpt><trkpt lat=\"35.332298\" lon=\"129.039982\"><ele>46.0</ele></trkpt><trkpt lat=\"35.33221\" lon=\"129.040021\"><ele>45.0</ele></trkpt><trkpt lat=\"35.332121\" lon=\"129.040011\"><ele>43.0</ele></trkpt></trkseg></trk></gpx>"
+   },
+   "15098179": {
+    "1.서울둘레길/서울둘레길_1코스.gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><gpx xmlns=\"http://www.topografix.com/GPX/1/1\" version=\"1.1\"><trk><name>서울둘레길_1코스</name><trkseg><trkpt lat=\"37.689258\" lon=\"127.046913\"><ele>49.152</ele></trkpt><trkpt lat=\"37.689324\" lon=\"127.04699\"><ele>47.21</ele></trkpt><trkpt lat=\"37.689323\" lon=\"127.047035\"><ele>33.34</ele></trkpt><trkpt lat=\"37.68938\" lon=\"127.047082\"><ele>45.276</ele></trkpt><trkpt lat=\"37.689391\" lon=\"127.047165\"><ele>43.783</ele></trkpt></trkseg></trk></gpx>",
+    "1.서울둘레길/서울둘레길_2코스.gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><gpx xmlns=\"http://www.topografix.com/GPX/1/1\" version=\"1.1\"><trk><name>서울둘레길_2코스</name><trkseg><trkpt lat=\"37.620365\" lon=\"127.084022\"><ele>72.566</ele></trkpt><trkpt lat=\"37.620409\" lon=\"127.084224\"><ele>77.509</ele></trkpt><trkpt lat=\"37.620502\" lon=\"127.084392\"><ele>80.742</ele></trkpt><trkpt lat=\"37.620622\" lon=\"127.084573\"><ele>77.509</ele></trkpt><trkpt lat=\"37.620637\" lon=\"127.084608\"><ele>74.207</ele></trkpt></trkseg></trk></gpx>"
+   },
+   "15098181": {
+    "금남정맥/금남정맥_0000000001.gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><gpx xmlns=\"http://www.topografix.com/GPX/1/1\" version=\"1.1\"><trk><name>금남정맥_0000000001</name><trkseg><trkpt lat=\"36.104399\" lon=\"127.376434\"><ele>0.0</ele></trkpt><trkpt lat=\"36.104591\" lon=\"127.377457\"><ele>0.0</ele></trkpt><trkpt lat=\"36.104836\" lon=\"127.377937\"><ele>0.0</ele></trkpt><trkpt lat=\"36.104866\" lon=\"127.378189\"><ele>0.0</ele></trkpt><trkpt lat=\"36.104954\" lon=\"127.378418\"><ele>0.0</ele></trkpt></trkseg><trkseg><trkpt lat=\"36.051636\" lon=\"127.391441\"><ele>0.0</ele></trkpt><trkpt lat=\"36.051571\" lon=\"127.391525\"><ele>0.0</ele></trkpt><trkpt lat=\"36.051476\" lon=\"127.391594\"><ele>0.0</ele></trkpt><trkpt lat=\"36.051369\" lon=\"127.391632\"><ele>0.0</ele></trkpt><trkpt lat=\"36.051273\" lon=\"127.39167\"><ele>0.0</ele></trkpt></trkseg><trkseg><trkpt lat=\"36.060176\" lon=\"127.395988\"><ele>0.0</ele></trkpt><trkpt lat=\"36.060242\" lon=\"127.396065\"><ele>0.0</ele></trkpt><trkpt lat=\"36.060352\" lon=\"127.396133\"><ele>0.0</ele></trkpt><trkpt lat=\"36.060497\" lon=\"127.396156\"><ele>0.0</ele></trkpt><trkpt lat=\"36.060638\" lon=\"127.396172\"><ele>0.0</ele></trkpt></trkseg></trk></gpx>",
+    "시험/구간섞임.gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><gpx xmlns=\"http://www.topografix.com/GPX/1/1\" version=\"1.1\"><trk><name>구간섞임</name><trkseg><trkpt lat=\"37.0\" lon=\"128.0\"><ele>100.0</ele></trkpt><trkpt lat=\"37.0\" lon=\"128.0\"><ele>100.0</ele></trkpt></trkseg><trkseg><trkpt lat=\"37.1\" lon=\"128.1\"><ele>1.0</ele></trkpt><trkpt lat=\"37.2\" lon=\"128.2\"><ele>2.0</ele></trkpt></trkseg><trkseg><trkpt lat=\"37.3\" lon=\"128.3\"><ele>3.0</ele></trkpt></trkseg><trkseg><trkpt lat=\"37.4\" lon=\"128.4\"><ele>4.0</ele></trkpt><trkpt lat=\"37.5\" lon=\"128.5\"><ele>5.0</ele></trkpt></trkseg></trk></gpx>",
+    "시험/한점.gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><gpx xmlns=\"http://www.topografix.com/GPX/1/1\" version=\"1.1\"><trk><name>한점</name><trkseg><trkpt lat=\"37.0\" lon=\"128.0\"><ele>100.0</ele></trkpt><trkpt lat=\"37.0\" lon=\"128.0\"><ele>100.0</ele></trkpt></trkseg></trk></gpx>",
+    "시험/나라밖.gpx": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><gpx xmlns=\"http://www.topografix.com/GPX/1/1\" version=\"1.1\"><trk><name>나라밖</name><trkseg><trkpt lat=\"37.0\" lon=\"120.0\"><ele>1.0</ele></trkpt><trkpt lat=\"37.2\" lon=\"128.2\"><ele>2.0</ele></trkpt></trkseg></trk></gpx>"
+   }
+  },
+  "map": {
+   "15098177": [
+    {
+     "key": "15098177:100대명산/가리산/가리산_0000000001.gpx#1",
+     "feature_id": "f_global_r_30c158cc806a3f44",
+     "hash": "bd2fdd8c2247d7a708cf1ed5be9bd116",
+     "srk": "sr_6bf43df1b0754b17f9ba",
+     "raw": {
+      "dataset_id": "15098177",
+      "member": "100대명산/가리산/가리산_0000000001.gpx",
+      "name": "가리산_0000000001",
+      "mountain_name": "가리산",
+      "part_count": 1,
+      "geometry_hash": "6744bc3a99b54acb23c0c7052afab758"
+     },
+     "name": "가리산_0000000001",
+     "lon": 127.967446,
+     "lat": 37.879128,
+     "dist": 49.2
+    },
+    {
+     "key": "15098177:100대명산/가리산/가리산_0000000002.gpx#1",
+     "feature_id": "f_global_r_ebe6b1339fef0d78",
+     "hash": "9da47ebc8ac41a3560886dd5e960213c",
+     "srk": "sr_4237c235325c5e200cb3",
+     "raw": {
+      "dataset_id": "15098177",
+      "member": "100대명산/가리산/가리산_0000000002.gpx",
+      "name": "가리산_0000000002",
+      "mountain_name": "가리산",
+      "part_count": 1,
+      "geometry_hash": "372d7bebca6fa714df2422aa7dce5435"
+     },
+     "name": "가리산_0000000002",
+     "lon": 127.984191,
+     "lat": 37.864428,
+     "dist": 52.6
+    },
+    {
+     "key": "15098177:100대명산/금정산/금정산_0000000001.gpx#1",
+     "feature_id": "f_global_r_dd27be216e14ec25",
+     "hash": "e8a621cffb56ff2a0cc4de18306e94c2",
+     "srk": "sr_a036ba4e05bd9b8eb96c",
+     "raw": {
+      "dataset_id": "15098177",
+      "member": "100대명산/금정산/금정산_0000000001.gpx",
+      "name": "금정산_0000000001",
+      "mountain_name": "금정산",
+      "part_count": 2,
+      "geometry_hash": "fcc28960684a52a08f46422f016071fe"
+     },
+     "name": "금정산_0000000001",
+     "lon": 129.055724,
+     "lat": 35.250773,
+     "dist": 99.5
+    },
+    {
+     "key": "15098177:100대명산/금정산/금정산_0000000002.gpx#1",
+     "feature_id": "f_global_r_179b3fe03b0456ae",
+     "hash": "b279f5fbc5cd25ea491cd34d994b4d68",
+     "srk": "sr_db9edf5fbc06d1a35d00",
+     "raw": {
+      "dataset_id": "15098177",
+      "member": "100대명산/금정산/금정산_0000000002.gpx",
+      "name": "금정산_0000000002",
+      "mountain_name": "금정산",
+      "part_count": 1,
+      "geometry_hash": "65becf7d221e0e05f1f216ec50c670e7"
+     },
+     "name": "금정산_0000000002",
+     "lon": 129.03991,
+     "lat": 35.332529,
+     "dist": 47.0
+    }
+   ],
+   "15098179": [
+    {
+     "key": "15098179:1.서울둘레길/서울둘레길_1코스.gpx#1",
+     "feature_id": "f_global_r_588de4a36dd4fab3",
+     "hash": "7e5d3c45218eb3e4fbdbc35d2361f1aa",
+     "srk": "sr_8668d74378745ec0b57a",
+     "raw": {
+      "dataset_id": "15098179",
+      "member": "1.서울둘레길/서울둘레길_1코스.gpx",
+      "name": "서울둘레길_1코스",
+      "mountain_name": null,
+      "part_count": 1,
+      "geometry_hash": "56c699d1acbfa70e9d0f5b77a06b333f"
+     },
+     "name": "서울둘레길_1코스",
+     "lon": 127.046913,
+     "lat": 37.689258,
+     "dist": 28.9
+    },
+    {
+     "key": "15098179:1.서울둘레길/서울둘레길_2코스.gpx#1",
+     "feature_id": "f_global_r_f735123165dbaf69",
+     "hash": "3c935435bd2be3177cc9b10f3ff8978d",
+     "srk": "sr_14938b88455fb2c2966a",
+     "raw": {
+      "dataset_id": "15098179",
+      "member": "1.서울둘레길/서울둘레길_2코스.gpx",
+      "name": "서울둘레길_2코스",
+      "mountain_name": null,
+      "part_count": 1,
+      "geometry_hash": "2db52728b284b6f6306f8fb4e5dc4d7e"
+     },
+     "name": "서울둘레길_2코스",
+     "lon": 127.084022,
+     "lat": 37.620365,
+     "dist": 60.9
+    }
+   ],
+   "15098181": [
+    {
+     "key": "15098181:금남정맥/금남정맥_0000000001.gpx#1",
+     "feature_id": "f_global_r_04f9286a59282e12",
+     "hash": "481282f40ac43a61c276d67ae2cb94a4",
+     "srk": "sr_5d8ace6ed1ad541d388b",
+     "raw": {
+      "dataset_id": "15098181",
+      "member": "금남정맥/금남정맥_0000000001.gpx",
+      "name": "금남정맥_0000000001",
+      "mountain_name": null,
+      "part_count": 3,
+      "geometry_hash": "5655bec01c7eeaa235d22d6ae018379e"
+     },
+     "name": "금남정맥_0000000001",
+     "lon": 127.376434,
+     "lat": 36.104399,
+     "dist": 293.3
+    },
+    {
+     "key": "15098181:시험/구간섞임.gpx#1",
+     "feature_id": "f_global_r_61177bd1bfa4c8bd",
+     "hash": "c5ace40934644aaabfadef941756fe3c",
+     "srk": "sr_7347979ab88bae599356",
+     "raw": {
+      "dataset_id": "15098181",
+      "member": "시험/구간섞임.gpx",
+      "name": "구간섞임",
+      "mountain_name": null,
+      "part_count": 2,
+      "geometry_hash": "c84dd160c761d22f24b796b73d163489"
+     },
+     "name": "구간섞임",
+     "lon": 128.1,
+     "lat": 37.1,
+     "dist": 28409.8
+    }
+   ]
+  }
+ },
+ "points": {
+  "rows": {
+   "15097947": [
+    {
+     "frtrlId": "0000000002",
+     "orgnExmnnPrgrsDrcntNm": null,
+     "placeNm": "합수곡",
+     "sgnpstDstn1Nm": null,
+     "sgnpstDstn2Nm": null,
+     "sgnpstDstn3Nm": null,
+     "sgnpstDstn4Nm": null,
+     "lot": 127.971527,
+     "orgnPlaceTpeCd": "SCENERY",
+     "crtrDt": "2026-12-22 02:07:13",
+     "aslAltide": 489.188,
+     "dscrtCn": null,
+     "orgnPlaceTpeNm": "경관자원",
+     "orgnSgnpstDstn2DrcntNm": null,
+     "orgnSgnpstDstn3DrcntCd": null,
+     "orgnSgnpstDstn1DrcntNm": null,
+     "orgnSgnpstDstn3DrcntNm": null,
+     "poiId": "0000000288",
+     "orgnSgnpstDstn4DrcntNm": null,
+     "orgnSgnpstDstn1DrcntCd": null,
+     "frtrlNm": "가리산",
+     "lat": 37.868435,
+     "orgnSgnpstDstn2DrcntCd": null,
+     "orgnSgnpstDstn4DrcntCd": null
+    },
+    {
+     "frtrlId": "0000000005",
+     "orgnExmnnPrgrsDrcntNm": null,
+     "placeNm": "연대앞",
+     "sgnpstDstn1Nm": null,
+     "sgnpstDstn2Nm": null,
+     "sgnpstDstn3Nm": null,
+     "sgnpstDstn4Nm": null,
+     "lot": 126.962921,
+     "orgnPlaceTpeCd": "TRANS",
+     "crtrDt": "2026-12-22 02:07:13",
+     "aslAltide": 160.0,
+     "dscrtCn": null,
+     "orgnPlaceTpeNm": "대중교통",
+     "orgnSgnpstDstn2DrcntNm": null,
+     "orgnSgnpstDstn3DrcntCd": null,
+     "orgnSgnpstDstn1DrcntNm": null,
+     "orgnSgnpstDstn3DrcntNm": null,
+     "poiId": "0000000744",
+     "orgnSgnpstDstn4DrcntNm": null,
+     "orgnSgnpstDstn1DrcntCd": null,
+     "frtrlNm": "감악산",
+     "lat": 37.905659,
+     "orgnSgnpstDstn2DrcntCd": null,
+     "orgnSgnpstDstn4DrcntCd": null
+    },
+    {
+     "frtrlId": "0000000010",
+     "orgnExmnnPrgrsDrcntNm": null,
+     "placeNm": "쉼터",
+     "sgnpstDstn1Nm": null,
+     "sgnpstDstn2Nm": null,
+     "sgnpstDstn3Nm": null,
+     "sgnpstDstn4Nm": null,
+     "lot": 126.924545,
+     "orgnPlaceTpeCd": "REST",
+     "crtrDt": "2026-12-22 02:07:13",
+     "aslAltide": 276.479,
+     "dscrtCn": null,
+     "orgnPlaceTpeNm": "쉼터",
+     "orgnSgnpstDstn2DrcntNm": null,
+     "orgnSgnpstDstn3DrcntCd": null,
+     "orgnSgnpstDstn1DrcntNm": null,
+     "orgnSgnpstDstn3DrcntNm": null,
+     "poiId": "0000002541",
+     "orgnSgnpstDstn4DrcntNm": null,
+     "orgnSgnpstDstn1DrcntCd": null,
+     "frtrlNm": "관악산",
+     "lat": 37.451431,
+     "orgnSgnpstDstn2DrcntCd": null,
+     "orgnSgnpstDstn4DrcntCd": null
+    }
+   ],
+   "15098010": [
+    {
+     "frtrlId": "0000000101",
+     "orgnExmnnPrgrsDrcntNm": null,
+     "placeNm": "전망대에서 바라본 전망1",
+     "sgnpstDstn1Nm": null,
+     "sgnpstDstn2Nm": null,
+     "sgnpstDstn3Nm": null,
+     "sgnpstDstn4Nm": null,
+     "lot": 127.060089,
+     "orgnPlaceTpeCd": "PHOTO",
+     "crtrDt": "2026-12-22 02:37:13",
+     "aslAltide": 138.815,
+     "dscrtCn": "북한산과  도봉산의 전망을 볼 수 있다.",
+     "orgnPlaceTpeNm": "포토존",
+     "orgnSgnpstDstn2DrcntNm": null,
+     "orgnSgnpstDstn3DrcntCd": null,
+     "orgnSgnpstDstn1DrcntNm": null,
+     "orgnSgnpstDstn3DrcntNm": null,
+     "poiId": "0000000609",
+     "orgnSgnpstDstn4DrcntNm": null,
+     "orgnSgnpstDstn1DrcntCd": null,
+     "frtrlNm": "서울둘레길 1코스",
+     "lat": 37.67775,
+     "orgnSgnpstDstn2DrcntCd": null,
+     "orgnSgnpstDstn4DrcntCd": null
+    },
+    {
+     "frtrlId": "0000000101",
+     "orgnExmnnPrgrsDrcntNm": null,
+     "placeNm": "절구시래기&화덕생선구이",
+     "sgnpstDstn1Nm": null,
+     "sgnpstDstn2Nm": null,
+     "sgnpstDstn3Nm": null,
+     "sgnpstDstn4Nm": null,
+     "lot": 127.061958,
+     "orgnPlaceTpeCd": "FOOD",
+     "crtrDt": "2026-12-22 02:37:13",
+     "aslAltide": 75.395,
+     "dscrtCn": "시래기 국밥 4500원  시래기 들깨탕 5000원  화덕 고등어구이 7500원",
+     "orgnPlaceTpeNm": "음식점",
+     "orgnSgnpstDstn2DrcntNm": null,
+     "orgnSgnpstDstn3DrcntCd": null,
+     "orgnSgnpstDstn1DrcntNm": null,
+     "orgnSgnpstDstn3DrcntNm": null,
+     "poiId": "0000000610",
+     "orgnSgnpstDstn4DrcntNm": null,
+     "orgnSgnpstDstn1DrcntCd": null,
+     "frtrlNm": "서울둘레길 1코스",
+     "lat": 37.674686,
+     "orgnSgnpstDstn2DrcntCd": null,
+     "orgnSgnpstDstn4DrcntCd": null
+    },
+    {
+     "frtrlId": "0000000101",
+     "orgnExmnnPrgrsDrcntNm": null,
+     "placeNm": "배바위",
+     "sgnpstDstn1Nm": null,
+     "sgnpstDstn2Nm": null,
+     "sgnpstDstn3Nm": null,
+     "sgnpstDstn4Nm": null,
+     "lot": 127.062332,
+     "orgnPlaceTpeCd": "SCENERY",
+     "crtrDt": "2026-12-22 02:37:13",
+     "aslAltide": 84.441,
+     "dscrtCn": "바위의 모양이 배처럼 생겼다 해서 동네 아이들이 붙인 이름이다",
+     "orgnPlaceTpeNm": "경관자원",
+     "orgnSgnpstDstn2DrcntNm": null,
+     "orgnSgnpstDstn3DrcntCd": null,
+     "orgnSgnpstDstn1DrcntNm": null,
+     "orgnSgnpstDstn3DrcntNm": null,
+     "poiId": "0000000611",
+     "orgnSgnpstDstn4DrcntNm": null,
+     "orgnSgnpstDstn1DrcntCd": null,
+     "frtrlNm": "서울둘레길 1코스",
+     "lat": 37.673943,
+     "orgnSgnpstDstn2DrcntCd": null,
+     "orgnSgnpstDstn4DrcntCd": null
+    },
+    {
+     "frtrlId": "0000000101",
+     "orgnExmnnPrgrsDrcntNm": null,
+     "placeNm": null,
+     "sgnpstDstn1Nm": null,
+     "sgnpstDstn2Nm": null,
+     "sgnpstDstn3Nm": null,
+     "sgnpstDstn4Nm": null,
+     "lot": 127.062607,
+     "orgnPlaceTpeCd": "SCENERY",
+     "crtrDt": "2026-12-22 02:37:13",
+     "aslAltide": 93.371,
+     "dscrtCn": "향유고래와 비슷하게 생겼다고 동네 아이들이 붙인 이름",
+     "orgnPlaceTpeNm": "경관자원",
+     "orgnSgnpstDstn2DrcntNm": null,
+     "orgnSgnpstDstn3DrcntCd": null,
+     "orgnSgnpstDstn1DrcntNm": null,
+     "orgnSgnpstDstn3DrcntNm": null,
+     "poiId": "0000000612",
+     "orgnSgnpstDstn4DrcntNm": null,
+     "orgnSgnpstDstn1DrcntCd": null,
+     "frtrlNm": "서울둘레길 1코스",
+     "lat": 37.673538,
+     "orgnSgnpstDstn2DrcntCd": null,
+     "orgnSgnpstDstn4DrcntCd": null
+    }
+   ]
+  },
+  "map": {
+   "15097947": [
+    {
+     "key": "15097947:0000000288:faaa03a35b333e7adb306d36c5a28865",
+     "feature_id": "f_global_p_0e40f20622a68546",
+     "hash": "666398e6853a9d051c193785f9c46e2e",
+     "srk": "sr_2c052f40382bd404589d",
+     "name": "합수곡",
+     "cat": "01000000",
+     "lon": 127.971527,
+     "lat": 37.868435
+    },
+    {
+     "key": "15097947:0000000744:19db9dd518fd05a493131a6a9e35f653",
+     "feature_id": "f_global_p_afdb1bec6337ba69",
+     "hash": "79d9e12788ca2fd6d6c666434382321f",
+     "srk": "sr_72f4757dc67a27fe8406",
+     "name": "연대앞",
+     "cat": "01000000",
+     "lon": 126.962921,
+     "lat": 37.905659
+    },
+    {
+     "key": "15097947:0000002541:a1fbb25e7c64b3b87f7f5b28cb60757c",
+     "feature_id": "f_global_p_5566fdfb403d18a2",
+     "hash": "1f650f5484f9af29eb549e48662c5ce3",
+     "srk": "sr_67799ea8f0f5bfb8a469",
+     "name": "쉼터",
+     "cat": "01000000",
+     "lon": 126.924545,
+     "lat": 37.451431
+    }
+   ],
+   "15098010": [
+    {
+     "key": "15098010:0000000609:b17602deecb9a5454632675791930d57",
+     "feature_id": "f_global_p_8cb46cf17b24fbb2",
+     "hash": "2925037f10324f381c542f50bc63d5fe",
+     "srk": "sr_0da81cc49e14b8c2b92e",
+     "name": "전망대에서 바라본 전망1",
+     "cat": "01000000",
+     "lon": 127.060089,
+     "lat": 37.67775
+    },
+    {
+     "key": "15098010:0000000610:48b8885d9e6b4a0412d467d30e5a3c32",
+     "feature_id": "f_global_p_5d4bdc670e61631a",
+     "hash": "94aef111a1d78fa8aebf85b134904ede",
+     "srk": "sr_4e1dcdf94442bd66522a",
+     "name": "절구시래기&화덕생선구이",
+     "cat": "01000000",
+     "lon": 127.061958,
+     "lat": 37.674686
+    },
+    {
+     "key": "15098010:0000000611:38c4ef7c02a9c1cfbbe923c47750ab9f",
+     "feature_id": "f_global_p_ed67678c80e323e7",
+     "hash": "07cdbb0100799525495ecdbd3512d6c8",
+     "srk": "sr_c77d8873edd30c677242",
+     "name": "배바위",
+     "cat": "01000000",
+     "lon": 127.062332,
+     "lat": 37.673943
+    },
+    {
+     "key": "15098010:0000000612:d0e7ac0123a597c5049d295f72344a20",
+     "feature_id": "f_global_p_0905374de8909b77",
+     "hash": "34ee1127ebc096e8a9b7a132e2aebd25",
+     "srk": "sr_82aace7c68155d17052d",
+     "name": "서울둘레길 1코스",
+     "cat": "01000000",
+     "lon": 127.062607,
+     "lat": 37.673538
+    }
+   ]
+  }
+ }
+}

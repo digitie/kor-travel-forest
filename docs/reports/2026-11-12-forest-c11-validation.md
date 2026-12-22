@@ -67,7 +67,7 @@ BusJourney의 ForestMap은 ssr:false 비동기 import라 최초 표시 전 분�
 Mill/Epicurus 원A/B는 ef7 source/package PASS, 신규0이다. 구현자의 점검을 독립 리뷰로 세지 않았다.
 위 E2E/doc 추가 delta는 원 판정과 별도 입력으로 보고한다.
 
-[검증 JSON](2026-11-12-forest-c11-validation.json)에 actual stats·image ID·원문 SHA256을 기록했다.
+검증 JSON에 actual stats·image ID·원문 SHA256을 기록했다.
 로컬 원문은 validation/forest-c11-n150-checkpoint와 forest-c11-n150-final,
 remote 원문은 /var/tmp/forest-c11-harvey-ef7bd62dd81c다.
 본인 native 서버 종료143과 QA 컨테이너2개 exited143/runningfalse,

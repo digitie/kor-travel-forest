@@ -49,7 +49,7 @@ for (const width of [320, 390, 414, 768, 1099, 1100, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     const calls = await fixtures(page);
     await page.goto("/ops?view=logs");
-    await expect(page.getByRole("heading", { level: 1, name: "교통 - 로그·요청 타임라인" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "숲·산 - 로그·요청 타임라인" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "로그·요청 타임라인" })).toBeVisible();
     const trigger = page.getByRole("button", { name: /요청 지연/ });
     await expect(trigger).toBeVisible();
@@ -114,7 +114,7 @@ test("로그 권한 없는 직접 링크는 목록·타임라인·실시간을 �
 
 test("검색·기간·수준·원천을 바꾸면 커서가 초기화되고 부분 조회와 실패를 구별한다", async ({ page }) => {
   await fixtures(page);
-  const term = "교통 & IC 50%_+";
+  const term = "숲길 & 50%_+";
   const queries: URLSearchParams[] = [];
   let fail = false;
   await page.route("**/api/ops/logs/console?**", route => {

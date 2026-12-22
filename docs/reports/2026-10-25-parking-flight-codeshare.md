@@ -24,7 +24,7 @@ PG의 독립 container wait도1이다. 두 실패는 공유 pytest `.pyc`의 WSL
 `fid` 하나만으로 중복을 판정하던 로직이었다. 제공기관의 같은 `fid`를 공유하는 서로 다른
 편명을 SDK가 먼저 거부해 기존 `/v1/flights/status`가 `upstream_error`를 반환했다.
 
-필드 의미와 페이지 검증은 [ADR-004](../adr/004-krairport-provider-library.md)에 따라
+필드 의미와 페이지 검증은 ADR-004에 따라
 형제 SDK에서 수정했다. Forest에는 provider 우회·파서·새 DTO·API를 추가하지 않는다.
 `backend/pyproject.toml`과 `backend/uv.lock`은 SDK만
 `6c9aa9ae2ad77cbef3fb538d23f5da1f362e0482`에서

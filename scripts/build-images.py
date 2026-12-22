@@ -31,8 +31,6 @@ _spec.loader.exec_module(contract)
 ContractError = contract.ContractError
 PUBLIC_INPUTS = {
     "backend": set(),
-    "dagster-gateway": set(),
-    "forest-public-api-gateway": set(),
     "forest-admin-web": {
         "NEXT_PUBLIC_VWORLD_API_KEY",
         "NEXT_PUBLIC_FOREST_DAGSTER_URL",
@@ -402,9 +400,7 @@ def build(args, inputs: dict) -> dict:
             "architecture": args.architecture,
             "loaded": args.output == "docker",
             "normalDockerBuild": True,
-            "roleProfile": "legacy-disabled-owned-artifact"
-            if role in contract.LEGACY_BUILD_ROLES
-            else "current-owned-build",
+            "roleProfile": "current-owned-build",
             "dockerfile": dockerfile,
             "COPY": copies,
             "publicInputHashes": hashes,

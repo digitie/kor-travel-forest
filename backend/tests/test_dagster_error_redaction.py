@@ -9,65 +9,42 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from dagster import DagsterEventType, DagsterInstance
+from dagster import DagsterEventType
 
 from app.core.config import Settings
 from app.dagster import definitions as dagster_definitions
-from app.dagster.recovery import CollectionLeaseLost
 
 DATA_GO_KR_KEY = "FAKEdataGoKrKey%2Bz9Q=="
-KEX_KEY = "FAKEkexKey7777"
-KRIC_KEY = "FAKEkricKey8888"
-VWORLD_KEY = "FAKEvworldKey9999"
-KAKAO_KEY = "FAKEkakaoKey0000"
-SECRETS = (DATA_GO_KR_KEY, KEX_KEY, KRIC_KEY, VWORLD_KEY, KAKAO_KEY)
+ADMIN_TOKEN = "FAKEadminToken9999"
+EXPORT_TOKEN = "FAKEexportToken0000"
+SECRETS = (DATA_GO_KR_KEY, ADMIN_TOKEN, EXPORT_TOKEN)
 URL_ONLY_KEY = "FAKEurlOnlyKey5555"  # 설정에 없는 키도 URL의 serviceKey= 값은 가린다.
 
 
 def _leaky_error() -> Exception:
     """provider 예외처럼 URL·키를 담고, 원인 사슬에도 다른 키를 담는다."""
     try:
-        raise ValueError(f"upstream said: kex key {KEX_KEY} / kric {KRIC_KEY} / kakao KakaoAK {KAKAO_KEY}")
+        raise ValueError(f"upstream said: admin {ADMIN_TOKEN} / Bearer {EXPORT_TOKEN}")
     except ValueError as inner:
         try:
             raise ConnectionError(
                 "GET https://apis.data.go.kr/B551177/x?serviceKey="
-                f"{URL_ONLY_KEY}&pageNo=1 failed; raw {DATA_GO_KR_KEY}; vworld key={VWORLD_KEY}"
+                f"{URL_ONLY_KEY}&pageNo=1 failed; raw {DATA_GO_KR_KEY}; token={ADMIN_TOKEN}"
             ) from inner
         except ConnectionError as outer:
             return outer
 
 
-class _AnyService:
-    def __init__(self, _settings: Any) -> None:
-        pass
-
-    def __getattr__(self, _name: str):
-        async def call(*_args: Any, **_kwargs: Any) -> None:
-            return None
-
-        return call
-
-
 def _secret_settings() -> Settings:
     return Settings(
         database_url="sqlite+aiosqlite:///unused.sqlite3",
-        scheduler_mode="dagster",
         data_go_kr_service_key=DATA_GO_KR_KEY,
-        kex_ex_api_key=KEX_KEY,
-        kric_service_key=KRIC_KEY,
-        vworld_api_key=VWORLD_KEY,
-        kakao_rest_api_key=KAKAO_KEY,
+        forest_admin_write_token=ADMIN_TOKEN,
+        forest_service_export_token=EXPORT_TOKEN,
     )
 
 
-def _patch_services(monkeypatch) -> None:
-    for name in (
-        "ForestCollectionService", "RailMaritimeCollectionService",
-        "BusReferenceCollectionService", "PlaceLocationCollectionService", "KakaoPlaceCollectionService",
-        "KricTimetableCollectionService", "RestAreaCollectionService", "GeneralRailReferenceCollectionService",
-    ):
-        monkeypatch.setattr(dagster_definitions, name, _AnyService)
+def _patch_settings(monkeypatch) -> None:
     monkeypatch.setattr(dagster_definitions, "_settings", _secret_settings)
     monkeypatch.setattr(dagster_definitions, "get_settings", _secret_settings)
 
@@ -103,59 +80,23 @@ def _assert_no_secret(texts: list[str]) -> None:
         assert secret not in joined
 
 
-#: (job, 실패를 기대하는 op) — 대상 수집 op를 각각 검증한다. enrich op는 아래에서 따로 본다.
-JOB_CRASH_OPS = [
-    ("realtime_collection_job", "collect_highway_forest"),
-    ("fuel_collection_job", "collect_fuel_forest"),
-    ("rail_reference_collection_job", "collect_rail_reference"),
-    ("rail_reference_collection_job", "collect_general_rail_reference"),
-    ("maritime_reference_collection_job", "collect_maritime_reference"),
-    ("ferry_timetable_collection_job", "collect_ferry_timetable"),
-    ("bus_reference_collection_job", "collect_bus_reference"),
-    ("place_location_collection_job", "collect_place_locations"),
-    ("kakao_place_location_collection_job", "collect_kakao_place_locations"),
-    ("kric_timetable_collection_job", "collect_kric_timetable"),
-    ("rest_area_reference_collection_job", "collect_rest_area_reference"),
-    ("rest_area_fuel_price_collection_job", "collect_rest_area_fuel_prices"),
-    ("rest_area_food_collection_job", "collect_rest_area_food"),
-]
+JOB_NAMES = sorted(job.name for job in dagster_definitions.SOURCE_FEATURE_JOBS.values())
 
 
-def test_reference_preparation_error_is_redacted_and_not_retried(monkeypatch):
-    def settings():
-        value = _secret_settings()
-        value.forest_map_current_enabled = True
-        return value
-    async def leaky_run(*_args, **_kwargs):raise _leaky_error()
-    monkeypatch.setattr(dagster_definitions,"_settings",settings)
-    monkeypatch.setattr(dagster_definitions,"get_settings",settings)
-    monkeypatch.setattr(dagster_definitions,"_run_with_session",leaky_run)
-    result=dagster_definitions.reference_export_prepare_job.execute_in_process(raise_on_error=False)
-    assert not result.success and not any(e.is_step_up_for_retry for e in result.all_events)
-    failures=[e for e in result.all_events if e.event_type==DagsterEventType.STEP_FAILURE]
-    assert [e.step_key for e in failures]==["prepare_reference_exports"]
-    info=failures[0].step_failure_data
-    texts=_error_texts(info.error)+[str(e.message) for e in result.all_events]
-    texts.append(str(info.user_failure_data.description))
-    texts.extend(str(v.value) for v in info.user_failure_data.metadata.values())
-    _assert_no_secret(texts)
-
-
-@pytest.mark.parametrize(("job_name", "op_name"), JOB_CRASH_OPS)
-def test_op_crash_reaches_event_log_without_provider_keys(monkeypatch, job_name, op_name):
+@pytest.mark.parametrize("job_name", JOB_NAMES)
+def test_op_crash_reaches_event_log_without_provider_keys(monkeypatch, job_name):
     async def leaky_run(*_args: Any, **_kwargs: Any):
         raise _leaky_error()
 
-    _patch_services(monkeypatch)
+    _patch_settings(monkeypatch)
     monkeypatch.setattr(dagster_definitions, "_run_with_session", leaky_run)
-    job = getattr(dagster_definitions, job_name)
-    # 같은 job의 독립 op도 각각 실패시켜 모든 경계의 가림을 검산한다.
-    result = job.execute_in_process(op_selection=[op_name], raise_on_error=False)
+    job = dagster_definitions.definitions.get_job_def(job_name)
+    result = job.execute_in_process(raise_on_error=False)
 
     assert result.success is False
     assert not any(event.is_step_up_for_retry for event in result.all_events)
     failures = [event for event in result.all_events if event.event_type == DagsterEventType.STEP_FAILURE]
-    assert [event.step_key for event in failures] == [op_name]
+    assert [event.step_key for event in failures] == job.graph.node_names()
     failure_data = failures[0].step_failure_data
     texts = _error_texts(failure_data.error)
     user_failure = failure_data.user_failure_data
@@ -172,41 +113,16 @@ def test_op_crash_reaches_event_log_without_provider_keys(monkeypatch, job_name,
     assert "serviceKey=<redacted>" in joined
 
 
-@pytest.mark.parametrize(("job_name", "op_name"), JOB_CRASH_OPS[:3])
-def test_raised_op_error_chain_has_no_provider_keys(monkeypatch, job_name, op_name):
+@pytest.mark.parametrize("job_name", JOB_NAMES)
+def test_raised_op_error_chain_has_no_provider_keys(monkeypatch, job_name):
     async def leaky_run(*_args: Any, **_kwargs: Any):
         raise _leaky_error()
 
-    _patch_services(monkeypatch)
+    _patch_settings(monkeypatch)
     monkeypatch.setattr(dagster_definitions, "_run_with_session", leaky_run)
     with pytest.raises(Exception) as raised:
-        getattr(dagster_definitions, job_name).execute_in_process()
+        dagster_definitions.definitions.get_job_def(job_name).execute_in_process()
     _assert_no_secret(_exception_texts(raised.value))
-
-
-def test_enrichment_op_crash_is_redacted(monkeypatch):
-    calls: list[str] = []
-
-    async def run(_settings, action, *_args: Any, **_kwargs: Any):
-        calls.append("call")
-        if len(calls) == 1:
-            return {"status": "success", "run_id": 1}
-        # enrich op이 그대로 다시 던지는 유일한 예외. 원인 사슬에 키가 남아도 경계에서 가린다.
-        try:
-            raise _leaky_error()
-        except ConnectionError as exc:
-            raise CollectionLeaseLost(f"lease lost {KEX_KEY}") from exc
-
-    _patch_services(monkeypatch)
-    monkeypatch.setattr(dagster_definitions, "_run_with_session", run)
-    result = dagster_definitions.bus_reference_collection_job.execute_in_process(raise_on_error=False)
-    assert result.success is False
-    failures = [event for event in result.all_events if event.event_type == DagsterEventType.STEP_FAILURE]
-    assert [event.step_key for event in failures] == ["enrich_new_reference_locations"]
-    texts = _error_texts(failures[0].step_failure_data.error)
-    texts.extend(str(event.message) for event in result.all_events)
-    _assert_no_secret(texts)
-    assert "CollectionLeaseLost" in "\n".join(texts)
 
 
 def test_boundary_reraises_sanitized_failure_without_chain(monkeypatch):
@@ -313,7 +229,7 @@ def test_failure_metadata_keeps_safe_frames_and_chain_types(monkeypatch, capsys)
 
 class _UnprintableError(Exception):
     def __str__(self) -> str:  # sanitizer 자체가 실패하는 경우(예: httpx.ResponseNotRead)
-        raise RuntimeError(f"cannot render {KEX_KEY}")
+        raise RuntimeError(f"cannot render {ADMIN_TOKEN}")
 
 
 def test_sanitizer_failure_falls_back_without_chaining(monkeypatch, capsys):
@@ -350,8 +266,8 @@ def test_only_interrupts_pass_through_other_base_exceptions_are_redacted(monkeyp
         with pytest.raises(type(passthrough)):
             _wrapped(passthrough)()
     for converted, type_name in (
-        (asyncio.CancelledError(f"cancel {KEX_KEY}"), "asyncio.exceptions.CancelledError"),
-        (BaseExceptionGroup(f"group {KEX_KEY}", [GeneratorExit()]), "builtins.BaseExceptionGroup"),
+        (asyncio.CancelledError(f"cancel {ADMIN_TOKEN}"), "asyncio.exceptions.CancelledError"),
+        (BaseExceptionGroup(f"group {ADMIN_TOKEN}", [GeneratorExit()]), "builtins.BaseExceptionGroup"),
     ):
         with pytest.raises(Failure) as raised:
             _wrapped(converted)()
@@ -365,17 +281,16 @@ def test_settings_validation_error_does_not_echo_input():
     from pydantic import ValidationError
 
     with pytest.raises(ValidationError) as raised:
-        Settings(database_url="sqlite+aiosqlite://", scheduler_mode=f"leak-{KEX_KEY}")
-    assert KEX_KEY not in str(raised.value)
+        Settings(database_url="sqlite+aiosqlite://", forest_admin_roles_required=f"leak-{ADMIN_TOKEN}")
+    assert ADMIN_TOKEN not in str(raised.value)
 
 
 def test_infrastructure_secrets_are_redacted(monkeypatch):
-    """LOW5: DB 비밀번호·RustFS secret·관리자/export 토큰도 가린다."""
+    """LOW5: DB 비밀번호·관리자/export 토큰도 가린다."""
     from dagster import Failure
 
     db_password = "FAKEdbPass4321"
     secrets = {
-        "rustfs_secret_access_key": "FAKErustfsSecret77",
         "forest_admin_write_token": "FAKEadminWriteToken88",
         "forest_service_export_token": "FAKEserviceExportToken99xxxxxxxxxxxx",
     }
@@ -463,7 +378,7 @@ def test_frames_and_chain_strings_are_redacted(monkeypatch):
     from dagster import Failure
 
     monkeypatch.setattr(dagster_definitions, "get_settings", lambda: Settings(
-        database_url="sqlite+aiosqlite://", kex_ex_api_key="FAKEframeKey42"))
+        database_url="sqlite+aiosqlite://", data_go_kr_service_key="FAKEframeKey42"))
     with pytest.raises(Failure) as raised:
         _wrapped_call(frame_FAKEframeKey42)()
     metadata = {key: str(value.value) for key, value in raised.value.metadata.items()}
@@ -479,158 +394,3 @@ def _wrapped_call(target):
         target()
 
     return body
-
-
-@pytest.mark.parametrize("log_level", ["INFO", "WARNING"])
-def test_fuel_op_forwards_progress_logs_to_the_event_log_redacted(monkeypatch, log_level):
-    """유가 op는 오피넷 수집기·수집 서비스의 진행 로그(INFO)를 가린 뒤 event log로 넘기고, 끝나면 되돌린다."""
-    import logging
-
-    browser_logger = logging.getLogger("opinet.experimental.browser")
-    service_logger = logging.getLogger("app.services.forest_collection")
-    before = [(item.level, list(item.handlers)) for item in (browser_logger, service_logger)]
-
-    async def run_with_progress(*_args: Any, **_kwargs: Any):
-        browser_logger.info("Opinet browser tab progress: kind=station sido=11 done=2/3 elapsed=12s")
-        service_logger.info("fuel browser collection finished run_id=1 elapsed=99s key=%s", KEX_KEY)
-        service_logger.warning("GET https://x/?serviceKey=%s&pageNo=1 slow", URL_ONLY_KEY)
-        logging.getLogger("unrelated.library").info("must not be forwarded")
-        return {"status": "success", "collection_run_id": 1}
-
-    _patch_services(monkeypatch)
-    monkeypatch.setattr(dagster_definitions, "_run_with_session", run_with_progress)
-    with DagsterInstance.local_temp(overrides={"python_logs": {"python_log_level": log_level}}) as instance:
-        result = dagster_definitions.fuel_collection_job.execute_in_process(raise_on_error=False, instance=instance)
-        assert result.success is True
-        texts = [entry.user_message for entry in instance.all_logs(result.run_id) if entry.dagster_event is None]
-    joined = "\n".join(texts)
-    assert "[opinet.experimental.browser] Opinet browser tab progress: kind=station sido=11 done=2/3" in joined
-    assert "[app.services.forest_collection] fuel browser collection finished run_id=1 elapsed=99s" in joined
-    assert "[app.services.forest_collection] GET https://x/?serviceKey=" in joined
-    assert "must not be forwarded" not in joined
-    _assert_no_secret(texts)
-    # op가 끝나면 logger 상태(수준·handler)는 원래대로다.
-    assert [(item.level, list(item.handlers)) for item in (browser_logger, service_logger)] == before
-
-
-def test_highway_op_forwards_traffic_store_lines_and_deferred_reconcile_redacted(monkeypatch):
-    """고속도로 op는 소통 저장 단계 시간 한 줄과 통계 재대조 지연 경고를 가린 뒤 event log로 넘기고(WLH-06),
-    재대조 지연은 partial·원인 코드 metadata로 보인다. 끝나면 logger 상태는 원래대로다."""
-    import logging
-
-    service_logger = logging.getLogger("app.services.forest_collection")
-    before = (service_logger.level, list(service_logger.handlers), service_logger.propagate)
-
-    async def run_with_store_lines(*_args: Any, **_kwargs: Any):
-        service_logger.info("highway traffic source committed run_id=1 inserted=8000 history=4.200s")
-        service_logger.warning("highway traffic statistics reconcile deferred reason=statement_timeout cause=%s",
-                               f"https://x/?serviceKey={URL_ONLY_KEY}")
-        logging.getLogger("unrelated.library").info("must not be forwarded")
-        return {"status": "success", "collection_run_id": 1, "traffic_snapshot_count": 1,
-                "traffic_statistics_refreshed": False, "traffic_statistics_deferred_reason": "statement_timeout",
-                "traffic_history_seconds": 4.2}
-
-    _patch_services(monkeypatch)
-    monkeypatch.setattr(dagster_definitions, "_run_with_session", run_with_store_lines)
-    with DagsterInstance.local_temp(overrides={"python_logs": {"python_log_level": "WARNING"}}) as instance:
-        result = dagster_definitions.realtime_collection_job.execute_in_process(op_selection=list(dagster_definitions.REALTIME_HIGHWAY_OPS), raise_on_error=False, instance=instance)
-        assert result.success is True
-        texts = [entry.user_message for entry in instance.all_logs(result.run_id) if entry.dagster_event is None]
-        outputs = [event for event in result.all_events if event.event_type == DagsterEventType.STEP_OUTPUT]
-    joined = "\n".join(texts)
-    assert "[app.services.forest_collection] highway traffic source committed run_id=1 inserted=8000" in joined
-    assert "highway traffic statistics reconcile deferred reason=statement_timeout" in joined
-    assert "재대조가 미뤄졌습니다(reason=statement_timeout)" in joined
-    assert "must not be forwarded" not in joined
-    _assert_no_secret(texts)
-    metadata = {key: value.value for key, value in outputs[0].step_output_data.metadata.items()}
-    assert metadata["collection_outcome"] == "partial" and metadata["error_code"] == "DERIVED_CACHE_DEFERRED"
-    assert metadata["traffic_statistics_deferred_reason"] == "statement_timeout"
-    assert metadata["traffic_history_seconds"] == 4.2
-    assert (service_logger.level, list(service_logger.handlers), service_logger.propagate) == before
-
-
-@pytest.mark.parametrize(("job_name", "result"), [
-    ("fuel_collection_job", {"status": "success", "collection_run_id": 1, "fuel_statistics_published": False}),
-    ("rest_area_fuel_price_collection_job", {"status": "success", "run_id": 1, "fuel_statistics_published": False}),
-])
-def test_both_fuel_ops_surface_a_deferred_statistics_publication(monkeypatch, job_name, result):
-    """통계 발행이 미뤄져도 run은 성공이다. 두 유가 op 모두 가린 한 줄 원인을 event log에, 발행 여부를 metadata에 싣는다."""
-    import logging
-
-    statistics_logger = logging.getLogger("app.services.fuel_statistics")
-    before = (statistics_logger.level, list(statistics_logger.handlers), statistics_logger.propagate)
-
-    async def run_with_deferral(*_args: Any, **_kwargs: Any):
-        statistics_logger.warning(
-            "fuel statistics publication deferred source=fixture cause=TimeoutError: command timeout key=%s", KEX_KEY,
-        )
-        return dict(result)
-
-    _patch_services(monkeypatch)
-    monkeypatch.setattr(dagster_definitions, "_run_with_session", run_with_deferral)
-    with DagsterInstance.local_temp() as instance:
-        run = getattr(dagster_definitions, job_name).execute_in_process(raise_on_error=False, instance=instance)
-        assert run.success is True
-        output = next(event.step_output_data for event in run.all_events if event.event_type_value == "STEP_OUTPUT")
-        assert output.metadata["status"].value == "success"
-        assert output.metadata["collection_outcome"].value == "partial"
-        assert output.metadata["error_code"].value == "DERIVED_CACHE_DEFERRED"
-        assert output.metadata["previous_data_preserved"].value is True
-        assert instance.get_run_by_id(run.run_id).tags["kortravel/collection-outcome"] == "partial"
-        op_name = "collect_fuel_forest" if job_name == "fuel_collection_job" else "collect_rest_area_fuel_prices"
-        assert run.output_for_node(op_name)["status"] == result["status"] == "success"
-        texts = [entry.user_message for entry in instance.all_logs(run.run_id) if entry.dagster_event is None]
-    output = next(event.step_output_data for event in run.all_events if event.event_type_value == "STEP_OUTPUT")
-    assert output.metadata["fuel_statistics_published"].value is False
-    assert ("[app.services.fuel_statistics] fuel statistics publication deferred source=fixture "
-            "cause=TimeoutError: command timeout") in "\n".join(texts)
-    _assert_no_secret(texts)
-    assert (statistics_logger.level, list(statistics_logger.handlers), statistics_logger.propagate) == before
-
-
-@pytest.mark.parametrize("readiness", [False, None, "missing"])
-def test_fuel_unhealthy_skip_reports_deferred_without_false_data_ready(monkeypatch, readiness):
-    async def skipped(*_args, **_kwargs):
-        result = {"status": "skipped", "collection_run_id": 10,
-                  "errors": [f"previous storage failure {KEX_KEY}"]}
-        if readiness != "missing":
-            result["fuel_ready"] = readiness
-        return result
-    _patch_services(monkeypatch)
-    monkeypatch.setattr(dagster_definitions, "_run_with_session", skipped)
-    result = dagster_definitions.fuel_collection_job.execute_in_process(raise_on_error=False)
-    assert result.success
-    output = next(event.step_output_data for event in result.all_events if event.event_type_value == "STEP_OUTPUT")
-    assert output.metadata["status"].value == "skipped"
-    assert output.metadata["collection_outcome"].value == "deferred"
-    assert output.metadata["error_code"].value == "COLLECTION_DEFERRED"
-    _assert_no_secret([str(output.metadata)])
-
-
-def test_fuel_busy_skip_exposes_ownership_reason_when_source_is_healthy(monkeypatch):
-    async def skipped(*_args, **_kwargs):
-        return {"status": "skipped", "collection_run_id": 10, "fuel_ready": True,
-                "skip_reason": "collector_busy", "errors": []}
-    _patch_services(monkeypatch)
-    monkeypatch.setattr(dagster_definitions, "_run_with_session", skipped)
-    result = dagster_definitions.fuel_collection_job.execute_in_process(raise_on_error=False)
-    assert result.success
-    output = next(event.step_output_data for event in result.all_events if event.event_type_value == "STEP_OUTPUT")
-    assert output.metadata["skip_reason"].value == "collector_busy"
-    assert output.metadata["fuel_ready"].value is True
-
-
-def test_unhealthy_busy_skip_keeps_ownership_reason_on_deferred_result(monkeypatch):
-    async def skipped(*_args, **_kwargs):
-        return {"status": "skipped", "collection_run_id": 10, "fuel_ready": False,
-                "skip_reason": "collector_busy", "errors": ["previous storage failure"]}
-    _patch_services(monkeypatch)
-    monkeypatch.setattr(dagster_definitions, "_run_with_session", skipped)
-    result = dagster_definitions.fuel_collection_job.execute_in_process(raise_on_error=False)
-    assert result.success
-    output = next(event.step_output_data for event in result.all_events if event.event_type_value == "STEP_OUTPUT")
-    assert output.metadata["skip_reason"].value == "collector_busy"
-    assert output.metadata["fuel_ready"].value is False
-    assert output.metadata["collection_outcome"].value == "deferred"
-    assert output.metadata["deferred_reason"].value == "collector_busy"

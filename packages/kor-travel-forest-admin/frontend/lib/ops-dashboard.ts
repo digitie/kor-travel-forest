@@ -39,7 +39,7 @@ export function pipelineSnapshot(data: ConsoleDiagnostics | null, meta: OpsMeta 
   const query = search.toLowerCase();
   const rows = active?.filter(row => [row.job_key, row.run_id].some(value => value.toLowerCase().includes(query)));
   const app = data ? {
-    name: "교통", status: { label: "Dagster 진단 응답", tone: "info" as const }, href, schedules,
+    name: "숲·산", status: { label: "Dagster 진단 응답", tone: "info" as const }, href, schedules,
     location: data.schedules.find(item => item.code_location)?.code_location ?? undefined,
   } : null;
   return {
@@ -73,8 +73,7 @@ export function failureSnapshot(items: ForestFailure[] | undefined, page: OpsMet
 export function datasetNotices(items: ForestDataset[] | undefined) {
   return items?.flatMap(item => {
     if (item.state !== "stale" && item.state !== "failing") return [];
-    const reason = item.state === "failing" ? "수집 실패"
-      : item.dataset_key === "opinet_browser" ? "유가 읽기 모델 게시 지연" : "자료 지연";
+    const reason = item.state === "failing" ? "수집 실패" : "자료 지연";
     const at = formatKst(item.actual.last_success_at);
     return [item.label + " · " + reason + " · 마지막 수집 성공 " + (at ? at + " KST" : "확인 불가")];
   });

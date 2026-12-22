@@ -1,6 +1,6 @@
 """관리자 경로 인증 회귀 테스트 (2026-10-02 공개 백업 노출 사고, ADR-012).
 
-모든 /v1/admin/*·/v1/forest/admin/* 경로는 `x-forest-admin-token`이
+모든 /v1/admin/* 경로는 `x-forest-admin-token`이
 설정된 관리자 토큰과 일치할 때만 열린다. 불일치는 경로 존재를 숨기는 404이고, 백업 서비스
 함수는 호출되지 않아야 한다(복원 업로드는 본문을 저장하기 전에 거부).
 """
@@ -28,20 +28,16 @@ PROTECTED_REQUESTS = [
     ("GET", "/v1/admin/back%75ps/kor-travel-forest-20261002T000000Z.dump"),
     ("GET", "/v1/admin%2Fbackups"),
     ("GET", "/v1/admin/./backups"),
-    ("GET", "/v1/airports/../admin/backups"),
+    ("GET", "/v1/forest/../admin/backups"),
     ("GET", "/v1/ADMIN/BACKUPS"),
     ("POST", "/v1/admin/backups/restore"),
     ("GET", "/v1/admin/unknown"),
     ("GET", "/v1/ops/capabilities"),
     ("GET", "/v1/ops/live/events"),
     ("GET", "/v1/OPS/capabilities"),
-    # 관리자 BFF 전용 좌표 보정 경로도 같은 미들웨어 뒤에 있다. 본문 검증(422)·DB 세션보다 먼저
-    # 404로 닫혀야 경로·스키마가 드러나지 않는다.
-    ("GET", "/v1/forest/admin/place-locations/capability"),
-    ("POST", "/v1/forest/admin/place-locations"),
-    ("POST", "/v1/forest/admin/place-locations/"),
-    ("GET", "/v1/FOREST/ADMIN/place-locations/capability"),
-    ("GET", "/v1/forest/admin/unknown"),
+    # DB 세션을 여는 경로도 미들웨어가 먼저 404로 닫는다.
+    ("GET", "/v1/admin/settings"),
+    ("GET", "/v1/ADMIN/settings/"),
 ]
 
 
@@ -53,8 +49,6 @@ def _client(tmp_path: Path, token: str | None) -> TestClient:
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'test.sqlite3'}",
         enable_scheduler=False,
         data_go_kr_service_key=None,
-        use_sample_client_when_no_key=True,
-        airport_codes_csv="GMP,PUS,CJU",
         cors_origins_csv="http://localhost:3000",
         backup_dir=str(backup_dir),
         forest_admin_write_token=token,
@@ -131,29 +125,21 @@ def test_admin_backups_work_with_valid_token(tmp_path: Path) -> None:
     assert download.content == b"PGDMP-secret-data"
 
 
-def test_forest_admin_routes_work_with_valid_token(tmp_path: Path) -> None:
+def test_admin_settings_work_with_valid_token(tmp_path: Path) -> None:
     headers = {"x-forest-admin-token": TOKEN}
     with _client(tmp_path, TOKEN) as client:
-        capability = client.get("/v1/forest/admin/place-locations/capability", headers=headers)
-        invalid_body = client.post("/v1/forest/admin/place-locations", headers=headers, json={})
+        response = client.get("/v1/admin/settings", headers=headers)
 
-    assert capability.status_code == 200
-    assert capability.json() == {"contract": "coordinate-write-v1"}
-    # 인증을 통과한 뒤에야 본문 검증이 돈다.
-    assert invalid_body.status_code == 422
+    assert response.status_code == 200
 
 
-def test_forest_admin_post_never_opens_a_db_session(guarded_client: TestClient) -> None:
+def test_admin_request_never_opens_a_db_session(guarded_client: TestClient) -> None:
     """미들웨어가 라우트 의존성(get_db)보다 먼저 닫는다 — 무인증 요청은 DB 세션을 열지 않는다."""
     real_factory = guarded_client.app.state.session_factory
     opened = MagicMock(side_effect=AssertionError("get_db entered without a valid admin token"))
     guarded_client.app.state.session_factory = opened
-    payload = {
-        "kind": "ferry_port", "id": 1, "source": "data_go_kr_maritime", "provider_id": "P1",
-        "expected_name": "x", "expected_city_name": None, "latitude": 34.1, "longitude": 127.2,
-    }
     try:
-        response = guarded_client.post("/v1/forest/admin/place-locations", json=payload)
+        response = guarded_client.get("/v1/admin/settings")
     finally:
         guarded_client.app.state.session_factory = real_factory
 

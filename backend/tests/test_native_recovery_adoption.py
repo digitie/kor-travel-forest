@@ -52,10 +52,8 @@ def test_valid_origin_registers_common_sensor_stopped_with_forest_scope(monkeypa
     assert sensor.minimum_interval_seconds == 60
 
 
-def test_scope_matches_job_tags_and_workspace():
-    """센서의 소유 판정(project·code_location 태그)이 실제 job 태그·workspace 이름과 같아야 정산한다."""
-    from pathlib import Path
-
+def test_scope_matches_job_tags():
+    """센서의 소유 판정(project·code_location 태그)이 실제 job 태그와 같아야 정산한다."""
     from app.dagster.definitions import definitions
 
     jobs = list(definitions.jobs)
@@ -65,8 +63,7 @@ def test_scope_matches_job_tags_and_workspace():
         assert tags["kortravelcommon/project"] == native_recovery.PROJECT, job.name
         assert tags["kortravelcommon/job"] == f"{native_recovery.PROJECT}/{job.name}", job.name
         assert tags["dagster/code_location"] == native_recovery.LOCATION_NAME, job.name
-    workspace = (Path(__file__).resolve().parents[1] / "dagster_home" / "workspace.yaml").read_text()
-    assert f"location_name: {native_recovery.LOCATION_NAME}" in workspace
+    assert native_recovery.LOCATION_NAME == "kor-travel-forest"
 
 
 @pytest.mark.parametrize("value", [None, "private-invalid-origin", _VALID])

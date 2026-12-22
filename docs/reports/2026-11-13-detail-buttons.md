@@ -22,10 +22,10 @@ WSL TypeScript·변경 E2E spec strict ESLint·정확 Node22.23.1/npm12.0.1의 C
 
 Git 밖 원장은 forest-detail-buttons-qa/results.json 및 browser/{before,after}-results.json이다. 초기 fixture가 실제 Lucide .mjs 대신 없는 .js 경로를 가리킨 실패와 selector timeout은 남겼다. 경로를 고치고 소유 Vite만 새로 실행했다. metadata i의 캡처가 fixture header 제한 높이에 가려진 것을 보고 실제 소비처럼 body metadata 영역으로 옮긴 후 최종9조건을 다시 확인했다. 제품 markup 변경은 없다. 소유 fixture/브라우저 종료 후 다른 작업자 프로세스에는 신호를 보내지 않았다.
 
-![모바일 철도 상세32px](assets/2026-11-13-detail-buttons-rail-375.png)
+(그림 삭제: 모바일 철도 상세32px)
 
-![PC 철도 상세32px](assets/2026-11-13-detail-buttons-rail-1440.png)
+(그림 삭제: PC 철도 상세32px)
 
-![공공 주차 상세32px](assets/2026-11-13-detail-buttons-parking-375.png)
+(그림 삭제: 공공 주차 상세32px)
 
-![유가 상세32px](assets/2026-11-13-detail-buttons-fuel-375.png)
+(그림 삭제: 유가 상세32px)

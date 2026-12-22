@@ -1,4 +1,4 @@
-"""Expire Forest compute logs in the Odroid code server's local state mount.
+"""Expire Forest compute logs in the production code server's local state mount.
 
 구현은 `kortravelcommon.dagster_compute_log_retention`이 정본이다. 이 모듈은 forest 정책 하나만 두고
 Manager 유지보수 실행기가 부르는 `python -I -m app.dagster.compute_log_retention --dry-run|--apply` 이름을 유지한다.

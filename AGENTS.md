@@ -164,17 +164,16 @@ journal·resume가 220 KiB에 근접하면 `docs/archive/` 분리 규약(kor-tra
 > AI agent entry로 둔다 (Copilot/Cursor 등 IDE-side 룰 파일은 두지 않음 — drift 회피).
 
 이 문서는 `kor-travel-forest` 저장소에서
-작업하는 사람과 에이전트가 공통으로 따라야 할 기준을 정리한다. 이 저장소의 목적은 국내
-여행 교통정보를 주기적으로 수집해 PostgreSQL에 저장하고, 외부 OpenAPI와 내부 통계로
-제공하는 통합 라이브러리/API를 운영하는 것이다.
+작업하는 사람과 에이전트가 공통으로 따라야 할 기준을 정리한다. 이 저장소의 목적은 숲·산
+데이터를 주기적으로 수집해 PostgreSQL에 저장하고, OpenAPI와 Map용 내부 export로
+제공하는 것이다.
 
 ## 프로젝트 목표
 
-- 항공편·고속도로·휴게소·철도·버스·여객선·유가를 수집해 저장하고, 저장 데이터로 조회와 통계를 제공해야 한다.
-- 공휴일과 비행편은 정기 수집과 분리해 조회한다.
-- Map과 PinVi에 내부 export 계약을 안정적으로 제공해야 한다.
-- 관리 화면과 공개 유가 웹의 핵심 기능이 모바일과 PC에서 동일하게 동작해야 한다.
-- 공항 주차와 전기차 충전소는 이 저장소의 범위가 아니다.
+- 숲·산 데이터(자연휴양림, 숲길 코스·지점 등)를 수집해 저장하고, 저장한 데이터로 조회를 제공한다.
+- Map에 내부 export 계약을 안정적으로 제공해야 한다.
+- 관리 화면의 핵심 기능이 모바일과 PC에서 동일하게 동작해야 한다.
+- 교통 데이터와 유가, 공휴일은 이 저장소의 범위가 아니다. `kor-travel-transport`가 맡는다.
 
 ## AI 작업 문서와 진입 순서
 
@@ -186,8 +185,8 @@ journal·resume가 220 KiB에 근접하면 `docs/archive/` 분리 규약(kor-tra
   위해 영어를 유지할 수 있다. 프로젝트 설명과 운영 문서는 한국어로 작성한다.
 - main에 직접 push하지 않고 `codex/` feature branch와 Draft PR을 사용한다. CI,
   두 명의 적대적 리뷰, live E2E UI 검증이 끝난 뒤에만 머지한다.
-- Odroid 운영 작업은 `docs/runbooks/deployment.md`의 현재 절차와 ADR-014를 따른다.
-  빌드·이미지·앱·DB 파일은 NVMe를 사용하며 공용 daemon RUNNING과 승인된 서비스 범위를 유지한다.
+- n150 운영 작업은 `docs/runbooks/deployment.md`의 현재 절차와 ADR-021을 따른다.
+  이미지는 개발 PC에서 amd64로 빌드해 옮긴다. 공용 daemon RUNNING과 승인된 서비스 범위를 유지한다.
   배포 때에는 Forest instigator만 일시 중지하고 run·worker 종료 확인 후 원래 상태로 복구한다.
 
 ## 문서 언어 정책
@@ -211,40 +210,37 @@ URL, 라이브러리·제공자 원문, 환경변수처럼 그대로 보존해�
 
 - `docs/runbooks/agent-failure-patterns.md` — 이 저장소 반복 실패 패턴(CI/로컬 괴리,
   git/브랜치, Windows/WSL 실행 환경, 도메인 계약)과 회피·복구. 게이트가 깨지면 여기부터.
-- `docs/runbooks/hostile-review.md` — 머지 전 적대적 리뷰 서브에이전트 2개(James/Popper)를
-  독립 실행하는 절차.
+- `docs/runbooks/hostile-review.md` — 머지 전에 독립된 두 리뷰어가 문제를 찾는 절차.
 
 인덱스는 `docs/runbooks/README.md`. 환경 1차 문서는 `docs/dev-environment.md`.
 GitHub 운영은 `docs/runbooks/branch-protection.md`, `docs/runbooks/cross-repo-audit-checklist.md`.
 
 ## Provider 라이브러리 사용 원칙
 
-- 이 저장소와 형제 관계인 `python-krairport-api`(`krairport`, `F:\dev\python-krairport-api`)처럼
+- 이 저장소와 형제 관계인 `python-krforest-api`(`F:\dev\python-krforest-api`)처럼
   이미 검증된 provider 라이브러리가 있으면, 같은 기능을 backend 안에 다시 구현하지 않는다.
   이 저장소(`kor-travel-forest`) 안에 provider adapter/wrapper를 새로 만들지 않는다.
-  ([ADR-004](docs/adr/004-krairport-provider-library.md))
+  ([ADR-022](docs/adr/022-provider-library-boundary.md))
 - 형제 라이브러리는 `F:\dev\<repo>` 로컬 체크아웃을 먼저 조회한다. GitHub fetch는 로컬에
   없을 때만 fallback으로 쓴다.
 - provider 응답 필드 의미·파싱 규칙 같은 데이터 정합성의 1차 책임은 해당 provider
   라이브러리에 있다. 불일치나 부족한 기능을 발견하면 이 저장소 안에 우회 코드를 추가하지
-  말고, 해당 라이브러리(`F:\dev\python-krairport-api` 등)를 직접 수정해 개선한 뒤 그 결과를
+  말고, 해당 라이브러리(`F:\dev\python-krforest-api` 등)를 직접 수정해 개선한 뒤 그 결과를
   이 저장소가 소비한다.
 
 ## 기본 원칙
 
 - FastAPI, SQLAlchemy 2, PostgreSQL, Next.js, React 기반 구조를 유지한다. SQLite는
-  legacy import와 빠른 단위 테스트 호환성에만 사용한다.
+  빠른 단위 테스트에만 사용한다.
 - 운영 환경은 Docker Compose를 기준으로 설계한다.
 - 기능 변경 시 문서와 테스트를 함께 갱신한다.
 - 운영 중 발견한 예외사항, 외부 API 접근 상태, 타임존 기준, 수집 제한 규칙은 문서로 남긴다.
-- 수집 원본 데이터와 통계 결과를 분리한다.
+- 원본 행과 정리한 값을 따로 저장한다.
 
 ## 백엔드 작업 원칙
 
 - API 스키마는 `backend/app/schemas.py`에 명시적으로 정의한다.
-- 통계 로직은 `backend/app/services/*_statistics.py`에 둔다.
-- 수집/파싱/통계 책임을 한 파일에 섞지 않는다.
-- 공휴일 API 조회/파싱 책임은 `backend/app/services/holidays.py`에 둔다.
+- 원천 응답의 해석은 provider 라이브러리에 두고, 백엔드는 고르기와 저장만 한다.
 - 새로운 분석 기능을 추가할 때는 최소 1개 이상의 단위 테스트와 API 테스트를 추가한다.
 
 ## 프론트엔드 작업 원칙
@@ -261,7 +257,7 @@ GitHub 운영은 `docs/runbooks/branch-protection.md`, `docs/runbooks/cross-repo
 - Windows 로컬 PowerShell에서 테스트를 끝낸 것으로 판단하지 않는다.
 - 1차 테스트는 `WSL2` 셸에서 백엔드/프론트엔드 로컬 테스트로 실행한다.
 - 2차 테스트는 `WSL2 + Docker`에서 `docker compose run --rm --no-deps ...` 형태로 실행한다.
-- 1차와 2차 테스트가 통과한 뒤 Manager 정본이 승인한 Odroid 대상에 배포한다.
+- 1차와 2차 테스트가 통과한 뒤 Manager 정본이 승인한 n150 대상에 배포한다.
 - 반응형 UI 변경 시 모바일/데스크톱 렌더링 확인을 포함한다.
 
 ## 문서 반영 범위
@@ -279,7 +275,7 @@ GitHub 운영은 `docs/runbooks/branch-protection.md`, `docs/runbooks/cross-repo
 ## 빌드 캐시 보존
 
 - 반복 빌드는 기존 캐시가 있는 동일 builder를 재사용한다. `scripts/build-images.py`의 `--builder`, `--cache-from`, `--cache-to`는 [빌드 문서](docs/design/2026-11-13-normal-image-build.md)를 따른다.
-- GDAL·Python·npm 의존성 캐시는 나이만으로 삭제하거나 전역 prune에 포함하지 않는다. builder 상태와 외부 캐시를 보존한다.
+- Python·npm 의존성 캐시는 나이만으로 삭제하거나 전역 prune에 포함하지 않는다. builder 상태와 외부 캐시를 보존한다.
 - 공간 정리는 정확한 소유·미사용 여부를 확인한 자기 앱 산출물부터 한다. 다른 작업의 이미지·빌드·캐시는 정리하지 않는다.
 - 캐시 재사용은 실제 빌드 로그의 `CACHED`로 확인한다. 같은 버전이라는 이유만으로 cache hit를 가정하지 않는다.
 
@@ -292,7 +288,7 @@ GitHub 운영은 `docs/runbooks/branch-protection.md`, `docs/runbooks/cross-repo
   - 프론트엔드: `make admin-check`
 - 2차 테스트는 `WSL2 + Docker`에서 실행한다.
   - 백엔드: `docker compose run --rm --no-deps backend pytest -q`
-- Odroid 배포는 1차/2차 테스트 이후 현재 배포 런북과 ADR-014 절차로 진행한다.
+- n150 배포는 1차/2차 테스트 이후 현재 배포 런북과 ADR-021 절차로 진행한다.
 - Windows PowerShell은 배포 스크립트 실행과 원격 상태 확인 보조 용도로 사용하고, 테스트 기준 환경으로 간주하지 않는다.
 - 운영 장애 조사 중 사용자가 명시하지 않은 다른 WSL 프로젝트의 컨테이너/프로세스는 임의로 중지하거나 변경하지 않는다.
 
@@ -305,8 +301,7 @@ GitHub 운영은 `docs/runbooks/branch-protection.md`, `docs/runbooks/cross-repo
 - [ ] 조각의 `- 다음:` 줄에 후속 작업 기록
 - [ ] 완료 task는 `docs/tasks.md` → `docs/tasks-done.md`로 이동
 - [ ] 되돌림 비용이 큰 결정이면 ADR 추가(판단 체크리스트·담지 않는 것은 `docs/adr/README.md`). 값·절차 변경은 ADR이 아니라 명세·런북을 고친다
-- [ ] `main` 머지 전 [hostile-review.md](docs/runbooks/hostile-review.md)
-      게이트(James/Popper 서브에이전트) 통과
+- [ ] `main` 머지 전 [hostile-review.md](docs/runbooks/hostile-review.md) 통과
 
 ## 작업 기록과 인수인계
 

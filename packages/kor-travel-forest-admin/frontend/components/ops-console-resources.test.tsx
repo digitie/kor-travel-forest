@@ -51,7 +51,7 @@ test("자원 화면은 원천별 상태와 정상 값을 유지하고 조회 실
   render(page);
 
   await screen.findByRole("heading", { name: "odroid" });
-  expect(screen.getByRole("heading", { level: 1, name: "교통 - 자원·실시간 지표" })).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 1, name: "숲·산 - 자원·실시간 지표" })).toBeTruthy();
   const link = screen.getByRole("link", { name: "자원·실시간 지표" });
   expect(link.getAttribute("href")).toBe("/ops?view=resources");
   expect(link.getAttribute("aria-current")).toBe("page");

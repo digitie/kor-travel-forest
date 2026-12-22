@@ -1,4 +1,4 @@
-"""NVMe staging은 실제 경로·장치·mount 증거를 모두 요구한다."""
+"""배포 staging은 실제 경로·장치·mount 증거를 모두 요구한다."""
 import importlib.util
 from pathlib import Path
 import subprocess
@@ -14,9 +14,9 @@ spec.loader.exec_module(module)
 
 @pytest.fixture
 def storage(tmp_path, monkeypatch):
-    nvme = tmp_path / "nvme"
-    app = nvme / "app"
-    build = nvme / "build"
+    disk = tmp_path / "disk"
+    app = disk / "app"
+    build = disk / "build"
     app.mkdir(parents=True)
     build.mkdir(mode=0o700)
     (app / ".env.prod").write_text("FIXTURE=1\n")
@@ -28,21 +28,21 @@ def storage(tmp_path, monkeypatch):
         result = original_stat(path, *args, **kwargs)
         # 디렉터리/권한 확인은 실제 파일, 장치번호만 합성한다.
         values = list(result)
-        values[2] = 1 if path == Path("/") else 2
+        values[2] = 2
         return type(result)(values)
 
     monkeypatch.setattr(Path, "stat", stat)
-    monkeypatch.setattr(module.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "/dev/nvme0n1[/build]\n", ""))
-    return link, nvme, build
+    monkeypatch.setattr(module.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "/dev/mapper/ubuntu--vg-ubuntu--lv\n", ""))
+    return link, build
 
 
-def test_nvme_symlink_checkout_is_accepted(storage):
-    assert module.validate_storage(*storage) == storage[2]
+def test_symlink_checkout_on_the_root_disk_is_accepted(storage):
+    assert module.validate_storage(*storage) == storage[1]
 
 
 @pytest.mark.parametrize("escape", ["app", "build", "env"])
 def test_other_device_is_rejected(storage, tmp_path, monkeypatch, escape):
-    app, nvme, build = storage
+    app, build = storage
     outside = tmp_path / "outside"
     outside.mkdir(mode=0o700)
     (outside / ".env.prod").write_text("FIXTURE=1")
@@ -66,31 +66,19 @@ def test_other_device_is_rejected(storage, tmp_path, monkeypatch, escape):
         build.rmdir()
         build.symlink_to(outside, target_is_directory=True)
     with pytest.raises(ValueError, match="device"):
-        module.validate_storage(app, nvme, build)
+        module.validate_storage(app, build)
 
 
-def test_root_filesystem_is_rejected(storage, monkeypatch):
-    original = Path.stat
-    def stat(path, *args, **kwargs):
-        result = original(path, *args, **kwargs)
-        values = list(result)
-        values[2] = 1
-        return type(result)(values)
-    monkeypatch.setattr(Path, "stat", stat)
-    with pytest.raises(ValueError, match="device"):
-        module.validate_storage(*storage)
-
-
-def test_non_nvme_mount_is_rejected(storage, monkeypatch):
-    monkeypatch.setattr(module.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "/dev/mmcblk0p2", ""))
-    with pytest.raises(ValueError, match="NVMe"):
+@pytest.mark.parametrize("source", ["tmpfs\n", "overlay\n", "nas:/export\n", ""])
+def test_non_block_device_mount_is_rejected(storage, monkeypatch, source):
+    monkeypatch.setattr(module.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, source, ""))
+    with pytest.raises(ValueError, match="block device"):
         module.validate_storage(*storage)
 
 
 def test_check_only_creates_nothing_and_creation_is_owned(storage, monkeypatch):
-    app, nvme, build = storage
+    app, build = storage
     monkeypatch.setattr(module, "APP", app)
-    monkeypatch.setattr(module, "NVME", nvme)
     monkeypatch.setattr(module, "BUILD", build)
     assert module.main(["--app-dir", str(app), "--check-only"]) == 0
     assert list(build.iterdir()) == []
@@ -109,7 +97,7 @@ def test_remote_working_directory_guard_accepts_only_resolved_checkout(tmp_path)
     script = (ROOT / "scripts/deploy-prod-remote.sh").read_text()
     start = script.index('if [[ "$(pwd -P)"')
     block = script[start:script.index("\nfi", start) + 3]
-    actual = tmp_path / "nvme-app"
+    actual = tmp_path / "disk-app"
     actual.mkdir()
     (actual / ".env.prod").write_text("FIXTURE=1\n")
     link = tmp_path / "approved"
@@ -128,16 +116,19 @@ def test_remote_archive_and_extract_never_use_system_tmp():
     assert 'remote_archive="/tmp/' not in admin
     assert "mktemp -d /tmp/" not in backend + admin
     assert "prepare-deploy-storage.py" in backend and "prepare-deploy-storage.py" in admin
-    assert "/mnt/media/kor-travel/build/forest/forest-deploy" in backend + admin
+    assert r"/home/digitie/apps/\.kor-travel-forest-build/forest-deploy" in backend + admin
+    assert "/mnt/media" not in backend + admin
 
-def test_bind_mount_checkout_outside_nvme_prefix_is_accepted(storage, tmp_path):
-    app, nvme, build = storage
+
+
+def test_bind_mount_checkout_is_accepted(storage, tmp_path):
+    app, build = storage
     bound = tmp_path / "bound-app"
     bound.mkdir()
     (bound / ".env.prod").write_text("FIXTURE=1")
     app.unlink()
     app.symlink_to(bound, target_is_directory=True)
-    assert module.validate_storage(app, nvme, build) == build
+    assert module.validate_storage(app, build) == build
 
 
 @pytest.mark.parametrize("linked", [False, True])
@@ -163,11 +154,11 @@ def test_actual_remote_lock_block_preserves_parent_lock(tmp_path, linked):
 
 @pytest.mark.parametrize("mode", [0o755, 0o770])
 def test_shared_or_public_staging_root_is_rejected(storage, mode):
-    storage[2].chmod(mode)
+    storage[1].chmod(mode)
     with pytest.raises(ValueError, match="owner or mode"):
         module.validate_storage(*storage)
 
 def test_foreign_owned_staging_root_is_rejected(storage, monkeypatch):
-    monkeypatch.setattr(module.os, "getuid", lambda: storage[2].stat().st_uid + 1)
+    monkeypatch.setattr(module.os, "getuid", lambda: storage[1].stat().st_uid + 1)
     with pytest.raises(ValueError, match="owner or mode"):
         module.validate_storage(*storage)

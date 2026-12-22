@@ -23,7 +23,7 @@ GDAL NumPy 모듈 메시지가 표준오류에 있었지만4개 원천 파싱·�
 종료와 기존5개 역할·공용 plane 불변을 확인한 뒤749개 파일 bytes/실행 비트를 맞춰 공식 재개했다.
 실행 중 metadata는 바꾸지 않았다. 운영 backend의 파일시스템 layers·실행 설정은 ARM 검증 이미지와 같다.
 태그/attestation 식별자와 파일시스템 차이를 구분한다. 보호된 환경 백업·원래 instigator snapshot·이미지 ID·
-복구 스크립트·native 결과는 NVMe `/mnt/media/kor-travel/build/forest/vadahub-deploy-a93dfba27283`에 둔다.
+복구 스크립트·native 결과는 NVMe `<disk>/kor-travel/build/forest/vadahub-deploy-a93dfba27283`에 둔다.
 
 배포 후 유가 export HTTP200도 확인했다. 클릭150~850ms는 적용됐지만 오늘 전국 수집은08:03~09:05 KST,
 약62분이어서30분 목표는 아직 미달이다. T-OPINET-30에서 추가 병목을 확인한다.

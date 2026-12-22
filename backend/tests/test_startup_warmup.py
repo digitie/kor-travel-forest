@@ -1,6 +1,6 @@
-"""API 기동 warmup의 순서·상한·관측(감사 RT-06·RT-13·G2-09·G3-10).
+"""API 기동 warmup의 순서·상한·관측.
 
-풀 채우기 → 철도·여객선 지문. 어느 단계의 실패도 서빙을 막지 않는다.
+DB 연결 풀을 먼저 채운다. 어느 단계의 실패도 서빙을 막지 않는다.
 """
 import asyncio
 import json
@@ -116,49 +116,38 @@ def test_prefill_is_bounded_and_skips_pools_without_a_size():
     assert asyncio.run(sqlite()) == 0
 
 
-def test_references_warm_after_the_pool_and_log_once(caplog):
-    events = []
-    engine = _engine(2, events=events)
-
-    async def warm_references():
-        events.append("references")
-        return [{"kind": "rail-stations-v1", "status": "warmed", "duration_ms": 5},
-                {"kind": "ferry-ports-v1", "status": "source_unavailable", "duration_ms": 1}]
-
+def test_warmup_logs_one_summary_line(caplog):
     with caplog.at_level(logging.WARNING, logger="app.services.startup_warmup"):
-        summary = asyncio.run(startup_warmup.run_startup_warmup(
-            engine, warm_references=warm_references,
-        ))
-    assert events == ["connect", "connect", "references"]
+        summary = asyncio.run(startup_warmup.run_startup_warmup(_engine(2)))
     assert summary["status"] == "finished" and summary["pool_prefilled"] == 2
     logged = [json.loads(record.getMessage()) for record in caplog.records
               if record.getMessage().startswith('{"event": "startup_warmup"')]
-    assert len(logged) == 1  # 완료 때 한 줄
-    assert [row["kind"] for row in logged[0]["kinds"]] == ["rail-stations-v1", "ferry-ports-v1"]
-    assert logged[0]["duration_ms"] >= 0
+    assert logged == [summary] and summary["duration_ms"] >= 0
 
 
-def test_warmup_stops_at_the_deadline():
-    async def hang():
-        await asyncio.sleep(60)
+def _prefill(monkeypatch, body):
+    async def prefill_pool(_engine, *, timeout_seconds):
+        return await body()
 
-    summary = asyncio.run(startup_warmup.run_startup_warmup(
-        _engine(1), warm_references=hang, deadline_seconds=0.05,
-    ))
+    monkeypatch.setattr(startup_warmup, "prefill_pool", prefill_pool)
+
+
+def test_warmup_stops_at_the_deadline(monkeypatch):
+    _prefill(monkeypatch, lambda: asyncio.sleep(60))
+    summary = asyncio.run(startup_warmup.run_startup_warmup(_engine(1), deadline_seconds=0.05))
     assert summary["status"] == "deadline"
 
 
-def test_warmup_failure_is_reported_not_raised():
+def test_warmup_failure_is_reported_not_raised(monkeypatch):
     async def broken():
-        raise RuntimeError("fingerprint failed")
+        raise RuntimeError("prefill failed")
 
-    summary = asyncio.run(startup_warmup.run_startup_warmup(
-        _engine(1), warm_references=broken,
-    ))
+    _prefill(monkeypatch, broken)
+    summary = asyncio.run(startup_warmup.run_startup_warmup(_engine(1)))
     assert summary["status"] == "failed" and summary["error_type"] == "RuntimeError"
 
 
-def test_shutdown_cancellation_is_not_swallowed():
+def test_shutdown_cancellation_is_not_swallowed(monkeypatch):
     async def scenario():
         entered = asyncio.Event()
 
@@ -166,9 +155,8 @@ def test_shutdown_cancellation_is_not_swallowed():
             entered.set()
             await asyncio.sleep(60)
 
-        task = asyncio.create_task(startup_warmup.run_startup_warmup(
-            _engine(1), warm_references=slow,
-        ))
+        _prefill(monkeypatch, slow)
+        task = asyncio.create_task(startup_warmup.run_startup_warmup(_engine(1)))
         await entered.wait()
         task.cancel()
         try:

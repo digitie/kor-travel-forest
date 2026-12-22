@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import os
 import socket
 import ssl
@@ -16,34 +15,32 @@ from app.models import Base
 from app.core.problems import DatabaseConnectError, DatabaseConnectTimeout
 from app.core.read_timing import observe_engine
 
-ALEMBIC_HEAD = "0073_drop_parking_ev"
+ALEMBIC_HEAD = "0001_initial"
 
 #: 수집 엔진의 문장 상한(초). 이미 쓰던 asyncpg `command_timeout`(클라이언트 측)과 같은 값을 서버
 #: `statement_timeout`에도 둔다. 서버 측 실행 시간은 클라이언트 왕복보다 길 수 없으므로 지금 통과하는
 #: 문장을 새로 끊지 않는다. 클라이언트가 멈추거나 끊긴 뒤에도 서버가 문장을 끝까지 돌리지 않게 하는
-#: 것이 목적이다(유가 bulk 묶음 크기도 이 60초에 맞춰 정했다 — `forest_collection.py`).
+#: 것이 목적이다.
 COLLECTOR_STATEMENT_TIMEOUT_SECONDS = 60
-#: API 엔진의 서버 측 문장 상한(초). 지금까지는 상한이 없었다. 요청 경로는 앱 deadline(통계 25초)과
-#: 관리 프록시(30초) 안에 끝난다. in_process 수집(개발 기본값)의 유가 bulk 묶음은 수집 엔진의 60초에
-#: 맞춰 있다. 120초는 이들보다 넉넉한 backstop이며 취소된 요청의 문장이 서버에 남는 것만 막는다.
+#: API 엔진의 서버 측 문장 상한(초). 지금까지는 상한이 없었다. 요청 경로는 앱 deadline(내보내기 25초)과
+#: 관리 프록시(30초) 안에 끝난다. 120초는 이보다 넉넉한 backstop이며 취소된 요청의 문장이 서버에 남는 것만 막는다.
 API_STATEMENT_TIMEOUT_SECONDS = 120
 #: API 엔진의 asyncpg **새 접속** 상한(초). asyncpg 기본 60초는 Map read timeout(30초)보다 길어 PG가 응답하지 않는
-#: 동안 요청이 소비자보다 늦게 실패했다(감사 T1-07·RT-04). 넘으면 export 경로는 503 TRANSIENT_DB, 그 밖은 예전처럼 500이다.
+#: 동안 요청이 소비자보다 늦게 실패했다. 넘으면 export 경로는 503 TRANSIENT_DB, 그 밖은 예전처럼 500이다.
 #: 이미 pool에 있는 연결의 pre-ping·멈춘 문장은 이 상한이 덮지 않는다 — API 엔진에는 클라이언트 command_timeout이
-#: 없다. export는 handler 전체 상한(T2/T3/T4 25초 `app/core/export_guard.py`, T1은 T1 export 작업)이 끊는다.
+#: 없다. export는 handler 전체 상한(`app.service_exports`의 25초)이 끊는다.
 API_CONNECT_TIMEOUT_SECONDS = 10
 #: API 엔진 pool checkout 대기 상한(초). SQLAlchemy 기본 30초는 Map read timeout과 같아 소비자가 먼저 끊었다
-#: (감사 RT-02). 넘으면 `sqlalchemy.exc.TimeoutError`로 export 경로는 503 TRANSIENT_DB다. **엔진 전체 설정이라
-#: 공개·관리 경로도 바뀐다**: 예전에 10~30초 기다려 성공하던 요청이 이제 10초에 500으로 끝난다. 장소 지도 입장
-#: 제한(MUI-02, #273)이 장소 지도 몰림을 줄이지만, 함께 배포되지 않은 이미지에서는 장소 지도 몰림이 pool을 채워 이 500이
-#: 늘 수 있다(ADR-013 개정 2026-11-24).
+#:. 넘으면 `sqlalchemy.exc.TimeoutError`로 export 경로는 503 TRANSIENT_DB다. **엔진 전체 설정이라
+#: 공개·관리 경로도 바뀐다**: 예전에 10~30초 기다려 성공하던 요청이 이제 10초에 500으로 끝난다.
+#: (ADR-013 개정 2026-11-24).
 API_POOL_TIMEOUT_SECONDS = 10
-#: `pg_stat_activity`·`pg_locks`에서 어느 프로세스의 연결인지 가른다(감사 WLH-09). 수집 엔진은 Dagster op·
-#: 기준정보 준비가 쓴다. API 엔진의 in_process 수집(개발 기본)은 API 이름으로 보인다.
+#: `pg_stat_activity`·`pg_locks`에서 어느 프로세스의 연결인지 가른다. 수집 엔진은 Dagster op와
+#: 회수 sensor가 쓴다.
 API_APPLICATION_NAME = "kor-travel-forest-api"
 COLLECTOR_APPLICATION_NAME = "kor-travel-forest-collector"
 #: Dagster run 안의 수집 엔진은 `dagster-run:<run_id 앞 8자>`로 둔다 — 운영 콘솔 정체 추정(common 설계 §7.2·§13.1-8)이
-#: `pg_stat_activity` 세션을 run에 대응한다. run 밖(기준정보 준비·회수 sensor)은 위 이름 그대로다.
+#: `pg_stat_activity` 세션을 run에 대응한다. run 밖(회수 sensor)은 위 이름 그대로다.
 DAGSTER_RUN_APPLICATION_PREFIX = "dagster-run:"
 
 
@@ -57,21 +54,10 @@ def collector_application_name() -> str:
     return COLLECTOR_APPLICATION_NAME
 #: 두 엔진 모두 PostgreSQL JIT를 끈다(2026-11-28, 운영 확인 전 가설에 따른 변경). 이 앱의 문장은 짧은 OLTP 읽기·쓰기라 JIT로 얻는 실행 이득이 작은데,
 #: 계획 비용 추정이 `jit_above_cost`(기본 100000)를 넘으면 LLVM inlining·optimization 컴파일이 실행마다 붙는다.
-#: 운영(odroid ARM) 공개 유가 시군구 통계가 shared hit 351·인덱스 스캔 수 ms인데 3.5~5.7초였고(SQL 92~96%),
-#: 시간이 상위 노드(Sort→Unique)에 붙어 있었다. 같은 문장을 로컬 x86 PG18에서 JIT 강제로 돌리면 2.3ms→318ms(JIT 201ms)다.
-#: 운영 EXPLAIN의 `JIT:` 절은 아직 보지 못했다(docs/journal.md 2026-11-28).
 #: 연결 단위 설정이라 DB 전체(`postgresql.conf`)나 다른 서비스 연결은 바꾸지 않는다.
 SERVER_JIT = "off"
-# API 엔진에 서버 `lock_timeout`을 두지 않는다(감사 T1-07·WLH-09 검토, 2026-11-24). 관리자 KRIC 매핑 저장
-# (`save_rail_station_mappings`)은 기준 역 수집과 같은 `pg_advisory_xact_lock`을 의도적으로 기다리고, 관리자 좌표
-# 보정은 수집이 잡은 행 잠금(`FOR UPDATE`)을 기다리며, in_process 수집(개발 기본)도 같은 API 엔진으로 수집 잠금을
-# 기다린다. 엔진 전체 상한은 이 대기를 55P03 실패로 바꾼다. 짧은 대기가 맞는 경로는 이미 트랜잭션 안에서
-# `SET LOCAL lock_timeout`을 둔다(T2/T3 export 2초, 자동 역 매핑 2초). `idle_in_transaction_session_timeout`·
-# `transaction_timeout`은 어느 엔진에도 두지 않는다 — 버스 기준정보
-# (`bus_collection.py`)·일반철도(`general_rail_collection.py`)·KRIC 시간표(`kric_collection.py`)의 세션 advisory
-# lease 연결은 `pg_try_advisory_lock` 뒤 commit하지 않아 SQLAlchemy autobegin으로 run 내내
-# idle in transaction이다. 서버가 끊으면 unlock이 실패해 run이 RuntimeError로 끝나고 실행 중 lease를 잃는다
-# (감사 WLH-09 검증 정정). 먼저 lease 획득 직후 commit을 넣어야 한다.
+# API 엔진에 서버 `lock_timeout`을 두지 않는다. 짧은 대기가 맞는 경로는 트랜잭션 안에서 `SET LOCAL lock_timeout`을 둔다.
+# `idle_in_transaction_session_timeout`·`transaction_timeout`도 두지 않는다.
 
 
 def _classify_connect_failures(engine: AsyncEngine) -> None:
@@ -150,8 +136,8 @@ def create_engine_and_session_factory(
         if os.getenv("KOR_TRAVEL_FOREST_TEST_DATABASE") == "1":
             engine_options["poolclass"] = NullPool
         else:
-            # 한 connection은 session advisory lease, 나머지는 게시 transaction이 사용한다.
-            engine_options.update({"pool_size": 2 if collector else 5, "max_overflow": 0 if collector else 5})
+            # API는 관리 화면과 하루 몇 번의 내보내기만 받으므로 최대 5개면 충분하다(접속 예산: docs/runbooks/deployment.md).
+            engine_options.update({"pool_size": 2 if collector else 3, "max_overflow": 0 if collector else 2})
             if not collector:
                 engine_options["pool_timeout"] = API_POOL_TIMEOUT_SECONDS
     engine = create_async_engine(database_url, **engine_options)
@@ -162,9 +148,6 @@ def create_engine_and_session_factory(
     if database_url.startswith("sqlite"):
         @event.listens_for(engine.sync_engine, "connect")
         def set_sqlite_pragma(dbapi_connection, _connection_record) -> None:
-            # PostgreSQL md5(text)와 같은 공개 순위 모집단 지문.
-            dbapi_connection.create_function("md5", 1, lambda value: hashlib.md5(
-                value.encode("utf-8"), usedforsecurity=False).hexdigest(), deterministic=True)
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
             cursor.execute("PRAGMA busy_timeout=5000")

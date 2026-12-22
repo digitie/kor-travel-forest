@@ -44,26 +44,22 @@ async def test_fast_request_below_default_threshold_is_not_logged(caplog):
         await Response("ok")(scope, receive, send)
 
     with caplog.at_level(logging.INFO, logger=read_timing.LOGGER_NAME):
-        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/forest/features/places"})
+        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/forest/source-features/{dataset}"})
     assert not [record for record in caplog.records if record.name == read_timing.LOGGER_NAME]
 
 
-async def test_threshold_is_configurable_and_line_carries_build_counts_and_start(caplog):
+async def test_threshold_is_configurable_and_line_carries_start(caplog):
     async def endpoint(scope, receive, send):
-        scope["route"] = _route("/v1/forest/features/places")
-        read_timing.observe_page_build()
-        read_timing.observe_fingerprint()
-        read_timing.observe_fingerprint()
+        scope["route"] = _route("/v1/forest/source-features/{dataset}")
         await Response("ok", status_code=203)(scope, receive, send)
 
     with caplog.at_level(logging.INFO, logger=read_timing.LOGGER_NAME):
         await _call(read_timing.ReadTimingMiddleware(endpoint, slow_threshold_ms=0),
-                    {"path": "/v1/forest/features/places"})
+                    {"path": "/v1/forest/source-features/{dataset}"})
     kind, fields = _fields(caplog)
     assert kind == "slow_request"
-    assert fields["route"] == "/v1/forest/features/places" and fields["method"] == "GET"
+    assert fields["route"] == "/v1/forest/source-features/{dataset}" and fields["method"] == "GET"
     assert fields["status"] == "203"
-    assert fields["page_builds"] == "1" and fields["fingerprint_calculations"] == "2"
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", fields["start"])
     for name in ("duration_ms", "sql_ms", "cpu_ms", "loop_cpu_ms", "pool_ms"):
         assert float(fields[name]) >= 0, name
@@ -74,17 +70,17 @@ async def test_threshold_is_configurable_and_line_carries_build_counts_and_start
 
 async def test_export_requests_are_always_logged_without_query_or_ids(caplog):
     async def endpoint(scope, receive, send):
-        scope["route"] = _route("/v1/service/exports/fuel-stations/{station_key}/price-history")
+        scope["route"] = _route("/v1/service/exports/source-features/{dataset}")
         await Response("not modified", status_code=304)(scope, receive, send)
 
     with caplog.at_level(logging.INFO, logger=read_timing.LOGGER_NAME):
         await _call(read_timing.ReadTimingMiddleware(endpoint), {
-            "path": "/v1/service/exports/fuel-stations/opinet:SECRET-ID/price-history",
+            "path": "/v1/service/exports/source-features/SECRET-ID",
             "query_string": b"cursor=SECRET-CURSOR&limit=500",
         })
     kind, fields = _fields(caplog)
     assert kind == "export_request"
-    assert fields["route"] == "/v1/service/exports/fuel-stations/{station_key}/price-history"
+    assert fields["route"] == "/v1/service/exports/source-features/{dataset}"
     assert fields["status"] == "304"
     assert "SECRET" not in caplog.text and "cursor" not in caplog.text
 
@@ -96,7 +92,7 @@ async def test_status_distinguishes_unstarted_response_from_unhandled_error(capl
 
     middleware = read_timing.ReadTimingMiddleware(endpoint)
     with caplog.at_level(logging.INFO, logger=read_timing.LOGGER_NAME), pytest.raises(error):
-        await _call(middleware, {"path": "/v1/service/exports/airports"})
+        await _call(middleware, {"path": "/v1/service/exports/source-features/krmount_courses"})
     fields = _fields(caplog)[1]
     assert fields["status"] == status
     assert fields["error"] == error.__name__
@@ -110,7 +106,7 @@ async def test_error_after_response_start_is_not_logged_as_plain_success(caplog)
         raise RuntimeError("SECRET-DSN")
 
     with caplog.at_level(logging.INFO, logger=read_timing.LOGGER_NAME), pytest.raises(RuntimeError):
-        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/service/exports/fuel-stations"})
+        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/service/exports/source-features/krmount_courses"})
     fields = _fields(caplog)[1]
     assert fields["status"] == "200" and fields["error"] == "RuntimeError"
     # 예외 메시지는 남기지 않는다.
@@ -122,14 +118,14 @@ async def test_successful_request_logs_error_none(caplog):
         await Response("ok")(scope, receive, send)
 
     with caplog.at_level(logging.INFO, logger=read_timing.LOGGER_NAME):
-        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/service/exports/airports"})
+        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/service/exports/source-features/krmount_courses"})
     assert _fields(caplog)[1]["error"] == "none"
 
 
 @pytest.mark.parametrize(("route", "label"), [
     (None, "unmatched"),
-    (_route("/v1/forest/features/places"), "/v1/forest/features/places"),
-    # app.mount("/", 공개 유가 MCP)의 Mount.path는 ""다. 빈 route= 대신 fallback mount로 남긴다.
+    (_route("/v1/forest/source-features/{dataset}"), "/v1/forest/source-features/{dataset}"),
+    # app.mount("/", …)의 Mount.path는 ""다. 빈 route= 대신 fallback mount로 남긴다.
     (Mount("/", app=Response("x")), "/*"),
     (Mount("/tools", app=Response("x")), "/tools/*"),
 ])
@@ -153,7 +149,7 @@ async def test_server_timing_puts_app_counters_after_common_fields():
     timing = dict(messages[0]["headers"])[b"server-timing"].decode()
     names = [entry.split(";", 1)[0].strip() for entry in timing.split(",")]
     # 공용 ServerTimingMiddleware 순서: 공통 필드 뒤에 등록한 앱 계수(0이어도 싣는다).
-    assert names == ["app", "sql", "sql_count", "cpu", "pool", "loop_cpu", "page_builds", "fingerprint_calculations"]
+    assert names == ["app", "sql", "sql_count", "cpu", "pool", "loop_cpu"]
 
 
 async def test_loop_cpu_excludes_worker_thread_cpu_but_process_cpu_includes_it(caplog):
@@ -249,17 +245,17 @@ async def test_export_uses_its_own_slow_threshold(caplog, monkeypatch):
     clock = iter([0.0, 2.0, 2.0, 2.0])  # 시작 0초, 끝 2초(화면 기준 1초는 넘고 export 기준 5초는 못 넘는다)
     monkeypatch.setattr(read_timing._timing, "perf_counter", lambda: next(clock, 2.0))
     with caplog.at_level(logging.INFO, logger=read_timing.LOGGER_NAME):
-        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/service/exports/fuel-stations"})
+        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/service/exports/source-features/krmount_courses"})
     assert _fields(caplog)[0] == "export_request"
 
     caplog.clear()
     clock = iter([0.0, 2.0, 2.0, 2.0])
     with caplog.at_level(logging.INFO, logger=read_timing.LOGGER_NAME):
-        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/forest/features/places"})
+        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/forest/source-features/{dataset}"})
     assert _fields(caplog)[0] == "slow_request"
 
     caplog.clear()
     clock = iter([0.0, 6.0, 6.0, 6.0])
     with caplog.at_level(logging.INFO, logger=read_timing.LOGGER_NAME):
-        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/service/exports/fuel-stations"})
+        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/service/exports/source-features/krmount_courses"})
     assert _fields(caplog)[0] == "slow_request"

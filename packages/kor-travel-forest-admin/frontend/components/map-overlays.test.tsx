@@ -6,7 +6,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// MapLibre는 WebGL이 필요하다. 라이브러리(vworld-map-web) 위에 얹은 교통 지도 부품의 동작만 보도록
+// MapLibre는 WebGL이 필요하다. 라이브러리(vworld-map-web) 위에 얹은 지도 부품의 동작만 보도록
 // maplibre-gl 생성자·카메라·마커·팝업을 대역으로 바꾼다(vitest.config가 라이브러리를 inline해 대역이 닿는다).
 type Handler = (event?: unknown) => void;
 const state = vi.hoisted(() => ({
@@ -70,7 +70,7 @@ vi.mock("maplibre-gl", () => {
 import { VWorldMapView } from "vworld-map-web";
 import { MapOverlapPicker } from "@kor-travel/ui/map-presentation";
 import { mapErrorFallback } from "@/lib/map-error-fallback";
-import { CameraRequest, ClusterBubble, MapMarkerButton, MarkerBadge, OverlapPopup, UserLocationMarker, type CameraTarget } from "./map-overlays";
+import { CameraRequest, ClusterBubble, MapMarkerButton, MarkerBadge, OverlapPopup, type CameraTarget } from "./map-overlays";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -93,11 +93,11 @@ function emit(type: string, event?: unknown) {
 describe("지도 카메라 요청", () => {
   const camera = (id: string): CameraTarget => ({ center: [127, 37], zoom: 11, id });
   it("지도 준비 뒤 첫 요청은 바로 옮기고, 같은 위치라도 새 요청이면 다시 이동한다", () => {
-    render(<CameraRequest target={camera("rail_station:3:1")} />);
+    render(<CameraRequest target={camera("source-feature:3:1")} />);
     emit("load");
     const map = state.instances[0];
     expect(map.jumpTo).toHaveBeenCalledWith({ center: [127, 37], zoom: 11 });
-    render(<CameraRequest target={camera("rail_station:3:2")} />);
+    render(<CameraRequest target={camera("source-feature:3:2")} />);
     expect(map.easeTo).toHaveBeenCalledTimes(1);
     expect(map.easeTo).toHaveBeenLastCalledWith({ center: [127, 37], zoom: 11 });
   });
@@ -107,30 +107,6 @@ describe("지도 카메라 요청", () => {
     render(<CameraRequest target={camera("a")} />);
     expect(state.instances[0].easeTo).not.toHaveBeenCalled();
     expect(state.instances[0].jumpTo).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("내 위치 점", () => {
-  it("위치가 생기면 점 하나를 주유소 마커 위에 만들고, 이동하면 같은 점을 옮기며, 위치가 사라지거나 언마운트되면 지운다", () => {
-    render(<UserLocationMarker position={undefined} />);
-    emit("load");
-    expect(document.querySelectorAll(".user-location-marker")).toHaveLength(0);
-    render(<UserLocationMarker position={[128.7, 36.5]} />);
-    const dots = () => document.querySelectorAll<HTMLElement>(".user-location-marker");
-    expect(dots()).toHaveLength(1);
-    expect(dots()[0].getAttribute("aria-label")).toBe("내 위치");
-    expect(dots()[0].style.zIndex).toBe("6");
-    expect(dots()[0].dataset.lngLat).toBe("[128.7,36.5]");
-    render(<UserLocationMarker position={[128.71, 36.51]} />);
-    expect(dots()).toHaveLength(1);
-    expect(dots()[0].dataset.lngLat).toBe("[128.71,36.51]");
-    render(<UserLocationMarker position={undefined} />);
-    expect(dots()).toHaveLength(0);
-    render(<UserLocationMarker position={[128.7, 36.5]} />);
-    expect(dots()).toHaveLength(1);
-    act(() => root.unmount());
-    expect(dots()).toHaveLength(0);
-    root = createRoot(host);
   });
 });
 
@@ -180,11 +156,11 @@ describe("마커와 팝업 접근성", () => {
   it("선택 상태를 마커 요소의 aria-pressed로 알리고, 포인터를 통과시키며, 누른 마커 요소를 넘긴다", () => {
     const onClick = vi.fn();
     render(<>
-      <MapMarkerButton lngLat={[127, 37]} ariaLabel="철도역 서울역 상세 보기" interactionId="rail_station:1" className="forest-map-marker rail_station" pressed passThrough zIndex={4} onClick={onClick}><span /></MapMarkerButton>
+      <MapMarkerButton lngLat={[127, 37]} ariaLabel="자연휴양림 가리산 상세 보기" interactionId="rail_station:1" className="forest-map-marker rail_station" pressed passThrough zIndex={4} onClick={onClick}><span /></MapMarkerButton>
       <MapMarkerButton lngLat={[127.1, 37]} ariaLabel="묶음" interactionId="cluster:1" className="map-cluster" isCluster onClick={onClick}><span /></MapMarkerButton>
     </>);
     emit("load");
-    const selected = document.querySelector<HTMLElement>("[aria-label='철도역 서울역 상세 보기']")!;
+    const selected = document.querySelector<HTMLElement>("[aria-label='자연휴양림 가리산 상세 보기']")!;
     expect(selected.classList.contains("maplibregl-marker")).toBe(true);
     expect(selected.getAttribute("role")).toBe("button");
     expect(selected.getAttribute("aria-pressed")).toBe("true");
@@ -244,14 +220,14 @@ describe("공용 지도 마커 규격", () => {
     expect([circle.style.width, circle.style.height, circle.style.fontSize]).toEqual(["44px", "44px", `${fontSize}px`]);
   });
 
-  it("일반 장소와 도로 돌발의 배지·글리프 크기를 구분하고 선택 표시를 남긴다", () => {
+  it("장소 배지·글리프 크기를 공용 규격으로 그리고 선택 표시를 남긴다", () => {
     act(() => root.render(<>
-      <MarkerBadge markerIcon="parking" markerColor="P-04" incident={false} />
-      <MarkerBadge markerIcon="roadblock" markerColor="P-13" incident selected />
+      <MarkerBadge markerIcon="park" markerColor="P-04" />
+      <MarkerBadge markerIcon="park" markerColor="P-08" selected />
     </>));
     const badges = [...host.querySelectorAll<HTMLElement>("[data-marker-icon]")];
     expect(badges.map(({ style }) => [style.width, style.height, style.fontSize])).toEqual([
-      ["33px", "33px", "19.5px"], ["36px", "36px", "21px"],
+      ["33px", "33px", "19.5px"], ["33px", "33px", "19.5px"],
     ]);
     expect(badges[1].style.outlineOffset).toBe("2px");
   });

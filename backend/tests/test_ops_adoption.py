@@ -29,9 +29,18 @@ def test_http_contract_keeps_local_schema_name_and_rejects_extra_fields():
         TimelineHttp(method="GET", route="/", status=200, duration_ms=1, raw_query="unexpected")
 
 
-@pytest.mark.parametrize("dataset", list(dag.MOBILITY_CRONS))
+class _Session:
+    """commit·rollback만 있는 세션 factory."""
+
+    async def __aenter__(self):
+        return AsyncMock()
+
+    async def __aexit__(self, *_exc):
+        return False
+
+
 @pytest.mark.parametrize("error", [None, RuntimeError, asyncio.CancelledError])
-async def test_mobility_run_scope(monkeypatch, dataset, error):
+async def test_run_scope(monkeypatch, error):
     ids = ("12345678-12ab-4444-8888-111111111111", "step", "12345678-12ab-4444-8888-222222222222")
     monkeypatch.setattr(dag, "_ops_correlation", lambda: ids)
     engine = AsyncMock()
@@ -40,35 +49,34 @@ async def test_mobility_run_scope(monkeypatch, dataset, error):
     def create(url, *, collector):
         assert collector
         seen.append(collector_application_name())
-        return engine, object()
+        return engine, _Session
 
     async def collect(*args, **kwargs):
         assert (run_id_var.get(), step_key_var.get(), request_id_var.get()) == ids
         if error:
             raise error()
-        return 19
+        return {"rows": 19}
 
     monkeypatch.setattr(dag, "create_engine_and_session_factory", create)
-    monkeypatch.setattr(dag.mobility_collection, "collect", collect)
     settings = SimpleNamespace(database_url="offline", ops_telemetry_enabled=False)
     before = (run_id_var.get(), step_key_var.get(), request_id_var.get())
     if error:
         with pytest.raises(error):
-            await dag._run_mobility(dataset, settings, None)
+            await dag._run_with_session(settings, collect)
     else:
-        assert await dag._run_mobility(dataset, settings, None) == 19
+        assert await dag._run_with_session(settings, collect) == {"rows": 19}
     assert seen == ["dagster-run:12345678"]
     engine.dispose.assert_awaited_once()
     assert (run_id_var.get(), step_key_var.get(), request_id_var.get()) == before
 
 
-async def test_mobility_call_records_are_redacted_and_single(monkeypatch):
+async def test_call_records_are_redacted_and_single(monkeypatch):
     ops = dag.ops_console
     engine = AsyncMock()
     settings = SimpleNamespace(database_url="postgresql://offline", ops_telemetry_enabled=True)
     monkeypatch.setattr(ops, "_engine", engine)
     monkeypatch.setattr(dag, "_ops_correlation", lambda: ("a1234567", "step", "request"))
-    monkeypatch.setattr(dag, "create_engine_and_session_factory", lambda *a, **kw: (engine, object()))
+    monkeypatch.setattr(dag, "create_engine_and_session_factory", lambda *a, **kw: (engine, _Session))
     records = []
     monkeypatch.setattr(ops.call_sink, "submit", records.append)
 
@@ -77,10 +85,9 @@ async def test_mobility_call_records_are_redacted_and_single(monkeypatch):
         call = ops._CallObservation(request)
         call.finish(httpx.ReadTimeout("mock-private"))
         call.finish()
-        return 0
+        return {}
 
-    monkeypatch.setattr(dag.mobility_collection, "collect", collect)
-    assert await dag._run_mobility("ferry", settings, None) == 0
+    assert await dag._run_with_session(settings, collect) == {}
     record, = records
     assert "mock-private" not in str(record)
     assert record["error_class"] == "httpx.ReadTimeout"

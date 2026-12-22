@@ -1,28 +1,26 @@
-# 의존 라이브러리 기준
+# 의존성 기준
 
-2026-09-23 원격 `main`과 provider 변경 이력을 확인한 뒤 lock을 갱신했다.
+버전의 정본은 `backend/pyproject.toml`과 `backend/uv.lock`, `packages/kor-travel-forest-admin/frontend/package.json`과 `package-lock.json`이다. 이 문서에는 버전 숫자를 옮겨 적지 않는다.
 
-- Frontend: Next.js 16.3.2, React/React DOM 19.2.8, TypeScript 7.0.2, Vitest 4.1.11, Playwright 1.62.1
-- Backend: FastAPI 0.141.1, SQLAlchemy 2.0.52, Alembic 1.19.x, asyncpg 0.31.x, Uvicorn 0.52.x
-- Provider: `python-krex-api`는 `1a37a0108fa837351aa6bb6644052f325ae76daf`(PR #17, 기본 User-Agent —
-  data.ex.co.kr WAF 대응),
-  `python-opinet-api`는 `1601ef360300b35cba09942d8ededf806ac86f2d`로 고정한다.
-  각각 전체 VDS 조회와 Chromium 자동 탐색 응답 본문 복구를 포함한 수정 PR 기준이다.
+## 백엔드
 
-- Provider: `python-krex-api`는 `adda2879f8bc1f0896867d28eee5583594ecda01`,
-  `python-opinet-api`는 `d7bf57e33e8e530763e9855abfe0dc85085d7b07`로 고정한다.
-  각각 전체 VDS 조회와 Chromium 화면 응답 기본 대기 60초를 포함한 수정 PR 기준이다.
+| 의존성 | 쓰는 곳 |
+|---|---|
+| `kor-travel-common[dagster,ops,secrets,web]` | 재시도, 오류 분류, Dagster 작업·센서, 운영 콘솔, 암호화, 공용 미들웨어 |
+| `python-datagokr-api` | 자연휴양림 표준데이터 |
+| `python-krmount-api` | 숲길 GPX 코스와 숲길 지점 |
+| `dagster`, `dagster-postgres`, `dagster-webserver` | 수집 실행. **공용 Dagster 호스트와 같은 버전으로 고정한다** |
 
-- Provider: `python-krex-api`는 `adda2879f8bc1f0896867d28eee5583594ecda01`,
-  `python-opinet-api`는 `d7bf57e33e8e530763e9855abfe0dc85085d7b07`로 고정한다.
-  각각 전체 VDS 조회와 Chromium 자동 탐색 응답 본문 복구·60초 응답 대기를 포함한 수정 PR 기준이다.
-  provider PR과 통합 PR의 운영 검증·머지 게이트는 별도로 관리한다.
-- Test: pytest 9.1.1, pytest-asyncio 1.4.0, pytest-cov 7.1.0, AnyIO 4.14.2
+- 공용 Dagster보다 높은 버전을 쓰면 모든 서비스의 Dagster 화면이 영향을 받는다. 올릴 때는 Manager와 함께 올린다.
+- 제공자 라이브러리는 커밋으로 고정한다. 라이브러리가 할 일을 백엔드에 다시 만들지 않는다([ADR-022](../adr/022-provider-library-boundary.md)).
+- 이미지는 `uv sync --locked`로 만든다. GDAL, Chromium, Playwright는 백엔드 이미지에 없다.
 
-정확한 resolved 버전과 해시는 `packages/kor-travel-forest-admin/frontend/package-lock.json`, `backend/uv.lock`을 기준으로 한다. 런타임 이미지는 Node 22와 Python 3.12를 사용한다. Major 업데이트는 lock 갱신 후 WSL 테스트, Docker 테스트, live E2E를 모두 통과해야 반영한다.
+## 관리 화면
 
-2026-09-19 `npm audit --omit=dev`에서 Next.js 16.3.2의 critical 1건과 sharp의 high
-1건이 보고됐다. 교통정보 PR의 변경으로 도입된 항목은 아니며, 별도 의존성 보안 갱신
-작업으로 추적한다. 운영은 Linux이지만 AVIF 이미지 처리 취약점의 영향까지 없다고
-판정한 것은 아니다. 검토할 공지는 GHSA-p293-qw3h-jr36, GHSA-2xp9-vwfh-vxw4,
-GHSA-rgj7-g3m4-5g8c다.
+- 공용 패키지(`@kor-travel/ui`, `tokens`, `toast`)와 지도 라이브러리(`vworld-map-web`, `vworld-map-core`)는 `frontend/vendor/`의 압축 파일로 설치한다. 출처와 해시는 `common-artifacts.json`과 [vendor/README.md](../../packages/kor-travel-forest-admin/frontend/vendor/README.md)에 있다.
+- Playwright는 화면 시험에만 쓰는 개발 의존성이다.
+- 갱신 절차는 [연동 경로](../integration-map.md)에 있다.
+
+## 자동 갱신
+
+`.github/dependabot.yml`이 갱신 PR을 연다. 공용 Dagster와 맞춰야 하는 패키지처럼 혼자 올리면 안 되는 것은 그 파일에서 막는다.

@@ -7,13 +7,13 @@
 - common [PR #25](https://github.com/digitie/kor-travel-common/pull/25)는
   `589a01ef63ff1ce81960e3d531874b5e4c892995`로 merge됐고 Python pin이 main 이력에 포함된다.
 - 두 reviewer는 서로의 원문과 통합 판정을 배제한 고정 Git 객체를 독립적으로 검토했다.
-- [첫 후보의 BLOCK/PASS 원문·수정 이력](2026-10-04-forest-dagster-common.md)을 보존한다.
+- 첫 후보의 BLOCK/PASS 원문·수정 이력을 보존한다.
 
 ## 독립 판정
 
-- [James](evidence/2026-10-04-forest-postfix-james.md): **PASS**, 신규 actionable finding 없음.
+- James: **PASS**, 신규 actionable finding 없음.
   SHA256 `E70808B5B564E5D3FA9B60D752F2929E1F089D92B63F50E561B30937241FFBA8`.
-- [Popper](evidence/2026-10-04-forest-postfix-popper.md): **PASS**, 신규 actionable finding 없음.
+- Popper: **PASS**, 신규 actionable finding 없음.
   SHA256 `2A83B15005488279BC15167180E0A47B1C72F61B2E3C6E05702D72A385366ED1`.
 
 | 기존 finding | 최종 disposition | 검증 |
@@ -45,7 +45,7 @@ James는 고정 source·vendored UI 실행으로 34건 합치기·중복 제거�
 - 공통 UI: **42 tests·build·pack·소비자 설치 PASS**. 최신 후보 관리자 Docker type-check·
   **149 tests PASS / 23.73초**. 첫 전체 실행의 기존 동기 요금 표시 테스트 1개가 5초 timeout을
   넘었으며, source/timeout 설정을 바꾸지 않은 재실행이 통과했다. 공개 Docker **130 tests PASS**.
-- [최신 live UI 원문](evidence/2026-10-04-forest-live-ui-postfix.md): 최신 production bundle,
+- 최신 live UI 원문: 최신 production bundle,
   실제 실패 op, 최근 30건 밖 세 pending 상태, 모바일·키보드, 연결 중단 시 마지막 결과 유지·
   다시 시도 복원 **PASS**. 원문 SHA256
   `79368B90F018D6739995CC9F833EB63D8756358784D172351DFEC18BEE8CA8C7`.
@@ -63,9 +63,9 @@ metadata SUCCESS 35개와 과거 STARTED는 synthetic fixture이며 실제 provi
 1470.68초, [37192355824](https://github.com/digitie/kor-travel-transport/actions/runs/37192355824) 1532.65초.
 두 reviewer가 이 CI green 이후 서로의 원문을 배제하고 테스트 변경만 독립 검토했다.
 
-- [James 원문](evidence/2026-10-04-forest-migration-james.md): PASS / P2 한 건.
+- James 원문: PASS / P2 한 건.
   SHA256 `69F54114DFA20D1AF663AF818AA03C6BE81627ED78E533430AFCACF7CA1A0086`.
-- [Popper 원문](evidence/2026-10-04-forest-migration-popper.md): PASS / P2 한 건.
+- Popper 원문: PASS / P2 한 건.
   SHA256 `C68E40DED48A8DFA593D53580F775C49B2253CCD5B3752AAE08839104FC57ECF`.
 
 두 지적 J-MIG-P2-01 / B-M-P2-01은 같은 기존 subprocess cleanup 경계였다.
@@ -79,9 +79,9 @@ kill 이후 `communicate()`의 출력 회수와 reap에 10초 상한을 적용�
 [37194466593](https://github.com/digitie/kor-travel-transport/actions/runs/37194466593) 836.26초,
 [37194463827](https://github.com/digitie/kor-travel-transport/actions/runs/37194463827) 801.95초.
 이 CI green 뒤 두 독립 재리뷰가 P2 두 finding을 **CLOSED**했고 새 finding은 없었다.
-[James 원문](evidence/2026-10-04-forest-migration-postfix-james.md) SHA256
+James 원문 SHA256
 `61035D503FF2A4B03FA06DBF8C67EB3F7406629807E87BDBF2121D54B96304A0`,
-[Popper 원문](evidence/2026-10-04-forest-migration-postfix-popper.md) SHA256
+Popper 원문 SHA256
 `8D8B59D27E084A5236F13C257BC3D1828812CEAA349F14AFCD9EF56072B58822`.
 실제 PIPE child의 취소/timeout 뒤 drain·회수·원 예외 전달과 실제10초 cleanup timer를 검증했다.
 

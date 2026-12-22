@@ -2,9 +2,9 @@
 
 상태: POST_FIX_REVIEW. **r2 A SOURCE PASS / B REQUEST_CHANGES, OPEN P2 1개**를 보존한다.
 기준 base61a566dee0b1cc40f858652c0683883c26e56411 → 제품8c89e1a72d92b54865bb0f2db553c1c2cfe17561.
-[r1 기록](2026-10-18-address-refresh-r1.md), [같은 manifest](evidence/2026-10-18-address-refresh-r2-manifest.json),
-[A 원문](evidence/2026-10-18-address-refresh-r2-reviewer-a.md),
-[B 원문](evidence/2026-10-18-address-refresh-r2-reviewer-b.md)을 byte·SHA256 그대로 보존했다.
+[r1 기록](2026-10-18-address-refresh-r1.md), 같은 manifest,
+A 원문,
+B 원문을 byte·SHA256 그대로 보존했다.
 
 - 원 T86-B-P2-01 legacy 항만 admission은 양쪽이 CLOSED로 확인했다. NULL/admin_manual을 보존하며 예전 sidecar/원천을 삭제하지 않는다.
 - A의 P3는 앱당 UI13이 두 viewport 합계라는 guide 문구 수정으로 CLOSED다.

@@ -1,11 +1,12 @@
-# architecture — 구조·데이터·성능
+# architecture: 구조, 데이터, 운영 경계
 
-- `architecture.md` — 시스템 경계와 서비스 구성
-- `data-model.md` — PostgreSQL 테이블과 관계
-- `collection.md` — 수집 주기·외부 API·타임존
-- `data-sources.md` — 외부 데이터 원천
-- `performance.md` — 초기 로딩·쿼리·캐시 성능 기준
-- `backup-restore.md` — 백업·복원 계약과 운영 주의사항
-- `dependencies.md` — 확인한 최신 의존성 기준과 lock 파일
-- `forest-admin.md` — 별도 forest 운영 UI와 API/Dagster gateway 경계
-- `service-exports.md` — Map용 내부 service export의 생산자 운영 계약(신선도·503·수집 가드, ADR-013 세부)
+- [architecture.md](architecture.md): 구성 요소와 요청 흐름
+- [forest-sources.md](forest-sources.md): 숲·산 원천의 수집 규칙과 데이터셋별 식별자
+- [collection.md](collection.md): 수집 실행의 공통 규칙(실행 기록, 채움률 검사, 시각, 재시도)
+- [data-model.md](data-model.md): PostgreSQL 표와 스키마 버전
+- [service-exports.md](service-exports.md): Map이 읽는 내부 내보내기의 계약
+- [forest-admin.md](forest-admin.md): 관리 화면, 인증, 운영 콘솔
+- [shared-db-dagster.md](shared-db-dagster.md): 공용 PostgreSQL과 공용 Dagster의 경계
+- [performance.md](performance.md): 접속 수, 시간 제한, 느린 요청을 찾는 기준
+- [backup-restore.md](backup-restore.md): 백업과 복원
+- [dependencies.md](dependencies.md): 의존성 기준

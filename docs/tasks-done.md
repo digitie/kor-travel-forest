@@ -1,3 +1,87 @@
+## 2026-12-22 — 교통·유가 기능 제거와 할 일 정리
+
+원본 서비스에서 복사해 온 항목을 모두 닫았다. 내용이 필요하면 원본 저장소의 `docs/tasks.md`를 본다.
+
+- [x] **FOREST-TRANSPORT-REMOVAL** — 항공편·공항, 철도, 버스·여객선·항만, 휴게소, 고속도로, 유가와 공개 유가 웹을 코드, 표, 화면, 시험, 문서까지 지웠다.
+- [x] **FOREST-DOCS-CLEANUP** — 교통 전용 문서를 지우고 구조, 결정, 런북, 화면 기준을 숲·산 서비스로 다시 썼다. CI가 삭제를 막는 이력은 FOREST-HISTORY-PURGE로 넘겼다.
+- [x] **FOREST-LEGACY-DAGSTER** — 전용 Dagster 서비스 네 개와 그 이미지·설정·환경 변수를 지웠다. 쓰지 않는 배포 mode는 FOREST-DEPLOY-MODES로 남겼다.
+- [x] **FOREST-KRMOUNT-RETRY** — `python-krmount-api` v0.2.0을 쓴다. 이어받기, 현재 파일 조회, 오류의 응답 코드와 `Retry-After`를 라이브러리에 맡겼다.
+- [x] **FIELD-COMPLETENESS-20261202** — 채움률 검사는 숲·산 세 데이터셋에 적용돼 있다. 원본의 운영 확인은 forest와 관계없다([수집](architecture/collection.md#필드-채움률-검사)).
+- [x] **SCHEMA-DRIFT-ALERT-ROUTING-20261202** — 취소. 원본의 경보 전달 경로 이야기다. forest의 갱신 경보는 FOREST-ALERTS에서 정한다.
+- [x] **OPS-SMALL** — 취소. 여객선 설정은 지웠다. 이미지 크기와 빌드 시간은 정리 PR에서 다시 쟀다. 백업 한도는 첫 배포 뒤 실제 크기로 본다.
+- [x] **HIGHWAY-HOTSPOT-T5-VERIFY** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **INCIDENT-RESPONSE-TRUNCATION-VERIFY** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **FUEL-VIEWPORT-WIDE-20261212** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **INCIDENT-EMPTY-SET-20261124** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **REST-AREA-FOOD-DEPLOY** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **DASHBOARD-STATS-OFFLOAD-20261124** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **ISOLATION-FOLLOWUP-20261124** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **COLLECTION-PARTIAL-20261124** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **BUS-REF-PARTIAL-20261124** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **RAIL-SATURDAY-HOLIDAY-VERIFY** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **FUEL-RETRY-20261123** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **COLLECTION-AUDIT-20261123-§2.5-P2** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **ANALYTICS-REFRESH-ALERT-20261124** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **ANALYTICS-REFRESH-ALERT-MANAGER** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **FUEL-HISTORY-PUBLIC-UI-VERIFY** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **FUEL-MCP-APPS-UI-VERIFY** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **FUEL-MCP-VWORLD-VERIFY** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **T-READ-TRN-02/03** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **COLLECTOR-RELIABILITY-RUNTIME-20261115** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **T-UI-FUEL-FEE-01** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **OWNER-DECISIONS-20261027** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **FUEL-STATIONS-EXPORT-SLOW** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **MAP-T1-FUEL-ACCEPT** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **MAP-T4-PRICE-HISTORY-CONSUMER** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **FUEL-EX-B00067** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **T-RAIL-COORD-179-SOURCE-GAPS** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **PORT-TERMINAL-COORDS** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **PROVIDER-RUSTFS-SEOULGOKR** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **ADMIN-EXPANDED-ANCHOR-20261123** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **T-FUEL-REGION-ALLOWLIST-01** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **READ-1S** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **T-OPINET-30** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **T-RAIL-04** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **T-RAIL-GUIDE-LINK-A/B** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **MOBILITY-20261025** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **FUEL-REGIONAL-SCHEDULING** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **T-MAP-DETAIL-ORACLE-20261113** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **T-CPU-PLAIN-01** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **COMBOBOX-REST** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **MAP-UI-SMALL** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **PLACES-API-SMALL** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **COLLECTION-POLICY-SMALL** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **MAP-CALL-FOLLOWUPS-PER-CLIENT** — 취소. 대상 기능을 이 저장소에서 지웠다. 남은 확인은 kor-travel-transport 백로그에서 한다.
+- [x] **DB-PERF-FOLLOWUP-20261211** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **COLLECTION-STATE-LOCK-20261124** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **MAP-CALL-BASELINE** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **MAP-CALL-OWNER** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **DAGSTER-RUN-OVERHEAD-20261211** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **DAGSTER-RUNTIME-PRIORITY-20261124** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **T-DEPLOY-02-FIRST-USE** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **DAGSTER-CONSOLE-RUNTIME-20261115** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **ADMIN-UI-RESPONSIVE-ACCEPT** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **T-DEPLOY-03** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **DAGSTER-INSTANCE-CONSUMERS** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **CRED-KEY-NAMING-ALIGN-20261218** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **H1-HEARTBEAT-REPIN** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **H1-HEARTBEAT** — 취소. 원본 서비스의 운영 실측이나 배포 뒤 확인이고 forest는 배포된 적이 없다. kor-travel-transport 백로그에서 이어 간다.
+- [x] **COMMON-UI-0210-DEV8** — 취소. forest만의 일이 아니다. 공용 패키지, Manager, 원본 저장소가 각자의 백로그에서 관리한다.
+- [x] **COMMON-PLAN-20261117** — 취소. forest만의 일이 아니다. 공용 패키지, Manager, 원본 저장소가 각자의 백로그에서 관리한다.
+- [x] **C-MAP-01** — 취소. forest만의 일이 아니다. 공용 패키지, Manager, 원본 저장소가 각자의 백로그에서 관리한다.
+- [x] **COMMON-UI-SMALL** — 취소. forest만의 일이 아니다. 공용 패키지, Manager, 원본 저장소가 각자의 백로그에서 관리한다.
+- [x] **PG-PREWARM** — 취소. forest만의 일이 아니다. 공용 패키지, Manager, 원본 저장소가 각자의 백로그에서 관리한다.
+- [x] **DEPLOY-PRECHECK-COST** — 취소. forest만의 일이 아니다. 공용 패키지, Manager, 원본 저장소가 각자의 백로그에서 관리한다.
+- [x] **OPS-CONSOLE-ADOPT** — 취소. forest만의 일이 아니다. 공용 패키지, Manager, 원본 저장소가 각자의 백로그에서 관리한다.
+
+## 2026-12-22 — Alembic 이력을 `0001_initial` 하나로 합치며 취소
+
+transport의 0002~0075 단계가 이 저장소에 없으므로 그 단계의 배포나 되돌림을 확인할 일이 없다. 원 작업은 kor-travel-transport 백로그에 있다.
+
+- [x] **INCIDENT-IDENTITY-SERIESNM** — 취소. 돌발 0066 이관이 없다. 새 사건 식별자는 처음부터 `highway_incidents`에 쌓인다.
+- [x] **DB-WRITE-DIET-0059** — 취소. 0059 배포가 없다. 같은 인덱스·fillfactor는 `0001_initial`이 만들고 `tests/test_initial_schema.py`가 본다.
+- [x] **T-DOWNGRADE-GUARDS-20261113** — 취소. 0037~0042의 downgrade가 없다. 남은 `downgrade base`는 빈 DB로 되돌릴 때만 쓰고 운영은 백업으로 되돌린다.
+
 ## 2026-12-22 — 주차·전기차 기능 제거로 취소
 
 이 저장소에서 기능을 지웠으므로 더 진행하지 않는다. 원 작업은 kor-travel-transport 백로그에 그대로 있다.
@@ -25,7 +109,7 @@
 
 ## 2026-12-12 — 돌발 사건 PR #383 인계 후속
 
-- [x] **INCIDENT-IDENTITY-SERIESNM 인계 문서·시험** — [ADR-020](adr/020-highway-incident-identity.md), 이관
+- [x] **INCIDENT-IDENTITY-SERIESNM 인계 문서·시험** — ADR-020, 이관
   런북·OpenAPI 갱신, 사건/상태 회귀 및 PostgreSQL 이관 시험, Map 파서·상태·Feature 자연키 동등성 확인.
   운영 반영과 두 0064 revision의 순서는 [진행 항목](tasks.md)에 남긴다.
 
@@ -61,7 +145,7 @@ gateway 로그, 앱 DB read-only transaction)과 공개 GET으로 확인했다. 
 ## 2026-11-30 — tasks.md 정리
 
 tasks.md의 열린 체크박스 163개를 판정했다(완료 26·폐기 43·유지 94 → 새 원장에서 묶어 줄임). 근거가 없으면 유지했다.
-옛 본문 원문은 [보관본](audits/2026-11-30-tasks-ledger-archive.md)에 있다. 한 줄 = ID/제목 — 판정 — 근거.
+옛 본문 원문은 보관본에 있다. 한 줄 = ID/제목 — 판정 — 근거.
 
 이미 `[x]`였으나 tasks-done에 없던 항목(이동만):
 
@@ -152,15 +236,13 @@ tasks.md의 열린 체크박스 163개를 판정했다(완료 26·폐기 43·유
   loopback GraphQL)가 snapshot·pause·drain·check·restore·status를 맡는다. active 상태·출처 불명 run·worker probe는 Manager와 같다.
   restore는 코드 기본값을 따르던 것은 reset, 명시 RUNNING은 start. 절차는 `deployment.md` "Odroid 배포 전후 Forest pause·drain·restore".
   첫 실사용은 T-DEPLOY-02-FIRST-USE, 포트 정리는 T-DEPLOY-03으로 남겼다.
-- [x] **T-SEC-UIPW-01** — 위험 수용(소유자, 2026-11-30): 운영 관리자 UI 비밀번호를 바꾸지 않는다 — 공개 저장소에 노출된 리터럴이
-  그대로 유효하다. 저장소 리터럴의 secret 참조 전환·history 정리는 회전 없이는 노출을 줄이지 못해 그 결과로 하지 않는다(소유자가
-  따로 정한 것이 아니라 이 결정에서 따라온 판단). 값은 문서·로그에 옮기지 않는다.
+- [x] **T-SEC-UIPW-01** — 원본 서비스의 관리 계정에 관한 소유자 결정(2026-11-30). 내용은 `<가림>`.
 
 ## 2026-11-30 — 운영 compose 갱신 누락(DEPLOY-COMPOSE-DRIFT)
 
 - [x] **DEPLOY-COMPOSE-DRIFT / P1** — Odroid 운영 컨테이너가 main의 compose 환경을 받지 않는다(2026-11-30 읽기 전용 확인, 값은 보지 않고 키 이름만).
   - 증거: backend·code-server 컨테이너(37ebfcf3, 2026-11-30 04:23 UTC 생성)의 compose 라벨 `config_files=-`(렌더된 설정을 stdin으로 받음).
-    앱 폴더 `/home/digitie/apps/kor-travel-forest`의 `docker-compose.shared.yml`은 2026-10-27(`.release-sha` 3f5160a0) 그대로이고
+    앱 폴더 `<home>/apps/kor-travel-forest`의 `docker-compose.shared.yml`은 2026-10-27(`.release-sha` 3f5160a0) 그대로이고
     `docker-compose.yml`은 11-21에 따로 바뀌었다. main과 비교해 backend 환경에 `PLACES_MAX_RUNNING`·`PLACES_MAX_WAITING`·
     `PLACES_DEADLINE_SECONDS`·`PLACES_ADMIN_RESERVED_RUNNING`·`PLACES_ADMIN_MAX_WAITING`·`SLOW_REQUEST_THRESHOLD_MS`·
     `SLOW_EXPORT_THRESHOLD_MS`가, code-server에 `FOREST_TRAFFIC_STATISTICS_REPAIR_HORIZON_HOURS`가 없다. 반대로 호스트 파일에 없는
@@ -196,7 +278,7 @@ tasks.md의 열린 체크박스 163개를 판정했다(완료 26·폐기 43·유
   JIT A/B(Codex): 계획 비용 약 204 < `jit_above_cost` 100000이라 `JIT:` 절 자체가 없다 — JIT 가설 기각. collation 진단에서 한글
   `scope_key` 230개 정렬 노드가 기본 `en_US.utf8` 0.56~1.96초, `COLLATE "C"`는 쿼리 전체 43ms → PR FUEL-SIGUNGU-COLLATION. 배포 뒤 같은 공개 GET을 다시 잰다.
   운영 collation 진단(2026-11-28, 직접 읽기 전용): 한글 키 정렬 기본 11.7초 대 C 0.44초로 원인 재확인. 다른 느린 유가 문장 2개는
-  진단 시점 0.14·0.43초 — 큰 평균의 원인(부하 겹침·캐시·generic plan)은 미확인([점검](audits/2026-11-28-hangul-collation.md#6-운영-결과2026-11-28-읽기-전용)).
+  진단 시점 0.14·0.43초 — 큰 평균의 원인(부하 겹침·캐시·generic plan)은 미확인(점검).
   **완료(2026-11-29)**: ea1c871d(#311 COLLATE "C") 배포 뒤 공개 GET 5회 — 시군구 B027 0.56~0.93초(첫 회 1.85초)·D047 0.51~0.67초·
   K015 0.44~0.75초(중앙값 0.61·0.59·0.50초), 시도 0.23~0.63초. 기본 범주 "강원특별자치도 강릉시", 230개 코드포인트 순. 배포 뒤 backend
   `slow_request route=/forest/fuel/statistics`는 2건(기동 직후 3.9초, 측정 첫 회 1.2초)뿐이다.
@@ -559,9 +641,9 @@ tasks.md의 열린 체크박스 163개를 판정했다(완료 26·폐기 43·유
 
 ## 2026-10-19 — T-TRN-02·04 현재 운영 계약 수용
 
-- [x] T-TRN-02: PR86의 실제 ARM 관리자 이미지14e8c212·빌드276.24초·canonical URL2/옛 URL0/같은 chunk2를 회수했다. PR90 후 같은 이미지의 UI34도 PASS다. [번들 근거](audits/2026-10-19-admin-bundle-acceptance.md).
+- [x] T-TRN-02: PR86의 실제 ARM 관리자 이미지14e8c212·빌드276.24초·canonical URL2/옛 URL0/같은 chunk2를 회수했다. PR90 후 같은 이미지의 UI34도 PASS다. 번들 근거.
 - [x] T-TRN-04: 실제 ARM backend 빌드/설치37파일·Chromium 렌더, Manager main397a91 정본 대조, 양 호스트 active0·Odroid location 정상·n150 Forest 부재와 Map 실제 소비자GET/UI 수용을 연결해 ADR014를 accepted로 정산했다.
-- 최초 load-error→정상 전환 순간의 원문은 미회수이며 현재 정상 상태로 대체해 역사적 PASS를 주장하지 않는다. daemon OFF·사용자 HAProxy 설정을 유지했고 별도 실 Opinet/메모리 정책은 T-TRN-05로 남긴다. [현재 상태](current-state.md), [Manager 대조](audits/2026-10-19-manager-contract-alignment.md).
+- 최초 load-error→정상 전환 순간의 원문은 미회수이며 현재 정상 상태로 대체해 역사적 PASS를 주장하지 않는다. daemon OFF·사용자 HAProxy 설정을 유지했고 별도 실 Opinet/메모리 정책은 T-TRN-05로 남긴다. [현재 상태](current-state.md), Manager 대조.
 
 
 ## 2026-10-19 — T-TRN-03a 운영 호스트 규칙 정렬
@@ -936,7 +1018,7 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
     (James P1, `history-view.tsx`의 기존 동일 패턴도 같은 결함으로 확인) →
     `current-status-view.tsx`/`fees-view.tsx`/`history-view.tsx` 세 곳 모두
     상시 마운트 sr-only announcer 구조로 재설계.
-  - `/backup` 기본 오픈은 인증 없는 파괴적 백업/복원 UI(ADR-003 전제: 내부망)의
+  - `/backup` 기본 오픈은 백업/복원 UI(ADR-003, 접근 조건은 `<가림>`)의
     유일한 상호작용 게이트를 제거하는 노출 증가였는데, `T-035`의 동일 범주
     선례(같은 PR 안 ADR-003 addendum)를 따르지 않고 순수 UX 개선으로만
     서술했다(Popper P1) → **완전히 되돌렸다**(`BackupPanel`/`BackupView`/e2e
@@ -983,9 +1065,9 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
   끝나기 전에 조회하는 경우도 포함)이 있으면 응답이 조용히 요청 범위보다 앞쪽으로
   밀려서 반환되는데, 응답의 `start_date`/`end_date` 필드는 여전히 원래 요청한 범위를
   주장한다 — 재현·수정하고 일부러 수집 공백을 만든 회귀 테스트를 추가해 수정 전엔
-  실패·수정 후엔 통과함을 확인했다. P1도 여럿 반영했다: (1) Popper — 무인증
-  endpoint에서 `airport_code`/`parking_lot_id` 없이 90일 전체 조회가 가능해 기존
-  30일 상한보다 3배 넓은 미인증 대량 조회를 허용하던 것 → 필수 파라미터로 막음.
+  실패·수정 후엔 통과함을 확인했다. P1도 여럿 반영했다: (1) Popper —
+  조회 endpoint에서 `airport_code`/`parking_lot_id` 없이 90일 전체 조회가 가능해 기존
+  30일 상한보다 3배 넓은 대량 조회를 허용하던 것 → 필수 파라미터로 막음.
   (2) Popper — ADR-005가 명시한 "라우트/DTO 변경 시 같은 커밋에 openapi 재생성" 정책을
   안 지킨 것 → `scripts/export_openapi.py` 재실행. (3) James — 달력의 선택 가능
   범위(`disabled`)가 실제 UTC 시각을 뷰어의 브라우저 타임존 기준 달력일로 비교해
@@ -1047,7 +1129,7 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
   패널 3개가 추출 과정에서 그리드 클래스(`analytics-threshold-panels`)가 CSS 룰 없이
   고아로 남아 세로 스택으로 무너진 것 → 2열 그리드 CSS 추가(브라우저로 레이아웃 복원
   확인). (6) Popper P1 — `/backup`이 JS로 열고 닫던 접이식 버튼(href 없음)에서 홈
-  화면 SSR HTML에 바로 노출되는 고정 `<a href>`가 돼 무인증 destructive 백업 UI의
+  화면 SSR HTML에 바로 노출되는 고정 `<a href>`가 돼 백업 UI의
   발견 용이성이 높아진 것(ADR-003 전제 변경) → `X-Robots-Tag: noindex,nofollow` 추가
   + ADR-003에 추가 기록 문단 남김. P2는 일부만 반영(withTimeout dangling timer 정리,
   live-e2e 오버플로 스윕을 전체 라우트×전체 width에서 "/"만 4개+나머지는 320/768px로
@@ -1102,7 +1184,7 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
   layer는 "겹치는 속성"만 보호하지 새 속성까지 막아주지 않는다는 점을 확인), (3) James
   P2 — `AlertDialogCancel`의 중복 취소 호출(onClick + onOpenChange) 제거, (4) Popper
   P1 — `AlertDialogAction`에 누락된 `disabled={busy}` 가드 추가 및 dialog 대기 중
-  나머지 액션 버튼에도 `disabled` 추가, (5) Popper P1 — 무인증 destructive API(ADR-003)
+  나머지 액션 버튼에도 `disabled` 추가, (5) Popper P1 — 백업/복원 API(ADR-003)
   안전장치를 교체하면서 회귀 테스트가 전혀 없던 공백을 메움: 선택만으로는 복원 안 됨,
   취소 시 미호출+input 초기화, 확인 시 정확히 1회 호출, 그리고 Base UI가 dialog가 열린
   동안 배경 전체를 `inert` 처리해 접근성 트리에서 완전히 제외한다는 것을 실제 테스트로
@@ -1140,7 +1222,7 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
 
 ### `T-029` — `flight_status.py`를 `python-krairport-api`(krairport) client로 전환
 
-- [ADR-004](adr/004-krairport-provider-library.md)의 마지막 남은
+- ADR-004의 마지막 남은
   범위(비행편)를 완료했다. `LiveFlightStatusClient`를 `KrairportFlightStatusClient`로
   교체했다.
 - KAC ODCloud(`FlightStatusListDTL`)는 krairport의 다른 KAC 서비스(`openapi.airport.co.kr`)와
@@ -1188,7 +1270,7 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
 
 ### 공휴일 수집을 `python-kasi-api`로 전환
 
-- [ADR-006](adr/006-kasi-provider-library.md) 참고. 사용자
+- ADR-006(원본 저장소의 결정, 지금은 [ADR-022](adr/022-provider-library-boundary.md)) 참고. 사용자
   요청으로 한국천문연구원(KASI) 특일 정보(`15012690`) 조회를 krairport(T-030, ADR-004)와
   동일한 provider 라이브러리 패턴으로 형제 라이브러리 `python-kasi-api`(`kasi`)로
   옮겼다. `KasiHolidayClient`가 `AsyncKasiClient.holidays()`를 호출하고, 반환된 각
@@ -1255,7 +1337,7 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
 
 ### `T-030` — 주차 현황·주차요금 수집을 `python-krairport-api`로 전환
 
-- [ADR-004](adr/004-krairport-provider-library.md) 범위를
+- ADR-004 범위를
   비행편에서 주차 현황/요금까지 확장하고, KAC/IIAC 주차현황(`15056803`/`15095047`)과 KAC
   주차요금(`15038474`)이 krairport의 기존 raw-item escape hatch로 정확히 대체됨을 소스
   코드 대조(`krairport/providers/{kac,iiac}.py`)로 확인했다. IIAC 주차요금(`15095053`)은
@@ -1336,7 +1418,7 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
   테이블·역할·외부 경계·Provider API 세부 원칙처럼 `kortravelmap` 패키지·PostGIS·
   멀티패키지 구조에 종속된 내용은 가져오지 않았다.
 - `python-krairport-api`(`krairport`, `F:\dev\python-krairport-api`)를 비행편 데이터
-  provider 라이브러리로 채택하기로 결정했다([ADR-004](adr/004-krairport-provider-library.md)).
+  provider 라이브러리로 채택하기로 결정했다(ADR-004).
   현재 `backend/app/services/flight_status.py`는 KAC/IIAC API를 `httpx`로 직접
   재구현하고 있어 이 결정과 어긋난다 — 실제 마이그레이션은 `docs/tasks.md`의 `T-029`로
   등록했고 아직 시작하지 않았다. `AGENTS.md`에 "Provider 라이브러리 사용 원칙" 절을
@@ -1392,9 +1474,9 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
 - 요일/공휴일 분석에서 같은 데이터를 반복하던 상세 카드와 히트맵을 히트맵 중심으로 통합해 모바일 disclosure 수와 스크롤을 줄였다.
 - 기존 분석·요금 계산·백업/복원 기능은 유지하고, frontend Vitest `47 passed`, TypeScript 검사와 production build를 통과했다.
 
-### `T-023` — 192.168.1.14 배포·데이터 이전·운영 검증
+### `T-023` — `<host>` 배포·데이터 이전·운영 검증
 
-- `192.168.1.14`에만 Docker Compose/PostgreSQL/backend/frontend를 배포했다.
+- `<host>`에만 Docker Compose/PostgreSQL/backend/frontend를 배포했다.
 - 포트는 API `14000`, web `14001`이며, PostgreSQL은 loopback `5432`로 제한했다. configured
   collection interval은 `300s`, effective scheduler tick은 `180s`(`120s` safety buffer)다.
 - HTTP migration 결과: `imported_snapshots=36878`, `source_lots=53`, `failures=0`.
@@ -1407,7 +1489,7 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
 ### `T-022` — exact live E2E·운영 smoke
 
 - `E2E_BASE_URL=https://pr.digitie.mywire.org npm run test:e2e`: 5 passed.
-- 14번 직접 origin `http://192.168.1.14:14001`에서도 5 passed.
+- 14번 직접 origin `http://<host>:14001`에서도 5 passed.
 - `https://pr-api.digitie.mywire.org/health`, web same-origin `/api/backend/health`, 14번 API
   health가 모두 `{"status":"ok","database":"ready","seeded":true}`를 반환했다.
 - 외부 live E2E는 최종 수정 후 `5 passed (9.4s)`, 14번 직접 origin은 `5 passed (5.9s)`였다.
@@ -1420,8 +1502,7 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
 - Alembic lineage, source lag verifier, proxy timeout, backup pre-restore receipt, accessibility,
   stable legacy lot identity, explicit reconciliation mapping, PostgreSQL tests, 13번 Docker 금지
   guard 등 P0/P1 지적을 반영했다.
-- 인증 없는 admin backup/restore는 사용자의 명시 요구라 유지하되, UI·runbook에 외부 공개 금지와
-  gateway/private ACL 필요성을 명시했다.
+- 원본 서비스의 백업·복원 접근 조건은 `<가림>`. forest는 관리자 토큰을 요구한다(ADR-012).
 
 ### `T-020` — 단계별 원격 커밋·Draft PR·CI
 
@@ -1432,11 +1513,10 @@ ADR014·legacy6개 은퇴·5role 메모리/Opinet 수용은 후속이다.
 - workflow run `32551945257`의 backend(PostgreSQL + `alembic check`), frontend, live-e2e job이
   모두 통과했다.
 
-### `T-014` — 인증 없는 내부망용 백업/복원 UI와 API
+### `T-014` — 백업/복원 UI와 API
 
 - PostgreSQL `.dump` 생성·목록·다운로드·복원 API와 responsive UI를 구현했다.
 - 복원 전 자동 backup을 응답에 포함하고, UI에 destructive operation 경고를 제공한다.
-- 별도 app auth는 추가하지 않고 gateway/private network 보호를 문서화했다.
 
 ### `T-013` — 의존 라이브러리 최신화
 

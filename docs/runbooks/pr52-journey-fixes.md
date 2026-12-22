@@ -6,10 +6,10 @@
   성공을 확인하고 순서대로 머지했다. forest 머지·배포 SHA는
   `683752b599154680b91b89912b4b0625d6af5c7a`다. 아래의 배포 전제와
   머지 보류 기록은 그 시점의 역사적 상태이며 현재 상태는 이 절을 우선한다.
-- n150 배포 전 앱 DB 백업 `/home/digitie/backups/forest/forest-1790669814.dump`
+- n150 배포 전 앱 DB 백업 `<home>/backups/forest/forest-1790669814.dump`
   (875,972,499바이트, TOC 241, `0015`, SHA-256
   `2f52473e89ce30ec32d7fdfb4391cccc67ee1f26db8a1c04a6623fab2955862c`)와
-  Dagster DB 백업 `/home/digitie/backups/forest_dagster/forest_dagster-1790669835.dump`
+  Dagster DB 백업 `<home>/backups/forest_dagster/forest_dagster-1790669835.dump`
   (4,756,846바이트, SHA-256
   `83594cf9043ff64683e81227f12076c47b3d75ce49ff085ef5046df13211bbe1`)를 확보했다.
   daemon이 실행 중인 서로 다른 시점에 떠서 **두 DB의 원자적 일관성이 보장되지 않는다**.
@@ -157,7 +157,7 @@
   전체 저장 범위 집계는 마친다. 수정 후 관련 WSL 28개 통과.
 - 새 전체 WSL 실행은 로컬 `/tmp` tmpfs 여유 약 2 GiB로 백업 안전 기준에 걸렸다.
   백업 단독 재현으로 확인했으며 실행을 중단했다. 다른 프로젝트를 삭제하지 않고 전용
-  `/home/digitie` 임시 디렉터리를 지정해 최종 후보를 다시 검증한다.
+  `<home>` 임시 디렉터리를 지정해 최종 후보를 다시 검증한다.
 
 ## 배포 전 필수 조건
 

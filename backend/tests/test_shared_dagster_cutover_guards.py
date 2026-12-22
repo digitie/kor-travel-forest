@@ -100,7 +100,7 @@ def test_the_version_guard_runs_after_the_build_and_before_any_container_change(
 
 @pytest.mark.parametrize(
     ("current", "at_head"),
-    [("0023_rest_area_fuel (head)\n", True), ("0022_fuel_latest_prices\n", False), ("", False)],
+    [("0002_next (head)\n", True), ("0001_initial\n", False), ("", False)],
 )
 def test_prepare_requires_the_database_at_the_release_head(current: str, at_head: bool) -> None:
     text = _REMOTE.read_text(encoding="utf-8")
@@ -126,7 +126,7 @@ def test_prepare_checks_the_head_before_it_writes_the_cutover_env() -> None:
     ("line", "code"),
     [
         ("FOREST_DAGSTER_INTERNAL_URL=http://127.0.0.1:14004\n", 2),
-        ("FOREST_DAGSTER_INTERNAL_URL=http://127.0.0.1:12302\n", 2),
+        ("FOREST_DAGSTER_INTERNAL_URL=http://127.0.0.1:12402\n", 2),
         ("FOREST_DAGSTER_INTERNAL_URL=http://127.0.0.1:11002\n", 0),
         ('FOREST_DAGSTER_INTERNAL_URL="http://127.0.0.1:11002"\n', 0),
         ("", 0),

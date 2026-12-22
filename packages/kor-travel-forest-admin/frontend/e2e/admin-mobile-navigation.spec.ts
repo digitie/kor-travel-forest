@@ -15,14 +15,14 @@ test.beforeEach(({ page, baseURL }) => {
   page.on("pageerror", (error) => errors.push(error.name));
 });
 test.afterEach(({ page }) => { expect(pageErrors.get(page)).toEqual([]); });
-async function isolatedPage(page: Page, baseURL: string | undefined, path = "/fuel") {
+async function isolatedPage(page: Page, baseURL: string | undefined, path = "/forests/recreation") {
   await openIsolatedMenuPage(page, baseURL, path);
   await expect(page.locator("main")).toBeVisible();
 }
 // 공통 AdminShell: 1024px 미만은 focus-trapped drawer, 이상은 저장 가능한 세로 레일.
 const nav = (page: Page) => page.getByRole("navigation", { name: "주요 메뉴", exact: true });
 for (const width of [320, 375, 414, 768, 1023]) {
-  test("좁은 화면은 공통 drawer에서 운영 콘솔과 시간표로 이동한다 " + width + "px", async ({ page, baseURL }) => {
+  test("좁은 화면은 공통 drawer에서 운영 콘솔과 숲길 지점으로 이동한다 " + width + "px", async ({ page, baseURL }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.route("**/api/ops/capabilities", route => route.fulfill({ json: {
@@ -37,23 +37,23 @@ for (const width of [320, 375, 414, 768, 1023]) {
     const drawer = page.getByRole("dialog");
     await expect(drawer).toBeVisible();
     await expectAdminDrawerLeft(drawer);
-    await expect(drawer.getByRole("link")).toHaveCount(22); // 브랜드 링크 + 메뉴 21개(시스템 > 설정 포함)
+    await expect(drawer.getByRole("link")).toHaveCount(11); // 브랜드 링크 + 메뉴 10개(시스템 > 설정 포함)
     await expect(drawer.getByRole("button", { name: "로그아웃", exact: true })).toBeVisible();
     const menu = drawer.getByRole("navigation", { name: "주요 메뉴", exact: true });
-    await expect(menu.getByRole("link")).toHaveCount(21);
+    await expect(menu.getByRole("link")).toHaveCount(10);
     const ops = menu.getByRole("link", { name: "운영 개요", exact: true });
     await expect(ops).toHaveAttribute("href", "/ops");
-    await expect(menu.locator('[aria-current="page"]')).toHaveAttribute("href", "/fuel");
-    const target = menu.getByRole("link", { name: "시간표 조회", exact: true });
-    await expect(target).toHaveAttribute("href", "/rail/timetable");
+    await expect(menu.locator('[aria-current="page"]')).toHaveAttribute("href", "/forests/recreation");
+    const target = menu.getByRole("link", { name: "숲길 지점", exact: true });
+    await expect(target).toHaveAttribute("href", "/forests/points");
     await target.focus();
     await expect(target).toBeInViewport();
     if (width === 375 || width === 768) await page.screenshot({ path: test.info().outputPath("common-drawer-" + width + ".png") });
     await target.click();
-    await expect(page).toHaveURL(/\/rail\/timetable$/);
+    await expect(page).toHaveURL(/\/forests\/points$/);
     await expectAdminDrawerClosed(drawer, "absent", page.locator("main"));
     await trigger.click();
-    await expect(page.getByRole("dialog").locator('[aria-current="page"]')).toHaveAttribute("href", "/rail/timetable");
+    await expect(page.getByRole("dialog").locator('[aria-current="page"]')).toHaveAttribute("href", "/forests/points");
     await page.keyboard.press("Escape");
     await expectAdminDrawerClosed(drawer, "absent", trigger);
     await trigger.click();
@@ -62,7 +62,7 @@ for (const width of [320, 375, 414, 768, 1023]) {
     } }));
     await ops.click();
     await expect(page).toHaveURL(/\/ops$/);
-    await expect(page.getByRole("heading", { level: 1, name: "교통 - 운영 개요", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "숲·산 - 운영 개요", exact: true })).toBeVisible();
     await expect(page.locator('[data-slot="ops-dashboard"]')).toBeVisible();
     await expect(page.locator("main")).toBeFocused();
     await expectAdminShellWidth(page, { width });
@@ -78,18 +78,18 @@ test("PC 세로 레일 접힘은 저장되고 접힌 링크도 이름과 툴팁�
   await expect(rail).toHaveCSS("width", "256px");
   await page.getByRole("button", { name: "좌측 메뉴 접기", exact: true }).click();
   await expect(rail).toHaveCSS("width", "64px");
-  const fuel = nav(page).getByRole("link", { name: "유가 지도", exact: true });
-  await expect(fuel).toHaveAttribute("title", "유가 지도");
+  const forests = nav(page).getByRole("link", { name: "자연휴양림", exact: true });
+  await expect(forests).toHaveAttribute("title", "자연휴양림");
   await page.reload();
   await expect(rail).toHaveCSS("width", "64px");
   await page.setViewportSize({ width: 375, height: 900 });
   await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
-  await expect(page.getByRole("dialog").getByRole("link", { name: "유가 지도", exact: true }).getByText("유가 지도", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("link", { name: "자연휴양림", exact: true }).getByText("자연휴양림", { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(rail).toHaveCSS("width", "64px");
   await page.getByRole("button", { name: "좌측 메뉴 펼치기", exact: true }).click();
   await expect(rail).toHaveCSS("width", "256px");
-  await expect(nav(page).getByRole("link", { name: "유가 지도", exact: true })).not.toHaveAttribute("title", "유가 지도");
+  await expect(nav(page).getByRole("link", { name: "자연휴양림", exact: true })).not.toHaveAttribute("title", "자연휴양림");
 });
 test("로그인 화면은 관리 메뉴 없이 공통 로그인 폼만 표시한다", async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 375, height: 900 });
@@ -101,9 +101,9 @@ test("로그인 화면은 관리 메뉴 없이 공통 로그인 폼만 표시한
 test("화면 높이만 바뀌어도 문서 위치와 입력 초점을 유지한다", async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 375, height: 300 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await isolatedPage(page, baseURL, "/rail/timetable");
+  await isolatedPage(page, baseURL);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
-  const control = page.locator("main input").last();
+  const control = page.locator("main select").last();
   await control.focus();
   const maxScroll = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
   expect(maxScroll).toBeGreaterThan(0);

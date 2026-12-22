@@ -100,7 +100,7 @@ export function useOpsAccess() {
 
 export function useOpsGroups() {
   const state = useContext(Capabilities);
-  // 앱 전용 링크 그룹(id `ops-extensions`, common AC-2) 이름. 기본 "운영 도구" 대신 이 앱의 두 화면(수집 상태·주소 갱신)을 가리킨다.
+  // 앱 전용 링크 그룹(id `ops-extensions`, common AC-2) 이름. 기본 "운영 도구" 대신 이 앱의 수집 상태 화면을 가리킨다.
   const groups = opsMenuGroups({
     capabilities: state?.data?.capabilities ?? [], routes, extensions, extensionsLabel: OPS_EXTENSIONS_LABEL, icons,
   });

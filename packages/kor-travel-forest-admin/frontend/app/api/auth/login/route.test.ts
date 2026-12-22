@@ -38,6 +38,20 @@ describe("POST /api/auth/login", () => {
     expect((await POST(blocked)).status).toBe(429);
     expect(blocked.bodyUsed).toBe(false);
   });
+  it.each([undefined, "false"])("프록시 설정이 %s여도 반복된 실패를 제한하고 전달된 주소로 피할 수 없다", async trust => {
+    vi.stubEnv("FOREST_UI_TRUST_PROXY", trust);
+    const login = (password: string, index: number) => {
+      const attempt = request({ username: "admin", password });
+      attempt.headers.set("x-forwarded-for", `192.0.2.${index}`);
+      return POST(attempt);
+    };
+    const statuses: number[] = [];
+    for (let index = 0; index < 25; index += 1) statuses.push((await login("wrong", index)).status);
+    expect(statuses.filter(status => status === 401)).toHaveLength(20);
+    const blocked = await login("correct", 99);
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get("retry-after"))).toBeLessThanOrEqual(60);
+  });
   it("origin, credentials, local redirect, HttpOnly session을 함께 확인한다", async () => {
     const response = await POST(request({ username: "admin", password: "correct", next: "https://bad.example" }));
     expect(response.status).toBe(200); expect((await response.json()).next).toBe("/");
@@ -83,7 +97,7 @@ describe("POST /api/auth/login", () => {
     expect((await POST(request({ username: "other", password: input }))).status).toBe(401);
     expect((await POST(request({ username: "admin", password: encoded }))).status).toBe(401);
   });
-  it("동일한 신뢰 키의 동시 요청은 남은 횟수만큼만 해시를 검증한다", async () => {
+  it("같은 주소의 동시 요청은 하나씩만 해시를 검증한다", async () => {
     vi.stubEnv("FOREST_UI_TRUST_PROXY", "true");
     const salt = randomBytes(16);
     const input = randomBytes(24).toString("base64url");
@@ -98,8 +112,9 @@ describe("POST /api/auth/login", () => {
     const client = "192.0.2.1";
     expect((await login(client, "wrong")).status).toBe(401);
     const burst = await Promise.all(Array.from({ length: 7 }, () => login(client, "wrong")));
-    expect(burst.map(response => response.status).sort()).toEqual([401, 401, 401, 401, 429, 429, 429]);
+    expect(burst.map(response => response.status).sort()).toEqual([401, 429, 429, 429, 429, 429, 429]);
     expect(burst.every(response => !response.headers.has("set-cookie"))).toBe(true);
+    for (let index = 0; index < 3; index += 1) expect((await login(client, "wrong")).status).toBe(401);
     expect((await login(client, input)).status).toBe(429);
     expect(derive).toHaveBeenCalledTimes(5);
     const other = await login("192.0.2.2", input);

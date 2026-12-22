@@ -83,7 +83,7 @@ Firefox157 PC1440·모바일375에서 서울역의 선택 평일(day_code8) 저�
 
 KRIC 공식 run `f124dfa4-668c-475d-aa7d-191d1e1591da`는 SUCCESS로 자연 종료했다. 종료 뒤 실제 run/worker 부재를 확인하고 수집기 CID `535235ef0ed60cdf5dde51370a0c12bf7bcae044aa2c7207feb1b471ac7d7c5e`를 API와 같은791eb754 이미지·제품aeff45로 반영했다. 다섯 역할 healthy·schema0041·원 SDK18864a3·유효 키/일반 주차장 설정·원20일정 복원·관리 UI/legacy frontend/gateway·다른 서비스와 보호 환경파일 보존을 확인했다. 복원 뒤 정기 airport STARTED와 highway QUEUED가 관측됐으며 이 새 정상 작업을 drain 잔여나 실패로 취급하지 않는다.
 
-Manager adopt/verify/show의 자식은 모두 실제0이며 같은 release `/srv/ktdm-releases/forest-adopt-20261107T134729Z-7c457ddf980347139477162ed02d20eb`와 healthy/issues없음을 배포 actor가 검산했다. 최초 Invocation `d6dc715d35cb4070b5e3f80823277ef9`의 journal JOB_RESULT는 done, MainPID0·예상 cgroup부재다. 전체 events에서271개 child-start와 child-ended가 정확히 대응하며 모두 실제 exit0이다. 프로세스 명령의0과 부모 종료를 혼동하지 않는다. 모든 중간 실패·UNKNOWN을 삭제하거나 통과로 바꾸지 않았다.
+Manager adopt/verify/show의 자식은 모두 실제0이며 같은 release `<releases>/forest-adopt-20261107T134729Z-7c457ddf980347139477162ed02d20eb`와 healthy/issues없음을 배포 actor가 검산했다. 최초 Invocation `d6dc715d35cb4070b5e3f80823277ef9`의 journal JOB_RESULT는 done, MainPID0·예상 cgroup부재다. 전체 events에서271개 child-start와 child-ended가 정확히 대응하며 모두 실제 exit0이다. 프로세스 명령의0과 부모 종료를 혼동하지 않는다. 모든 중간 실패·UNKNOWN을 삭제하거나 통과로 바꾸지 않았다.
 
 최종 원장 `C:/Users/digit/.codex/tmp/forest-read-max-20261107/final-acceptance.json`의 SHA는 `d6babc0574fa684e525aa166249d9f6c7c2ee2bf49dcca3dac1cb4ad1294caab`다. 실제 역할/소스·HTTP·UI·첫 Invocation terminal·전체 자식 종료·원20복원·Manager·보호 파일 검사를 연결한다. Weather의 완료 원장 SHA306ef3b49c7308fd9d6af52c250d8c6ae15f5590612d3c8ee8b2ee4f277fb479도 연결했고 Weather는 재배포하지 않았다. 세 회차의 승인된 개선·실제 배포·집중 검증은 완료하며 Draft PR174/Weather208을 유지하고 main 머지는 하지 않는다. 백업·복원은 SKIPPED_BY_USER, migration·prune·자동 rollback·수집 재제출은 없다.
 

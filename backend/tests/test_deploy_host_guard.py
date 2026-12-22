@@ -128,6 +128,9 @@ def run_entry(tmp_path, script, args, **changes):
         "CALLS": str(calls),
         "OWN_ENV": str(envfile),
         "DOCUMENT": json.dumps(document()),
+        # 관리자 스크립트의 기본 mode는 사전 빌드 이미지 ID를 요구한다.
+        "PREBUILT_ADMIN_WEB_IMAGE_ID": "sha256:" + "a" * 64,
+        "PREBUILT_GATEWAY_IMAGE_ID": "sha256:" + "b" * 64,
         **changes,
     }
     result = subprocess.run(

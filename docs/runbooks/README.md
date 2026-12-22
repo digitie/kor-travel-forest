@@ -1,14 +1,13 @@
-# runbooks — 실행·검증·장애 대응
+# runbooks: 실행, 확인, 장애 대응
 
-- `deployment.md` — Docker Compose 배포
-- `testing.md` — WSL/Docker/브라우저 검증
-- `remote-command-safety.md` — 원격 명령 안전성
-- `troubleshooting.md` — 운영 장애 대응
-- `request-timing-logs.md` — gateway access log·backend 요청 로그·Server-Timing으로 지연 분해
-- `agent-failure-patterns.md` — 반복되는 실수와 회피 규칙
-- `branch-protection.md` — GitHub `main` 브랜치 보호 설정
-- `cross-repo-audit-checklist.md` — 복수 GitHub remote 정합성 점검
-- `hostile-review.md` — 적대적 리뷰 게이트(James/Popper) 절차
-
-
-- [점검 CPU·bytecode 계약](health-cpu-bytecode.md) — PR83 범위와 [소스·검증 정산](../reviews/2026-10-16-health-bytecode-closure.md)
+- [deployment.md](deployment.md): 포트, 첫 배포, 이후 배포, 되돌리기
+- [testing.md](testing.md): 시험 실행 방법
+- [dagster-recovery.md](dagster-recovery.md): 멈춘 수집의 회수와 재시도
+- [troubleshooting.md](troubleshooting.md): 증상별 확인 순서
+- [request-timing-logs.md](request-timing-logs.md): 느린 요청의 원인 나누기
+- [health-cpu-bytecode.md](health-cpu-bytecode.md): 컨테이너 점검의 주기와 비용
+- [remote-command-safety.md](remote-command-safety.md): 원격 명령을 안전하게 쓰는 법
+- [agent-failure-patterns.md](agent-failure-patterns.md): 반복되는 실수와 피하는 법
+- [hostile-review.md](hostile-review.md): 머지 전 적대적 리뷰
+- [branch-protection.md](branch-protection.md): GitHub 브랜치 보호
+- [cross-repo-audit-checklist.md](cross-repo-audit-checklist.md): 원격 저장소가 여럿일 때 확인할 것

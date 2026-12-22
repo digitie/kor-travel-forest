@@ -40,10 +40,10 @@ test("홈과 주요 메뉴가 공통 그룹·순서·라벨·경로를 공유하
   await nav().findByRole("link", { name: "운영 개요" });
   // 공용 buildAdminMenu 순서: 홈 → 도메인 → 운영 콘솔 그룹 → 시스템(설정·API 점검·감사·비밀번호와 키).
   const texts = nav().getAllByRole("link").map(link => link.textContent);
-  expect(texts.slice(0, 2)).toEqual(["홈", "교통 지도"]);
+  expect(texts.slice(0, 2)).toEqual(["홈", "자연휴양림"]);
   const opsAndSystem = [
     "운영 개요", "Dagster 카탈로그", "실패 알림", "스케줄·센서", "데이터셋 신선도",
-    "자원·실시간 지표", "API 호출", "로그·요청 타임라인", "수집 상태", "주소 갱신",
+    "자원·실시간 지표", "API 호출", "로그·요청 타임라인", "수집 상태",
     "설정", "API 점검", "로그인·관리자 감사", "비밀번호·키",
   ];
   expect(texts.slice(-opsAndSystem.length)).toEqual(opsAndSystem);
@@ -56,10 +56,10 @@ test("홈과 주요 메뉴가 공통 그룹·순서·라벨·경로를 공유하
       ["실패 알림", "/ops?view=failures"], ["스케줄·센서", "/ops?view=schedules"],
       ["데이터셋 신선도", "/ops?view=datasets"], ["자원·실시간 지표", "/ops?view=resources"],
       ["API 호출", "/ops?view=calls"], ["로그·요청 타임라인", "/ops?view=logs"],
-      ["수집 상태", "/ops/x/collections"], ["주소 갱신", "/ops/x/address-refresh"],
+      ["수집 상태", "/ops/x/collections"],
     ]);
-    expect(menu.getAllByText(/^(수집 파이프라인|모니터링|교통 운영 도구)$/).map(node => node.textContent))
-      .toEqual(["수집 파이프라인", "모니터링", "교통 운영 도구"]);
+    expect(menu.getAllByText(/^(수집 파이프라인|모니터링|숲·산 운영 도구)$/).map(node => node.textContent))
+      .toEqual(["수집 파이프라인", "모니터링", "숲·산 운영 도구"]);
   }
   expect(fetch).toHaveBeenCalledTimes(1);
 });
@@ -91,7 +91,7 @@ test.each([
   const link = await nav().findByRole("link", { current: "page" });
   expect(link.textContent).toBe(label);
   expect(link.classList.contains("bg-kt-brand")).toBe(true);
-  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("교통 - " + label);
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("숲·산 - " + label);
   expect(screen.queryByRole("navigation", { name: "운영 콘솔 화면" })).toBeNull();
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
@@ -107,7 +107,7 @@ test("로그 권한이 없으면 요청 추적에 접근해도 개요를 잘못 
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/api/ops/capabilities"]);
 });
 
-test.each(["collections", "address-refresh"] as const)("%s 확장에서도 콘솔 화면을 전환할 수 있다", async section => {
+test.each(["collections"] as const)("%s 확장에서도 콘솔 화면을 전환할 수 있다", async section => {
   route.path = "/ops/x/" + section;
   advertise("dagster");
   render(<AdminShell><OpsExtensionHeader section={section} /></AdminShell>);
@@ -117,10 +117,10 @@ test.each(["collections", "address-refresh"] as const)("%s 확장에서도 콘�
 });
 
 test("도메인 화면 첫 pageshow는 권한 조회를 중복하지 않고 캐시 복원 시에는 다시 확인한다", async () => {
-  route.path = "/flights";
+  route.path = "/forests/courses";
   const calls = advertise("logs");
   calls.mockResolvedValueOnce(Response.json({ data: { capabilities: ["overview"] } }));
-  render(<AdminShell>비행·공항</AdminShell>);
+  render(<AdminShell>코스</AdminShell>);
   await nav().findByRole("link", { name: "로그·요청 타임라인" });
   await act(async () => { window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: false })); });
   expect(calls).toHaveBeenCalledTimes(1);
@@ -143,7 +143,7 @@ test.each(["다시 시도", "경로 이동"])("첫 권한 조회 실패 후 %s �
   const retry = await nav().findByRole("button", { name: "운영 메뉴 다시 시도" });
   if (method === "다시 시도") fireEvent.click(retry);
   else {
-    route.path = "/map";
+    route.path = "/forests/recreation";
     rerender(<AdminShell>지도</AdminShell>);
   }
   await nav().findByRole("link", { name: "Dagster 카탈로그" });
@@ -190,14 +190,14 @@ test("쿼리 이동에서도 새 권한을 받기 전에 이전 권한으로 상
 
 test("상세 쿼리의 중복 값과 인코딩은 서버 페이지와 같은 기준으로 해석한다", () => {
   expect(opsQuery("view=job&view=run&id=a&id=b")).toEqual({ view: "overview", id: "" });
-  expect(opsQuery("view=job&id=forest%3Afuel")).toEqual({ view: "job", id: "forest:fuel" });
+  expect(opsQuery("view=job&id=forest%3Acourses")).toEqual({ view: "job", id: "forest:courses" });
 });
 
 test.each([false, true])("로그 권한이 없거나 이벤트가 거절되면 실행 상세와 JSON에서 예외를 숨긴다 (최초 권한 %s)", async allowed => {
   const calls = advertise(...(allowed ? ["dagster", "logs"] : ["dagster"]));
   const at = "2026-12-13T07:00:00+09:00";
   const data = {
-    run: { run_id: "run-1", job_key: "rail", status: "FAILURE", started_at: at, ended_at: at },
+    run: { run_id: "run-1", job_key: "trail", status: "FAILURE", started_at: at, ended_at: at },
     tags: {}, steps: [], allowed_actions: [], failure_reason: "ERROR", failure_message: "private-exception",
   };
   calls.mockImplementation(async (url: string) => {

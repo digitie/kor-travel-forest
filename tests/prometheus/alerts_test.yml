@@ -5,7 +5,7 @@ tests:
 
   - interval: 1m
     input_series:
-      - series: up{job="kor-travel-forest-backend",host="odroid"}
+      - series: up{job="kor-travel-forest-backend",host="n150"}
         values: '0x35'
     alert_rule_test:
       - eval_time: 4m
@@ -17,22 +17,19 @@ tests:
           - exp_labels:
               severity: critical
               job: kor-travel-forest-backend
-              host: odroid
+              host: n150
             exp_annotations:
               summary: Forest backend metrics scrape target is down
-              description: kor-travel-forest-backend on odroid has not been scraped for 5 minutes (backend down, LAN or firewall, or metrics token mismatch).
-      - eval_time: 31m
-        alertname: KorTravelForestFuelStateUnknown
-        exp_alerts: []
+              description: kor-travel-forest-backend on n150 has not been scraped for 5 minutes (backend down, LAN or firewall, or metrics token mismatch).
       - eval_time: 31m
         alertname: KorTravelForestSecretStateUnknown
         exp_alerts: []
 
   - interval: 1m
     input_series:
-      - series: up{job="kor-travel-forest-backend",host="odroid"}
+      - series: up{job="kor-travel-forest-backend",host="n150"}
         values: '0x10'
-      - series: up{job="kor-travel-node-exporter",host="odroid"}
+      - series: up{job="kor-travel-node-exporter",host="n150"}
         values: '0x10'
     alert_rule_test:
       - eval_time: 6m
@@ -41,24 +38,12 @@ tests:
 
   - interval: 1m
     input_series:
-      - series: up{job="kor-travel-forest-backend",host="odroid"}
+      - series: up{job="kor-travel-forest-backend",host="n150"}
         values: 1x31
     alert_rule_test:
       - eval_time: 29m
-        alertname: KorTravelForestFuelStateUnknown
-        exp_alerts: []
-      - eval_time: 29m
         alertname: KorTravelForestSecretStateUnknown
         exp_alerts: []
-      - eval_time: 30m
-        alertname: KorTravelForestFuelStateUnknown
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              job: kor-travel-forest-backend
-            exp_annotations:
-              summary: Forest has not reported fuel freshness
-              description: The backend omits the fuel freshness gauges when its database read fails (see forest_metrics_errors_total{operation="fuel_freshness"}), which would silence KorTravelForestFuelDataStale and KorTravelForestFuelDataAging.
       - eval_time: 30m
         alertname: KorTravelForestSecretStateUnknown
         exp_alerts:
@@ -71,16 +56,11 @@ tests:
 
   - interval: 1m
     input_series:
-      - series: up{job="kor-travel-forest-backend",host="odroid"}
+      - series: up{job="kor-travel-forest-backend",host="n150"}
         values: 1x31
-      - series: forest_fuel_state_pairs{job="kor-travel-forest-backend"}
-        values: '0x31'
       - series: forest_secret_unreadable{job="kor-travel-forest-backend",code="SECRET_DECRYPT_FAILED"}
         values: '0x31'
     alert_rule_test:
-      - eval_time: 31m
-        alertname: KorTravelForestFuelStateUnknown
-        exp_alerts: []
       - eval_time: 31m
         alertname: KorTravelForestSecretStateUnknown
         exp_alerts: []
@@ -116,100 +96,6 @@ tests:
               description: 'Stored provider keys are unreadable with code SECRET_DECRYPT_FAILED (SECRET_KEY_MISSING: encryption key not configured; SECRET_DECRYPT_FAILED: key list cannot decrypt a stored value). Collection that needs the key fails until it is restored.'
       - eval_time: 21m
         alertname: KorTravelForestSecretUnreadable
-        exp_alerts: []
-
-  - interval: 1m
-    input_series:
-      - series: forest_fuel_last_success_age_seconds{job="kor-travel-forest-backend",source="opinet_browser"}
-        values: 50x5 40x20
-      - series: forest_fuel_critical_threshold_seconds{job="kor-travel-forest-backend",source="opinet_browser"}
-        values: 40x25
-      - series: forest_fuel_warning_threshold_seconds{job="kor-travel-forest-backend",source="opinet_browser"}
-        values: 20x25
-      - series: forest_fuel_last_attempt_failed{job="kor-travel-forest-backend",source="opinet_browser"}
-        values: '0x25'
-    alert_rule_test:
-      - eval_time: 4m
-        alertname: KorTravelForestFuelDataStale
-        exp_alerts: []
-      - eval_time: 5m
-        alertname: KorTravelForestFuelDataStale
-        exp_alerts:
-          - exp_labels:
-              severity: critical
-              source: opinet_browser
-            exp_annotations:
-              summary: Forest fuel data is nearly stale
-              description: opinet_browser was last collected successfully 50s ago, past its critical threshold (80% of the export stale limit); exports return 503 at the limit. Check the Dagster fuel schedule and the provider.
-      - eval_time: 5m
-        alertname: KorTravelForestFuelDataAging
-        exp_alerts: []
-      - eval_time: 5m
-        alertname: KorTravelForestFuelDataAging
-        exp_alerts: []
-      - eval_time: 20m
-        alertname: KorTravelForestFuelDataStale
-        exp_alerts:
-          - exp_labels:
-              severity: critical
-              source: opinet_browser
-            exp_annotations:
-              summary: Forest fuel data is nearly stale
-              description: opinet_browser was last collected successfully 50s ago, past its critical threshold (80% of the export stale limit); exports return 503 at the limit. Check the Dagster fuel schedule and the provider.
-      - eval_time: 21m
-        alertname: KorTravelForestFuelDataStale
-        exp_alerts: []
-
-  - interval: 1m
-    input_series:
-      - series: forest_fuel_last_success_age_seconds{job="kor-travel-forest-backend",source="opinet_browser"}
-        values: 30x25
-      - series: forest_fuel_critical_threshold_seconds{job="kor-travel-forest-backend",source="opinet_browser"}
-        values: 30x25
-      - series: forest_fuel_warning_threshold_seconds{job="kor-travel-forest-backend",source="opinet_browser"}
-        values: 20x25
-      - series: forest_fuel_last_attempt_failed{job="kor-travel-forest-backend",source="opinet_browser"}
-        values: 1x5 0x20
-    alert_rule_test:
-      - eval_time: 4m
-        alertname: KorTravelForestFuelDataAging
-        exp_alerts: []
-      - eval_time: 5m
-        alertname: KorTravelForestFuelDataAging
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              source: opinet_browser
-            exp_annotations:
-              summary: Forest fuel collection is failing and the data is ageing
-              description: opinet_browser has had no successful collection for over two schedule cycles and its latest attempt failed.
-      - eval_time: 6m
-        alertname: KorTravelForestFuelDataStale
-        exp_alerts: []
-      - eval_time: 20m
-        alertname: KorTravelForestFuelDataAging
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              source: opinet_browser
-            exp_annotations:
-              summary: Forest fuel collection is failing and the data is ageing
-              description: opinet_browser has had no successful collection for over two schedule cycles and its latest attempt failed.
-      - eval_time: 21m
-        alertname: KorTravelForestFuelDataAging
-        exp_alerts: []
-
-  - interval: 1m
-    input_series:
-      - series: forest_fuel_last_success_age_seconds{job="kor-travel-forest-backend",source="opinet_browser"}
-        values: 20x10
-      - series: forest_fuel_warning_threshold_seconds{job="kor-travel-forest-backend",source="opinet_browser"}
-        values: 20x10
-      - series: forest_fuel_last_attempt_failed{job="kor-travel-forest-backend",source="opinet_browser"}
-        values: 1x10
-    alert_rule_test:
-      - eval_time: 6m
-        alertname: KorTravelForestFuelDataAging
         exp_alerts: []
 
   - interval: 1m
@@ -315,21 +201,4 @@ tests:
         exp_alerts: []
       - eval_time: 20m
         alertname: KorTravelForestApi5xxPresent
-        exp_alerts: []
-
-  - interval: 1m
-    input_series:
-      - series: 'up{job="kor-travel-forest-backend"}'
-        values: '1x40'
-      - series: 'forest_fuel_state_pairs{job="kor-travel-forest-backend"}'
-        values: '0x40'
-    alert_rule_test:
-      - eval_time: 35m
-        alertname: KorTravelForestFuelStateUnknown
-        exp_alerts: []
-      - eval_time: 35m
-        alertname: KorTravelForestFuelDataStale
-        exp_alerts: []
-      - eval_time: 35m
-        alertname: KorTravelForestFuelDataAging
         exp_alerts: []

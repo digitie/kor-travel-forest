@@ -40,7 +40,7 @@ SQLite 개발 경로는 기존 행 조회를 사용한다.
 CPU는 76.2%, 응답 시간은 73.8% 감소했다. WSL Python 3.13.14·잠금 의존성,
 로컬 PostgreSQL18 Docker(CPU 2개·메모리 1GiB)에서 측정했다. 종류별 800개 합성 기준정보와
 유가 5종·큰 미사용 원문이 있는 표본이다. 원시 8표본은
-[측정 JSON](../audits/2026-11-18-read-performance.json)에 있다.
+측정 JSON에 있다.
 기준은 `git show origin/main:backend/app/main.py`를 동일 런타임에서 로드했다.
 운영 ARM 지연·실제 이용자 분포·다른 호스트 부하까지 증명하는 수치가 아니다.
 
@@ -84,10 +84,10 @@ MVCC·TTL fallback으로조건을완화하지않는다.epoch는migration재설�
 
 800개합성참조에서매표본직전다른DB transaction을실제로commit한5회304는중앙값**42.5ms**,
 SQL7개·fingerprint계산0회·페이지읽기0회였다.
-[현재원시표본](../audits/2026-11-18-reference-304-precise-revision.json).
+현재원시표본.
 export microbenchmark는관계없는주차재구성background task를명시적으로제외했다.
 이결과도운영ARM의300ms수용을뜻하지않는다.초기MVCC정적표본은이력으로만
-[보존](../audits/2026-11-18-reference-304-local.json)한다.
+보존한다.
 
 실제PG시험은다른DB commit3회뒤fingerprint0,head변경/동일head의source변경뒤각1회·다음0,
 bulk statement한번증가·rollback복구·주소/매핑/코드/수동위치/signed-zero·자기TX미메모·
@@ -104,7 +104,7 @@ bulk statement한번증가·rollback복구·주소/매핑/코드/수동위치/si
 | `/health` | 28.1ms | 291.3ms | 10.37배 |
 | `/v1/airports` | 31.1ms | 283.9ms | 9.13배 |
 
-[원시 관측](../audits/2026-11-18-parking-rebuild-local.json).
+원시 관측.
 이 표본은 운영 간섭이 존재한다고 확정하지 않는다. **운영 구간의 p95 2배 조건을 확인하기 전에는
 캐시 소유 프로세스·신선도 30초·512MB 한도·Dagster 구조를 변경하지 않았다.**
 부모가 정상 재구성 시각의 bounded read-only 관측을 조정한다.

@@ -7,7 +7,7 @@
 `KR/K4/P313`, 표시명은 `한국철도공사/경의중앙/서울역`이었다.
 기존 비교키가 기관·노선명을 그대로 비교해 결과가 비는 것을 순수 fixture로 먼저 재현했다.
 
-자동 연결은 [Forest 매핑 도메인](../../backend/app/services/rail_station_mapping.py)의 책임이다.
+자동 연결은 Forest 매핑 도메인의 책임이다.
 provider parser나 adapter를 추가하지 않고, 기존 `exact_identity` 비교키만 다음과 같이 바꾼다.
 
 - 기준정보의 `코레일/경의중앙선`, `한국철도공사/경의중앙`을 같은 비교 범위로 취급한다.
@@ -43,7 +43,7 @@ provider parser나 adapter를 추가하지 않고, 기존 `exact_identity` 비�
 
 ## 회귀와 검증
 
-[매핑 테스트](../../backend/tests/test_rail_station_mapping.py)는 관측된 두 원문의 RED 재현 뒤
+매핑 테스트는 관측된 두 원문의 RED 재현 뒤
 정상 복합키 연결, 타기관·타노선6조합, 정규화 뒤 양쪽 중복과 순서 반전, 역명만 일치하는 후보 거절,
 원문·번호 보존, 기존 공항철도 번호 분기 및 수동 target 점유 보호를 확인한다.
 

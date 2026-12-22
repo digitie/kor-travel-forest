@@ -5,8 +5,4 @@ traffic_counters = ["forest_http_requests_total"]
 preinitialized_counters = ["forest_metrics_errors_total"]
 
 [computed_gauges]
-forest_fuel_last_success_age_seconds = "forest_fuel_state_pairs"
-forest_fuel_warning_threshold_seconds = "forest_fuel_state_pairs"
-forest_fuel_critical_threshold_seconds = "forest_fuel_state_pairs"
-forest_fuel_last_attempt_failed = "forest_fuel_state_pairs"
 forest_secret_unreadable = "forest_secret_unreadable"

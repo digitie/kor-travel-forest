@@ -66,7 +66,7 @@ API/code-server 후보는 `dc6ba5f7266a635535bfc0a9b849cafc499539d0`, 검증 이
 
 backend/code-server 제한 교체와 원래 daemon 재개 후 모두 healthy를 확인했다.
 보호 컨테이너 ID·이미지·시작 시각 불변 검사를 통과했다. 되돌림 자료는
-`/home/digitie/forest-pr51-rollback.ET4C1m`에 보관한다. 72시간 관찰 중 prune은 하지 않는다.
+`<home>/forest-pr51-rollback.ET4C1m`에 보관한다. 72시간 관찰 중 prune은 하지 않는다.
 
 기항지 job은 식별 태그 `pr51-komsa-port-call-dc6ba5f-once`, run
 `cf5c1d60-48ac-496f-a565-ec6aaf11db70`으로 한 번 실행했다. 항구 749·터미널 27·
@@ -77,13 +77,13 @@ quota 카운터를 초기화하거나 추가 실호출로 확인하지 않았다
 이후 서비스 전체 24시간 유예를 보강한 API/code-server `840f5854c7118f2c1d68c53ae54f7e8311aecb04`를
 image `e1dddd1e0738348bd3f4ba62da2fa324dcb059fac0620d00697d990cd741afaa`로 배포했다.
 독립 이미지/소스 지문 확인 및 네트워크 없는 후보 47개 통과·2개 제외를 거쳤다.
-되돌림 자료는 `/home/digitie/forest-pr51-rollback.qmuZrU`에 있다.
+되돌림 자료는 `<home>/forest-pr51-rollback.qmuZrU`에 있다.
 실제 DB의 READ ONLY transaction에서 HTTP client 없이 유예를 확인했고 호출 예약은
 검증 전후 19건으로 불변이다.
 
 관리자 UI 후보는 `55148d2c94cc6b80ce6c757f713fa6972853fb83`, 이미지 digest는
 `fe4f3fe65e443e6826fafa56114fba2864bb1f3b2713dc2d4acd72971bf15ce9`다.
-관리자 웹만 교체했고 되돌림 자료는 `/home/digitie/forest-pr51-ui-rollback.5bpAcW`다.
+관리자 웹만 교체했고 되돌림 자료는 `<home>/forest-pr51-ui-rollback.5bpAcW`다.
 API/code-server/daemon/UI는 모두 healthy·재시작 횟수 0이다. 보호 서비스는 불변이다.
 
 최종 backend `840f585` / UI `55148d2` 조합에서 운영 HTTPS E2E **421개 통과**
@@ -148,7 +148,7 @@ API/code-server/daemon/UI는 모두 healthy·재시작 횟수 0이다. 보호 �
   위 259개 통과를 확인했다. 이 준비 실패를 제품 테스트 통과로 계산하지 않았다.
   n150에 backend/code-server만 교체하고 두 서비스 healthy·재시작 0, 원래 daemon
   이미지 유지·재개·healthy·재시작 0과 보호 서비스 불변을 확인했다. 되돌림 자료는
-  `/home/digitie/forest-pr51-rollback.2cAk5G`다.
+  `<home>/forest-pr51-rollback.2cAk5G`다.
 - 배포 후 단일 유가 run `83c635f8-1bf4-4216-a5aa-113efe51245f`을 실행했다.
   식별 태그는 `pr51-fuel-recovery-fcd4d1f-once`다. 실행 전 8시간 보호가 열려 있고
   유가 대기/실행 job이 없으며 provider `5fa0046`인 것을 확인했다. 당시 수집 결과는

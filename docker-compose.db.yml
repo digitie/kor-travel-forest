@@ -2,9 +2,7 @@ name: kor-travel-forest-db
 
 # PostgreSQL을 앱(backend) compose 스택과 분리된 독립 lifecycle로 운영한다
 # (kor-travel-docker-manager 패턴 참고 — DB는 앱 재배포/재빌드와 무관하게 유지되어야 한다).
-# 운영 DB는 공용 PostgreSQL(`127.0.0.1:11000`)로 옮겨 이 스택은 쉬고 있다. 옛 볼륨
-# `parking-radar_parking_radar_postgres_data`는 n150에 없다(2026-10-02 확인, ADR-011). 다른
-# 호스트에 옛 볼륨이 남아 있으면 이 이름으로는 연결되지 않으므로 dump/restore로 옮긴다.
+# 운영 DB는 Manager의 공용 PostgreSQL이다. 이 스택은 로컬 개발에만 쓴다.
 
 services:
   postgres:

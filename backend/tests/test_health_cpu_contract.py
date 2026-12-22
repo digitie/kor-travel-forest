@@ -31,13 +31,11 @@ def _services(filename: str) -> dict:
         ("docker-compose.yml", "backend", ("30s", "5s", 10, "20s", None)),
         ("docker-compose.db.yml", "postgres", ("15s", "5s", 20, "10s", None)),
         ("docker-compose.shared.yml", "dagster-code-server", ("90s", "10s", 5, "600s", "5s")),
-        ("docker-compose.shared.yml", "dagster-webserver", ("45s", "5s", 8, "30s", None)),
-        ("docker-compose.shared.yml", "dagster-daemon", ("360s", "60s", 2, "60s", "15s")),
         ("docker-compose.forest-admin.yml", "forest-api-gateway", ("45s", "5s", 5, None, None)),
         ("docker-compose.forest-admin.yml", "forest-admin-web", ("45s", "5s", 5, "20s", None)),
     ],
 )
-def test_production_and_legacy_health_intervals_only_triple(filename, name, expected):
+def test_health_intervals(filename, name, expected):
     hc = _services(filename)[name]["healthcheck"]
     assert tuple(hc.get(k) for k in ("interval", "timeout", "retries", "start_period", "start_interval")) == expected
 
@@ -50,7 +48,7 @@ CURL_PROBE = [
 
 @pytest.mark.parametrize(
     ("filename", "port"),
-    [("docker-compose.yml", "8000"), ("docker-compose.shared.yml", "${PUBLIC_API_PORT:-12302}")],
+    [("docker-compose.yml", "8000"), ("docker-compose.shared.yml", "${PUBLIC_API_PORT:-12402}")],
 )
 def test_api_health_uses_exec_form_curl_without_an_interpreter(filename, port):
     """점검마다 Python을 띄우지 않는다(H1) — 이미지의 curl을 셸 없이 부른다."""
@@ -72,7 +70,6 @@ def test_stdlib_compile_uses_final_image_interpreter_after_installs():
     assert dockerfile.count("kortravelcommon.build_bytecode") == 1
     assert dockerfile.count(step) == 1
     assert dockerfile.index('python -m pip install -e ".[dev]"') < dockerfile.index(step)
-    assert dockerfile.index("RUN playwright install --with-deps chromium") < dockerfile.index(step)
     assert dockerfile.index(step) < dockerfile.index('ENTRYPOINT ["/entrypoint.sh"]')
 
 
@@ -84,7 +81,6 @@ def test_app_sources_are_byte_compiled_after_the_final_copy():
     assert "compileall" not in dockerfile
     assert "ENV PYTHONDONTWRITEBYTECODE=1" in dockerfile
     assert dockerfile.index("COPY backend /app") < dockerfile.index(step)
-    assert dockerfile.index("COPY --from=forest-mcp-ui /ui/backend/app/fuel_widget/index.html /app/app/") < dockerfile.index(step)
     assert dockerfile.index(step) < dockerfile.index('ENTRYPOINT ["/entrypoint.sh"]')
 
 

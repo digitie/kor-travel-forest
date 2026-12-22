@@ -9,7 +9,7 @@ export function requireLoopbackOrigin(baseURL: string | undefined): string {
   return url.origin;
 }
 
-export async function openIsolatedMenuPage(page: Page, baseURL: string | undefined, path = "/fuel"): Promise<void> {
+export async function openIsolatedMenuPage(page: Page, baseURL: string | undefined, path = "/forests/recreation"): Promise<void> {
   const origin = requireLoopbackOrigin(baseURL);
   const target = new URL(path, origin);
   if (!["http:", "https:"].includes(target.protocol) || target.origin !== origin || target.username || target.password) {
@@ -22,12 +22,12 @@ export async function openIsolatedMenuPage(page: Page, baseURL: string | undefin
   }]);
   await page.route("https://api.vworld.kr/**", (route) => route.abort());
   await page.route((url) => url.origin === origin && url.pathname.startsWith("/api/forest/"), (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith("/catalog")) return route.fulfill({ json: { cities: [], train_classes: [], items: [] } });
-    return route.fulfill({ json: {
-      items: [], total: 0, truncated: false, stale: false, available_sources: [],
-      airports: [], current: { items: [] }, collector: {}, holidays: null,
-    } });
+    const dataset = new URL(route.request().url()).pathname.split("/source-features/")[1];
+    // 목록 화면은 실제 계약의 빈 응답을 받아야 오류 화면이 아니라 필터와 빈 목록을 그린다.
+    return route.fulfill({ json: dataset
+      ? { dataset, title: "빈 목록", attribution: "시험", source_url: "https://example.invalid/", last_success_at: null,
+        last_attempt_failed: false, total: 0, regions: [], subsets: {}, items: [] }
+      : { items: [] } });
   });
   await page.goto(target.href);
 }

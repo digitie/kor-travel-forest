@@ -29,7 +29,7 @@ operation/SDK/HTTP 호출 수의 구분, 모든 상대 링크도 확인했다. �
 새R2 packet SHA `89f8b8716762f380b8637714ee4a79fedec3666cdcde8367f64956562295d56b`는
 같은 commit의 근거3파일을 추가하고 설계3.3의 비재진입 잠금·요청 전체 예산 P2를 보완한다.
 packet과 검산 스크립트는 로컬 증거이며 repository의 실제 source는
-[40파일 원장](../research/2026-10-28-rail-guide-source-manifest.json)의 commit/Git blob으로 고정한다.
+40파일 원장의 commit/Git blob으로 고정한다.
 
 정확 `dfd7de50e67c1630e7b1e9cc2330fd26a7399e43`의 문서8파일·원R1 대비 P2 보완에 대한
 독립 Popper SOURCE_PASS를 회수했다. 보고서 SHA256은

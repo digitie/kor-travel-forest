@@ -35,11 +35,9 @@
   --destructive: oklch(51.4% .167 27);
   --destructive-tint: oklch(96% .03 25);
 
-  /* 포커스 · 오버레이 · 비교 · 차트 */
+  /* 포커스 · 오버레이 · 차트 */
   --focus: oklch(46% .15 330);
   --overlay: oklch(30% .025 255 / .45);
-  --compare-a: var(--brand);
-  --compare-b: var(--text-secondary);
   --chart-1: var(--brand);
   --chart-2: var(--text-secondary);
   --chart-3: var(--control-line);
@@ -53,12 +51,6 @@
   --shadow-modal: 0 8px 24px oklch(30% .025 255 / .14);
   --shadow-map: 0 2px 8px oklch(30% .025 255 / .22);
 
-  /* 지도 마커의 노선·장소 종류 색(Forest 전용) */
-  --color-rail: oklch(42% .14 270);
-  --color-port: oklch(40% .11 235);
-  --color-airport: oklch(40% .11 305);
-  --color-rest: oklch(40% .1 135);
-
   /* 도메인 legacy 규칙이 쓰는 옛 별칭. 새 값이 아니라 위 토큰을 가리킨다.
    * shadcn이 배경색으로 쓰는 --muted/--accent는 여기서 다시 정의하지 않는다. */
   --paper: var(--surface-page);
@@ -68,8 +60,4 @@
   --danger: var(--destructive);
   --color-panel: var(--panel);
   --color-rule: var(--line);
-
-  /* 유가 통계 차트 높이 */
-  --fuel-chart-height: 20rem;
-  --fuel-chart-height-mobile: 17rem;
 }

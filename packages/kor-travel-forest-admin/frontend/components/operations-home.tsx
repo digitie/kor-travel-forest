@@ -24,18 +24,17 @@ import { activeRunCounts, JOB_LABELS, statusLabel, type DagsterOverview } from "
 import { dagsterLocationUrl } from "@/lib/dagster-scope";
 import { opsHref } from "@/lib/ops-console-client";
 import { needsProviderAttention } from "@/lib/provider-status";
-import { dateTime, forestGet } from "@/lib/journey";
+import { dateTime, forestGet } from "@/lib/forest-request";
 import { useDagsterDiagnostics } from "./use-dagster-diagnostics";
 import { HomeOpsMenu, useOpsAccess } from "./ops-navigation";
 import { cn } from "@/lib/utils";
 
 type Provider = {
   source: string; name: string; enabled: boolean; mode: string; status: string;
-  last_success_at: string | null; next_due_at: string | null; error_code: string | null;
+  last_success_at: string | null; error_code: string | null;
 };
 type ProviderOverview = {
   generated_at: string; items: Provider[];
-  kric_coverage?: { station_count: number; linked_station_count: number; expected_snapshots: number; stored_snapshots: number; fresh_snapshots: number } | null;
 };
 type DagsterRun = DagsterOverview["runs"][number];
 
@@ -80,22 +79,21 @@ const RUN_COLUMNS: ColumnDef<DagsterRun, unknown>[] = [
     ),
   },
 ];
-const TRAFFIC_LINKS = [
-  ["/map", "교통 지도", "역·공항·터미널 위치"],
-  ["/highways", "고속도로", "지도·소통·돌발"],
-  ["/fuel/statistics", "유가 통계", "지역·고속도로 가격 비교"],
-  ["/flights", "비행·공항", "공항 위치와 출도착"],
+const DOMAIN_LINKS = [
+  ["/forests/recreation", "자연휴양림", "휴양림 위치·이용 정보"],
+  ["/forests/courses", "숲길 코스", "등산·둘레길 코스의 선"],
+  ["/forests/points", "숲길 지점", "전망·편의·안내 지점"],
 ] as const;
 
 export function OperationsHome() {
   const { canDagster } = useOpsAccess();
-  const { loading, refresh, errors, activeProviders, providers, attention, activeRuns, dagster, runningSchedules, failedRuns, recentRuns, coverage } = useOperationsOverview();
+  const { loading, refresh, errors, activeProviders, providers, attention, activeRuns, dagster, runningSchedules, failedRuns, recentRuns } = useOperationsOverview();
   return <>
     <PageHeader {...PAGE_HEADINGS["/"]} actions={<>
       <Button type="button" variant="outline" loading={loading} onClick={refresh}><RefreshCw aria-hidden="true" data-icon="inline-start" />새로고침</Button>
       {canDagster && <a className={cn(buttonVariants({ variant: "outline" }))} href={dagsterLocationUrl()} rel="noreferrer" target="_blank"><ExternalLink aria-hidden="true" data-icon="inline-start" />Dagster</a>}
     </>} />
-    <OperationsSummary errors={errors} activeProviders={activeProviders} providers={providers} attention={attention} activeRuns={activeRuns} dagster={dagster} runningSchedules={runningSchedules} failedRuns={failedRuns} recentRuns={recentRuns} coverage={coverage} loading={loading} refresh={refresh} />
+    <OperationsSummary errors={errors} activeProviders={activeProviders} providers={providers} attention={attention} activeRuns={activeRuns} dagster={dagster} runningSchedules={runningSchedules} failedRuns={failedRuns} recentRuns={recentRuns} loading={loading} refresh={refresh} />
   </>;
 }
 
@@ -126,17 +124,16 @@ function useOperationsOverview() {
   }
   const activeProviders = providers?.items.filter((item) => item.enabled && item.mode === "scheduled");
   const attention = providers?.items.filter(needsProviderAttention);
-  const coverage = providers?.kric_coverage;
   const activeRuns = activeRunCounts(dagster?.activeRuns, dagster?.activeLimitReached);
   const recentRuns = dagster?.runs ?? [];
   const failedRuns = dagster ? recentRuns.filter((run) => run.status === "FAILURE").length : null;
   const runningSchedules = dagster?.schedules.filter((schedule) => schedule.scheduleState.status === "RUNNING").length;
 
-  return { loading: loading || readingRuns, refresh, errors, activeProviders, providers, attention, activeRuns, dagster, runningSchedules, failedRuns, recentRuns, coverage };
+  return { loading: loading || readingRuns, refresh, errors, activeProviders, providers, attention, activeRuns, dagster, runningSchedules, failedRuns, recentRuns };
 }
 
 
-function OperationsSummary({ errors, activeProviders, providers, attention, activeRuns, dagster, runningSchedules, failedRuns, recentRuns, coverage, loading, refresh }: Pick<ReturnType<typeof useOperationsOverview>, "errors" | "activeProviders" | "providers" | "attention" | "activeRuns" | "dagster" | "runningSchedules" | "failedRuns" | "recentRuns" | "coverage" | "loading" | "refresh">) {
+function OperationsSummary({ errors, activeProviders, providers, attention, activeRuns, dagster, runningSchedules, failedRuns, recentRuns, loading, refresh }: Pick<ReturnType<typeof useOperationsOverview>, "errors" | "activeProviders" | "providers" | "attention" | "activeRuns" | "dagster" | "runningSchedules" | "failedRuns" | "recentRuns" | "loading" | "refresh">) {
   const { canDagster } = useOpsAccess();
   return (<div className="operations-home space-y-6">
       {Object.keys(errors).length ? <Alert variant="destructive">
@@ -149,18 +146,18 @@ function OperationsSummary({ errors, activeProviders, providers, attention, acti
           <Button size="sm" type="button" variant="outline" loading={loading} onClick={refresh}>다시 시도</Button>
         </AlertActions>
       </Alert> : null}
-      <OperationsMetrics activeProviders={activeProviders} providers={providers} attention={attention} activeRuns={activeRuns} dagster={dagster} runningSchedules={runningSchedules} failedRuns={failedRuns} recentRuns={recentRuns} coverage={coverage} />
+      <OperationsMetrics activeProviders={activeProviders} providers={providers} attention={attention} activeRuns={activeRuns} dagster={dagster} runningSchedules={runningSchedules} failedRuns={failedRuns} recentRuns={recentRuns} />
       <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-6">
           {canDagster && <RecentOperations recentRuns={recentRuns} dagster={dagster} loading={loading} />}
           <ProviderAttention attention={attention} providers={providers} loading={loading} />
         </div>
         <div className="min-w-0 space-y-6">
-          <OperationsHealth providers={providers} loading={loading} dagster={dagster} coverage={coverage} />
+          <OperationsHealth providers={providers} loading={loading} dagster={dagster} />
           <HomeOpsMenu />
-          <SectionCard title="교통 정보">
-            <nav aria-label="교통 정보 바로가기" className="flex flex-col divide-y divide-border">
-              {TRAFFIC_LINKS.map(([href, label, caption]) => <Link className="flex flex-col gap-0.5 rounded-control py-2.5 text-sm font-medium text-text-primary first:pt-0 last:pb-0 hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus" href={href} key={href}>
+          <SectionCard title="숲·산 정보">
+            <nav aria-label="숲·산 정보 바로가기" className="flex flex-col divide-y divide-border">
+              {DOMAIN_LINKS.map(([href, label, caption]) => <Link className="flex flex-col gap-0.5 rounded-control py-2.5 text-sm font-medium text-text-primary first:pt-0 last:pb-0 hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus" href={href} key={href}>
                 {label}<span className="text-xs font-normal text-text-secondary">{caption}</span>
               </Link>)}
             </nav>
@@ -178,7 +175,7 @@ function pipelineCaption(counts: SummaryProps["activeRuns"], dagster: SummaryPro
   return `대기열 ${queued} · 스케줄 ${schedules ?? 0} / ${dagster.schedules.length}개 사용`;
 }
 
-function OperationsMetrics({ activeProviders, providers, attention, activeRuns, dagster, runningSchedules, failedRuns, recentRuns, coverage }: Pick<SummaryProps, "activeProviders" | "providers" | "attention" | "activeRuns" | "dagster" | "runningSchedules" | "failedRuns" | "recentRuns" | "coverage">) {
+function OperationsMetrics({ activeProviders, providers, attention, activeRuns, dagster, runningSchedules, failedRuns, recentRuns }: Pick<SummaryProps, "activeProviders" | "providers" | "attention" | "activeRuns" | "dagster" | "runningSchedules" | "failedRuns" | "recentRuns">) {
   const { canDagster, canFailures } = useOpsAccess();
   return (<Card size="sm">
       <CardContent>
@@ -188,7 +185,6 @@ function OperationsMetrics({ activeProviders, providers, attention, activeRuns, 
             { key: "pipeline", label: "실행 중", value: activeRuns.running, unit: "건", href: opsHref("dagster"), caption: pipelineCaption(activeRuns, dagster, runningSchedules), testId: "home-stat-pipeline" },
             { key: "failures", label: "최근 실행 실패", value: failedRuns, unit: "건", href: canFailures ? opsHref("failures") : undefined, caption: dagster ? `조회한 최근 ${recentRuns.length}건 기준` : "최근 실행 확인 중", tone: failedRuns ? "destructive" as const : "neutral" as const, testId: "home-stat-failures" },
           ] : []),
-          { key: "timetables", label: "도시철도 시간표", value: coverage?.fresh_snapshots, unit: "역·요일", href: "/rail/metro", caption: coverage ? `필요 ${coverage.expected_snapshots.toLocaleString()}개 · 저장 ${coverage.stored_snapshots.toLocaleString()}개` : "저장 범위 확인 중", testId: "home-stat-timetables" },
         ]} />
       </CardContent>
       </Card>);
@@ -221,19 +217,18 @@ function ProviderAttention({ attention, providers, loading }: Pick<SummaryProps,
                 <strong className="text-sm font-medium text-text-primary">{item.name}</strong>
                 <StatusBadge label={statusLabel(item.status)} status={item.status} tone="destructive" />
               </div>
-              <p className="text-xs text-text-secondary">마지막 성공 {dateTime(item.last_success_at)}{item.next_due_at ? ` · 다음 평가 ${dateTime(item.next_due_at)}` : ""}</p>
+              <p className="text-xs text-text-secondary">마지막 성공 {dateTime(item.last_success_at)}</p>
             </li>)}</ul> : <EmptyState size="sm" title={providers ? "확인이 필요한 수집 오류가 없습니다." : loading ? "수집 상태를 확인하는 중입니다…" : "수집 상태를 확인하지 못했습니다."} />}
           </SectionCard>);
 }
 
 
-function OperationsHealth({ providers, loading, dagster, coverage }: Pick<SummaryProps, "providers" | "loading" | "dagster" | "coverage">) {
+function OperationsHealth({ providers, loading, dagster }: Pick<SummaryProps, "providers" | "loading" | "dagster">) {
   const { canDagster } = useOpsAccess();
   return (<SectionCard title="운영 상태">
             <DetailList columns={1} layout="inline" items={[
               { label: "저장 API", value: providers ? "응답 정상" : loading ? "확인 중" : "확인 실패" },
               ...(canDagster ? [{ label: "Dagster", value: dagster ? "응답 정상" : loading ? "확인 중" : "확인 실패" }] : []),
-              { label: "시간표 역 연결", value: coverage ? `${coverage.linked_station_count.toLocaleString()} / ${coverage.station_count.toLocaleString()}역` : null },
               { label: "수집 상태 확인", value: dateTime(providers?.generated_at) },
             ]} />
           </SectionCard>);

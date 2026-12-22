@@ -20,21 +20,16 @@ ROLES = {"backend", "dagster-code-server"}
 RUN_STATUSES = ("NOT_STARTED", "QUEUED", "STARTING", "STARTED", "CANCELING")
 RECEIPT_UID = 0
 
-# 소유 Dockerfile 산출 역할만 정의한다. gateway 한 개는 비활성 legacy이며 현재 API gateway는 외부 이미지다.
+# 소유 Dockerfile 산출 역할만 정의한다. API gateway는 외부 이미지다.
 # live state·적용 권한은 기존 handoff/Manager가 소유한다.
 BUILD_RECIPES = {
     "backend": ("backend/Dockerfile", None, "RELEASE_SHA"),
     "forest-admin-web": ("packages/kor-travel-forest-admin/frontend/Dockerfile", "runner", "FOREST_ADMIN_RELEASE_SHA"),
-    "dagster-gateway": ("backend/Dockerfile.dagster-gateway", None, "RELEASE_SHA"),
-    "forest-public-api-gateway": ("deploy/forest-public/Dockerfile.gateway", None, "RELEASE_SHA"),
 }
 BUILD_ROLE_IMAGE = {
     "backend": "backend", "dagster-code-server": "backend", "migrate": "backend",
     "forest-admin-web": "forest-admin-web",
-    "dagster-gateway": "dagster-gateway",
-    "forest-public-api-gateway": "forest-public-api-gateway", "forest-public-web": "forest-admin-web",
 }
-LEGACY_BUILD_ROLES = {"dagster-gateway"}
 BUILD_SOURCE = "https://github.com/digitie/kor-travel-forest.git"
 
 
@@ -235,7 +230,7 @@ def verify(value: dict, revision: str, run=command, request=graphql) -> None:
     tags = {"backend": LOCATION + "-backend:rel-" + revision[:12]}
     for role, tag in tags.items():
         image = run(["docker", "image", "inspect", tag])[0]
-        if image["Id"] != value["images"][role] or image["Architecture"] != "arm64":
+        if image["Id"] != value["images"][role] or image["Architecture"] != "amd64":
             raise ContractError("prebuilt image tag/id/architecture mismatch")
     schema = run(["docker", "exec", LOCATION + "-backend-1", "python", "-I", "-c", SCHEMA_PROBE])
     heads = run(["docker", "run", "--rm", "--pull", "never", "--network", "none", "--entrypoint", "python",
@@ -264,8 +259,8 @@ def admin_overlay(revision: str, admin_id: str, gateway_id: str, run=command) ->
     admin = run(["docker", "image", "inspect", LOCATION + "-forest-admin-web"])[0]
     gateway = run(["docker", "image", "inspect", gateway_id])[0]
     release = [s.split("=", 1)[1] for s in admin["Config"]["Env"] if s.startswith("FOREST_ADMIN_RELEASE_SHA=")]
-    if (admin["Id"] != admin_id or admin["Architecture"] != "arm64" or release != [revision]
-            or gateway["Id"] != gateway_id or gateway["Architecture"] != "arm64"):
+    if (admin["Id"] != admin_id or admin["Architecture"] != "amd64" or release != [revision]
+            or gateway["Id"] != gateway_id or gateway["Architecture"] != "amd64"):
         raise ContractError("admin prebuilt image ID/architecture/baked release mismatch")
     return {"services": {role: {"image": image, "labels": {
         "io.kor-travel-forest.prebuilt-release": revision}} for role, image in

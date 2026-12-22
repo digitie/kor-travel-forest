@@ -121,7 +121,10 @@ def test_scrape_token_is_redacted():
     assert SCRAPE_TOKEN in configured_secrets(settings)
 
 
-def test_scrape_fuel_and_secret_state(monkeypatch):
+SOURCE = "krforest_recreation_forests"
+
+
+def test_scrape_source_and_secret_state(monkeypatch):
     from datetime import timedelta
 
     from kortravelcommon.testing.prometheus import (
@@ -129,49 +132,51 @@ def test_scrape_fuel_and_secret_state(monkeypatch):
         assert_rules_metrics_exposed,
     )
 
+    from app.core import http_metrics
     from app.core.time_utils import now_utc
-    from app.dagster import recovery
-    from app.models import RuntimeSetting, ForestCollectionState
+    from app.models import ForestCollectionState, RuntimeSetting
+    from app.service_exports import REFERENCE_STALE_AFTER
 
     app = application(prometheus_metrics_enabled=True, forest_metrics_token=SCRAPE_TOKEN)
     now = now_utc()
     with TestClient(app) as client:
         initial = client.get(PATH, headers=BEARER).text
-        assert "forest_fuel_state_pairs 0" in initial
-        assert 'forest_fuel_last_success_age_seconds{' not in initial
+        assert "forest_source_states 0" in initial
+        assert "forest_source_last_success_age_seconds{" not in initial
         assert_counter_preinitialized(initial, "forest_metrics_errors_total",
-                                      {"operation": ["fuel_freshness", "provider_keys"]})
+                                      {"operation": ["source_freshness", "provider_keys"]})
         for code in ("SECRET_KEY_MISSING", "SECRET_DECRYPT_FAILED"):
             assert f'forest_secret_unreadable{{code="{code}"}} 0' in initial
 
         async def seed():
             async with app.state.session_factory.begin() as session:
                 session.add(ForestCollectionState(
-                    source=recovery.OPINET_SOURCE, last_success_at=now - timedelta(hours=17),
+                    source=SOURCE, last_success_at=now - timedelta(hours=17),
                     last_started_at=now - timedelta(hours=1), last_error="private-error", updated_at=now,
                 ))
-                session.add(ForestCollectionState(source=recovery.REST_AREA_FUEL_SOURCE, updated_at=now))
-                session.add(RuntimeSetting(key="vworld_api_key", ciphertext="gAAAAAprivatedata",
+                # 한 번도 성공하지 않은 원천과 등록하지 않은 원천은 나이가 없다.
+                session.add_all([ForestCollectionState(source="krmount_courses", updated_at=now),
+                                 ForestCollectionState(source="unknown", last_success_at=now, updated_at=now)])
+                session.add(RuntimeSetting(key="data_go_kr_service_key", ciphertext="gAAAAAprivatedata",
                                            hint="HINT", updated_by="private-actor", updated_at=now))
 
         client.portal.call(seed)
         client.get("/health")
-        monkeypatch.setattr(recovery, "now_utc", lambda: now)
+        monkeypatch.setattr(http_metrics, "now_utc", lambda: now)
         text = client.get(PATH, headers=BEARER).text
         root = Path(__file__).resolve().parents[2]
         if not (Path(__file__).resolve().parents[1] / "compose-contract").is_dir():  # backend 전용 이미지에는 저장소 루트가 없다.
             assert 'route="/health"' in text
             assert_rules_metrics_exposed(root / "deploy/prometheus/alerts.yml", text)
-        assert "forest_fuel_state_pairs 1" in text
-        assert 'forest_fuel_last_success_age_seconds{source="opinet_browser"} 61200' in text
-        assert 'forest_fuel_last_attempt_failed{source="opinet_browser"} 1' in text
-        warning, critical, _ = recovery.fuel_freshness_thresholds(recovery.OPINET_SOURCE)
-        for name, limit in (("warning", warning), ("critical", critical)):
-            assert f'forest_fuel_{name}_threshold_seconds{{source="opinet_browser"}} {int(limit.total_seconds())}' in text
+        assert "forest_source_states 1" in text
+        assert f'forest_source_last_success_age_seconds{{source="{SOURCE}"}} 61200' in text
+        assert f'forest_source_last_attempt_failed{{source="{SOURCE}"}} 1' in text
+        limit = int(REFERENCE_STALE_AFTER[SOURCE].total_seconds())
+        assert f'forest_source_stale_threshold_seconds{{source="{SOURCE}"}} {limit}' in text
         assert 'forest_secret_unreadable{code="SECRET_KEY_MISSING"} 1' in text
-        assert not any(v in text for v in ("private", "HINT", "vworld_api_key", SCRAPE_TOKEN))
-        monkeypatch.setattr(recovery, "now_utc", lambda: now + timedelta(seconds=60))
-        assert 'forest_fuel_last_success_age_seconds{source="opinet_browser"} 61260' in client.get(PATH, headers=BEARER).text
+        assert not any(v in text for v in ("private", "HINT", "data_go_kr_service_key", SCRAPE_TOKEN))
+        monkeypatch.setattr(http_metrics, "now_utc", lambda: now + timedelta(seconds=60))
+        assert f'forest_source_last_success_age_seconds{{source="{SOURCE}"}} 61260' in client.get(PATH, headers=BEARER).text
 
 
 def test_independent_scrape_errors_and_recovery(monkeypatch):
@@ -189,15 +194,15 @@ def test_independent_scrape_errors_and_recovery(monkeypatch):
     with TestClient(app) as client:
         with monkeypatch.context() as m:
             m.setattr(http_metrics, "_READ_TIMEOUT_SECONDS", 0.1)
-            m.setattr(http_metrics, "fuel_freshness_levels", timeout)
+            m.setitem(http_metrics._READS, "source_freshness", timeout)
             assert client.get(PATH, headers={"Authorization": "Bearer wrong"}).status_code == 401
             text = client.get(PATH, headers=BEARER).text
-            assert 'forest_metrics_errors_total{operation="fuel_freshness"} 1' in text
-            assert "forest_fuel_state_pairs" not in text
+            assert 'forest_metrics_errors_total{operation="source_freshness"} 1' in text
+            assert "forest_source_states" not in text
             assert 'forest_secret_unreadable{code="SECRET_DECRYPT_FAILED"} 0' in text
         monkeypatch.setattr(http_metrics, "provider_key_statuses", broken)
         text = client.get(PATH, headers=BEARER).text
-        assert "forest_fuel_state_pairs 0" in text
+        assert "forest_source_states 0" in text
         assert 'forest_metrics_errors_total{operation="provider_keys"} 1' in text
         assert "forest_secret_unreadable" not in text and "private-error" not in text
 
@@ -215,10 +220,10 @@ def test_decrypt_failure_and_recovery():
     async def update(broken):
         async with app.state.session_factory.begin() as session:
             if broken:
-                session.add(RuntimeSetting(key="vworld_api_key", ciphertext="gAAAAAprivatedata",
+                session.add(RuntimeSetting(key="data_go_kr_service_key", ciphertext="gAAAAAprivatedata",
                                            hint="HINT", updated_by="private-actor", updated_at=now_utc()))
             else:
-                await session.delete(await session.get(RuntimeSetting, "vworld_api_key"))
+                await session.delete(await session.get(RuntimeSetting, "data_go_kr_service_key"))
         await refresh(app.state.settings, app.state.session_factory, force=True)
 
     with TestClient(app) as client:
@@ -227,13 +232,12 @@ def test_decrypt_failure_and_recovery():
             text = client.get(PATH, headers=BEARER).text
             assert f'forest_secret_unreadable{{code="SECRET_DECRYPT_FAILED"}} {int(broken)}' in text
             assert 'forest_secret_unreadable{code="SECRET_KEY_MISSING"} 0' in text
-            assert not any(v in text for v in ("private", "HINT", "vworld_api_key"))
+            assert not any(v in text for v in ("private", "HINT", "data_go_kr_service_key"))
 
 
-@pytest.mark.parametrize("key", ["forest_service_export_token", "fuel_refresh_internal_token"])
-def test_metrics_refuses_shared_service_tokens(key):
+def test_metrics_refuses_the_export_token():
     app = application(prometheus_metrics_enabled=True, forest_metrics_token=SCRAPE_TOKEN,
-                      **{key: SCRAPE_TOKEN})
+                      forest_service_export_token=SCRAPE_TOKEN)
     assert TestClient(app).get(PATH, headers=BEARER).status_code == 404
 
 
@@ -245,7 +249,7 @@ def test_metrics_compose_only_backend_opt_in():
     if not root.is_dir():
         root = backend.parent
     base = ("docker-compose.yml", "docker-compose.shared.yml")
-    for filename in (*base, "docker-compose.forest-admin.yml", "docker-compose.forest-public.yml"):
+    for filename in (*base, "docker-compose.forest-admin.yml"):
         text = (root / filename).read_text()
         services = yaml.load(text, Loader=yaml.BaseLoader)["services"]
         for name, default in (("PROMETHEUS_METRICS_ENABLED", "false"), ("FOREST_METRICS_TOKEN", "")):
@@ -258,7 +262,7 @@ def test_metrics_compose_only_backend_opt_in():
 
 def test_scrape_needs_explicit_destination_host_even_with_bearer():
     host = "192.0.2.42"
-    headers = {**BEARER, "Host": f"{host}:12302"}
+    headers = {**BEARER, "Host": f"{host}:12402"}
     opts = {"prometheus_metrics_enabled": True, "forest_metrics_token": SCRAPE_TOKEN}
     denied = TestClient(application(**opts))
     assert denied.get(PATH, headers=headers).status_code == 400

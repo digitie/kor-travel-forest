@@ -56,7 +56,7 @@ for (const width of [320, 390, 414, 768, 1100, 1440]) {
     await page.setViewportSize({ width, height: 850 });
     const reads = await setup(page);
     await page.goto("/ops?view=calls");
-    await expect(page.getByRole("heading", { level: 1, name: "교통 - API 호출" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "숲·산 - API 호출" })).toBeVisible();
     await expect(page.getByText(/저장된 표본/)).toBeVisible();
     const explorer = page.getByRole("region", { name: "API 호출", exact: true });
     const choose = explorer.getByRole("button", { name: target });

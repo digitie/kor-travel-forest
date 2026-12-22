@@ -4,7 +4,7 @@ Docker 29 + runc systemd cgroup driver는 `memswap_limit == mem_limit`을 "swap 
 생성 시 cgroup swap은 0이지만 systemd unit의 `MemorySwapMax`는 infinity로 남아, systemd가 unit
 속성을 다시 적용하면(daemon-reload 등) swap이 무제한이 된다. `mem + 1m`이면 runc가 명시적
 `MemorySwapMax=1M`을 unit에 써서 재적용 뒤에도 swap이 1MiB로 묶인다
-(docker-manager `docs/memswap-systemd.md`, ADR-014 결정 11).
+(docker-manager `docs/memswap-systemd.md`).
 """
 import re
 from pathlib import Path
@@ -18,8 +18,6 @@ _ROLES = {
     "docker-compose.shared.yml": {"backend": 512, "dagster-code-server": 2560},
     "docker-compose.forest-admin.yml": {"forest-admin-web": 512, "forest-api-gateway": 64},
 }
-# 공개 fuel 쌍은 별도 project이며 위 3648MiB 예산 합계에 들어가지 않는다.
-_FUEL_ROLES = {"docker-compose.forest-public.yml": {"forest-public-api-gateway": 64, "forest-public-web": 512}}
 _SWAP_MARGIN_MIB = 1
 
 
@@ -36,7 +34,7 @@ def _validate(service: dict, expected_mib: int) -> None:
     assert _mib(service["memswap_limit"]) == _mib(service["mem_limit"]) + _SWAP_MARGIN_MIB
 
 
-@pytest.mark.parametrize("filename,roles", {**_ROLES, **_FUEL_ROLES}.items())
+@pytest.mark.parametrize("filename,roles", _ROLES.items())
 def test_operating_roles_have_finite_memory_and_one_mib_swap(filename, roles):
     # Compose 전용 태그를 실행하지 않고 리터럴 계약을 읽는다.
     services = yaml.load((_ROOT / filename).read_text(), Loader=yaml.BaseLoader)["services"]
@@ -47,8 +45,8 @@ def test_operating_roles_have_finite_memory_and_one_mib_swap(filename, roles):
 
 def _compose_files() -> list[Path]:
     files = sorted(_ROOT.glob("docker-compose*.yml")) + sorted(_ROOT.glob("*.override.yml"))
-    # 저장소 루트와 이미지 compose-contract 모두 세 역할 파일을 담는다 — 빈 sweep으로 통과하지 않게 한다.
-    assert {path.name for path in files} >= set(_ROLES) | set(_FUEL_ROLES)
+    # 저장소 루트와 이미지 compose-contract 모두 두 역할 파일을 담는다 — 빈 sweep으로 통과하지 않게 한다.
+    assert {path.name for path in files} >= set(_ROLES)
     return files
 
 
@@ -63,7 +61,7 @@ def test_every_service_with_memory_limit_has_one_mib_swap():
             assert "mem_limit" in service and "memswap_limit" in service, (path.name, name)
             assert _mib(service["memswap_limit"]) == _mib(service["mem_limit"]) + _SWAP_MARGIN_MIB, (path.name, name)
             checked.add((path.name, name))
-    expected = {(filename, role) for filename, roles in {**_ROLES, **_FUEL_ROLES}.items() for role in roles}
+    expected = {(filename, role) for filename, roles in _ROLES.items() for role in roles}
     assert checked >= expected
 
 
@@ -92,7 +90,7 @@ def test_total_budget_is_explicit():
 
 
 def test_batch_code_server_is_cpu_capped_and_not_weighted_up():
-    # batch run worker가 도는 code-server는 4코어 Odroid에서 2코어까지만 쓴다. 비중은 기본(1024) 그대로 —
+    # batch run worker가 도는 code-server는 4코어 운영 호스트에서 2코어까지만 쓴다. 비중은 기본(1024) 그대로 —
     # 공용 daemon·webserver(2048)가 schedule tick·StartRun에서 batch에 밀리지 않게 한다(Manager `docs/cpu-weights.md`).
     services = yaml.load((_ROOT / "docker-compose.shared.yml").read_text(), Loader=yaml.BaseLoader)["services"]
     code_server = services["dagster-code-server"]

@@ -1,5 +1,0 @@
-load_from:
-  - grpc_server:
-      host: 127.0.0.1
-      port: 14005
-      location_name: kor-travel-forest

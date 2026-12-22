@@ -15,7 +15,7 @@ const SYSTEM = {
   apiCheck: menuItem(SYSTEM_NAV.apiCheck),
 };
 
-/** 공용 표준 순서(홈 → 도메인 → 수집 파이프라인 → 모니터링 → 앱 전용 링크(교통 운영 도구) → 시스템, common AC-1). */
+/** 공용 표준 순서(홈 → 도메인 → 수집 파이프라인 → 모니터링 → 앱 전용 링크(숲·산 운영 도구) → 시스템, common AC-1). */
 export function forestMenuGroups(opsGroups: readonly AppMenuGroup[]): AppMenuGroup[] {
   // 운영 메뉴 조회 실패 안내는 ops 그룹이 아니므로 표준 순서 밖에서 시스템 앞에 둔다.
   const recovery = opsGroups.filter(group => group.id === "menu-recovery");

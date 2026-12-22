@@ -4,6 +4,9 @@
 > kor-travel-common [`docs/architecture/ops-console.md`](https://github.com/digitie/kor-travel-common/blob/main/docs/architecture/ops-console.md)
 > (§13.1 체크리스트 15항)와 ADR-022·023이다. forest 요약은 [forest-admin.md](architecture/forest-admin.md)의
 > "공용 운영 콘솔 채택" 절, 작업 항목은 [tasks.md](tasks.md) OPS-CONSOLE-ADOPT.
+>
+> 아래 0063~0070은 transport의 migration 번호다. forest에서는 이 표를 모두 `0001_initial`이 만들고, common 생성기 출력이 달라졌을 때
+> 할 일은 [스키마 버전](architecture/data-model.md#스키마-버전)을 따른다.
 
 ## 1. 현재 상태
 
@@ -78,7 +81,7 @@
   digitie/kor-travel-common`으로 확인하고 **UI 작업 병합 전에 dev9·ui 릴리스로 재핀**한다(py 핀 + CI `.common-python-policy` ref를 그 릴리스
   기록 커밋으로 + 관리 UI `vendor/` tarball·`common-artifacts.json`·guard ref). 재핀 때 `test_frozen_migration_matches_pinned_common_generator`가
   깨지면 DDL 차이를 새 revision으로.
-- **Manager env**(병합됨, 값은 `ktdctl ops-console env forest`로 렌더 — forest는 Manager compose가 아니라 odroid의 자체 compose):
+- **Manager env**(병합됨, 값은 `ktdctl ops-console env forest`로 렌더 — forest는 Manager compose가 아니라 n150의 자체 compose):
   `KT_OPS_APP`(=`forest`), `KT_OPS_LIVE_ALLOWED_ORIGINS`(관리 UI origin), `KT_OPS_PROMETHEUS_URL`, `KT_OPS_TELEGRAM_BOT_TOKEN`,
   `KT_OPS_TELEGRAM_CHAT_ID`, `KT_OPS_LIVE_TICKET_SECRET`(**전용 32바이트 이상 비밀**, ticket 발급 BFF와 검증 API 둘 다 — 관리자 토큰
   `FOREST_ADMIN_WRITE_TOKEN`에서 파생 금지, 같은 값이면 거부, `<…>` 자리표시자 거부).
@@ -141,7 +144,7 @@
 - CI 폴링은 Windows `gh pr checks`(wsl.exe 루프 금지). 머지 전 origin/main 병합(merge commit).
 - 관리 UI: `npm run type-check && npm test && npm run build`, OpenAPI 바뀌면 타입 재생성.
 
-## 7. 배포 노트(odroid, Codex)
+## 7. 배포 노트
 
 - #380: backend 이미지 재빌드(API·code server·worker 공통) → 0064(`RUN_DB_MIGRATIONS=false`면 one-shot `alembic upgrade head` 먼저 —
   새 스키마·표만, 기존 표 잠금 없음, `lock_timeout 5s`, 0063 단독 배포 뒤). env 추가 없음. 확인: 응답 `X-Request-ID`,
@@ -162,9 +165,9 @@ API 두 경로는 404이며, `/admin/dagster` 북마크는 `/ops?view=dagster`�
 |---|---|
 | Forest `migrate` (일회성), `backend`, `dagster-code-server` 및 해당 run worker | 동일 릴리스 backend 이미지, 앱 DB `DATABASE_URL` (`kor_travel_forest_app`), 단일 Alembic head `0067_ops_console_store_patch`. production의 `RUN_DB_MIGRATIONS=false`에 맞춰 승인된 one-shot `migrate`를 사용한다. 배포 및 승인 순서는 incident 0066 runbook을 따른다. |
 | `backend` / code-server·worker | `OPS_TELEMETRY_ENABLED=true`로 API 운영 조회와 worker 관측을 연다. `backend`의 `OPS_DAGSTER_GRAPHQL_URL`은 공용 loopback GraphQL(기본 `http://127.0.0.1:11002/graphql`)로 잡는다. Forest location은 `kor-travel-forest`다. `OPS_BRIDGE_ENABLED=true`는 API의 실패 서명 및 브리지 이벤트 수집을 켠다. Telegram은 Bot·Chat 설정이 있을 때만 사용한다. |
-| 관리 `forest-admin-web` | `FOREST_API_INTERNAL_URL`은 Forest API loopback(기본 `http://127.0.0.1:12302`). `FOREST_ADMIN_WRITE_TOKEN`은 backend와 일치시킨다. 관리 HTTPS origin(`FOREST_UI_PUBLIC_ORIGIN`), 관리 사용자·비밀번호, 32자 이상의 `FOREST_UI_SESSION_SECRET`을 둔다. `FOREST_DAGSTER_INTERNAL_URL`은 전용 주소 갱신 BFF에 여전히 필요하다. 외부 Dagster 링크는 빌드 인자 `NEXT_PUBLIC_FOREST_DAGSTER_URL`을 쓴다. |
+| 관리 `forest-admin-web` | `FOREST_API_INTERNAL_URL`은 Forest API loopback(기본 `http://127.0.0.1:12402`). `FOREST_ADMIN_WRITE_TOKEN`은 backend와 일치시킨다. 관리 HTTPS origin(`FOREST_UI_PUBLIC_ORIGIN`), 관리 사용자·비밀번호, 32자 이상의 `FOREST_UI_SESSION_SECRET`을 둔다. `FOREST_DAGSTER_INTERNAL_URL`은 전용 주소 갱신 BFF에 여전히 필요하다. 외부 Dagster 링크는 빌드 인자 `NEXT_PUBLIC_FOREST_DAGSTER_URL`을 쓴다. |
 | Live를 제공하는 `backend`, `forest-admin-web`, `forest-api-gateway` | `KT_OPS_APP=forest`는 API에 둔다. API와 BFF는 동일한 `KT_OPS_LIVE_ALLOWED_ORIGINS` 및 32바이트 이상 전용 `KT_OPS_LIVE_TICKET_SECRET`을 쓴다. 서명 비밀과 관리자 토큰은 서로 다른 값이다. BFF의 `FOREST_OPS_LIVE_URL`은 API origin의 `wss://…/v1/ops/live`다. 이 URL만 비우고 API의 live 설정을 유지하면 브라우저는 HTTP polling을 사용한다. 공개 gateway에는 이 정확한 WS 경로만 열고 HAProxy tunnel timeout을 확인한다. |
-| 공용 Dagster plane | 기존 Manager 공용 webserver·daemon과 Forest `dagster-code-server`를 선택한다. `legacy-dagster` profile을 켜면 같은 스케줄이 이중 발화할 수 있다. |
+| 공용 Dagster plane | 기존 Manager 공용 webserver·daemon과 Forest `dagster-code-server`를 선택한다. 전용 webserver·daemon을 따로 띄우지 않는다. 같은 일정이 두 번 발화한다. |
 
 승인된 릴리스에는 관리 UI와 backend를 같은 전환 창에 배치한다. API가 준비된 뒤 관리 홈의 최근/진행 중 실행,
 수집 실패 펼치기, 주소 갱신 상태 조회, Ops 재접속·polling을 확인한다. 관리 API를 공개 gateway에서 읽을 수

@@ -33,9 +33,6 @@ value="$1"
 }
 
 export_value="${FOREST_EXPORT_CONSUMER_CIDR:-}"
-mcp_value="${FOREST_MCP_CONSUMER_CIDR:-}"
-# 두 값을 모두 검산한 뒤 소유 container의 파일만 쓴다. invalid면 기존 파일도 보존한다.
+# 값을 검산한 뒤 소유 container의 파일만 쓴다. invalid면 기존 파일을 보존한다.
 validate_cidr "$export_value"
-validate_cidr "$mcp_value"
 write_allowlist "$export_value" /etc/nginx/forest-export-allow.conf
-write_allowlist "$mcp_value" /etc/nginx/forest-mcp-allow.conf

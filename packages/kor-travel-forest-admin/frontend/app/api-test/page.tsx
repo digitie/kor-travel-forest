@@ -13,10 +13,11 @@ import { PageHeader } from "@/components/admin-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { opsHref } from "@/lib/ops-console-client";
+import { SOURCE_FEATURE_DATASETS } from "@/lib/source-features";
 
 const endpoints = [
-  "forest/collector-status", "forest/statistics?days=7", "forest/highways/traffic?days=1&limit=10",
-  "forest/highways/incidents?days=1&limit=10", "forest/fuel/stations?days=2&limit=10",
+  "forest/providers",
+  ...SOURCE_FEATURE_DATASETS.map((dataset) => `forest/source-features/${dataset}?limit=10`),
 ];
 
 export default function ApiTestPage() {
@@ -60,7 +61,7 @@ function ApiRequests({ access }: { access: ReturnType<typeof useSettingsSession>
           <ApiCheckSection
             title="연결 검사"
             sessionKey={access.sessionKey}
-            checks={[{ id: "database", label: "교통 데이터베이스" }]}
+            checks={[{ id: "database", label: "숲·산 데이터베이스" }]}
             run={async (_id, signal) => {
               if (!access.isCurrent()) throw new Error("세션이 만료되었습니다.");
               const response = await fetch("/api/admin/api-checks/database", { method: "POST", signal });

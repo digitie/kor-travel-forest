@@ -9,7 +9,7 @@ import { SettingsClient } from "./settings-client";
 const keys = [
   { key: "data_go_kr_service_key", label: "공공데이터포털 공통 서비스 키", env_var: "DATA_GO_KR_SERVICE_KEY", source: "env",
     status: { configured: true, hint: "0001" }, updated_at: null, updated_by: null },
-  { key: "kex_ex_api_key", label: "한국도로공사 키", env_var: "KEX_EX_API_KEY", source: "none",
+  { key: "second_api_key", label: "두 번째 키", env_var: "SECOND_API_KEY", source: "none",
     status: { configured: false, hint: null }, updated_at: null, updated_by: null },
 ];
 const events = { items: [{ id: "2", at: "2026-12-17T01:00:00Z", type: "login", outcome: "failure", username: "admin", reason: "invalid_credentials", client: null }], next_before_id: null };
@@ -20,7 +20,7 @@ function stubApi(roles: string[], writable = true) {
     calls.push({ url, init });
     if (url.startsWith("/api/admin/me")) return Response.json({ actor: "admin", roles: roles.map(key => ({ key, label: key })) });
     if (url.startsWith("/api/admin/auth-events")) return Response.json(events);
-    if (init?.method === "PATCH") return Response.json({ writable: true, provider_keys: keys.map(item => item.key === "kex_ex_api_key" ? { ...item, source: "db", status: { configured: true, hint: "5678" } } : item) });
+    if (init?.method === "PATCH") return Response.json({ writable: true, provider_keys: keys.map(item => item.key === "second_api_key" ? { ...item, source: "db", status: { configured: true, hint: "5678" } } : item) });
     return Response.json({ writable, provider_keys: keys });
   }));
   return calls;
@@ -64,8 +64,8 @@ test("관리자는 입력한 키만 PATCH로 보낸다", async () => {
   const container = await mount();
   await waitFor(() => expect(container.querySelectorAll('input[type="password"]').length).toBe(2));
   await waitFor(() => expect(calls.some(call => call.url === "/api/auth/password")).toBe(true));
-  const [, highway] = [...container.querySelectorAll<HTMLInputElement>('input[type="password"]')];
-  await act(async () => { fireEvent.change(highway, { target: { value: "new-highway-key-5678" } }); });
+  const [, vworld] = [...container.querySelectorAll<HTMLInputElement>('input[type="password"]')];
+  await act(async () => { fireEvent.change(vworld, { target: { value: "new-second-key-5678" } }); });
   const forms = container.querySelectorAll('[data-slot="secret-settings-form"]');
   expect(forms).toHaveLength(1);
   const form = forms[0];
@@ -77,10 +77,10 @@ test("관리자는 입력한 키만 PATCH로 보낸다", async () => {
   await waitFor(() => expect(calls.some(call => call.init?.method === "PATCH")).toBe(true));
   const patch = calls.find(call => call.init?.method === "PATCH")!;
   expect(patch.url).toBe("/api/admin/settings");
-  expect(JSON.parse(String(patch.init?.body))).toEqual({ provider_keys: { kex_ex_api_key: "new-highway-key-5678" } });
+  expect(JSON.parse(String(patch.init?.body))).toEqual({ provider_keys: { second_api_key: "new-second-key-5678" } });
   // 저장 응답으로 상태가 바로 바뀌고 입력은 비워진다.
   await waitFor(() => expect(container.textContent).toContain("5678"));
-  expect(container.textContent).toContain("KEX_EX_API_KEY · 관리 화면에서 저장한 값");
+  expect(container.textContent).toContain("SECOND_API_KEY · 관리 화면에서 저장한 값");
   expect([...container.querySelectorAll<HTMLInputElement>('input[type="password"]')].every(input => input.value === "")).toBe(true);
 });
 
@@ -159,13 +159,13 @@ test("저장값을 읽지 못한 키는 공용 상태(읽을 수 없음·사유)
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url.startsWith("/api/admin/me")) return Response.json({ actor: "admin", roles: [{ key: "viewer", label: "조회자" }] });
     if (url.startsWith("/api/admin/auth-events")) return Response.json(events);
-    return Response.json({ writable: false, provider_keys: keys.map(item => item.key === "kex_ex_api_key"
+    return Response.json({ writable: false, provider_keys: keys.map(item => item.key === "second_api_key"
       ? { ...item, source: "db", status: { configured: true, hint: "5678", error: "SECRET_KEY_MISSING" } } : item) });
   }));
   const container = await mount();
   await waitFor(() => expect(container.querySelector('[data-slot="secret-field"][data-state="error"]')).not.toBeNull());
   expect(container.textContent).toContain("읽을 수 없음");
-  expect(container.textContent).toContain("KEX_EX_API_KEY · 관리 화면에서 저장한 값");
+  expect(container.textContent).toContain("SECOND_API_KEY · 관리 화면에서 저장한 값");
 });
 
 test("세션 폐기 후 늦은 기록 응답이 설정과 이전 쪽을 복구하지 않는다", async () => {

@@ -51,7 +51,7 @@ gateway-probe
 바꾸지 않으면(`scripts/ci/backend_ci.py changes`, 프런트엔드·문서 일부) shard는 건너뛰고 `backend`는 성공으로
 끝난다. 그래서 required에는 shard 이름이 아니라 `backend`만 둔다(shard는 건너뛰면 `skipped`로 보고된다).
 
-`gateway-probe`는 12301·12307 gateway template을 운영 이미지로 렌더링해 `nginx -t`와 stub 동작 시험을 한다
+`gateway-probe`는 12401·12407 gateway template을 운영 이미지로 렌더링해 `nginx -t`와 stub 동작 시험을 한다
 (`scripts/gateway-probe.py`, [요청 소요 시간 로그 읽기](request-timing-logs.md#ci-검증-gateway-probe)). 약 30초다.
 
 위 목록은 등록할 때의 기준이고, 실제 등록은 저장소 소유자가 한다.

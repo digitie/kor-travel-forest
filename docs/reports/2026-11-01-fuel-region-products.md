@@ -17,7 +17,7 @@ Docker 정식365개·타입·lint·Next 빌드를 통과했다. Docker 첫 실�
 수집기·공개 프론트엔드·gateway·Weather·일정·DB 마이그레이션은 변경하지 않았다.
 기존 RUNNING 빌더는 유지하고 9415 빌더는 STOP 상태를 유지했다. 백업·복원은 사용자 지시로 생략했다.
 
-Manager `/srv/ktdm-releases/forest-adopt-20261101T004256Z-ce1193b77b6845a782b72249021058ea`는 healthy·issues0이다.
+Manager `<releases>/forest-adopt-20261101T004256Z-ce1193b77b6845a782b72249021058ea`는 healthy·issues0이다.
 별도 반영 unit29ed의 첫 Invocation93cbab6333164489a952f6fa14085480은 실제0·Main0·cgroup 부재·소유 자식 종료다.
 제품 add7dea의 backend/frontend/forest-admin CI는 모두 성공했고, 자동 live-e2e SKIP을 PASS로 바꾸지 않았다.
 실제 Firefox157 PC1440/모바일375의 시도·시군구 카드마다5행·‘평균’ 문구 없음·가격 DTO/DOM 일치를 확인했다.

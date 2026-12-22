@@ -8,8 +8,7 @@
 #   scripts/align-runtime-volume-ownership.sh --apply <새 backend 이미지>    # 실제로 바꾼다
 #
 # 대상은 실행 중인 compose 컨테이너의 실제 마운트다(`--volumes-from`이라 볼륨 이름·bind 경로를 따로 적지 않는다).
-# - dagster-code-server: /app/collector-state(Opinet 체크포인트·VadaHub 보관본, 루트 포함)와
-#   /opt/dagster/state/{artifacts,compute_logs}(공용 dagster.yaml의 로컬 쓰기). /opt/dagster/state 루트와
+# - dagster-code-server: /opt/dagster/state/{artifacts,compute_logs}(공용 dagster.yaml의 로컬 쓰기). /opt/dagster/state 루트와
 #   generation marker는 바꾸지 않는다 — Manager가 루트의 root 소유·group/other 쓰기 없음을 검증한다.
 # - backend: /app/backups(BACKUP_DIR, 루트 포함).
 # 새 이미지로 교체하기 직전(run 0건일 때)에 한 번, 교체 직후에 한 번 더 돌린다 — 그 사이 옛 root 컨테이너가 만든 파일까지
@@ -45,7 +44,7 @@ fi
 not_owned="\\( ! -uid ${RUNTIME_UID} -o ! -gid ${RUNTIME_GID} \\)"
 paths_for() {
   case "$1" in
-    dagster-code-server) echo "/app/collector-state /opt/dagster/state/artifacts /opt/dagster/state/compute_logs" ;;
+    dagster-code-server) echo "/opt/dagster/state/artifacts /opt/dagster/state/compute_logs" ;;
     backend) echo "/app/backups" ;;
   esac
 }
@@ -58,7 +57,13 @@ for service in dagster-code-server backend; do
     exit 2
   fi
   paths="$(paths_for "${service}")"
-  script="set -eu; for p in ${paths}; do [ -d \"\$p\" ] && [ ! -L \"\$p\" ] || { echo \"Missing or unsafe directory: \$p\" >&2; exit 1; };"
+  # 빈 볼륨에는 폴더가 없다. apply는 만들고 dry-run은 바꿀 항목 하나로 센다. 링크나 파일이면 거절한다.
+  missing="printf '%s 1\\n' \"\$p\"; continue"
+  if [[ "${mode}" == "apply" ]]; then
+    missing="install -d -m 755 -o ${RUNTIME_UID} -g ${RUNTIME_GID} \"\$p\""
+  fi
+  script="set -eu; for p in ${paths}; do if [ ! -e \"\$p\" ] && [ ! -L \"\$p\" ]; then ${missing}; fi;"
+  script+=" [ -d \"\$p\" ] && [ ! -L \"\$p\" ] || { echo \"Unsafe directory: \$p\" >&2; exit 1; };"
   if [[ "${mode}" == "apply" ]]; then
     script+=" find \"\$p\" -xdev ${not_owned} -exec chown -h ${RUNTIME_UID}:${RUNTIME_GID} {} +;"
   fi

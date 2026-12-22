@@ -25,7 +25,7 @@ def _client(tmp_path: Path, *, required: bool) -> TestClient:
     return TestClient(create_app(Settings(
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'roles.sqlite3'}",
         enable_scheduler=False, data_go_kr_service_key=None,
-        use_sample_client_when_no_key=True, airport_codes_csv="GMP", backup_dir=str(backup_dir),
+        backup_dir=str(backup_dir),
         forest_admin_write_token=TOKEN, forest_admin_roles_required=required, ops_telemetry_enabled=False,
     )))
 
@@ -47,12 +47,9 @@ def _headers(roles: str | None) -> dict[str, str]:
     ("GET", "/v1/admin/backups/", "viewer"),
     ("GET", "/v1/admin/backups/kor-travel-forest-20261217T000000Z.dump", "admin"),
     ("GET", "/v1/ops/runs", "viewer"),
-    ("GET", "/v1/forest/admin/rail-station-mappings", "viewer"),
     ("PATCH", "/v1/admin/settings", "admin"),
     ("POST", "/v1/admin/backups/restore", "admin"),
     ("POST", "/v1/admin/backups", "operator"),
-    ("POST", "/v1/forest/admin/place-locations", "operator"),
-    ("POST", "/v1/forest/admin/rail-station-mappings/automatic", "operator"),
     ("POST", "/v1/ops/actions", "operator"),
     ("POST", "/v1/ops/actions/0190f0e0-0000-7000-8000-000000000000/recover", "operator"),
     ("POST", "/v1/admin/auth-events", None),
@@ -125,10 +122,8 @@ MATRIX = [
     ("GET", "/v1/admin/auth-events", "viewer"),
     ("GET", "/v1/admin/backups", "viewer"),
     ("GET", f"/v1/admin/backups/{BACKUP_FILE}", "admin"),
-    ("GET", "/v1/forest/admin/address-refresh", "viewer"),
     ("PATCH", "/v1/admin/settings", "admin"),
     ("POST", "/v1/admin/backups/restore", "admin"),
-    ("POST", "/v1/forest/admin/place-locations", "operator"),
     ("POST", "/v1/ops/actions", "operator"),
 ]
 

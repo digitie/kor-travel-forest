@@ -1,11 +1,10 @@
-"""수집 배치의 필드 채움률 품질 게이트(2026-12-02 휴게소 필드 이름 변경 사고의 수집기 쪽 방어).
+"""수집 배치의 필드 채움률 품질 게이트.
 
-data.go.kr가 휴게소 표준데이터 필드 이름을 바꾼 뒤 provider 라이브러리가 옛 이름을 읽어 `None`을 돌려줬고, 약 6주 동안
-`rest_area_references` 215행 전부의 노선·방향·주유/LPG/전기충전 여부가 null이었다. 수집은 매번 "성공"이었다. 행 수 검사
-(0건·급감)는 필드 단위 결측을 보지 못한다.
+원천이 필드 이름을 바꾸면 라이브러리가 옛 이름을 읽어 `None`을 돌려주고 수집은 계속 "성공"일 수 있다(2026-12 data.go.kr 표준데이터에서
+약 6주 동안 실제로 있었다). 행 수 검사(0건·급감)는 필드 단위 결측을 보지 못한다.
 
 이 모듈은 수집이 **이번 배치로 저장한 행**(`last_seen_at == 수집 시각`)에서 "채워져 있어야 할" 필드마다 non-null 비율을 재고
-직전 성공 실행의 기준선과 비교한다. 판정 규칙(세부·임계치: `docs/architecture/collection.md` "필드 채움률 품질 게이트"):
+직전 성공 실행의 기준선과 비교한다. 판정 규칙(세부·임계치: `docs/architecture/collection.md` "필드 채움률 검사"):
 
 - ``all_null`` — 비어 있지 않은 배치에서 선언 필드가 100% null. 이력 없이도(첫 실행) degraded이고 재기준선으로 풀리지 않는다.
 - ``collapsed`` — 기준선이 :data:`POPULATED_RATIO` 이상이던 필드가 :data:`COLLAPSED_RATIO` 이하로 떨어졌다.
@@ -58,13 +57,13 @@ __all__ = [
     "measure_batch", "record_field_completeness",
 ]
 
-#: 기준선을 읽는 직전 실행·운영 상태가 보고서를 읽는 실행의 상태. 휴게소 유가는 원천 저장 뒤 통계 발행만 실패하면 `partial_success`다.
-REPORT_RUN_STATUSES = ("success", "partial_success")
+#: 기준선을 읽는 직전 실행·운영 상태가 보고서를 읽는 실행의 상태.
+REPORT_RUN_STATUSES = ("success",)
 #: 운영 로그·Dagster 이벤트에서 찾는 고정 event 이름.
 DEGRADED_EVENT = "forest_field_completeness_degraded"
 REBASELINE_EVENT = "forest_field_completeness_rebaselined"
 #: Dagster 결과 metadata·관리 콘솔의 고정 오류 코드(대문자). `/v1/forest/providers`의 원천 `error_code`는 같은 뜻의
-#: 소문자 `field_completeness_degraded`다(그 목록의 다른 코드 `collection_failed`·`collection_lost`와 같은 표기).
+#: 소문자 `field_completeness_degraded`다(그 목록의 다른 코드와 같은 표기).
 DEGRADED_ERROR_CODE = "FIELD_COMPLETENESS_DEGRADED"
 #: 차단 모드에서 degraded 배치를 되돌린 실행 실패(Dagster `Failure` metadata)의 고정 오류 코드.
 BLOCKED_ERROR_CODE = "FIELD_COMPLETENESS_BLOCKED"
@@ -73,23 +72,11 @@ BLOCKED_ERROR_CODE = "FIELD_COMPLETENESS_BLOCKED"
 @dataclass(frozen=True)
 class CompletenessSpec:
     """한 표에서 이번 배치 행을 고르는 방법과 채워져 있어야 할 필드.
-
-    ``label``이 있으면 보고서 필드 이름이 ``"{label}.{field}"``가 된다(한 원천이 표 둘을 쓰는 휴게소 먹거리).
-    ``conditional``은 ``필드 → 불리언 열``: 그 열이 참인 행만 분모로 잰다(예: 휴게소 유가 `lpg_price`는 `has_lpg`인 행만).
     """
 
     model: Any
     source: str
     fields: tuple[str, ...]
-    label: str | None = None
-    conditional: tuple[tuple[str, str], ...] = ()
-
-    def key(self, name: str) -> str:
-        return f"{self.label}.{name}" if self.label else name
-
-    def all_fields(self) -> tuple[str, ...]:
-        return self.fields + tuple(name for name, _column in self.conditional)
-
 
 @dataclass(frozen=True)
 class CompletenessReport:
@@ -146,19 +133,12 @@ async def measure_batch(
     counts: dict[str, tuple[int, int]] = {}
     for spec in specs:
         columns: list[Any] = [func.count()] + [func.count(getattr(spec.model, name)) for name in spec.fields]
-        for name, flag in spec.conditional:
-            condition = getattr(spec.model, flag).is_(True)
-            columns += [func.count(getattr(spec.model, name)).filter(condition), func.count().filter(condition)]
         row = (await session.execute(select(*columns).select_from(spec.model).where(
             spec.model.source == spec.source, spec.model.last_seen_at == collected_at,
         ))).one()
         total = int(row[0] or 0)
-        values = list(row[1:])
-        for name in spec.fields:
-            counts[spec.key(name)] = (int(values.pop(0) or 0), total)
-        for name, _flag in spec.conditional:
-            populated, eligible = values.pop(0), values.pop(0)
-            counts[spec.key(name)] = (int(populated or 0), int(eligible or 0))
+        for name, populated in zip(spec.fields, row[1:], strict=True):
+            counts[name] = (int(populated or 0), total)
     return counts
 
 
@@ -166,7 +146,7 @@ async def _previous_report(session: AsyncSession, run: CollectionRun, source: st
     """같은 trigger의 직전 성공 실행 중 이 원천의 보고서가 있는 가장 최근 것.
 
     부분 인덱스 `ix_collection_runs_field_completeness`(`(trigger, id) WHERE field_completeness IS NOT NULL`)를 거꾸로 읽어
-    보고서가 있는 실행만 본다 — 5분 주기 공항 실행 등 보고서 없는 실행을 수집 transaction 안에서 훑지 않는다.
+    보고서가 있는 실행만 본다 — 실패처럼 보고서를 남기지 않은 실행을 수집 transaction 안에서 훑지 않는다.
     """
     candidates = (await session.scalars(
         select(CollectionRun).where(
@@ -228,7 +208,7 @@ async def record_field_completeness(
 
 
 async def latest_reports(session: AsyncSession, triggers: set[str]) -> dict[str, dict[str, Any]]:
-    """운영 상태 화면용: trigger별로 보고서가 있는 가장 최근 끝난 실행(`success`·`partial_success`)의 보고서 묶음.
+    """운영 상태 화면용: trigger별로 보고서가 있는 가장 최근 성공 실행의 보고서 묶음.
 
     가장 최근 실행만 보면 실행 중·실패 실행 동안 표시가 깜빡인다. 부분 인덱스로 trigger마다 한 행만 읽는다.
     """

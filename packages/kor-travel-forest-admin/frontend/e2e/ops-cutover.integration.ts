@@ -23,7 +23,7 @@ test("real authenticated BFF reads scoped Dagster diagnostics and keeps the old 
   const reads: string[] = [];
   page.on("request", request => reads.push(new URL(request.url()).pathname));
   await page.goto("/");
-  await expect(page.getByRole("region", { name: "최근 실행", exact: true })).toContainText("주유소·유가");
+  await expect(page.getByRole("region", { name: "최근 실행", exact: true })).toContainText("자연휴양림");
   await expect(page.getByTestId("home-stat-pipeline")).toContainText("1");
   const actual = await page.request.get(overview);
   expect(actual.status()).toBe(200);
@@ -33,7 +33,7 @@ test("real authenticated BFF reads scoped Dagster diagnostics and keeps the old 
   expect(JSON.stringify(body)).not.toContain("server-only-canary");
 
   await page.goto("/collections");
-  await expect(page.getByRole("region", { name: "최근 실행", exact: true })).toContainText("주유소·유가");
+  await expect(page.getByRole("region", { name: "최근 실행", exact: true })).toContainText("자연휴양림");
   expect(reads).not.toContain(events(runId));
   const [details] = await Promise.all([
     page.waitForResponse(response => {
@@ -45,8 +45,8 @@ test("real authenticated BFF reads scoped Dagster diagnostics and keeps the old 
   expect(details.status()).toBe(200);
   expect(await details.text()).not.toContain("server-only-canary");
   const selected = page.getByLabel("선택한 수집 실패 상세");
-  await expect(selected).toContainText("ALL_SOURCES_FAILED");
-  await expect(selected).toContainText("실패한 호출 수: 3");
+  await expect(selected).toContainText("SOURCE_SCHEMA_DRIFT");
+  await expect(selected).toContainText("실패 단계: 제공기관 응답 해석");
   const allEvents = await page.request.get(events(runId));
   expect(allEvents.status()).toBe(200);
   expect(await allEvents.text()).not.toContain("server-only-canary");

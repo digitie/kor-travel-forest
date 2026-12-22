@@ -17,10 +17,13 @@ from kortravelcommon.prometheus_http import (
 from kortravelcommon.secrets import SECRET_DECRYPT_FAILED, SECRET_KEY_MISSING
 from kortravelcommon.sync_freshness_metrics import collect_scrape_group
 from kortravelcommon.web.metrics_auth import bearer_metrics_dependency
+from sqlalchemy import select
 
 from app.core import admin_roles, ops_live
 from app.core.config import Settings
-from app.dagster.recovery import fuel_freshness_levels
+from app.core.time_utils import now_utc, serialize_utc
+from app.models import ForestCollectionState
+from app.service_exports import REFERENCE_STALE_AFTER
 from app.services.runtime_settings import provider_key_statuses
 
 _PATH = f"{ops_live.OPS_PREFIX}/metrics"
@@ -31,20 +34,23 @@ _DURATION = "forest_http_request_duration_seconds"
 _READ_TIMEOUT_SECONDS = 2.0
 
 
-async def _fuel_gauges(session_factory, settings: Settings) -> list[str]:
-    # 기존 센서와 같은 성공 이력·진행 중 판정과 원천별 기준을 쓴다. 성공 전 원천은 제외한다.
-    levels = await fuel_freshness_levels(session_factory)
-    lines = ["# TYPE forest_fuel_state_pairs gauge", f"forest_fuel_state_pairs {len(levels)}"]
-    for name, values in (
-        ("last_success_age_seconds", [item.age_seconds for item in levels]),
-        ("warning_threshold_seconds", [int(item.warning_after.total_seconds()) for item in levels]),
-        ("critical_threshold_seconds", [int(item.critical_after.total_seconds()) for item in levels]),
-        ("last_attempt_failed", [int(item.last_attempt_failed) for item in levels]),
+async def _source_gauges(session_factory, settings: Settings) -> list[str]:
+    """원천별 마지막 성공 나이와 내보내기가 멈추는 기준. 한 번도 성공하지 않은 원천은 제외한다."""
+    async with session_factory() as session:
+        states = (await session.scalars(select(ForestCollectionState).where(
+            ForestCollectionState.source.in_(tuple(REFERENCE_STALE_AFTER)),
+            ForestCollectionState.last_success_at.is_not(None),
+        ).order_by(ForestCollectionState.source))).all()
+    now = now_utc()
+    lines = ["# TYPE forest_source_states gauge", f"forest_source_states {len(states)}"]
+    for name, value in (
+        ("last_success_age_seconds", lambda row: max(0, int((now - serialize_utc(row.last_success_at)).total_seconds()))),
+        ("stale_threshold_seconds", lambda row: int(REFERENCE_STALE_AFTER[row.source].total_seconds())),
+        ("last_attempt_failed", lambda row: int(row.last_error is not None)),
     ):
-        metric = f"forest_fuel_{name}"
+        metric = f"forest_source_{name}"
         lines.append(f"# TYPE {metric} gauge")
-        for item, value in zip(levels, values, strict=True):
-            lines.append(f'{metric}{{source="{item.source}"}} {value}')
+        lines.extend(f'{metric}{{source="{row.source}"}} {value(row)}' for row in states)
     return lines
 
 
@@ -59,7 +65,7 @@ async def _secret_gauges(session_factory, settings: Settings) -> list[str]:
     ]
 
 
-_READS = {"fuel_freshness": _fuel_gauges, "provider_keys": _secret_gauges}
+_READS = {"source_freshness": _source_gauges, "provider_keys": _secret_gauges}
 
 
 class HttpMetrics:
@@ -128,7 +134,6 @@ def install_http_metrics(app: FastAPI, runtime: ops_live.OpsRuntime, *, not_foun
     if token in {
         (settings.forest_admin_write_token or "").strip(),
         (settings.forest_service_export_token or "").strip(),
-        (settings.fuel_refresh_internal_token or "").strip(),
     }:
         token = None
     bearer = bearer_metrics_dependency(token)

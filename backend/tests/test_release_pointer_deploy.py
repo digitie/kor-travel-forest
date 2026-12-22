@@ -68,7 +68,7 @@ def _call(tmp_path: Path, script: str, **env: str) -> tuple[subprocess.Completed
 def test_in_sync_pointer_lets_the_deploy_continue(tmp_path: Path) -> None:
     result, calls = _call(tmp_path, "require_release_pointer_in_sync")
     assert result.returncode == 0, result.stderr
-    assert calls == [["-n", "ktdctl", "service-release", "verify", "forest", "--json"]]
+    assert calls == [["-n", "ktdctl", "service-release", "verify", "forest", "--ui-password-gated", "--json"]]
 
 
 @pytest.mark.parametrize(("code", "message"), [("1", "drift"), ("2", "cannot verify"), ("127", "cannot verify")])
@@ -109,7 +109,7 @@ def test_admin_reuses_the_current_migrate_id(tmp_path: Path) -> None:
 def test_backend_deploy_verifies_before_any_change_and_publishes_only_after_health() -> None:
     remote = (_SCRIPTS / "deploy-prod-remote.sh").read_text(encoding="utf-8")
     check = remote.index("  require_release_pointer_in_sync || exit 2")
-    assert check < remote.index("\ninstall_forest_override\n")
+    assert check < remote.index("\nverify_legacy_compose compose || exit 2\n")
     assert check < remote.index("\ncompose build\n")
     assert check < remote.index("DEPLOYMENT_REPLACEMENT_STARTED=true")
     publish = remote.index('publish_release_pointer "${migrate_image_id}"')

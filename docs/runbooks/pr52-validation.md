@@ -110,8 +110,8 @@ UI 행렬은 모의 응답 기반 경계 검증과 기존 운영 저장 DB 읽�
 - 최종 코드 후보의 PR CI `36517436510` 및 push CI `36517431783` 모두 통과했다.
   이 문서 기록 후의 문서 전용 커밋도 CI를 통과해야 머지한다. 머지 여부와 커밋은
   [PR #52](https://github.com/digitie/kor-travel-transport/pull/52)를 정본으로 확인한다.
-- 되돌림 자료는 `/home/digitie/forest-pr52-rollback.x7wwjA`와
-  `/home/digitie/forest-pr52-ui-rollback.d2Zu9P`에 보존한다. 72시간 관찰 기간의
+- 되돌림 자료는 `<home>/forest-pr52-rollback.x7wwjA`와
+  `<home>/forest-pr52-ui-rollback.d2Zu9P`에 보존한다. 72시간 관찰 기간의
   기존 이미지·retired 컨테이너도 지우지 않았다. 배포 후 약 127GB 여유다.
 
 ## 첫 후보 이미지와 배포 준비 기록
@@ -122,7 +122,7 @@ UI 행렬은 모의 응답 기반 경계 검증과 기존 운영 저장 DB 읽�
   현재 운영 의존성 이미지 `5676cf9c62a72a9fa204f3455cd4181ebc9504b807b91c620316fd1f89887abf`
   위에 후보 소스/계약만 반영했다. 소스 파일 SHA 검증과 OCI revision을 확인한다.
 - 관리자 후보 이미지: `1ae45e0c7779be95e4b5f858e07cf6ed601021e728a2135d0d8dd5306ff2cc35`.
-- n150 준비 디렉터리: `/home/digitie/forest-pr52.VDofQE`.
+- n150 준비 디렉터리: `<home>/forest-pr52.VDofQE`.
 - 운영은 아직 API/code-server `fcd4d1f`, UI `55148d2`다. 준비 시 healthy·재시작 0,
   실행 중인 Dagster run 없음과 약 131GB 여유를 확인했다. 실제 교체 직전에 다시 확인한다.
 - 정식 James/Popper 독립 리뷰와 나머지 Docker 검사 후에만 제한 교체한다. 되돌림

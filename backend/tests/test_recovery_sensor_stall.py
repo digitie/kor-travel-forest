@@ -1,13 +1,10 @@
 """회수 sensor의 tick 예산·keyset 위치·정체 경보와 DB 문장 상한 회귀 검사.
 
-2026-09-27 code-server 정지(journal 2026-09-28 항목)에서 공항·고속도로 5분 수집이 약 8시간 멈췄는데
-아무 경보도 없었다. 여기서는 그 신호(5분 수집의 새 `CollectionRun`이 더 생기지 않는데 sensor tick은
-돈다)와 그 앞단의 DB 장애가 실제 `forest_worker_recovery` sensor에서 경보로 이어지는지 본다.
+회수가 DB 장애로 끝나지 못하면 실제 `forest_worker_recovery` sensor가 경보로 이어지는지 본다.
 """
 
 from __future__ import annotations
 
-from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -18,14 +15,11 @@ from app.core.time_utils import now_utc
 from app.dagster import definitions as dagster_definitions
 from app.dagster import recovery
 from app.dagster.recovery import (
-    COLLECTION_STALE_AFTER,
-    FIVE_MINUTE_TRIGGERS,
     STALL_EVENT,
     RecoveryMetadataUnavailable,
     ScanPosition,
     format_stall_alert,
     reconcile_collection_runs,
-    stale_five_minute_triggers,
 )
 from app.db import session as db_session
 from app.db.session import create_engine_and_session_factory
@@ -230,11 +224,9 @@ class _SlowDb:
 
             async def scalar(self, _statement):
                 await db._wait()
-                # 5분 수집 행 없음 → 신선도 판정 생략. 오피넷 상태 행 없음 → 유가 시도 소실 판정 생략
 
             async def scalars(self, _statement):
                 await db._wait()
-                # 유가 상태 행 없음 → 유가 신선도 판정 생략
                 return SimpleNamespace(all=lambda: [])
 
             async def execute(self, statement):
@@ -272,7 +264,7 @@ def budget_sensor(monkeypatch):
     monkeypatch.setattr(recovery, "STEP_RESERVE_SECONDS", 0.8)
     monkeypatch.setattr(recovery, "CLEANUP_RESERVE_SECONDS", 1.0)
     monkeypatch.setattr(dagster_definitions, "_settings", lambda: SimpleNamespace(database_url="x"))
-    monkeypatch.setattr(dagster_definitions, "_base_settings", lambda: SimpleNamespace(database_url="x"))
+    monkeypatch.setattr(dagster_definitions, "get_settings", lambda: SimpleNamespace(database_url="x"))
     monkeypatch.setattr(dagster_definitions, "_RECOVERY_POSITION", ScanPosition())
 
     def run(db: _SlowDb, *, budget: float = 3, clock: VirtualClock | None = None):
@@ -329,29 +321,6 @@ def test_hung_statement_and_dispose_end_before_budget_as_timeout_not_deadline(bu
 
 
 # ---------------------------------------------------------------------------
-# 5분 수집 신선도
-
-
-async def test_stale_five_minute_triggers_only_flag_old_last_starts(test_settings):
-    engine, factory = await _database(test_settings)
-    try:
-        now = now_utc()
-        assert await stale_five_minute_triggers(factory, now=now) == []  # 새 DB는 판단하지 않는다.
-        highway, = FIVE_MINUTE_TRIGGERS
-        await _add_runs(factory, [
-            {"started_at": now - timedelta(minutes=40), "status": "success", "trigger": highway},
-            {"started_at": now - timedelta(minutes=25), "status": "skipped", "trigger": highway},
-            # 다른 job의 새 행은 5분 수집의 신선도를 대신하지 않는다.
-            {"started_at": now, "status": "success", "trigger": "forest_dagster_fuel"},
-        ])
-        assert await stale_five_minute_triggers(factory, now=now) == [(highway, 25)]
-        assert await stale_five_minute_triggers(factory, now=now - timedelta(minutes=10)) == []
-        assert COLLECTION_STALE_AFTER == timedelta(minutes=20)
-    finally:
-        await engine.dispose()
-
-
-# ---------------------------------------------------------------------------
 # 실제 sensor: 정체 시계와 경보
 
 
@@ -374,10 +343,8 @@ def sensor_env(monkeypatch, test_settings):
     monkeypatch.setattr(dagster_definitions, "time", SimpleNamespace(time=lambda: clock.now))
     monkeypatch.setattr(dagster_definitions, "format_stall_alert", recording_format)
     monkeypatch.setattr(dagster_definitions, "_settings", lambda: test_settings)
-    monkeypatch.setattr(dagster_definitions, "_base_settings", lambda: test_settings)
+    monkeypatch.setattr(dagster_definitions, "get_settings", lambda: test_settings)
     monkeypatch.setattr(dagster_definitions, "_RECOVERY_POSITION", ScanPosition())
-    # 유가 신선도 경보의 마지막 단계 기억(프로세스 전역)을 테스트마다 비운다.
-    monkeypatch.setattr(dagster_definitions, "_FUEL_FRESHNESS_ALERTS", recovery.FuelFreshnessAlerts())
 
     instance_cm = DagsterInstance.local_temp()
     instance = instance_cm.__enter__()
@@ -400,61 +367,6 @@ def test_sensor_is_built_with_budget_and_stall_alert():
     assert sensor.name == "forest_worker_recovery"
     assert sensor.minimum_interval_seconds == 60
     assert sensor.default_status.name == "RUNNING"
-
-
-async def test_incident_replay_collection_stop_raises_stall_alert(test_settings, sensor_env):
-    """2026-09-27: dequeue된 실행이 `StartRun` 60초 timeout으로 모두 실패해 새 수집 행이 생기지 않았다."""
-    engine, factory = await _database(test_settings)
-    try:
-        last_start = now_utc() - timedelta(minutes=25)
-        await _add_runs(factory, [
-            {"started_at": last_start, "finished_at": last_start, "status": "success", "trigger": trigger}
-            for trigger in FIVE_MINUTE_TRIGGERS
-        ])
-        # sensor는 1분마다 돈다. 첫 실패 뒤 900초 전에는 경보하지 않는다.
-        for minute in range(15):
-            result = sensor_env.tick(T0 + 60 * minute)
-            assert _skip(result).startswith("회수 실패 기록: CollectionStalled")
-        assert sensor_env.alerts == []
-        sensor_env.tick(T0 + 900)
-        assert len(sensor_env.alerts) == 1
-        stall_clock, line = sensor_env.alerts[0]
-        assert stall_clock.key == "forest_worker_recovery"
-        assert stall_clock.last_failure == "CollectionStalled"
-        assert line.startswith(f"{STALL_EVENT} key=forest_worker_recovery ")
-        assert "stalled_seconds=900" in line
-        # 같은 정체는 realert(3600초) 전까지 다시 알리지 않고, 그 뒤에는 다시 알린다.
-        sensor_env.tick(T0 + 960)
-        assert len(sensor_env.alerts) == 1
-        sensor_env.tick(T0 + 900 + 3600)
-        assert len(sensor_env.alerts) == 2
-        assert '"alerted_at":' in sensor_env.state.cursor
-        # 수집이 다시 시작되면 다음 tick이 정체 시계를 지운다.
-        now = now_utc()
-        await _add_runs(factory, [
-            {"started_at": now, "status": "running", "trigger": trigger} for trigger in FIVE_MINUTE_TRIGGERS
-        ])
-        result = sensor_env.tick(T0 + 900 + 3660)
-        assert result.cursor == "stall:null"
-        assert _skip(result) == "중단된 실행 기록 0건 회수"
-        assert len(sensor_env.alerts) == 2
-    finally:
-        await engine.dispose()
-
-
-async def test_healthy_five_minute_collection_never_alerts(test_settings, sensor_env):
-    engine, factory = await _database(test_settings)
-    try:
-        now = now_utc()
-        await _add_runs(factory, [
-            {"started_at": now - timedelta(minutes=3), "status": "success", "trigger": trigger}
-            for trigger in FIVE_MINUTE_TRIGGERS
-        ])
-        for minute in range(20):
-            assert sensor_env.tick(T0 + 60 * minute).cursor == "stall:null"
-        assert sensor_env.alerts == []
-    finally:
-        await engine.dispose()
 
 
 def test_database_outage_alerts_with_sqlstate_only(monkeypatch, sensor_env):
@@ -495,7 +407,6 @@ def test_metadata_outage_alerts(monkeypatch, sensor_env, test_settings):
             now = now_utc()
             await _add_runs(factory, [
                 {"started_at": now, "heartbeat_at": now, "status": "running", "trigger": "t", "orchestrator_run_id": "x"},
-                *[{"started_at": now, "status": "success", "trigger": t} for t in FIVE_MINUTE_TRIGGERS],
             ])
         finally:
             await engine.dispose()
@@ -546,7 +457,7 @@ def test_alert_writer_logs_stable_event_without_raw_text(caplog):
          {"timeout": 5, "command_timeout": 5,
           "server_settings": {"lock_timeout": "5s", "statement_timeout": "5s",
                               "application_name": "kor-travel-forest-collector", "jit": "off"}}),
-        # API 엔진: 접속 10초(감사 T1-07), 서버 lock_timeout 없음(관리자 KRIC 저장이 수집 잠금을 기다린다).
+        # API 엔진: 접속 10초, 서버 lock_timeout 없음(관리자 저장이 수집 잠금을 기다릴 수 있다).
         ({}, {"timeout": 10, "server_settings": {"statement_timeout": "120s",
                                                  "application_name": "kor-travel-forest-api", "jit": "off"}}),
     ],
@@ -601,125 +512,6 @@ async def test_postgres_server_cancels_statement_past_timeout(test_settings):
                 await session.execute(text("SELECT pg_sleep(3)"))
         info = pg_error_info(raised.value)
         assert info is not None and info.sqlstate == "57014"
-    finally:
-        await engine.dispose()
-
-
-# ---------------------------------------------------------------------------
-# 신선도 판정이 보는 trigger가 실제 op·서비스가 저장하는 값과 같은가
-
-
-async def test_five_minute_triggers_match_what_ops_and_services_store(monkeypatch, test_settings):
-    """trigger 이름이 바뀌면 판정은 '행 없음'으로 조용히 꺼진다. 실제 op와 서비스 경로로 대조한다."""
-    import asyncio
-
-    from dagster import DagsterInstance
-
-    from app.services.forest_collection import ForestCollectionService
-
-    engine, factory = await _database(test_settings)
-    try:
-        captured: list[tuple[str, str | None]] = []
-
-        async def fake_run_with_session(_settings, collect, **kwargs):
-            captured.append((kwargs["trigger"], kwargs.get("scope")))
-            return {"status": "success", "collection_run_id": 1}
-
-        monkeypatch.setattr(dagster_definitions, "_settings", lambda: test_settings)
-        monkeypatch.setattr(dagster_definitions, "_base_settings", lambda: test_settings)
-        monkeypatch.setattr(dagster_definitions, "_run_with_session", fake_run_with_session)
-
-        def run_jobs():
-            with DagsterInstance.ephemeral() as instance:
-                assert dagster_definitions.realtime_collection_job.execute_in_process(instance=instance).success
-
-        await asyncio.to_thread(run_jobs)
-        (highway_trigger, scope), = captured
-        assert scope == "highway"
-
-        disabled = test_settings.model_copy(update={"forest_collection_enabled": False})
-        service = ForestCollectionService(disabled)
-        try:
-            async with factory() as session:
-                await service.collect(session, trigger=highway_trigger, scope="highway")
-        finally:
-            await service.close()
-        async with factory() as session:
-            stored = set((await session.scalars(select(CollectionRun.trigger))).all())
-        assert stored == set(FIVE_MINUTE_TRIGGERS)
-    finally:
-        await engine.dispose()
-
-
-# ---------------------------------------------------------------------------
-# schedule을 일부러 멈춘 경우(점검)는 정체가 아니다
-
-
-def _set_schedule_state(instance, schedule_name: str, status_name: str, location: str = "kor-travel-forest",
-                        repository_name: str = "__repository__"):
-    from dagster._core.remote_origin import (
-        RegisteredCodeLocationOrigin,
-        RemoteInstigatorOrigin,
-        RemoteRepositoryOrigin,
-    )
-    from dagster._core.scheduler.instigation import (
-        InstigatorState,
-        InstigatorStatus,
-        InstigatorType,
-        ScheduleInstigatorData,
-    )
-
-    origin = RemoteInstigatorOrigin(
-        repository_origin=RemoteRepositoryOrigin(
-            code_location_origin=RegisteredCodeLocationOrigin(location), repository_name=repository_name),
-        instigator_name=schedule_name,
-    )
-    instance.add_instigator_state(
-        InstigatorState(origin, InstigatorType.SCHEDULE, InstigatorStatus[status_name],
-                        ScheduleInstigatorData("*/5 * * * *")))
-
-
-def test_stopped_schedules_reads_only_this_location_and_needs_every_state_stopped():
-    from dagster import DagsterInstance
-
-    with DagsterInstance.ephemeral() as instance:  # schedule 저장소 없음 → 저장된 상태 없음
-        assert dagster_definitions._stopped_schedules(instance) == set()
-    with DagsterInstance.local_temp() as instance:
-        assert dagster_definitions._stopped_schedules(instance) == set()
-        _set_schedule_state(instance, "realtime_collection_job_schedule", "STOPPED")
-        _set_schedule_state(instance, "fuel_collection_job_schedule", "STOPPED", location="other-tenant")
-        assert dagster_definitions._stopped_schedules(instance) == {"realtime_collection_job_schedule"}
-        # 같은 이름의 다른 상태가 RUNNING이면 멈춘 것으로 보지 않는다(애매하면 경보 쪽).
-        _set_schedule_state(instance, "realtime_collection_job_schedule", "RUNNING", repository_name="old_repo")
-        assert dagster_definitions._stopped_schedules(instance) == set()
-
-
-@pytest.mark.parametrize(("stopped", "alerts"), [
-    (("realtime_collection_job_schedule",), 0),
-    ((), 1),  # 여전히 예약 중인데 멈췄다
-    (("fuel_collection_job_schedule",), 1),  # 다른 schedule이 멈춘 것은 5분 수집 정체와 무관하다
-])
-async def test_stopped_schedule_is_not_a_stall_but_running_one_still_alerts(
-    test_settings, sensor_env, stopped, alerts,
-):
-    engine, factory = await _database(test_settings)
-    try:
-        last_start = now_utc() - timedelta(minutes=25)
-        await _add_runs(factory, [
-            {"started_at": last_start, "finished_at": last_start, "status": "success", "trigger": trigger}
-            for trigger in FIVE_MINUTE_TRIGGERS
-        ])
-        for name in stopped:
-            _set_schedule_state(sensor_env.instance, name, "STOPPED")
-        for minute in range(16):
-            sensor_env.tick(T0 + 60 * minute)
-        assert len(sensor_env.alerts) == alerts
-        if not alerts:
-            # 회수는 그대로 돌고 시계는 비어 있다(경보도 traceback도 없음).
-            assert sensor_env.state.cursor == "stall:null"
-            assert all(_skip(r) == "중단된 실행 기록 0건 회수" for r in sensor_env.state.results)
-        else:
-            assert sensor_env.alerts[0][0].last_failure == "CollectionStalled"
     finally:
         await engine.dispose()
 

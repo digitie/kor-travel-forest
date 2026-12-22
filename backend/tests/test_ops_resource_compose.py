@@ -12,7 +12,7 @@ def test_ops_prometheus_url_is_only_in_the_backend_runtime():
         root = backend.parent
     key = "KT_OPS_PROMETHEUS_URL"
     targets = []
-    for filename in ("docker-compose.shared.yml", "docker-compose.forest-admin.yml", "docker-compose.forest-public.yml"):
+    for filename in ("docker-compose.shared.yml", "docker-compose.forest-admin.yml"):
         services = yaml.load((root / filename).read_text(), Loader=yaml.BaseLoader)["services"]
         for name, service in services.items():
             assert key not in str(service.get("build", {}))

@@ -59,7 +59,7 @@ class Runtime:
     def command(self, args):
         self.calls.append(args)
         if args[:3] == ["docker", "image", "inspect"]:
-            return [{"Id": self.image_ids[args[3]], "Architecture": "arm64"}]
+            return [{"Id": self.image_ids[args[3]], "Architecture": "amd64"}]
         if args[:2] == ["docker", "inspect"]:
             return [{"Id": self.cid, "State": {"Running": True}, "Config": {"Labels": {
                 "com.docker.compose.project": "kor-travel-forest",
@@ -246,7 +246,7 @@ def test_old_or_incomplete_receipt_never_falls_back(guard, tmp_path, change):
 
 def test_official_build_branch_skips_build_for_strict_handoff(tmp_path):
     text = _REMOTE.read_text()
-    start = text.index('if [[ "${DEPLOY_MODE}" == "deploy-prebuilt" ]]; then', text.index('\ninstall_forest_override\n'))
+    start = text.index('if [[ "${DEPLOY_MODE}" == "deploy-prebuilt" ]]; then', text.index('\nverify_legacy_compose compose || exit 2\n'))
     branch = text[start:text.index('\nfi\n', start) + 4]
     log = tmp_path / "build-calls"
     script = ('set -euo pipefail\nDEPLOY_MODE=deploy-prebuilt\nREMOTE_APP_DIR="$APP"\n'
@@ -313,14 +313,14 @@ def test_official_strict_branch_has_no_build_wait_fallback_or_child_rollback(tmp
 
 @pytest.mark.parametrize("change", [None, "admin-id", "gateway-id", "release", "missing-release", "architecture", "missing-input"])
 def test_admin_handoff_checks_only_its_two_pinned_images(guard, change):
-    admin = {"Id": _ID, "Architecture": "arm64", "Config": {"Env": ["FOREST_ADMIN_RELEASE_SHA=" + _SHA]}}
-    gateway = {"Id": "sha256:" + "b" * 64, "Architecture": "arm64"}
+    admin = {"Id": _ID, "Architecture": "amd64", "Config": {"Env": ["FOREST_ADMIN_RELEASE_SHA=" + _SHA]}}
+    gateway = {"Id": "sha256:" + "b" * 64, "Architecture": "amd64"}
     admin_id = _ID
     if change == "admin-id": admin["Id"] = gateway["Id"]
     if change == "gateway-id": gateway["Id"] = _ID
     if change == "release": admin["Config"]["Env"] = ["FOREST_ADMIN_RELEASE_SHA=" + "a" * 40]
     if change == "missing-release": admin["Config"]["Env"] = []
-    if change == "architecture": admin["Architecture"] = "amd64"
+    if change == "architecture": admin["Architecture"] = "arm64"
     if change == "missing-input": admin_id = None
     calls = []
 
@@ -347,14 +347,17 @@ def test_official_admin_branch_has_no_build_and_never_falls_back(tmp_path, faile
     script = ('set -euo pipefail\nadmin_deploy_mode=deploy-prebuilt\n'
               + 'stage="$APP"\nCANDIDATE_SHA="$SHA"\nprebuilt_admin_id="$ID"\nprebuilt_gateway_id="$ID"\nREMOTE_ENV_FILE=.env.prod\n'
               + 'python3() { echo validate >> "$CALLS"; ' + ('return 2; ' if failed else 'echo "{}"; ') + '}\n'
-              + 'docker() { echo "$*" >> "$CALLS"; }\n' + branch)
+              + 'docker() { echo "$*" >> "$CALLS"; }\n'
+              + 'require_password_gate() { echo "gate ${gate_image[*]} $*" >> "$CALLS"; }\n' + branch)
     result = subprocess.run(["bash", "-c", script], env={**os.environ, "APP": str(tmp_path), "SHA": _SHA,
                             "ID": _ID, "CALLS": str(log)}, capture_output=True, text=True)
     calls = log.read_text().splitlines()
     assert result.returncode == (2 if failed else 0), result.stderr
     assert calls[0] == "validate"
-    assert len(calls) == (1 if failed else 2)
+    assert len(calls) == (1 if failed else 3)
     if not failed:
-        assert "--no-build --pull never --no-deps --force-recreate forest-api-gateway forest-admin-web" in calls[1]
-        assert "--build" not in calls[1]
-        assert "dagster" not in calls[1]
+        # 비밀번호 저장소 관문이 컨테이너 교체보다 먼저이고, 교체할 관리 화면 이미지로 확인한다.
+        assert calls[1].startswith(f"gate --image {_ID} -f docker-compose.forest-admin.yml -f ")
+        assert "--no-build --pull never --no-deps --force-recreate forest-api-gateway forest-admin-web" in calls[2]
+        assert "--build" not in calls[2]
+        assert "dagster" not in calls[2]

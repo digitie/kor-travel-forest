@@ -25,44 +25,6 @@ jobs:
       node-dockerfiles: >-
         ["packages/kor-travel-forest-admin/frontend/Dockerfile"]
 
-  forest-mcp-ui:
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: packages/kor-travel-forest-mcp-ui
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "26.13.1"
-          cache: npm
-          cache-dependency-path: packages/kor-travel-forest-mcp-ui/package-lock.json
-      - uses: actions/checkout@v4
-        with:
-          repository: digitie/kor-travel-common
-          # Fuel MCP UI의 도구 검사는 프런트엔드 정책과 같은 Common 커밋을 쓴다.
-          ref: b9239dac55388d343a9cc60bafeac1540fd4e40b
-          path: .common-ui-policy
-          persist-credentials: false
-      - run: npm install --global npm@12.0.1
-      - run: npm ci --ignore-scripts --engine-strict --prefix ../../.common-ui-policy
-      # 중앙 Node 검사는 Python RUN을 해석하지 않는다. 유일한 실제 Node stage 전부를 전달한다.
-      - name: Verify MCP UI toolchain and actual Node builder
-        working-directory: .
-        run: |
-          node packages/kor-travel-forest-mcp-ui/project-node-builder.mjs > .fuel-ui.Dockerfile
-          node .common-ui-policy/tools/check_node_toolchain.mjs --root . --registry .common-ui-policy/versions.json --manifest packages/kor-travel-forest-mcp-ui/package.json --dockerfile .fuel-ui.Dockerfile
-          rm .fuel-ui.Dockerfile
-      - run: npm ci --engine-strict --no-audit --no-fund
-      - run: npm run type-check && npm test && npm run build
-      - run: node node_modules/@playwright/test/cli.js install --with-deps chromium
-      - run: node node_modules/@playwright/test/cli.js test
-      - uses: actions/upload-artifact@v4
-        with:
-          name: forest-mcp-ui
-          path: backend/app/fuel_widget/index.html
-          retention-days: 3
-
   changes:
     # PR이 backend 결과에 영향을 줄 수 있는 경로를 바꿨는지 판정한다(scripts/ci/backend_ci.py changes).
     # push(main)·workflow_dispatch는 항상 backend를 실행한다. 판정이 실패하면 backend 집계가 실패한다(fail-closed).
@@ -90,7 +52,7 @@ jobs:
 
   backend-tests:
     name: backend-tests (${{ matrix.shard }}/4)
-    needs: [changes, forest-mcp-ui]
+    needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -123,10 +85,6 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: forest-mcp-ui
-          path: backend/app/fuel_widget
       # 버리는 CI 데이터라 내구성 보장을 끈다. 서비스 컨테이너는 서버 인자를 못 받으므로 ALTER SYSTEM + reload로 건다
       # (셋 다 재시작 없이 바뀌는 설정이다). 운영·로컬 compose 설정은 건드리지 않는다.
       - name: Tune throwaway CI PostgreSQL
@@ -239,7 +197,7 @@ jobs:
           retention-days: 30
 
   gateway-probe:
-    # 공개·export gateway(12301)·공개 웹 gateway(12307) template을 운영 이미지 entrypoint로 렌더링해
+    # API gateway(12401) template을 운영 이미지 entrypoint로 렌더링해
     # nginx -t와 loopback stub upstream 동작 시험을 한다(scripts/gateway-probe.py). 네트워크는 이미지 pull만 쓴다.
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -1,95 +1,30 @@
-"""run 하나 = 프로세스 하나, 5분 수집 통합 job의 forest 배선(DAGSTER-RUN-OVERHEAD-20261211).
+"""run 하나 = 프로세스 하나의 forest 배선.
 
 `kortravelcommon.dagster_runtime`(py 0.1.0.dev5)의 일반 계약 — 단일 프로세스 executor, 독립 사슬의 실패 격리·실행 순서·별칭,
 job 수준 `op_retry_policy` 대기, run 요약 태그의 단조 상향 — 은 kortravelcommon 시험이 소유한다. 여기서는 forest 배선만 본다:
-모든 job이 단일 프로세스 executor(재시도 대기가 있는 job만 `RETRY_WAIT_EXECUTOR`)이고, 5분 실시간 수집은 고속도로 → 기준정보
-본문 준비 순서로 한 run에서 돌며 한쪽 실패가 다른 쪽을 막지 않는다.
+모든 job이 단일 프로세스 executor이고, 죽은 run은 한 번 다시 뜬다.
 """
 
 from __future__ import annotations
 
 import pytest
 from dagster import DagsterEventType, DagsterInstance
-from kortravelcommon.dagster_runtime import RETRY_WAIT_EXECUTOR, SINGLE_PROCESS_EXECUTOR, executor_for
+from kortravelcommon.dagster_runtime import SINGLE_PROCESS_EXECUTOR, executor_for
 
-from app.core.config import Settings
 from app.dagster import definitions as dagster_definitions
 
 
-def _started(result) -> list[str]:
-    return [event.step_key for event in result.all_events if event.event_type == DagsterEventType.STEP_START]
-
-
-# ---------------------------------------------------------------------------
-# forest 배선
-
-
-def test_every_forest_job_runs_in_one_process_unless_it_waits_before_retry():
-    jobs = [job for job in dagster_definitions.definitions.jobs if not job.name.startswith("address_refresh")]
+def test_every_forest_job_runs_in_one_process():
+    jobs = dagster_definitions.definitions.jobs
     assert jobs
-    waiting = {job.name for job in jobs
-               if any(node.definition.retry_policy is not None and node.definition.retry_policy.delay
-                      for node in job.graph.nodes)}
-    assert waiting == {"fuel_collection_job", "rest_area_fuel_price_collection_job"}
     for job in jobs:
-        expected = RETRY_WAIT_EXECUTOR if job.name in waiting else SINGLE_PROCESS_EXECUTOR
-        assert job.executor_def is expected, job.name
+        assert job.executor_def is SINGLE_PROCESS_EXECUTOR, job.name
         # 공용 선택 규칙과 같은 답이다(job 수준 기본 재시도 포함).
         ops = [node.definition for node in job.graph.nodes]
-        assert executor_for(*ops, op_retry_policy=getattr(job, "op_retry_policy", None)) is expected, job.name
+        assert executor_for(*ops, op_retry_policy=getattr(job, "op_retry_policy", None)) is SINGLE_PROCESS_EXECUTOR, job.name
 
 
-def test_five_minute_collections_are_one_job_and_one_schedule():
-    names = {job.name for job in dagster_definitions.definitions.jobs}
-    assert dagster_definitions.REALTIME_COLLECTION_JOB in names
-    assert not names & {"airport_collection_job", "highway_collection_job"}
-    five_minute = [schedule for schedule in dagster_definitions.definitions.schedules
-                   if schedule.cron_schedule.split()[0].count(",") >= 11 or "/5" in schedule.cron_schedule.split()[0]]
-    assert [schedule.job.name for schedule in five_minute] == [dagster_definitions.REALTIME_COLLECTION_JOB]
-    graph = dagster_definitions.realtime_collection_job.graph
-    assert set(graph.node_names()) == {*dagster_definitions.REALTIME_PREPARE_OPS, *dagster_definitions.REALTIME_HIGHWAY_OPS}
-    # 회수 sensor 판정은 같은 schedule을 본다.
-    assert set(dagster_definitions._TRIGGER_SCHEDULES.values()) == {"realtime_collection_job_schedule"}
-
-
-def _realtime_settings() -> Settings:
-    return Settings(database_url="sqlite+aiosqlite:///unused.sqlite3", scheduler_mode="dagster",
-                    forest_map_current_enabled=False)
-
-
-def test_realtime_job_prepares_exports_even_when_highway_fails(monkeypatch):
-    async def fake_run_with_session(_settings, _action, *args, **kwargs):
-        assert kwargs.get("trigger") == "dagster_highway"
-        return {"status": "failed", "collection_run_id": 1, "errors": ["boom"]}
-
-    settings = _realtime_settings()
-    monkeypatch.setattr(dagster_definitions, "_settings", lambda: settings)
-    monkeypatch.setattr(dagster_definitions, "get_settings", lambda: settings)
-    monkeypatch.setattr(dagster_definitions, "_run_with_session", fake_run_with_session)
-    with DagsterInstance.ephemeral() as instance:
-        result = dagster_definitions.realtime_collection_job.execute_in_process(instance=instance, raise_on_error=False)
-    assert not result.success
-    failed = [event.step_key for event in result.all_events if event.event_type == DagsterEventType.STEP_FAILURE]
-    assert failed == ["collect_highway_forest"]
-    assert _started(result) == ["collect_highway_forest", "prepare_reference_exports"]
-
-
-def test_realtime_ops_use_their_own_runtime_caps(monkeypatch):
-    caps: dict[str, int] = {}
-
-    async def fake_run_with_session(_settings, _action, *args, max_runtime_seconds=None, **kwargs):
-        caps.setdefault(kwargs.get("trigger") or "prepare", max_runtime_seconds)
-        return {"status": "success", "collection_run_id": 1}
-
-    settings = _realtime_settings()
-    monkeypatch.setattr(dagster_definitions, "_settings", lambda: settings)
-    monkeypatch.setattr(dagster_definitions, "get_settings", lambda: settings)
-    monkeypatch.setattr(dagster_definitions, "_run_with_session", fake_run_with_session)
-    assert dagster_definitions.realtime_collection_job.execute_in_process().success
-    assert caps == {"dagster_highway": dagster_definitions.OP_MAX_RUNTIME_SECONDS["collect_highway_forest"]}
-
-
-@pytest.mark.parametrize("name", ["realtime_collection_job", "rest_area_reference_collection_job"])
+@pytest.mark.parametrize("name", ["recreation_forest_collection_job", "trail_point_collection_job"])
 def test_in_process_run_worker_crash_is_retried_once(name, monkeypatch):
     """in-process run worker가 죽은 경로(OOM SIGKILL): code-server `_check_for_orphaned_runs`가 엔진 event를 남기고
     `report_run_failed`로 끝낸다. step 자식 프로세스가 없어도 infra 재시도 sensor가 그 run을 한 번 다시 띄운다."""

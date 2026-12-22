@@ -30,7 +30,7 @@ test("대상 집계는 실제 마지막 호출과 원천 상태를 사용한다"
 });
 
 test("호출 필터·커서·취소 신호를 전달하고 상세와 목록 URL을 가린다", async () => {
-  const data = { ...call, raw_responses: [{ id: 4, endpoint: "private-endpoint", source: "rail",
+  const data = { ...call, raw_responses: [{ id: 4, endpoint: "private-endpoint", source: "forest",
     received_at: at, parse_status: "received", payload: "private-body" }] };
   reply({ items: [data] });
   const result = await fetchCalls({ ...query, filters: { target: call.target } }, signal);
@@ -43,7 +43,7 @@ test("호출 필터·커서·취소 신호를 전달하고 상세와 목록 URL�
   reply(data);
   const detail = await loadCall("c_1", signal);
   expect(detail.data.call).toEqual(result.items[0]);
-  expect(detail.data.receipts[0].source).toBe("rail");
+  expect(detail.data.receipts[0].source).toBe("forest");
   expect(JSON.stringify(detail)).not.toContain("private");
 });
 

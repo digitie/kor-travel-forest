@@ -3,9 +3,9 @@
 상태: POST_FIX_REVIEW. **r1 A SOURCE PASS / B REQUEST_CHANGES**, 당시 OPEN P2 1개와 비차단 P3 1개를 보존한다.
 
 base61a566dee0b1cc40f858652c0683883c26e56411 → 제품f8e5dd06f8bfe478fdb57785e70b2304958333ad.
-[동일 manifest](evidence/2026-10-18-address-refresh-r1-manifest.json),
-[A 원문](evidence/2026-10-18-address-refresh-r1-reviewer-a.md),
-[B 원문](evidence/2026-10-18-address-refresh-r1-reviewer-b.md)을 byte 그대로 보존했다.
+동일 manifest,
+A 원문,
+B 원문을 byte 그대로 보존했다.
 실제 요청 원문·관찰 hash·격리·시각·검증/미실행 한계는 각각의 원문에 있다.
 A/B는 서로의 새 결과를 원문 확정 전에 보지 않았다.
 

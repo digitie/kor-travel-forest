@@ -56,5 +56,5 @@ COPY scripts/verify-web-runtime.cjs /app/verify-web-runtime.cjs
 RUN mkdir -p /app/.next/cache /home/node/.npm /home/node/.cache \
     && chown node:node /app/.next/cache /home/node/.npm /home/node/.cache
 USER node
-EXPOSE 12305
-CMD ["npm", "run", "start", "--", "--hostname", "0.0.0.0", "--port", "12305"]
+EXPOSE 12405
+CMD ["npm", "run", "start", "--", "--hostname", "0.0.0.0", "--port", "12405"]

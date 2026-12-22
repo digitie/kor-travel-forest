@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core.config import Settings
 from app.main import create_app
-from app.services import export_references
 
 
 def _health_app(tmp_path):
@@ -29,10 +28,11 @@ def test_health_seeded_checks_presence_without_count(tmp_path, rows):
         try:
             async with engine.begin() as connection:
                 # 실제 endpoint가 읽는 열만 있는 독립 DB다. 운영/공유 fixture를 사용하지 않는다.
-                await connection.execute(text("CREATE TABLE airports (id INTEGER PRIMARY KEY)"))
+                await connection.execute(text(
+                    "CREATE TABLE forest_collection_states (id INTEGER PRIMARY KEY, last_success_at DATETIME)"))
                 if rows:
                     await connection.execute(
-                        text("INSERT INTO airports (id) VALUES (:id)"),
+                        text("INSERT INTO forest_collection_states (id, last_success_at) VALUES (:id, '2026-12-22')"),
                         [{"id": n + 1} for n in range(rows)],
                     )
             observed = []
@@ -49,10 +49,7 @@ def test_health_seeded_checks_presence_without_count(tmp_path, rows):
             assert response.status_code == 200
             assert response.json() == {
                 "status": "ok", "database": "ready", "seeded": bool(rows), "release_sha": "health-test",
-                "reference_payload_fingerprint": export_references.REFERENCE_PAYLOAD_FINGERPRINT,
-                "reference_artifacts": "enabled",
             }
-            assert len(response.json()["reference_payload_fingerprint"]) == 64
             assert len(observed) == 1
             assert "exists" in observed[0].lower()
             assert "count(" not in observed[0].lower()

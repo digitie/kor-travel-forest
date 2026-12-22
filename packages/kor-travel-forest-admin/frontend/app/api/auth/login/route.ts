@@ -6,7 +6,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { recordAdminAuthEvent } from "@/lib/admin-auth-events";
 import { isAllowedOrigin } from "@/lib/origin";
 import { sanitizeLocalPath } from "@/lib/navigation";
-import { loginClientKey, loginRateLimited, verifyLoginAttempt } from "@/lib/rate-limit";
+import { attemptLogin, loginClientKey, loginRetryAfter } from "@/lib/rate-limit";
 import { SESSION_COOKIE, SESSION_MAX_AGE, adminUsername, configuredPassword, createSessionValue, loginIsConfigured } from "@/lib/session";
 
 function equal(left: string, right: string) {
@@ -37,25 +37,26 @@ export async function POST(request: NextRequest) {
     await record("failure", null, "not_configured");
     return NextResponse.json({ detail: "로그인 환경변수가 안전하게 설정되지 않았습니다." }, { status: 503 });
   }
-  const tooManyAttempts = async (username: string | null) => {
+  const tooManyAttempts = async (username: string | null, retryAfter: number) => {
     await record("failure", username, "rate_limited");
-    return NextResponse.json({ detail: "로그인 시도가 너무 많습니다. 잠시 후 다시 시도하세요." }, { status: 429 });
+    return NextResponse.json({ detail: "로그인 시도가 너무 많습니다. 잠시 후 다시 시도하세요." }, { status: 429, headers: { "Retry-After": String(retryAfter) } });
   };
-  if (loginRateLimited(key)) return tooManyAttempts(null);
+  const blockedFor = await loginRetryAfter(key);
+  if (blockedFor) return tooManyAttempts(null, blockedFor);
   // 본문 실패도 같은 검증·실패 횟수·감사 경로를 거친다.
   const parsed = await readBoundedJsonObject(request, 1_048_576);
   const body = parsed.ok ? parsed.value : null;
   const username = typeof body?.username === "string" ? body.username : ""; const password = typeof body?.password === "string" ? body.password : "";
-  const valid = await verifyLoginAttempt(key, async () => {
+  const result = await attemptLogin(key, async () => {
     const validPassword = await passwordMatches(password);
-    return equal(username, adminUsername()) && validPassword;
-  }).catch(() => undefined);
-  if (valid === undefined) {
+    return equal(username, adminUsername()) && validPassword ? "ok" : "invalid";
+  });
+  if (result.outcome === "misconfigured" || result.outcome === "unavailable") {
     await record("failure", null, "not_configured");
     return NextResponse.json({ detail: "인증 저장소를 확인할 수 없습니다." }, { status: 503 });
   }
-  if (valid === null) return tooManyAttempts(equal(username, adminUsername()) ? adminUsername() : null);
-  if (!valid) {
+  if (result.outcome === "limited") return tooManyAttempts(equal(username, adminUsername()) ? adminUsername() : null, result.retryAfterSeconds);
+  if (result.outcome !== "ok") {
     // 입력한 아이디는 설정된 관리자 이름과 같을 때만 남긴다 — 아이디 칸에 잘못 넣은 비밀번호를 저장하지 않는다.
     await record("failure", equal(username, adminUsername()) ? adminUsername() : null, "invalid_credentials");
     return NextResponse.json({ detail: "아이디 또는 비밀번호가 올바르지 않습니다." }, { status: 401 });

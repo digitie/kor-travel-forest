@@ -27,25 +27,17 @@ def test_forest_admin_uses_shared_project_but_separate_service_scope() -> None:
 
     assert "name: kor-travel-forest\n" in compose
     assert compose.count("network_mode: host") == 2
-    assert "FOREST_PUBLIC_API_PORT:-12301" in compose
-    assert "FOREST_PUBLIC_WEB_PORT:-12305" in compose
-    assert "http://127.0.0.1:12302" in compose
+    assert "FOREST_PUBLIC_API_PORT:-12401" in compose
+    assert "FOREST_PUBLIC_WEB_PORT:-12405" in compose
+    assert "http://127.0.0.1:12402" in compose
     # Dagster는 공용 제어 평면이다(Manager ADR-54) — 공용 webserver의 loopback을 부르고, 옛 전용
-    # webserver(14004)와 그 앞의 12302 gateway는 없다.
-    assert 'FOREST_DAGSTER_INTERNAL_URL: "${FOREST_DAGSTER_INTERNAL_URL:-http://127.0.0.1:11002}"' in compose
+    # webserver(14004)와 그 앞의 전용 gateway는 없다.
+    # 화면은 Dagster를 직접 부르지 않는다. 운영 조회는 backend의 ops 경로가 맡는다.
+    assert 'FOREST_DAGSTER_INTERNAL_URL' not in compose
     assert "127.0.0.1:14004" not in compose
     assert "\n  forest-dagster-gateway:" not in compose  # 서비스 정의가 없다(주석의 언급은 무관)
     assert "FOREST_DAGSTER_PORT" not in compose
     assert "project의 host-network UI/gateway 서비스다" in compose
-
-
-def test_provider_status_and_worker_share_bus_collection_switch() -> None:
-    compose = (ROOT / "docker-compose.shared.yml").read_text(encoding="utf-8")
-    before_services, services = compose.split("\nservices:\n", 1)
-    backend = services.split("  backend:\n", 1)[1].split("  dagster-migrate:\n", 1)[0]
-    contract = 'BUS_REFERENCE_COLLECTION_ENABLED: "${BUS_REFERENCE_COLLECTION_ENABLED:-false}"'
-    assert contract in before_services
-    assert contract in backend
 
 
 def test_forest_admin_does_not_receive_provider_or_database_credentials() -> None:
@@ -57,10 +49,7 @@ def test_forest_admin_does_not_receive_provider_or_database_credentials() -> Non
 
     assert "DATABASE_URL" not in compose
     assert "DATA_GO_KR_SERVICE_KEY" not in compose
-    assert "KEX_EX_API_KEY" not in compose
-    assert "RUSTFS_SECRET_ACCESS_KEY" not in compose
     assert "DATA_GO_KR_SERVICE_KEY" not in admin_sources
-    assert "RUSTFS_SECRET_ACCESS_KEY" not in admin_sources
 
 
 def test_forest_admin_builds_the_vworld_browser_key_into_the_map_bundle() -> None:
@@ -68,7 +57,7 @@ def test_forest_admin_builds_the_vworld_browser_key_into_the_map_bundle() -> Non
     dockerfile = (ROOT / "packages/kor-travel-forest-admin/frontend/Dockerfile").read_text(encoding="utf-8")
     package = (ROOT / "packages/kor-travel-forest-admin/frontend/package.json").read_text(encoding="utf-8")
     frontend = ROOT / "packages/kor-travel-forest-admin/frontend"
-    map_view = (frontend / "components/forest-map.tsx").read_text(encoding="utf-8")
+    map_view = (frontend / "components/source-feature-map.tsx").read_text(encoding="utf-8")
     gitmodules = (ROOT / ".gitmodules").read_text(encoding="utf-8")
 
     assert 'NEXT_PUBLIC_VWORLD_API_KEY: "${NEXT_PUBLIC_VWORLD_API_KEY:?' in compose
@@ -92,18 +81,15 @@ def test_forest_gateway_contract_has_bounded_upstreams() -> None:
     proxy = (ROOT / "packages/kor-travel-forest-admin/frontend/app/api/forest/[...path]/route.ts").read_text(encoding="utf-8")
     upstream = (ROOT / "packages/kor-travel-forest-admin/frontend/lib/upstream.ts").read_text(encoding="utf-8")
 
-    assert "proxy_pass http://127.0.0.1:12302" in api_gateway
-    assert "location ~ ^/v1/forest/" in api_gateway
-    assert "features/places" in api_gateway
-    assert "bus/(terminals|timetable)" in api_gateway
-    assert "ports/[^/]+/timetable" in api_gateway
+    assert "proxy_pass http://127.0.0.1:12402" in api_gateway
+    assert "location = /v1/forest/providers {" in api_gateway
     assert "limit_except GET" in api_gateway
     assert "location / { return 404; }" in api_gateway
     assert "/admin/backups" not in api_gateway
     assert "proxy_set_header Host 127.0.0.1" in api_gateway
     assert "isAllowedForestPath" in upstream
     assert "fetchNoStore" in proxy
-    # 옛 전용 Dagster gateway(12302)는 공용 plane 합류로 없어졌다. 외부 Dagster UI는 공용 gateway다.
+    # 옛 전용 Dagster gateway는 공용 plane 합류로 없어졌다. 외부 Dagster UI는 공용 gateway다.
     assert not (ROOT / "deploy/forest-admin/dagster-gateway.conf.template").exists()
     assert not (ROOT / "deploy/forest-admin/Dockerfile.dagster-gateway").exists()
 
@@ -113,32 +99,26 @@ def test_forest_admin_dagster_reads_use_authenticated_ops_bff() -> None:
     assert not (frontend / "app/api/dagster").exists()
     assert 'readOps<ConsoleDiagnostics>("dagster/diagnostics", signal)' in (frontend / "lib/dagster.ts").read_text()
     assert 'redirect("/ops?view=dagster")' in (frontend / "app/admin/dagster/page.tsx").read_text()
-    assert (frontend / "app/api/address-refresh/route.ts").exists()
+    # 화면의 바깥 링크는 여러 앱이 함께 쓰는 Dagster다.
+    assert "https://dagster.digitie.mywire.org" in (frontend / "lib/dagster-scope.ts").read_text(encoding="utf-8")
 
 
-def test_forest_runtime_forwards_port_guideline_and_timetable_limits() -> None:
-    base_compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
-    shared_compose = (ROOT / "docker-compose.shared.yml").read_text(encoding="utf-8")
+def test_admin_password_store_is_always_on() -> None:
+    """변경한 비밀번호는 전용 볼륨에 남는다. 다른 서비스에는 저장소와 로그인 값을 주지 않는다."""
+    import yaml
 
-    for variable in (
-        "PORT_GUIDELINE_COLLECTION_ENABLED",
-        "FERRY_TIMETABLE_COLLECTION_ENABLED",
-        "FERRY_TIMETABLE_STORAGE_DAYS",
-        "FERRY_TIMETABLE_COLLECTION_MAX_PROVIDER_CALLS",
-        "FERRY_TIMETABLE_COLLECTION_INTERVAL_SECONDS",
-        "FERRY_TIMETABLE_CACHE_SECONDS",
-        "FERRY_TIMETABLE_CACHE_MAX_ENTRIES",
-        "FERRY_TIMETABLE_MIN_INTERVAL_SECONDS",
-        "FERRY_TIMETABLE_MAX_DAYS_AHEAD",
-        "BUS_TIMETABLE_CACHE_SECONDS",
-        "BUS_TIMETABLE_CACHE_MAX_ENTRIES",
-        "BUS_TIMETABLE_MIN_INTERVAL_SECONDS",
-    ):
-        assert variable in base_compose
-        assert variable in shared_compose
-
-    assert "BUS_REFERENCE_COLLECTION_ENABLED" in shared_compose
-    assert 'DATA_GO_KR_SERVICE_KEY: "${DATA_GO_KR_SERVICE_KEY:-}"' in shared_compose
+    compose = yaml.safe_load((ROOT / "docker-compose.forest-admin.yml").read_text(encoding="utf-8"))
+    web = compose["services"]["forest-admin-web"]
+    # 이름과 경로는 Manager의 `deploy/ui-password` 규칙이다. 환경 파일로 끌 수 없게 값을 고정한다.
+    assert web["environment"]["FOREST_UI_PASSWORD_DB"] == "/var/lib/kor-travel/forest-ui/auth/password.sqlite"
+    assert web["volumes"] == [{
+        "type": "volume", "source": "kor-travel-forest-ui-auth", "target": "/var/lib/kor-travel/forest-ui",
+        "volume": {"nocopy": True}}]
+    assert compose["volumes"] == {"kor-travel-forest-ui-auth": {}}
+    for filename in ("docker-compose.yml", "docker-compose.shared.yml"):
+        path = ROOT / filename
+        if path.is_file():
+            assert "FOREST_UI_PASSWORD" not in path.read_text(encoding="utf-8"), filename
 
 
 def test_forest_admin_builder_receives_public_dagster_origin() -> None:
@@ -185,25 +165,3 @@ def test_forest_admin_compose_renders_public_dagster_origin(public_origin: str |
     )
     services = json.loads(result.stdout)["services"]
     assert services["forest-admin-web"]["build"]["args"]["NEXT_PUBLIC_FOREST_DAGSTER_URL"] == (public_origin or "https://dagster.digitie.mywire.org")
-
-
-def test_new_station_and_regional_reads_are_public_but_writes_are_not() -> None:
-    import re
-    template = (ROOT / "deploy/forest-admin/api-gateway.conf.template").read_text()
-    pattern = re.search(r"location ~ (\^/v1/forest/[^\n]+) \{", template).group(1)
-    for path in ["/v1/forest/fuel/regions", "/v1/forest/rail/stations", "/v1/forest/rail/stations/274/timetable"]:
-        assert re.fullmatch(pattern, path), path
-    for path in ["/v1/admin/collect", "/v1/forest/rail/stations/0/timetable", "/v1/forest/rail/stations/274/delete"]:
-        assert re.fullmatch(pattern, path) is None, path
-
-
-def test_general_rail_guide_has_a_bounded_read_only_cold_load_route() -> None:
-    import re
-    template = (ROOT / "deploy/forest-admin/api-gateway.conf.template").read_text()
-    pattern = r"^/v1/forest/rail/general/(catalog|stations|timetable|guide)$"
-    block = template.split("location ~ " + pattern + " {", 1)[1].split("\n    }", 1)[0]
-    assert "limit_except GET { deny all; }" in block and "proxy_read_timeout 60s;" in block
-    for operation in ("catalog", "stations", "timetable", "guide"):
-        assert re.fullmatch(pattern, f"/v1/forest/rail/general/{operation}")
-    for operation in ("collect", "delete", "guide/admin"):
-        assert re.fullmatch(pattern, f"/v1/forest/rail/general/{operation}") is None

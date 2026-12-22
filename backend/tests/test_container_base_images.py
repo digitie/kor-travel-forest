@@ -6,9 +6,6 @@ backend runtime에는 컴파일러·헤더를 두지 않으며 uid·gid 10001로
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import json
 import os
 import re
 import subprocess
@@ -51,16 +48,14 @@ def _stages(path: Path) -> dict[str, str]:
 @pytest.mark.parametrize(
     ("dockerfile", "expected"),
     [
-        ("backend/Dockerfile", {NODE, UV, PYTHON, "scratch"}),
+        ("backend/Dockerfile", {UV, PYTHON}),
         ("packages/kor-travel-forest-admin/frontend/Dockerfile", {NODE, "dependencies"}),
-        ("backend/Dockerfile.dagster-gateway", {NGINX}),
-        ("deploy/forest-public/Dockerfile.gateway", {NGINX}),
     ],
 )
 def test_every_external_base_is_the_recommended_tag_and_index_digest(dockerfile: str, expected: set[str]) -> None:
     images = {image for image, _ in _froms(ROOT / dockerfile)}
     assert images == expected
-    for image in images - {"scratch", "dependencies"}:
+    for image in images - {"dependencies"}:
         assert re.fullmatch(r"[^@\s]+:[^@\s]+@sha256:[0-9a-f]{64}", image), image
 
 
@@ -76,64 +71,21 @@ def test_backend_is_builder_then_runtime_with_the_same_python_digest() -> None:
     assert python == [(PYTHON, "python-builder"), (PYTHON, "runtime")]
     # build-images.py의 backend recipe는 target 없이 마지막 stage를 쓴다 — runtime이 마지막이어야 한다.
     assert froms[-1] == (PYTHON, "runtime")
-    # JS 번들은 빌더 CPU에서 만든다(QEMU 회피, 권장안 §7.1).
-    assert "FROM --platform=$BUILDPLATFORM " + NODE + " AS forest-mcp-ui" in BACKEND.read_text(encoding="utf-8")
-
-
-def test_fuel_mcp_ui_copies_only_the_locked_vendor_archives_before_npm_ci() -> None:
-    ui = Path("packages/kor-travel-forest-mcp-ui")
-    vendor = Path("packages/kor-travel-forest-admin/frontend/vendor")
-    manifest = json.loads((ROOT / ui / "package.json").read_text(encoding="utf-8"))
-    lock = json.loads((ROOT / ui / "package-lock.json").read_text(encoding="utf-8"))["packages"]
-    catalog = json.loads((ROOT / vendor.parent / "common-artifacts.json").read_text(encoding="utf-8"))["packages"]
-    local = {name: spec for name, spec in manifest["dependencies"].items() if spec.startswith("file:")}
-    assert set(local) == {"@kor-travel/tokens", "@kor-travel/ui", "vworld-map-core", "vworld-map-web"}
-    assert lock[""]["dependencies"] == manifest["dependencies"]
-
-    stage = _stages(BACKEND)["forest-mcp-ui"].replace("\\\n", " ")
-    before, _, commands = stage.partition("\nRUN ")
-    assert "npm ci " in commands.splitlines()[0]
-    assert f"WORKDIR /ui/{ui}\n" in before
-    copies = [line.split()[1:] for line in before.splitlines() if line.startswith("COPY ")]
-    assert [f"{ui}/package.json", f"{ui}/package-lock.json", f"{ui}/.npmrc", "./"] in copies
-    sources = [src for *paths, dest in copies if dest == f"/ui/{vendor}/" for src in paths]
-    # Common 갱신 때 Dockerfile에 이전 버전이 남거나 무관한 묶음까지 들어가면 실패한다.
-    prefixes = {name: name.lstrip("@").replace("/", "-") for name in local}
-    expected = sorted(str(vendor / catalog[name]["filename"]) for name in local)
-    assert sorted(sources) == expected
-    assert sorted(
-        str(path.relative_to(ROOT))
-        for prefix in prefixes.values()
-        for path in (ROOT / vendor).glob(f"{prefix}-*.tgz")
-    ) == expected
-
-    for name, spec in local.items():
-        entry = lock[f"node_modules/{name}"]
-        package = catalog[name]
-        archive = ROOT / vendor / package["filename"]
-        assert spec == entry["resolved"] == "file:" + os.path.relpath(archive, ROOT / ui)
-        assert entry["version"] == package["version"]
-        assert archive.name == f"{prefixes[name]}-{entry['version']}.tgz"
-        assert archive.is_file() and not archive.is_symlink()
-        integrity = "sha512-" + base64.b64encode(hashlib.sha512(archive.read_bytes()).digest()).decode()
-        assert entry["integrity"] == package["integrity"] == integrity
-    peers = lock["node_modules/@kor-travel/ui"]["peerDependencies"]
-    assert peers["@kor-travel/tokens"] == catalog["@kor-travel/tokens"]["version"]
 
 
 def test_compilers_headers_and_git_stay_in_the_builder() -> None:
     stages = _stages(BACKEND)
     builder, runtime = stages["python-builder"], stages["runtime"]
-    assert "apt-get install --no-install-recommends -y git libgdal-dev g++" in builder
+    assert "apt-get install --no-install-recommends -y git \\\n" in builder
     code = "\n".join(line for line in runtime.splitlines() if not line.lstrip().startswith("#"))
-    for forbidden in ("libgdal-dev", "g++", "build-essential", "gdal-config", " git ", "gnupg", "COPY --from=uv"):
+    for forbidden in ("g++", "build-essential", " git ", "gnupg", "COPY --from=uv"):
         assert forbidden not in code, forbidden
-    # osgeo 바인딩(python-vadahub-api의 SHP 파서)이 runtime에서 로드할 공유 라이브러리만 둔다.
-    assert "apt-get install --no-install-recommends -y postgresql-client-18 libgdal36" in runtime
+    assert "apt-get install --no-install-recommends -y postgresql-client-18" in runtime
     assert "COPY --from=python-builder /opt/venv /opt/venv" in runtime
-    # QEMU arm64에서 30분 넘는 GDAL 바인딩 컴파일은 arch별 wheel cache로 한 번만 한다.
-    assert "--mount=type=cache,id=forest-gdal-wheel-py312-${TARGETARCH}," in builder
-    assert "--no-cache-dir \"GDAL==" not in builder
+    # 의존성은 모두 wheel이거나 순수 Python이라 컴파일러가 필요 없다.
+    assert "g++" not in builder and "libgdal" not in builder
+    # 브라우저로 수집하는 원천이 없다.
+    assert "playwright" not in runtime and "libatomic" not in runtime and "HOME=" not in runtime
 
 
 def test_runtime_runs_as_fixed_non_root_uid_after_the_last_root_step() -> None:
@@ -144,24 +96,12 @@ def test_runtime_runs_as_fixed_non_root_uid_after_the_last_root_step() -> None:
     assert users == ["10001:10001"]
     user = runtime.index("\nUSER 10001:10001\n")
     assert not re.search(r"(?m)^(RUN|COPY|ADD)\s", runtime[user:])
-    # 쓰기 경로(백업·체크포인트 볼륨·공용 Dagster 로컬 쓰기·DAGSTER_HOME)만 appuser 소유다.
-    # /opt/dagster/state 루트는 root 0755다(Manager가 Odroid state volume 루트의 root 소유를 검증한다).
+    # 쓰기 경로(백업·공용 Dagster 로컬 쓰기·DAGSTER_HOME)만 appuser 소유다.
+    # /opt/dagster/state 루트는 root 0755다(Manager가 운영 state volume 루트의 root 소유를 검증한다).
     assert (
-        "chown 10001:10001 /app/backups /app/collector-state /opt/dagster/state/artifacts "
+        "chown 10001:10001 /app/backups /opt/dagster/state/artifacts "
         "/opt/dagster/state/compute_logs /app/dagster_home"
     ) in runtime
-
-
-def test_runtime_keeps_playwright_chromium_outside_root_home() -> None:
-    runtime = _stages(BACKEND)["runtime"]
-    assert "PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright" in runtime
-    install = runtime.index("RUN playwright install --with-deps chromium \\\n    && rm -rf /var/lib/apt/lists/*")
-    assert runtime.index("COPY --from=python-builder /opt/venv /opt/venv") < install
-    # ARM64에서는 Chromium 의존성을 설치하는 Playwright 자체가 libatomic.so.1을 쓴다.
-    assert re.search(r"apt-get install [^\n]*\blibatomic1\b", runtime[:install])
-    assert "HOME=" not in runtime
-
-
 
 
 def _fake_docker(tmp_path: Path, user: str) -> dict[str, str]:
@@ -203,7 +143,7 @@ def test_align_script_fixes_only_writable_mounts_as_root_from_the_live_container
         assert '[ -w "$p" ] && [ -x "$p" ]' in check[-1]
         assert 'chown' not in check[-1]
         assert '|| continue' not in root[-1]
-        assert 'Missing or unsafe directory' in root[-1]
+        assert 'Unsafe directory' in root[-1]
     runs = runs[::2]
     assert [call[call.index("--volumes-from") + 1] for call in runs] == [
         "kor-travel-forest-dagster-code-server-1",
@@ -219,9 +159,9 @@ def test_align_script_fixes_only_writable_mounts_as_root_from_the_live_container
         assert r"\( ! -uid 10001 -o ! -gid 10001 \)" in script
     state = runs[0][-1]
     # Manager가 검증하는 state volume 루트·generation marker는 대상이 아니다.
-    assert "for p in /app/collector-state /opt/dagster/state/artifacts /opt/dagster/state/compute_logs;" in state
+    assert "for p in /opt/dagster/state/artifacts /opt/dagster/state/compute_logs;" in state
     assert "for p in /app/backups;" in runs[1][-1]
-    assert ("apply " if apply else "dry-run ") + "dagster-code-server /app/collector-state: 0 item(s)" in result.stdout
+    assert ("apply " if apply else "dry-run ") + "dagster-code-server /opt/dagster/state/artifacts: 0 item(s)" in result.stdout
 
 
 def test_align_script_refuses_an_image_that_does_not_run_as_10001(tmp_path: Path) -> None:
@@ -234,16 +174,35 @@ def test_align_script_refuses_an_image_that_does_not_run_as_10001(tmp_path: Path
     assert not [call for call in _calls(tmp_path) if call[0] == "run"]
 
 
-def test_align_refuses_missing_state_children(tmp_path: Path) -> None:
+def _align_state_script(tmp_path: Path, *args: str) -> str:
     env = _fake_docker(tmp_path, "10001:10001")
-    subprocess.run(["bash", str(ALIGN), "test"], env=env, capture_output=True, check=True)
-    script = next(call[-1] for call in _calls(tmp_path) if call[0] == "run")
+    subprocess.run(["bash", str(ALIGN), *args, "test"], env=env, capture_output=True, check=True)
+    script = next(call[-1] for call in _calls(tmp_path) if call[0] == "run").replace("/opt/dagster/state", "./state")
+    # 시험은 root가 아니므로 소유자를 바꾸는 부분만 뺀다.
+    return script.replace("-o 10001 -g 10001 ", "").replace("chown -h 10001:10001", "true")
+
+
+@pytest.mark.parametrize("apply", [False, True])
+def test_align_creates_missing_state_children_only_when_applied(tmp_path: Path, apply: bool) -> None:
+    script = _align_state_script(tmp_path, *(["--apply"] if apply else []))
     state = tmp_path / "state"
     state.mkdir()
-    marker = state / "generation"
-    marker.write_text("current")
-    (tmp_path / "collector").mkdir()
-    script = script.replace("/app/collector-state", "./collector").replace("/opt/dagster/state", "./state")
-    result = subprocess.run(["sh", "-c", script], cwd=tmp_path, capture_output=True, text=True)
-    assert result.returncode != 0 and "artifacts" in result.stderr
-    assert list(state.iterdir()) == [marker] and marker.read_text() == "current"
+    (state / "generation").write_text("current")
+    result = subprocess.run(["sh", "-c", script], cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert (state / "generation").read_text() == "current"
+    created = {"artifacts", "compute_logs"} if apply else set()
+    assert {item.name for item in state.iterdir()} == {"generation", *created}
+    if not apply:
+        assert result.stdout.splitlines() == ["./state/artifacts 1", "./state/compute_logs 1"]
+
+
+@pytest.mark.parametrize("target", ["elsewhere", "missing"])
+def test_align_refuses_linked_state_children(tmp_path: Path, target: str) -> None:
+    script = _align_state_script(tmp_path, "--apply")
+    (tmp_path / "state").mkdir()
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "state/artifacts").symlink_to(tmp_path / target)
+    result = subprocess.run(["sh", "-c", script], cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert result.returncode != 0 and "Unsafe directory: ./state/artifacts" in result.stderr
+    assert not (tmp_path / "missing").exists()

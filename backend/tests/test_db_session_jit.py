@@ -1,4 +1,4 @@
-"""앱 DB 연결은 PostgreSQL JIT를 끈다(2026-11-28 운영 시군구 유가 통계 3.5~5.7초 가설, `app/db/session.py` SERVER_JIT)."""
+"""앱 DB 연결은 PostgreSQL JIT를 끈다(`app/db/session.py` SERVER_JIT)."""
 import asyncio
 import os
 

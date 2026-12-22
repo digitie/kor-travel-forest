@@ -168,7 +168,7 @@ test.each([false, true])("권한 확인과 새 위치를 받은 뒤에만 실패
   expect(screen.queryByText(/SUB_REJECTED/)).toBeNull();
 });
 
-test("교통 실패함은 기본 25건이고 필터와 크기 변경 시 첫 쪽으로 돌아간다", () => {
+test("실패함은 기본 25건이고 필터와 크기 변경 시 첫 쪽으로 돌아간다", () => {
   render(<Failures {...props} />);
   expect(inbox.pageSize).toBe(25);
   expect(inbox.pageSizes).toContain(25);

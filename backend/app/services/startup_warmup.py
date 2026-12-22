@@ -1,19 +1,16 @@
 """API 기동 직후(lifespan yield 뒤)의 best-effort warmup.
 
-배포·재시작 직후에는 커넥션 풀과 입력 지문 memo가 비어 있어 첫 export 요청이 느려진다(G3-10). 그래서 순서를 둔다:
+배포·재시작 직후에는 커넥션 풀이 비어 있어 첫 요청이 느려진다(G3-10). 공용 `kortravelcommon.web.warmup.prefill_pool`이
+pool_size개를 동시에 checkout해 `SELECT 1`을 한다(모두 쥔 뒤 함께 반환, 3초 상한, 실패 무시). 이미 요청이 연결을 쓰고 있으면
+건너뛴다.
 
-1. 풀 채우기 — 공용 `kortravelcommon.web.warmup.prefill_pool`: pool_size개를 동시에 checkout해 `SELECT 1`(모두 쥔
-   뒤 함께 반환, 3초 상한, 실패 무시). 쉬는 연결도 함께 쥐어 pool_size까지 채운다. 이미 요청이 연결을 쓰고 있으면 건너뛴다.
-2. 입력 지문 memo — Map이 읽는 종류(철도역 → 여객선 터미널)를 하나씩(종류별 10초 상한).
-
-전체는 30초에 끊는다. 어느 단계도 readiness나 요청을 막지 않는다. 끝나면 결과를 한 줄 로그로 남긴다(G2-09).
+전체는 30초에 끊는다. readiness나 요청을 막지 않는다. 끝나면 결과를 한 줄 로그로 남긴다(G2-09).
 """
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
-from collections.abc import Awaitable, Callable
 from time import monotonic
 
 from kortravelcommon.web.warmup import prefill_pool
@@ -29,7 +26,6 @@ STARTUP_WARMUP_DEADLINE_SECONDS = 30
 async def run_startup_warmup(
     engine,
     *,
-    warm_references: Callable[[], Awaitable[list[dict]]] | None,
     deadline_seconds: float = STARTUP_WARMUP_DEADLINE_SECONDS,
 ) -> dict:
     started = monotonic()
@@ -37,8 +33,6 @@ async def run_startup_warmup(
     try:
         async with asyncio.timeout(deadline_seconds):
             summary["pool_prefilled"] = await prefill_pool(engine, timeout_seconds=POOL_PREFILL_TIMEOUT_SECONDS)
-            if warm_references is not None:
-                summary["kinds"] = await warm_references()
         summary["status"] = "finished"
     except TimeoutError:
         summary["status"] = "deadline"

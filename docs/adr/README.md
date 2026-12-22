@@ -22,7 +22,7 @@ ADR은 "나중에 코드를 본 사람이 **왜 이런 구조인지**(맥락과 
 | ADR에 담는다 (아키텍처) | ADR에 담지 않는다 (구현 세부) → 둘 곳 |
 |---|---|
 | DB·저장 방식 선택, 데이터 수명 원칙 | 컬럼 타입·인덱스·쿼리 튜닝, DB 설정값 → `docs/architecture/data-model.md`·`performance.md` |
-| 외부 계약의 형태와 원칙(버저닝, 인증 방식, "현재 집합을 증명 못 하면 503") | 엔드포인트 필드·에러 code 사전·`Retry-After` 값·timeout 초 → `docs/openapi.json`, `docs/map-service-*.md`, `docs/architecture/*` |
+| 외부 계약의 형태와 원칙(버저닝, 인증 방식, "현재 집합을 증명 못 하면 503") | 엔드포인트 필드·에러 code 사전·`Retry-After` 값·timeout 초 → `docs/openapi.json`, `docs/architecture/*` |
 | 인증·네트워크 경계, 운영 호스트·배포 모델 | 배포 명령 순서·체크리스트·`file:line` → `docs/runbooks/*`, 검증 증거 → `docs/audits/`·`docs/reports/` |
 | 수집 구조(예약·트랜잭션 분리), provider 라이브러리 경계 | 수집 주기·시간 상한·재시도 횟수 → `docs/architecture/collection.md` |
 | 핵심 프레임워크·라이브러리·런타임 모델 도입 | 이미지 경로별 권한 표·Dockerfile 세부 → Dockerfile 주석·런북 |
@@ -44,7 +44,7 @@ ADR은 "나중에 코드를 본 사람이 **왜 이런 구조인지**(맥락과 
   위 대체 관계, 또는 진행 위치 포인터 "(→ 진행: `docs/tasks.md` <ID>)". "구현 완료"·"QA 미완" 같은 진행 서술은 쓰지 않는다.
 - 세부를 다른 문서로 옮길 때 코드·테스트·문서의 인용이 깨지지 않게 한다. 저장소는 ADR을 결정 번호
   ("ADR-013 결정 3")뿐 아니라 **날짜 절 제목**("ADR-013 개정 2026-11-24", 링크 `#결정-갱신-2026-11-25`)으로도 인용한다.
-  - 결정 번호는 유지하고 그 자리에 "→ 세부: `[문서](링크)`" 한 줄을 남긴다.
+  - 결정 번호는 유지하고 그 자리에 "→ 세부: 문서 링크" 한 줄을 남긴다.
   - 날짜 절을 옮기면 **같은 제목의 짧은 절**(원칙 1~3줄 + "→ 세부" 링크)을 ADR에 남겨 anchor를 보존한다. 또는 같은 PR에서
     `ADR-NNN (개정|결정 갱신|사실 갱신) <날짜>` 인용을 전부 grep해 새 위치로 고친다.
 - 완전히 폐기된 ADR은 제목에 취소선을 긋고(`~~ADR-NNN: ...~~`) 목록 표의 상태 칸에 폐기 사유와 대체
@@ -54,29 +54,21 @@ ADR은 "나중에 코드를 본 사람이 **왜 이런 구조인지**(맥락과 
 
 | ADR | 제목 | 상태 |
 |---|---|---|
-| [ADR-001](001-postgresql-as-primary-db.md) | PostgreSQL을 운영 기준 DB로 채택 | accepted (운영 DB 위치·CI 버전 범위는 ADR-018이 좁힘) |
-| [ADR-003](003-unauthenticated-backup-network-restriction.md) | 인증 없는 백업 UI의 네트워크 제한 | superseded by ADR-012 |
-| [ADR-004](004-krairport-provider-library.md) | 비행편·주차 현황·주차요금 데이터는 `python-krairport-api`를 provider 라이브러리로 사용 | accepted |
-| [ADR-005](005-versioned-rest-api-contract.md) | 백엔드 REST API를 `/v1` 버저닝 + RFC7807 에러로 정식 계약화 | accepted |
-| [ADR-006](006-kasi-provider-library.md) | 공휴일 데이터는 `python-kasi-api`를 provider 라이브러리로 사용 | accepted |
-| [ADR-007](007-repo-rename-kor-travel-airport.md) | 저장소/패키지/n150 식별자를 `kor-travel-airport`로 개명, 웹앱 브랜드는 `parking-radar` 유지 | accepted (저장소 이름은 ADR-008이 대체, 브랜드 유지 범위는 ADR-011이 좁힘) |
-| [ADR-008](008-repo-rename-kor-travel-forest.md) | 통합 교통정보 저장소를 `kor-travel-forest`로 개명하고 운영 리소스는 호환 유지 | accepted (운영 리소스 보류는 ADR-010이 대체) |
-| [ADR-009](009-durable-forest-collection-reservations.md) | 교통정보 수집의 짧은 DB 예약과 외부 조회·저장 분리 | accepted |
-| [ADR-010](010-deploy-identity-rename-forest.md) | n150 운영 식별자를 `kor-travel-forest`로 옮기고 공항 주차 도메인은 유지 | accepted |
-| [ADR-011](011-backend-internal-identity-forest.md) | 백엔드·내부 식별자를 `kor-travel-forest`로 옮기고 사용자 노출 브랜드 `parking-radar`만 남긴다 | accepted |
-| [ADR-012](012-admin-token-for-backup-and-admin-routes.md) | 백업·관리 API는 관리자 토큰으로 닫고 공개 웹 앱에서 백업 UI를 없앤다 | accepted |
-| [ADR-013](013-internal-service-exports-for-map.md) | kor-travel-map에 OpiNet·KREX·공항 데이터를 토큰으로 닫힌 내부 export로 제공한다 | accepted |
-| [ADR-014](014-odroid-host-and-deploy-host-flag.md) | forest 스택을 Odroid에서 운영하고 배포 스크립트는 `--host <addr>`를 효과로 검사한다 | accepted |
-| [ADR-016](016-reference-export-artifact-lifetime.md) | 기준정보 불변 본문과 유한 HTTP cursor handle 수명 분리 | accepted |
-| [ADR-017](017-web-production-runner-non-root.md) | 웹 production runner의 non-root와 역할별 예외 | accepted |
-| [ADR-018](018-shared-postgres-and-dagster-plane.md) | 데이터는 공용 PostgreSQL에 두고 수집은 Manager 공용 Dagster plane의 code location으로 실행한다 | accepted |
-| [ADR-019](019-opinet-browser-collection.md) | 전국 유가(오피넷)는 공식 API가 아니라 공개 화면 브라우저 수집으로 모은다 | accepted |
-| [ADR-020](020-highway-incident-identity.md) | 발생 단서 기반 돌발 사건 식별과 상태 이력 | proposed |
+| [ADR-001](001-postgresql-as-primary-db.md) | PostgreSQL을 운영 DB로 쓴다 | accepted (위치와 버전은 ADR-018이 정함) |
+| [ADR-005](005-versioned-rest-api-contract.md) | REST API는 `/v1`과 RFC 7807 오류로 계약을 고정한다 | accepted |
+| [ADR-009](009-durable-forest-collection-reservations.md) | 수집은 실행 기록, 외부 조회, 결과 저장을 다른 transaction으로 나눈다 | accepted |
+| [ADR-012](012-admin-token-for-backup-and-admin-routes.md) | 백업과 관리 API는 관리자 토큰으로 닫는다 | accepted |
+| [ADR-013](013-internal-service-exports-for-map.md) | Map에는 토큰으로 닫은 내부 내보내기로 자료를 준다 | accepted |
+| [ADR-017](017-web-production-runner-non-root.md) | 웹 이미지는 non-root로 실행하고 백엔드는 예외로 둔다 | accepted |
+| [ADR-018](018-shared-postgres-and-dagster-plane.md) | 자료는 공용 PostgreSQL에, 수집은 공용 Dagster에서 실행한다 | accepted |
+| [ADR-021](021-n150-amd64-host.md) | forest를 n150(amd64)에서 운영한다 | accepted |
+| [ADR-022](022-provider-library-boundary.md) | 원천 호출과 응답 해석은 provider 라이브러리가 맡는다 | accepted |
 
-ADR-002(주차 수집 이전)와 ADR-015(주차 원본·통계 보존)는 원본 저장소 `kor-travel-transport`에만 해당해 지웠다.
-두 번호는 다시 쓰지 않는다.
+빠진 번호(002~004, 006~008, 010, 011, 014~016, 019, 020)는 원본 저장소 `kor-travel-transport`의 결정이다. forest에 없는 교통 기능이나
+이전 이름에 관한 것이라 지웠다. 이 번호는 다시 쓰지 않는다. 021은 옛 014의 배포 주소 확인 원칙을,
+022는 옛 006의 라이브러리 경계 원칙을 이어받았다.
 
-**다음 번호 = ADR-021.**
+**다음 번호 = ADR-023.**
 
 ## 새 ADR 작성 규약
 

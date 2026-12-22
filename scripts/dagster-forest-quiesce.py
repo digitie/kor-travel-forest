@@ -2,7 +2,7 @@
 """Forest Dagster location을 배포 전에 멈추고(pause·drain) 배포 뒤 원래대로 되돌린다(restore).
 
 승인된 source clone의 scripts/_common/dagster_deploy_runs.py도 함께 전달한다. 단독 복사는 거절한다.
-운영(Odroid) 호스트에서 표준 라이브러리만으로 돈다. 공용 webserver의 loopback GraphQL만 쓰고
+운영(n150) 호스트에서 표준 라이브러리만으로 돈다. 공용 webserver의 loopback GraphQL만 쓰고
 공용 daemon·다른 테넌트의 instigator는 건드리지 않는다.
 
 Manager `ktdctl service-release apply-core-candidate forest`는 이 상태를 **검사만** 한다
@@ -26,7 +26,7 @@ code-server worker 0). 멈추고 되돌리는 일은 배포 담당이 이 스크
 `--code-server`는 필수이고, snapshot에 적힌 code-server와 다르면 모든 명령이 거절한다.
 snapshot·pause-long·pause는 다른 배포 도구(`apply-when-ready`·`rollout.py`·`codex-*` unit)가 돌면 거절한다.
 종료 코드: 0 성공, 1 check 미통과, 2 오류(snapshot 뒤 instigator drift 포함 — 원인을 본 뒤 restore), 3 drain 상한 초과.
-2단계 순서(pause-long → drain-long → pause → drain)는 긴 run(수십 분~2시간)을 기다리는 동안 5분 주기 수집을
+2단계 순서(pause-long → drain-long → pause → drain)는 긴 run을 기다리는 동안 짧은 주기 수집을
 멈추지 않는다. 모두 멈추는 시간은 2단계 drain(짧은 run 종료) + 교체 + restore뿐이다.
 """
 
@@ -439,8 +439,7 @@ def kept_instigators(dagster: Dagster, current: list[dict], keep: list[str],
     """1단계에서 계속 돌릴 이 location의 (kind, name)과 경고.
 
     - 짧은 주기 schedule(연속 tick 간격 `max_minutes` 이하)과 `--keep` schedule.
-    - 그 schedule들의 job만 겨누는 sensor — 5분 수집을 지키는 회수·infra 재시도 sensor다(예: forest
-      `forest_infra_retry_realtime_collection_job`). 겨누는 job이 없는 sensor(`forest_worker_recovery`처럼 run을 내지 않는
+    - 그 schedule들의 job만 겨누는 sensor — 짧은 주기 수집을 지키는 회수·infra 재시도 sensor다. 겨누는 job이 없는 sensor(`forest_worker_recovery`처럼 run을 내지 않는
       회수·정산)도 남긴다. 긴 job을 하나라도 겨누는 sensor는 멈춘다 — 1단계 동안 긴 run을 다시 띄우면 대기가 끝나지 않는다.
     - `--keep` sensor.
     """

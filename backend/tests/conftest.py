@@ -14,11 +14,6 @@ from app.main import create_app
 
 
 @pytest.fixture
-def fixtures_dir() -> Path:
-    return Path(__file__).parent / "fixtures"
-
-
-@pytest.fixture
 def test_settings(tmp_path: Path) -> Settings:
     force_temp_sqlite = os.getenv("KOR_TRAVEL_FOREST_TEST_SQLITE_TEMP") == "1"
     # 테스트는 운영 DATABASE_URL을 절대 상속하지 않는다. PostgreSQL 통합 검증은
@@ -35,14 +30,9 @@ def test_settings(tmp_path: Path) -> Settings:
             async with engine.begin() as connection:
                 await connection.execute(
                     text(
-                        "TRUNCATE TABLE mobility_records, reference_export_artifact_heads, reference_export_artifact_items, reference_export_artifacts, fuel_region_summaries, kric_timetable_attempts, ferry_reference_snapshots, general_rail_query_snapshots, reference_export_states, reference_export_revision_memos, service_export_snapshot_items, service_export_snapshots, highway_traffic_current, highway_traffic_current_states, reverse_address_entries, reverse_address_control, fuel_statistics_states, fuel_statistics_points, fuel_statistics_daily, fuel_statistics_history, bus_timetable_snapshots, rail_service_days, kric_timetable_snapshots, kric_station_codes, kric_station_mapping_registry, bus_terminal_references, ferry_timetable_snapshots, ferry_ship_type_references, ferry_terminal_references, "
-                        "ferry_ports, rail_station_references, rest_area_references, rest_area_fuel_prices, "
-                        "fuel_refresh_prices, fuel_refresh_station_gates, fuel_refresh_budget, fuel_latest_prices, fuel_price_snapshots, highway_incident_snapshots, highway_incidents, "
-                        "highway_traffic_five_minute_statistics, highway_traffic_snapshots, "
-                        "forest_collection_states, raw_api_responses, "
-                        "collection_runs, rest_area_menu_picks, "
-                        "runtime_settings, runtime_setting_audits, admin_auth_events, "
-                        "fuel_stations, airports RESTART IDENTITY CASCADE"
+                        "TRUNCATE TABLE source_features, source_fetch_pages, forest_collection_states, raw_api_responses, "
+                        "collection_runs, runtime_settings, runtime_setting_audits, admin_auth_events "
+                        "RESTART IDENTITY CASCADE"
                     )
                 )
             await engine.dispose()
@@ -52,8 +42,6 @@ def test_settings(tmp_path: Path) -> Settings:
         database_url=database_url,
         enable_scheduler=False,
         data_go_kr_service_key=None,
-        use_sample_client_when_no_key=True,
-        airport_codes_csv="GMP,PUS,CJU,ICN",
         cors_origins_csv="http://localhost:3000",
         # 운영 콘솔 관측 기록은 tests/test_ops_console.py가 직접 켠다(다른 시험이 root logger·httpx 훅을 공유하지 않게).
         ops_telemetry_enabled=False,
