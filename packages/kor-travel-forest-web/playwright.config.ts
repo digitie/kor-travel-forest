@@ -6,6 +6,6 @@ export default defineConfig({
   timeout: 45_000,
   forbidOnly: Boolean(process.env.CI),
   reporter: [["list"]],
-  use: { ...devices["Desktop Chrome"], baseURL: "http://127.0.0.1:12407", trace: "retain-on-failure", locale: "ko-KR", launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } },
-  webServer: { command: "node e2e/serve.mjs", url: "http://127.0.0.1:12407", reuseExistingServer: !process.env.CI },
+  use: { ...devices["Desktop Chrome"], baseURL: "http://127.0.0.1:12408", trace: "retain-on-failure", locale: "ko-KR", launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } },
+  webServer: { command: "node e2e/serve.mjs", url: "http://127.0.0.1:12408", reuseExistingServer: !process.env.CI },
 });

@@ -22,8 +22,10 @@
 ## Map과 PinVi
 
 - [ ] **FOREST-PINVI-DIRECT / P2 / Forest·PinVi** — 장소 조회 API와 번호 이어받기는 만들었다. PinVi가 상세, 지도, 검색 순서로 바꾼다([설계](design/2026-12-22-forest-public-map.md#4-pinvi가-직접-읽기)).
-- [ ] **FOREST-PUBLIC-MAP / P2 / Forest** — 숲·산 공개 지도를 새로 만든다. 포트 12407·12408과 `fr`, `fr-api`를 쓴다. 시안을 확인받은 뒤
-  [설계](design/2026-12-22-forest-public-map.md#3-공개-지도)대로 구현한다.
+- [ ] **FOREST-PUBLIC-MAP / P2 / Forest·Manager** — 숲·산 공개 지도를 띄운다. 코드는 만들었다. 첫 배포와 수집이 끝난 뒤 [런북](runbooks/deployment.md#공개-지도)대로
+  공개 도메인용 지도 키와 앞단 프록시의 주소 전달을 확인하고 켠다.
+- [ ] **FOREST-PUBLIC-ROUTES / P3 / Forest** — 산림청 등산로를 공개 지도에 넣을지 정한다. 국립공원 안의 비공식 길일 수 있는 265개를 어떻게 할지 함께 정한다.
+- [ ] **FOREST-COMMON-MAP-PARTS / P3 / Common·Forest** — 공개 지도의 부품 가운데 [후보](design/2026-12-22-forest-public-map.md#공용으로-올릴-후보)를 common에 올릴지 정한다.
 - [ ] **FOREST-MAP-REMOVAL / P3 / Map** — [조건](design/2026-12-22-forest-public-map.md#5-map에서-지워도-되는-조건)을 모두 확인한 뒤 Map에서 숲·산 항목과 그 문서를 지운다.
 
 ## 저장소 정리

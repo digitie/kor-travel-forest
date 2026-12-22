@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""API gateway(12401)와 공개 지도 nginx(12407, 12408)의 실제 동작 probe.
+"""API gateway(12401)와 공개 지도 nginx(API 12407, 웹 12408)의 실제 동작 probe.
 
 compose의 `nginx:1.30-alpine@sha256:…`(아래 NGINX_IMAGE와 같은 값)에 template과 `19-export-allowlist.sh`를 같은 위치로
 mount하고 운영과 같은 메모리 한도로 띄운다. 공식 entrypoint(20-envsubst-on-templates.sh)가 렌더링한 결과가 template에서
@@ -38,7 +38,7 @@ ADMIN_ALLOWLIST = ROOT / "deploy/forest-admin/19-export-allowlist.sh"
 ADMIN_COMPOSE = ROOT / "docker-compose.forest-admin.yml"
 PUBLIC_TEMPLATE = ROOT / "deploy/forest-public/nginx.conf.template"
 PUBLIC_DOCKERFILE = ROOT / "deploy/forest-public/Dockerfile"
-PUBLIC_WEB_PORT, PUBLIC_API_PORT = 12407, 12408
+PUBLIC_WEB_PORT, PUBLIC_API_PORT = 12408, 12407
 PUBLIC_ORIGIN = "https://map.example.test"
 UPSTREAM_PORT = 12402
 TEMP_FILE_WARNING = "buffered to a temporary file"

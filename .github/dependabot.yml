@@ -13,6 +13,7 @@ updates:
   - package-ecosystem: "npm"
     directories:
       - "/packages/kor-travel-forest-admin/frontend"
+      - "/packages/kor-travel-forest-web"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -164,6 +165,7 @@ updates:
     directories:
       - "/backend"
       - "/packages/kor-travel-forest-admin/frontend"
+      - "/deploy/forest-public"
     schedule:
       interval: "monthly"
       timezone: "Asia/Seoul"

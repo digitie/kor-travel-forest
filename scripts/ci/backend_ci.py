@@ -28,6 +28,7 @@ from pathlib import Path, PurePosixPath
 SKIP_PREFIXES = (
     "docs/",
     "packages/kor-travel-forest-admin/frontend/",
+    "packages/kor-travel-forest-web/",
     ".claude/",
     ".codex/",
     ".agents/",

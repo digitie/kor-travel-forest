@@ -12,7 +12,8 @@
 ## common 갱신
 
 1. 관리 화면의 공용 패키지는 common의 `tools/update_frontend_artifacts.py`로 갱신 계획을 먼저 본다. 대상은
-   `--frontend packages/kor-travel-forest-admin/frontend`다.
+   `--frontend packages/kor-travel-forest-admin/frontend`다. 공개 지도(`packages/kor-travel-forest-web`)의 `vendor/`와 `common-artifacts.json`도 같은 파일로 함께
+   바꾼다.
 2. 압축 파일의 해시를 [common-artifacts.json](../packages/kor-travel-forest-admin/frontend/common-artifacts.json)과,
    `package-lock.json`의 무결성 값을 따로 대조한다.
 3. Python 패키지는 `backend/pyproject.toml`의 커밋을 바꾸고 `uv.lock`을 다시 만든다. 공용 복사본은 고치지 않는다. 고칠 것이 있으면 common에

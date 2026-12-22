@@ -12,4 +12,4 @@ http.createServer((request, response) => {
   if (!file.startsWith(ROOT) || !existsSync(file) || statSync(file).isDirectory()) return response.writeHead(404).end();
   response.writeHead(200, { "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream" });
   return createReadStream(file).pipe(response);
-}).listen(12407, "127.0.0.1");
+}).listen(12408, "127.0.0.1");

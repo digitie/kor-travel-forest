@@ -15,6 +15,7 @@ Compose project는 `kor-travel-forest` 하나다. DB와 Dagster 화면·예약 �
 | `dagster-code-server` | 같음 | 수집 실행 |
 | `forest-api-gateway` | `docker-compose.forest-admin.yml` | 바깥에서 부르는 API의 허용 목록 |
 | `forest-admin-web` | 같음 | 관리 화면 |
+| `forest-public` | `docker-compose.forest-public.yml` | 공개 지도 웹과 공개 API의 허용 목록. 따로 켜고 끈다 |
 
 ### 포트와 도메인
 
@@ -24,9 +25,11 @@ Compose project는 `kor-travel-forest` 하나다. DB와 Dagster 화면·예약 �
 | 12402 | 백엔드 | 없음 | `PUBLIC_API_PORT` |
 | 12405 | 관리 화면 | `forest` | `FOREST_PUBLIC_WEB_PORT` |
 | 12406 | 코드 서버(loopback) | 없음 | 고정 |
-| 12404, 12407, 12408 | 예약만 | `fr-api`(12407), `fr`(12408) | 없음 |
+| 12407 | 공개 API gateway | `fr-api` | `FOREST_MAP_API_PORT` |
+| 12408 | 공개 지도 웹 | `fr` | `FOREST_MAP_WEB_PORT` |
+| 12404 | 캐시용으로 비워 둔다 | 없음 | 없음 |
 
-공개 웹(`fr`)과 공개 API(`fr-api`)는 코드가 없고 띄우지 않는다. 숲·산 공개 지도를 만들 때 이 번호와 이름을 쓴다. 12404는 캐시용으로 비워 둔다.
+공개 웹(`fr`)과 공개 API(`fr-api`)는 [공개 지도](#공개-지도)를 켤 때만 뜬다.
 
 Dagster 화면은 공용 `https://dagster.digitie.mywire.org`다. forest 전용 Dagster 도메인은 없다. 관리 화면의 링크는
 `NEXT_PUBLIC_FOREST_DAGSTER_URL`을 빌드할 때 넣으면 바꿀 수 있다.
@@ -256,6 +259,36 @@ Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 �
 | 일부를 줄 수 없음(5) | 아직 수집하지 않았거나 낡았다. 배포 문제가 아니다 |
 | 닿지 않음(1) | 포트와 컨테이너를 본다 |
 
+## 공개 지도
+
+첫 배포와 수집이 끝난 뒤에 켠다. 컨테이너는 `forest-public` 하나이고 백엔드(`12402`)의 `/v1/public/`만 읽는다. 끄려면 이 compose만 내린다. 수집과 관리
+화면은 그대로다.
+
+**켜기 전에 확인한다.**
+
+- 공개 도메인으로 제한한 VWorld 브라우저 키를 따로 받는다. 관리 화면의 키를 쓰지 않는다.
+- **앞단 HTTPS 프록시가 `X-Forwarded-For`에 접속한 사람의 주소를 적는지 확인한다.** 적지 않으면 모든 사람이 한 주소로 보여 속도 제한(초당 10건)을 함께 쓴다.
+- 자료마다 마지막 성공 수집이 있고, Map 번호를 이어받았다([장소 번호](#장소-번호)). 번호를 이어받기 전에 켜면 나눈 주소가 나중에 옛 번호가 된다. 옛
+  번호로도 열린다.
+
+| 이름 | 값 |
+|---|---|
+| `FOREST_MAP_TRUSTED_PROXY` | 앞단 프록시의 주소. 비우면 켜지지 않는다. 저장소에 적지 않는다 |
+| `FOREST_MAP_VWORLD_API_KEY` | 공개 도메인용 지도 키. 빌드할 때 이미지에 들어간다 |
+| `FOREST_MAP_WEB_ORIGIN`, `FOREST_MAP_API_ORIGIN` | 두 공개 주소. API 주소는 이미지에도 들어가므로 바꾸면 다시 빌드한다 |
+| `FOREST_MAP_IMAGE`, `FOREST_MAP_RELEASE_SHA` | 이미지 이름과 소스 커밋 |
+
+이미지는 개발 PC에서 만들어 파일로 옮긴다. 서버에서는 만들지 않는다.
+
+```bash
+docker compose -f docker-compose.forest-public.yml build                          # 개발 PC
+docker compose -f docker-compose.forest-public.yml up -d --no-build --wait        # 운영 서버
+curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:12408/                # 200
+curl -fsS 'http://127.0.0.1:12407/v1/public/sources' | head -c 200                # 자료 목록
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:12407/v1/admin/me       # 404
+docker compose -f docker-compose.forest-public.yml down                           # 끄기
+```
+
 ## 되돌리기
 
 자동으로 되돌리지 않는다. 스키마가 이미 올라갔으면 옛 코드가 새 스키마에서 돌지 않을 수 있다.
@@ -269,7 +302,7 @@ Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 �
 ## gateway 설정
 
 `deploy/forest-admin/api-gateway.conf.template`은 파일을 그대로 연결해 쓴다. 파일을 바꿔도 돌고 있는 nginx에는 반영되지 않으므로 관리 화면 배포가 gateway를
-항상 다시 만든다. 바꾼 뒤에는 `python3 scripts/gateway-probe.py`로 열린 경로와 닫힌 경로를 확인한다.
+항상 다시 만든다. 공개 지도의 `deploy/forest-public/nginx.conf.template`은 이미지에 들어가므로 바꾸면 이미지를 다시 만든다. 바꾼 뒤에는 `python3 scripts/gateway-probe.py`로 열린 경로와 닫힌 경로를 확인한다.
 
 ## 제공자 키의 암호화 키
 

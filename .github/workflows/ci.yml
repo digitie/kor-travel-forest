@@ -20,10 +20,11 @@ jobs:
     with:
       common-ref: 6604e3148d28987c6712d1e9cb601577635c1d5d
       frontends: >-
-        [{"package":"packages/kor-travel-forest-admin/frontend/package.json","lock":"packages/kor-travel-forest-admin/frontend/package-lock.json","workspace":"","profile":"web"}]
+        [{"package":"packages/kor-travel-forest-admin/frontend/package.json","lock":"packages/kor-travel-forest-admin/frontend/package-lock.json","workspace":"","profile":"web"},
+        {"package":"packages/kor-travel-forest-web/package.json","lock":"packages/kor-travel-forest-web/package-lock.json","workspace":"","profile":"web"}]
       toolchain-manifests: '[]'
       node-dockerfiles: >-
-        ["packages/kor-travel-forest-admin/frontend/Dockerfile"]
+        ["packages/kor-travel-forest-admin/frontend/Dockerfile","deploy/forest-public/Dockerfile"]
 
   changes:
     # PR이 backend 결과에 영향을 줄 수 있는 경로를 바꿨는지 판정한다(scripts/ci/backend_ci.py changes).
@@ -200,7 +201,7 @@ jobs:
           retention-days: 30
 
   gateway-probe:
-    # API gateway(12401) template을 운영 이미지 entrypoint로 렌더링해
+    # API gateway(12401)와 공개 지도 nginx(12407, 12408)의 template을 운영 이미지 entrypoint로 렌더링해
     # nginx -t와 loopback stub upstream 동작 시험을 한다(scripts/gateway-probe.py). 네트워크는 이미지 pull만 쓴다.
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -234,3 +235,42 @@ jobs:
       - run: npm run type-check
       - run: npm run test
       - run: npm run build
+
+  forest-web:
+    # 공개 지도. 화면 시험은 빌드한 정적 파일을 열고 API와 지도 타일은 시험이 대신 답한다.
+    needs: common-policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: packages/kor-travel-forest-web
+    env:
+      NEXT_PUBLIC_VWORLD_API_KEY: forest-layout-local-fixture
+      NEXT_PUBLIC_FOREST_API_URL: https://forest-api.invalid
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.13.1"
+          cache: npm
+          cache-dependency-path: packages/kor-travel-forest-web/package-lock.json
+      - run: |
+          npm install --global npm@12.0.1
+          npm ci --engine-strict
+      - run: npm run check:dependencies
+      - run: npm run doctor
+      - run: npm run lint
+      - run: npm run type-check
+      - run: npm run test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - name: Build and open the production image
+        working-directory: .
+        run: |
+          docker build --file deploy/forest-public/Dockerfile --build-arg NEXT_PUBLIC_FOREST_API_URL --build-arg NEXT_PUBLIC_VWORLD_API_KEY --tag forest-public:ci .
+          FOREST_MAP_IMAGE=forest-public:ci FOREST_MAP_TRUSTED_PROXY=127.0.0.1 docker compose --file docker-compose.forest-public.yml up --detach --no-build --wait
+          curl --fail --silent --compressed http://127.0.0.1:12408/ | grep --quiet '숲·산 지도'
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:12407/v1/admin/me)" = 404

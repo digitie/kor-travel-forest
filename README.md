@@ -22,6 +22,7 @@
 |---|---|---|
 | 백엔드 API·수집(FastAPI, SQLAlchemy 2, Dagster) | `backend/` | `docker-compose.yml`, `docker-compose.shared.yml` |
 | 관리 화면(Next.js) | `packages/kor-travel-forest-admin/frontend` | `docker-compose.forest-admin.yml` |
+| 숲·산 공개 지도(Next.js 정적 파일, nginx) | `packages/kor-travel-forest-web` | `docker-compose.forest-public.yml` |
 | PostgreSQL(개발용) | — | `docker-compose.db.yml` |
 
 ## 빠른 시작

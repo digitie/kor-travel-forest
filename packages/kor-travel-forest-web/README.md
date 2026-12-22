@@ -4,7 +4,7 @@
 
 ```bash
 npm ci
-NEXT_PUBLIC_FOREST_API_URL=http://127.0.0.1:12402 NEXT_PUBLIC_VWORLD_API_KEY=... npm run dev   # http://127.0.0.1:12407
+NEXT_PUBLIC_FOREST_API_URL=http://127.0.0.1:12402 NEXT_PUBLIC_VWORLD_API_KEY=... npm run dev   # http://127.0.0.1:12408
 npm run check:dependencies && npm run lint && npm run type-check && npm test && npm run build
 ```
 

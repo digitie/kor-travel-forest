@@ -48,7 +48,9 @@ gateway는 이 가운데 `/health`, `/v1/forest/providers`, 내보내기, 실시
 | Dagster 작업, 일정, 센서 | `backend/app/dagster/definitions.py` |
 | 운영 콘솔 | `backend/app/core/ops_*.py` |
 | 관리 화면 | `packages/kor-travel-forest-admin/frontend` |
-| gateway 설정 | `deploy/forest-admin/api-gateway.conf.template` |
+| 공개 API와 목록 | `backend/app/public_api.py`, `backend/app/services/public_catalog.py` |
+| 공개 지도 웹 | `packages/kor-travel-forest-web` |
+| gateway 설정 | `deploy/forest-admin/api-gateway.conf.template`, `deploy/forest-public/nginx.conf.template` |
 
 제공기관 호출과 응답 해석은 `python-datagokr-api`와 `python-krmount-api`가 맡는다([ADR-022](../adr/022-provider-library-boundary.md)).
 

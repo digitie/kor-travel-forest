@@ -59,6 +59,17 @@ npm run test:e2e
 
 UI를 바꿨으면 320, 375, 414, 768px와 넓은 화면을 함께 본다.
 
+## 공개 지도
+
+```bash
+cd packages/kor-travel-forest-web
+npm ci && npm run check:dependencies && npm run doctor && npm run lint && npm run type-check && npm test
+NEXT_PUBLIC_VWORLD_API_KEY=forest-layout-local-fixture npm run build
+npm run test:e2e            # 빌드한 파일을 연다. API와 지도 타일은 시험이 대신 답한다
+```
+
+`lib/contract.test.ts`가 화면의 타입과 확대 단계를 `docs/openapi.json`, 백엔드 코드와 맞춰 본다. nginx는 `python3 scripts/gateway-probe.py`로 확인한다.
+
 ## gateway
 
 ```bash
