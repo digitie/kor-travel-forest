@@ -111,8 +111,6 @@
   /* ── focus · overlay · compare pair ── */
   --color-focus: var(--focus);
   --color-overlay: var(--overlay);
-  --color-compare-a: var(--compare-a);
-  --color-compare-b: var(--compare-b);
 
   /* ── sidebar / chart aliases (kept) ── */
   --color-sidebar-ring: var(--sidebar-ring);

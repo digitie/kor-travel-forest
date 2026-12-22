@@ -202,8 +202,10 @@ def test_backend_copy_inputs_from_committed_recipe(builder, tmp_path):
     dockerfile = builder.contract.BUILD_RECIPES["backend"][0]
     copied = builder.copy_inputs(source, dockerfile, snapshot)
 
-    # Python 의존성은 wheel을 내려받는다. 저장소에 둔 화면 묶음을 backend 이미지로 복사하지 않는다.
-    assert not [path for path in copied["selectors"] if path.startswith("packages/")]
+    # 화면은 이미지 안의 계약 시험이 읽는 사본(compose-contract) 하나뿐이다. 빌더도 그 파일들을 입력으로 세야 한다.
+    frontend = "packages/kor-travel-forest-admin/frontend"
+    assert [path for path in copied["selectors"] if path.startswith("packages/")] == [frontend]
+    assert f"{frontend}/Dockerfile" in copied["files"]
     assert {"backend/pyproject.toml", "backend/uv.lock"} <= copied["files"].keys()
 
 

@@ -45,8 +45,8 @@ test("real authenticated BFF reads scoped Dagster diagnostics and keeps the old 
   expect(details.status()).toBe(200);
   expect(await details.text()).not.toContain("server-only-canary");
   const selected = page.getByLabel("선택한 수집 실패 상세");
-  await expect(selected).toContainText("ALL_SOURCES_FAILED");
-  await expect(selected).toContainText("실패한 호출 수: 3");
+  await expect(selected).toContainText("SOURCE_SCHEMA_DRIFT");
+  await expect(selected).toContainText("실패 단계: 제공기관 응답 해석");
   const allEvents = await page.request.get(events(runId));
   expect(allEvents.status()).toBe(200);
   expect(await allEvents.text()).not.toContain("server-only-canary");

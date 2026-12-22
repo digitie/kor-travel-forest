@@ -42,7 +42,7 @@ function result(name, { filter, selector, limit, runId: requestedId }) {
         __typename: "ExecutionStepFailureEvent", runId: row.runId, eventType: "STEP_FAILURE", level: "ERROR", timestamp: String(now * 1000),
         stepKey: "collect_recreation_forest", message: "fixture failure",
         failureMetadata: { metadataEntries: [
-          { label: "error_code", text: "ALL_SOURCES_FAILED" }, { label: "provider_failed", intValue: 3 },
+          { label: "error_code", text: "SOURCE_SCHEMA_DRIFT" }, { label: "stage", text: "provider_parse" },
           { label: "raw_payload", text: "server-only-canary" },
         ] },
       }],
