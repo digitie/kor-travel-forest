@@ -1,7 +1,7 @@
 // 빌드한 화면을 배포 이미지와 같은 방식(server.js)으로 loopback에서 띄운다. 시험과 로컬 확인에 쓴다.
 import { cpSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const standalone = join(root, ".next/standalone");
@@ -12,4 +12,4 @@ cpSync(join(root, ".next/static"), join(standalone, ".next/static"), { recursive
 process.env.NODE_ENV = "production";
 process.env.HOSTNAME = "127.0.0.1";
 process.env.PORT ??= "12405";
-await import(join(standalone, "server.js"));
+await import(pathToFileURL(join(standalone, "server.js")).href);
