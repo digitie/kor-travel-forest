@@ -4,7 +4,8 @@
 Map과 같다. 페이지 검사, 파싱, 이어받기 위치는 `python-krmount-api`가 맡는다.
 
 공공데이터 서버가 504를 자주 낸다. 받은 페이지를 저장해 두고, 다음 실행이 그다음 페이지부터 이어 받는다. 한 자료만 실패하면 끝까지 받은
-다른 자료도 다시 받지 않는다. 모든 자료를 받으면 저장하기 전에 수집 서비스가 페이지를 모두 지운다(`forget_saved_pages`).
+다른 자료는 마지막 페이지만 다시 받아 원천이 그대로인지 확인한다. 모든 자료를 받으면 저장하기 전에 수집 서비스가 페이지를 모두
+지운다(`forget_saved_pages`).
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from __future__ import annotations
 import json
 import logging
 from collections import Counter
-from datetime import timedelta
+from datetime import datetime, timedelta
 from time import monotonic
 from typing import Any
 
@@ -22,7 +23,7 @@ from krmount import MountClient, MountError, PageMismatchError, Record, RecordPa
 from krmount.records import parse_page
 from sqlalchemy import or_, select
 
-from app.core.time_utils import now_utc
+from app.core.time_utils import now_utc, serialize_utc
 from app.models import SourceFetchPage
 from app.services.collection_failures import MissingServiceKeyError, is_transient
 from app.services.fetch_pages import forget_saved_pages
@@ -39,8 +40,8 @@ PAGE_SIZE = 1000
 #: 페이지 하나의 재시도. 30초부터 늘려 약 15분을 기다린다. 제공기관의 `Retry-After`가 더 길면 그만큼 기다리고, 상한보다 길면
 #: 이번 실행을 끝낸다. 그래도 안 되면 몇 시간 뒤 실행이 이어 받는다.
 PAGE_RETRY_POLICY = RetryPolicy(max_attempts=6, base_seconds=30, cap_seconds=600, max_retry_after_seconds=900)
-#: 이보다 오래된 저장 페이지는 버린다. 다른 시점의 자료를 섞지 않는다.
-SAVED_PAGE_MAX_AGE = timedelta(days=3)
+#: 이보다 오래된 저장 페이지는 버린다. 원천이 매일 새로 만들어져 하루가 지난 페이지는 어차피 이어 쓸 수 없다.
+SAVED_PAGE_MAX_AGE = timedelta(days=1)
 #: 받는 도중 자료가 바뀌었을 때 한 실행에서 처음부터 다시 받는 횟수.
 MAX_RESTARTS = 2
 #: 자료를 만든 시각. 제공기관이 매일 새로 만들며 모든 행에 같은 값을 찍는다. 내용이 바뀐 것으로 보지 않는다.
@@ -60,18 +61,23 @@ async def _forget_pages(context: FetchContext, *extra: Any) -> None:
     await forget_saved_pages(context.session, context.source, SourceFetchPage.subset == context.subset, *extra)
 
 
-async def _saved_pages(context: FetchContext) -> list[tuple[int, list[Record], int]]:
-    """1페이지부터 빠짐없이 이어지는 저장 페이지. 쓸 수 없는 나머지는 지운다.
+async def _saved_pages(context: FetchContext) -> tuple[list[tuple[int, list[Record], int]], datetime | None]:
+    """1페이지부터 빠짐없이 이어지는 저장 페이지와 그중 가장 먼저 받은 시각. 쓸 수 없는 나머지는 지운다.
 
-    앞쪽 페이지만 만료되면 뒤쪽이 남는다. 그대로 두면 같은 번호를 다시 저장할 때 충돌한다.
+    앞쪽 페이지만 만료되면 뒤쪽이 남는다. 그대로 두면 같은 번호를 다시 저장할 때 충돌한다. 끝까지 받은 자료는 마지막 페이지를 빼고
+    준다. 새로 받을 페이지가 없으면 그 사이 원천이 바뀌었는지 알 수 없기 때문이다. 다시 받은 페이지의 전체 건수와 만든 시각을
+    앞 페이지와 비교한다(`_Collected`).
     """
-    rows = (await context.session.execute(select(SourceFetchPage.page, SourceFetchPage.body).where(
+    rows = (await context.session.execute(select(SourceFetchPage.page, SourceFetchPage.body, SourceFetchPage.fetched_at).where(
         SourceFetchPage.source == context.source, SourceFetchPage.subset == context.subset,
         SourceFetchPage.page_size == PAGE_SIZE).order_by(SourceFetchPage.page))).all()
     await context.session.rollback()
     usable = [row for index, row in enumerate(rows, 1) if row.page == index]
-    await _forget_pages(context, or_(SourceFetchPage.page_size != PAGE_SIZE, SourceFetchPage.page > len(usable)))
-    return [(row.page, *parse_page(row.body, row.page)) for row in usable]
+    pages = [(row.page, *parse_page(row.body, row.page)) for row in usable]
+    if pages and sum(len(records) for _number, records, _total in pages) >= pages[-1][2]:
+        pages.pop()
+    await _forget_pages(context, or_(SourceFetchPage.page_size != PAGE_SIZE, SourceFetchPage.page > len(pages)))
+    return pages, min((serialize_utc(row.fetched_at) for row in usable[:len(pages)]), default=None)
 
 
 async def _save_page(context: FetchContext, page: RecordPage) -> None:
@@ -124,7 +130,8 @@ class _Collected:
 
 async def _read_all(context: FetchContext, client: MountClient) -> Fetched:
     collected = _Collected()
-    for number, rows, total in await _saved_pages(context):
+    saved, received_at = await _saved_pages(context)
+    for number, rows, total in saved:
         collected.add(RecordPage(number, total, len(collected.records) + len(rows), tuple(rows)))
     reused = collected.last.number if collected.last else 0
     while collected.last is None or collected.last.received < collected.last.total:
@@ -136,7 +143,7 @@ async def _read_all(context: FetchContext, client: MountClient) -> Fetched:
     logger.info("trail_point_fetched subset=%s records=%d pages=%d reused_pages=%d", context.subset,
                 len(collected.records), collected.last.number, reused)
     return Fetched(collected.records, {
-        "pages": collected.last.number, "reused_pages": reused, "generated_at": collected.generated_at})
+        "pages": collected.last.number, "reused_pages": reused, "generated_at": collected.generated_at}, received_at)
 
 
 async def fetch_points(context: FetchContext, *, transport: httpx.AsyncBaseTransport | None = None) -> Fetched:

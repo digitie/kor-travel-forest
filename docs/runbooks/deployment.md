@@ -90,7 +90,8 @@ python3 scripts/build-images.py --repo <저장소> --revision <커밋 40자> --e
 4. 관리자 비밀번호 저장소를 준비하고 켠다([관리자 비밀번호](../admin-password-rotation.md)). 그 뒤 관리 화면과 gateway를 띄운다.
 5. forest가 등록된 Manager를 설치하고 공용 Dagster를 수렴시킨다. 이때부터 공용 Dagster 화면에 `kor-travel-forest`가 보인다.
 6. 도는 이미지를 release 표식으로 등록한다. 이 뒤부터 배포 스크립트를 쓴다.
-7. 배포한 `0001_initial`을 [배포 기록](#스키마)에 적어 PR로 올린다. 그때부터 CI가 이 파일의 수정을 막는다.
+7. **배포한 날, 다른 PR보다 먼저** 배포한 `0001_initial`을 [배포 기록](#스키마)에 적은 PR을 병합한다. 그때부터 CI가 이 파일의 수정을 막는다.
+   이 PR이 들어갈 때까지 `backend/alembic`을 바꾸는 PR은 받지 않는다. 그 사이에는 이미 배포한 파일을 고쳐도 CI가 통과한다.
 
 수집 일정 세 개와 재실행 센서 `forest_collection_rerun`은 정지 상태로 올라온다. Map이 forest의 자료로 바꾼 뒤에 켠다. 첫 일정을 켤 때 재실행 센서도
 켠다. 첫 배포 때는 관리 화면에서 작업을 하나씩 한 번 실행해 본다. 상태 볼륨에 실행 기록이 하나도 없으면 다음 배포 명령이 거절되므로 이 단계를 빼지 않는다.
@@ -138,7 +139,7 @@ ktdctl service-release apply-core-candidate forest --source-sha <커밋> --sourc
 core run --rm --no-deps migrate
 ```
 
-배포가 끝나면 새 파일을 [배포 기록](#스키마)에 적는다.
+배포한 날, 다른 PR보다 먼저 새 파일을 [배포 기록](#스키마)에 적은 PR을 병합한다. 그때까지 스키마 PR은 받지 않는다.
 
 새 스키마에서도 옛 코드가 잠시 도는 상태가 된다. 열을 지우거나 이름을 바꾸는 변경은 두 번의 배포로 나눈다.
 

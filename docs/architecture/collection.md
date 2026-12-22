@@ -16,7 +16,7 @@
 | 표 | 내용 |
 |---|---|
 | `collection_runs` | 실행 하나. 상태는 `running`, `success`, `failed` |
-| `forest_collection_states` | 데이터셋마다 한 행. 마지막 시작, 마지막 성공, 마지막 오류와 그 종류(`last_error_code`) |
+| `forest_collection_states` | 데이터셋마다 한 행. 마지막 시작, 마지막 성공(앞 실행이 받아 둔 것을 다시 썼으면 그것을 받은 시각), 마지막 오류와 그 종류(`last_error_code`) |
 | `raw_api_responses` | 성공한 수집의 요약(받은 수, 저장한 수, 뺀 이유별 수, 받은 파일의 ID와 해시, 페이지 수) |
 
 - 코드 서버가 실행 도중 죽으면 센서 `forest_worker_recovery`가 `running` 행을 `failed`로 바꾸고 데이터셋 상태에도 `RUN_WORKER_LOST`를 적는다([복구](../runbooks/dagster-recovery.md)).

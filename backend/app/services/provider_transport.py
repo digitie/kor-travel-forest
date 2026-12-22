@@ -15,9 +15,11 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
-#: 판정에 필요한 만큼만 먼저 읽는다. 파일 전체를 메모리에 두지 않는다.
+#: 판정에 필요한 만큼만 먼저 읽고 그만큼만 본다. 파일 전체를 메모리에 두지 않는다.
 _HEAD_BYTES = 1024
-_HTML = re.compile(rb"(?:\xef\xbb\xbf)?\s*(?:<\?xml[^>]*>\s*)?(?:<!--.*?-->\s*)*<(?:!doctype\s+html|html)\b", re.IGNORECASE | re.DOTALL)
+#: 주석은 처음 만나는 `-->`에서 끝난다. `.*?`로 쓰면 주석을 나누는 방법이 주석 수만큼 곱으로 늘어 판정이 멈춘다.
+_HTML = re.compile(
+    rb"(?:\xef\xbb\xbf)?\s*(?:<\?xml[^>]*>\s*)?(?:<!--(?:(?!-->).)*-->\s*)*<(?:!doctype\s+html|html)\b", re.IGNORECASE | re.DOTALL)
 
 
 class _Rest(httpx.AsyncByteStream):
@@ -53,7 +55,7 @@ class ProviderTransport(httpx.AsyncBaseTransport):
         except BaseException:
             await response.aclose()
             raise
-        if _HTML.match(head):
+        if _HTML.match(head[:_HEAD_BYTES]):
             await response.aclose()
             # 주소에는 키가 들어 있어 적지 않는다.
             logger.warning("provider_html_page host=%s treated_as=503", request.url.host)
