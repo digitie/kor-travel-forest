@@ -7,7 +7,7 @@ forest의 자료는 공용 PostgreSQL에 있고 수집은 공용 Dagster가 실�
 
 | 일 | 맡는 곳 |
 |---|---|
-| PostgreSQL 설치, DB와 역할 만들기, 주기 백업 | Manager |
+| PostgreSQL 설치, DB와 역할 만들기, 백업(손으로) | Manager |
 | 스키마 | 이 저장소의 Alembic(`migrate` 서비스) |
 | 일정 발화, 대기열, 실행 감시, Dagster 화면, 실행 이력 DB | Manager의 공용 Dagster |
 | 작업 정의와 실행 프로세스 | 이 저장소의 `dagster-code-server` |

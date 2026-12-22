@@ -2,6 +2,11 @@
 
 새것부터 적는다. 규칙은 [tasks-rule.md](tasks-rule.md)에 있다.
 
+## 2026-12-23 — 첫 배포와 첫 수집
+
+- [x] **FOREST-N150-DEPLOY** — 첫 배포, 공개 주소 연결, Manager 등록, 공용 Dagster 연결, 백업과 복원 시험, 첫 수집을 마쳤다. 일정은 모두 정지 상태다.
+- [x] **FOREST-TRAIL-SOURCES** — 배포한 서버에서 숲길 지점 두 자료를 한 실행에 끝까지 받았다. 월간 일정은 FOREST-MAP-EXPORT에서 켠다.
+
 ## 2026-12-22 — 공용 등록부 이름
 
 - [x] **FOREST-COMMON-CONSUMER** — kor-travel-common이 forest를 소비자로 등록했다(UI 1.8.0). 채택 검사와 메뉴 색이 forest 이름을 쓴다.
