@@ -12,19 +12,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function openPanel(dataset: "parking-live" | "specs" | "ferry" | "forecast") {
+async function openPanel(dataset: "specs" | "ferry" | "forecast") {
   const { container } = render(<MobilityPanel dataset={dataset} />);
   const details = container.querySelector("details")!;
   details.open = true;
   await act(async () => { fireEvent(details, new Event("toggle")); });
 }
 
-test("hydration 전에 이미 열린 충전소는 다시 누르지 않아도 한 번 조회한다", async () => {
+test("hydration 전에 이미 열린 졸음쉼터는 다시 누르지 않아도 한 번 조회한다", async () => {
   const fetch = vi.fn(async () => Response.json({
-    items: [{ name: "시험 충전소" }], collected_at: "2026-12-20T00:00:00Z", has_more: false,
+    items: [{ name: "시험 쉼터" }], collected_at: "2026-12-20T00:00:00Z", has_more: false,
   }));
   vi.stubGlobal("fetch", fetch);
-  const panel = <MobilityPanel dataset="ev" />;
+  const panel = <MobilityPanel dataset="shelters" />;
   const container = document.body.appendChild(document.createElement("div"));
   container.innerHTML = renderToString(panel);
   const details = container.querySelector("details")!;
@@ -39,11 +39,11 @@ test("hydration 전에 이미 열린 충전소는 다시 누르지 않아도 한
   expect(fetch).not.toHaveBeenCalled();
 
   render(panel, { container, hydrate: true });
-  expect(await screen.findByText("시험 충전소")).toBeTruthy();
+  expect(await screen.findByText("시험 쉼터")).toBeTruthy();
   expect(fetch).toHaveBeenCalledTimes(1);
   await act(toggle);
   expect(details.open).toBe(false);
-  expect(screen.queryByText("시험 충전소")).toBeNull();
+  expect(screen.queryByText("시험 쉼터")).toBeNull();
 });
 
 test.each(["ferry", "forecast"] as const)("KOMSA %s 출항 시각은 유효한 세 자리와 네 자리만 바꾼다", async dataset => {
@@ -77,21 +77,6 @@ test("새 수집본의 중간 페이지는 표시하지 않고 검색 결과 처
   expect(offsets).toEqual(["0", "5", "0"]);
   expect(screen.getByRole("status").textContent).toContain("첫 페이지");
   expect(screen.getByText("새 첫 행")).toBeTruthy();
-});
-
-test("잔여면은 10분에 만료하고 포커스 복귀 때 다시 조회한다", async () => {
-  vi.useFakeTimers();
-  let calls = 0;
-  vi.stubGlobal("fetch", async () => Response.json({
-    items: [{ name: "청사", available_spaces: ++calls }],
-    collected_at: new Date(Date.now() - 599000).toISOString(), has_more: false,
-  }));
-  await openPanel("parking-live");
-  expect(screen.getByText(/잔여 1면/)).toBeTruthy();
-  await act(async () => { vi.advanceTimersByTime(1000); });
-  expect(screen.getByText(/잔여 미제공/)).toBeTruthy();
-  await act(async () => { fireEvent.focus(window); });
-  expect(screen.getByText(/잔여 2면/)).toBeTruthy();
 });
 
 test("검색은 앞뒤 공백을 빼고 첫 페이지에서 시작하며 입력값은 유지한다", async () => {
@@ -141,23 +126,18 @@ test("검색 제출 직후 이전 페이지의 수집본이 바뀌어도 새 검
   expect(screen.getByRole("status").textContent).not.toContain("첫 페이지");
 });
 
-test.each(["유지", "사라짐", "이동"])("잔여면 갱신 중 다음 버튼 포커스: %s", async mode => {
+test("페이지 이동 중 사라진 버튼의 포커스는 검색창으로 옮긴다", async () => {
   let reply!: (response: Response) => void;
-  const page = (count: number, hasMore: boolean) => Response.json({
-    items: [{ name: "청사", available_spaces: count }], collected_at: new Date().toISOString(), has_more: hasMore,
-  });
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(page(7, true))
+  const page = (name: string) => Response.json({ items: [{ name }], collected_at: "2026-12-20T00:00:00Z", has_more: true });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(page("첫 행"))
     .mockImplementationOnce(() => new Promise<Response>(resolve => { reply = resolve; })));
-  await openPanel("parking-live");
+  await openPanel("specs");
   const next = screen.getByRole("button", { name: "다음" });
-  const input = screen.getByRole("textbox");
   next.focus();
-  await act(async () => { fireEvent.focus(window); });
-  expect(document.activeElement).toBe(next);
-  expect(next.closest('[aria-busy="true"]')).toBeTruthy();
-  expect(screen.queryByText(/잔여 7면/)).toBeNull();
-  if (mode === "이동") input.focus();
-  await act(async () => { reply(page(3, mode === "유지")); });
-  expect(document.activeElement).toBe(mode === "유지" ? next : input);
-  expect(screen.getByText(/잔여 3면/)).toBeTruthy();
+  await act(async () => { fireEvent.click(next); });
+  expect(screen.queryByText("첫 행")).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("textbox"));
+  await act(async () => { reply(page("둘째 행")); });
+  expect(screen.getByText("둘째 행")).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole("textbox"));
 });

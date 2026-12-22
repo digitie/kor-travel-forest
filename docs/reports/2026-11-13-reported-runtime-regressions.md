@@ -49,7 +49,7 @@ Forest 소비 계약24개도 WSL SQLite/PG18와 Docker PG18에서 각각 통과�
 - [유가 정산](2026-11-13-fuel-statistics-reported-regressions.md): 동결된 현재 전국/고속도로 전체
   세대의 완전한 point를 검산해 구 Top10을 읽기 전용 보완한다. 과거 지역 membership은 없으므로
   현재 주소로 추정하지 않으며 불완전 순위·과거 누락 극값을 미제공으로 남긴다.
-- [공항 분석 정산](2026-11-13-airport-analytics-refresh-regression.md): 보이는 화면의60초/복귀
+- [공항 분석 정산](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-11-13-airport-analytics-refresh-regression.md): 보이는 화면의60초/복귀
   재조회·중복 요청 방지와 숨은 차트 최초 마운트 문제를 수정한다. 관측 시각 자체는 바꾸지 않는다.
 - 독립 James 검토의 글씨200% PC 필터 잘림은620px container 경계를38.75rem으로 바꿔 해결했다.
   실제 Chromium1440/1024·글씨200% 두 조건에서 교체 전 잘림과 교체 후 오른쪽 새로고침/overflow0을

@@ -24,7 +24,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
       if (url.pathname.endsWith("/forest/providers")) return route.fulfill({ json: {
         generated_at: "2026-11-24T09:30:00Z", ferry_window_start: "2026-11-24", ferry_window_end: "2026-12-03",
         ferry_expected_snapshots: 0, ferry_stored_snapshots: 0, items: [
-          item("kac_parking", "한국공항공사 주차", "realtime_collection_job", "shared_job_partial_success", 1, 1),
+          item("krex_rest_area", "고속도로 휴게소", "realtime_collection_job", "shared_job_partial_success", 1, 1),
           item("krex_traffic_flow", "고속도로 소통", "realtime_collection_job", "partial_success", 3, 3),
           item("krex_traffic_incident", "고속도로 돌발", "realtime_collection_job", "success", null, 3),
         ] } });
@@ -33,14 +33,14 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
       return route.fulfill({ json: { items: [] } });
     }));
     await page.goto("/collections");
-    const airport = providerRow(page, "한국공항공사 주차");
+    const restArea = providerRow(page, "고속도로 휴게소");
     const highway = providerRow(page, "고속도로 소통");
     const incident = providerRow(page, "고속도로 돌발");
-    await expect(airport.locator("summary")).toContainText("공동 작업 부분 성공(격리 1건)");
+    await expect(restArea.locator("summary")).toContainText("공동 작업 부분 성공(격리 1건)");
     await expect(highway.locator("summary")).toContainText("부분 성공(격리 3건)");
     // 격리 배지는 실패(destructive)가 아니라 경고 톤이다.
-    await expect(airport.locator("summary [data-tone]").first()).toHaveAttribute("data-tone", "warning");
-    for (const row of [airport, highway, incident]) {
+    await expect(restArea.locator("summary [data-tone]").first()).toHaveAttribute("data-tone", "warning");
+    for (const row of [restArea, highway, incident]) {
       await row.locator("summary").click();
       await expect(row).not.toContainText("수집 실패");
       await expect(row).not.toContainText("일부 실패");

@@ -32,8 +32,7 @@ ContractError = contract.ContractError
 PUBLIC_INPUTS = {
     "backend": set(),
     "dagster-gateway": set(),
-    "fuel-api-gateway": set(),
-    "frontend": {"NEXT_PUBLIC_API_BASE_URL", "NEXT_PUBLIC_API_PORT"},
+    "forest-public-api-gateway": set(),
     "forest-admin-web": {
         "NEXT_PUBLIC_VWORLD_API_KEY",
         "NEXT_PUBLIC_FOREST_DAGSTER_URL",
@@ -170,10 +169,7 @@ def public_inputs(value: dict, roles: list[str]) -> dict:
             or any(c in content for c in "\r\n\x00")
         ):
             raise ContractError("잘못된 public build input")
-        if name == "NEXT_PUBLIC_API_PORT":
-            if not content.isdigit() or not 1 <= int(content) <= 65535:
-                raise ContractError("잘못된 public port")
-        elif name.endswith("URL") and content:
+        if name.endswith("URL") and content:
             try:
                 parsed = urlsplit(content)
                 _ = parsed.port
@@ -299,7 +295,7 @@ def build(args, inputs: dict) -> dict:
         verify_source(repo, args.revision, args.expected_tree)
         verify_context(source, snapshot)
         dockerfile, target, release_name = contract.BUILD_RECIPES[role]
-        if role in {"frontend", "forest-admin-web"} and target != "runner":
+        if role == "forest-admin-web" and target != "runner":
             raise ContractError("web production target은 runner여야 합니다")
         copies = copy_inputs(source, dockerfile, snapshot)
         selected = {k: v for k, v in inputs.items() if k in PUBLIC_INPUTS[role]}

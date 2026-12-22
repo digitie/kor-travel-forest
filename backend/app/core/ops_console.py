@@ -148,7 +148,7 @@ def _secret_variants(value: str) -> set[str]:
 
 def configured_secrets(settings: Any) -> tuple[str, ...]:
     names = (
-        "data_go_kr_service_key", "public_parking_service_key", "kric_service_key", "kex_ex_api_key",
+        "data_go_kr_service_key", "kric_service_key", "kex_ex_api_key",
         "vworld_api_key", "kakao_rest_api_key", "forest_admin_write_token", "forest_service_export_token",
         "fuel_refresh_internal_token", "rustfs_secret_access_key", "rustfs_access_key_id",
         "forest_fuel_mcp_vworld_browser_key",
@@ -655,7 +655,7 @@ def trust_request_id(settings: Any) -> Callable[[dict[str, Any]], bool]:
 def request_client_key(settings: Any) -> bytes:
     """요청 로그 client HMAC 키(§10 — IP 해시가 아니라 앱 비밀 키의 HMAC). 새 비밀을 두지 않는다.
 
-    주차 이력 cursor 서명 키(`app.main`)처럼 운영 DB 접속 문자열의 비공개 자격증명에서 용도별로 파생한다. 재시작해도 같고,
+    운영 DB 접속 문자열의 비공개 자격증명에서 용도별로 파생한다. 재시작해도 같고,
     DB 비밀번호를 바꾸면 함께 바뀐다.
     """
     return hmac.new(str(settings.database_url).encode("utf-8"),

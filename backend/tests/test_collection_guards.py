@@ -2,7 +2,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from app.services import mobility_collection as mobility
 from app.services import rest_area_collection as rest
 from app.services.reference_exports import reference_below_quarter
 from app.services.forest_collection import (
@@ -66,37 +65,3 @@ def _page(number, ids, *, total=6, pages=2):
         page_no=number, total_count=total, total_pages=pages, items=items
     )
 
-
-async def test_repeated_parking_keys_count_but_never_join(monkeypatch):
-    monkeypatch.setattr(mobility, "PARKING_MAX_PAGES", 3)
-    fetch = AsyncMock(
-        side_effect=[
-            _page(1, [" A ", "B", None], total=9, pages=3),
-            _page(2, ["A", "B", ""], total=9, pages=3),
-            _page(3, ["A", "C", " "], total=9, pages=3),
-        ]
-    )
-    assert await mobility.parking_index(fetch) == {
-        "A": None,
-        "B": None,
-        "C": {"prk_center_id": "C", "value": 3},
-    }
-    assert fetch.await_count == 3
-
-
-@pytest.mark.parametrize(
-    ("last", "message"),
-    [
-        (_page(1, ["A"], pages=3), "주차장 페이지 변경"),
-        (_page(2, ["A"], pages=3, total=7), "주차장 페이지 변경"),
-        (_page(2, ["A"]), "주차장 응답 누락"),
-        (_page(2, ["A"], pages=3), "주차장 페이지 한도 초과"),
-    ],
-)
-async def test_parking_page_error_priority(monkeypatch, last, message):
-    monkeypatch.setattr(mobility, "PARKING_MAX_PAGES", 2)
-    fetch = AsyncMock(side_effect=[_page(1, ["A"]), last])
-    with pytest.raises(ValueError) as error:
-        await mobility.parking_index(fetch)
-    assert str(error.value) == message
-    assert fetch.await_count == 2

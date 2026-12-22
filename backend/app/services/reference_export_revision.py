@@ -35,7 +35,6 @@ from app.models import (
     FerryPort,
     KricStationCode,
     KricStationMappingRegistry,
-    ParkingCurrent,
     RailStationReference,
     ReferenceExportInputRevision,
     ReferenceExportRevisionMemo,
@@ -45,7 +44,7 @@ _REVISION_CACHE = WeakKeyDictionary()
 _MAX_REVISIONS = 64
 #: 공유 memo 키 구성 방식. 키에 들어가는 값이나 revision 계산 방식(namespace)이 바뀌면 올린다.
 MEMO_SCHEME = "reference-revision-memo-v1"
-#: 공유 memo를 종류마다 남기는 행 수. 주차 current head는 5분마다 바뀌므로 오래된 키는 다시 쓰이지 않는다.
+#: 공유 memo를 종류마다 남기는 행 수. head가 바뀐 오래된 키는 다시 쓰이지 않는다.
 _SHARED_PER_KIND = 16
 #: 공유 memo 쓰기가 남의 행 잠금을 기다리는 상한. 넘으면 공유하지 않고 넘어간다.
 _SHARE_LOCK_TIMEOUT = "50ms"
@@ -89,7 +88,6 @@ async def reference_payload_revision(session, heads, kind: str, code_fingerprint
         "bus-terminals-v1": ("bus_source", "address_bus_terminal"),
         "ferry-ports-v1": ("ferry_source", "address_ferry_port"),
         "rail-stations-v1": ("rail_source", "address_rail_station", "rail_codes", "rail_registry"),
-        "parking-current-v1": ("parking_source",),
     }.get(kind)
     if components is None:
         return None
@@ -128,7 +126,6 @@ async def reference_payload_revision(session, heads, kind: str, code_fingerprint
         "rail-stations-v1": (RailStationReference.__table__, "rail_station", "id"),
         "bus-terminals-v1": (BusTerminalReference.__table__, "bus_terminal", "id"),
         "ferry-ports-v1": (FerryPort.__table__, "ferry_port", "id"),
-        "parking-current-v1": (ParkingCurrent.__table__, None, "parking_lot_id"),
     }
     if kind not in options:
         return None

@@ -2,10 +2,10 @@
 
 ## 경로와 역할
 
-공개 UI https://fuel.digitie.mywire.org 는 12308, 읽기 gateway
-https://fuel-api.digitie.mywire.org 는 12307을 사용한다.
-docker-compose.fuel.yml의 별도 프로젝트 kor-travel-forest-fuel에는
-fuel-web과 fuel-api-gateway만 둔다. 기존 Forest API 12302의 저장 reader를
+공개 UI https://forest-public.digitie.mywire.org 는 12308, 읽기 gateway
+https://forest-public-api.digitie.mywire.org 는 12307을 사용한다.
+docker-compose.forest-public.yml의 별도 프로젝트 kor-travel-forest-public에는
+forest-public-web과 forest-public-api-gateway만 둔다. 기존 Forest API 12302의 저장 reader를
 호출하며 DB, 수집기, scheduler, migration 역할을 추가하지 않는다.
 
 gateway는 GET·HEAD·OPTIONS만 허용한다. /health, /v1/forest/fuel/places,
@@ -28,7 +28,7 @@ zone, backend 공개 줄 상한 6 = 12307 4 + 12301 2)이고, 넘으면 같은 `
 경로)이다. 공개 BFF는 상태·`Retry-After`를 그대로 전달하므로 공개 화면은 429를 재시도 가능한 혼잡으로 다룬다.
 HEAD도 기존 GET reader를 쓰고 nginx가 응답 body를 생략한다.
 
-CORS 허용 origin은 정확히 https://fuel.digitie.mywire.org 이며 credentials는
+CORS 허용 origin은 정확히 https://forest-public.digitie.mywire.org 이며 credentials는
 허용하지 않는다. upstream으로 Cookie·Authorization·X-Forwarded-For를 전달하지
 않고 응답 Set-Cookie도 제거한다. preflight는 gateway에서 끝낸다.
 
@@ -43,8 +43,8 @@ fuel_regions를 사용하며 별도 /regions API는 만들지 않는다.
 ## UI 연동과 배포
 
 UI는 기존 admin frontend Dockerfile의 정상 빌드를 사용하되 실행 환경을
-FOREST_UI_MODE=fuel, BACKEND_INTERNAL_URL=http://127.0.0.1:12307로 분리한다.
-공개 경로 /public/fuel과 /api/public/fuel BFF를 같은 통합 변경에 구현한다.
+FOREST_UI_MODE=public, BACKEND_INTERNAL_URL=http://127.0.0.1:12307로 분리한다.
+공개 경로 /public/forest과 /api/public/forest BFF를 같은 통합 변경에 구현한다.
 전용 실행의 루트는 공개 지도로 rewrite하며 관리자·로그인·범용 API 경로는 열지 않는다.
 BFF는 cookie·인증 정보 없이 고정된 유가 gateway만 호출하고 본문16MiB·30초 상한,
 ETag·304·실패 상태와 재시도 안내를 유지한다.
@@ -54,14 +54,14 @@ Manager·ingress 구현 및 실제 배포는 담당자가 통합된 정확한 so
 
 공개 지도에는 목록 보기가 없다(`mapOnly`). 배경지도 알림은 "지도 타일 오류"·"지도 키 없음"·"지도 표시 불가"로만 쓰고 관리 지도의
 "· 목록 보기" 안내를 붙이지 않는다(2026-11-27). 이 알림은 범위 요약 위 줄(`.map-feedback`)에 생기므로 나타나는 순간 요약이 그만큼
-내려간다(새 안내라 자리를 미리 비우지 않는다 — 비우면 평소에 요약이 35px 낮아진다). 격리 e2e(`E2E_PUBLIC_FUEL=true`, `FOREST_UI_MODE=fuel` 서버)가 요약 위치를 전후로 잴 때는 배경지도 타일을 성공 이미지로
+내려간다(새 안내라 자리를 미리 비우지 않는다 — 비우면 평소에 요약이 35px 낮아진다). 격리 e2e(`E2E_PUBLIC_FUEL=true`, `FOREST_UI_MODE=public` 서버)가 요약 위치를 전후로 잴 때는 배경지도 타일을 성공 이미지로
 채운다 — 외부 요청을 막아 두면 VWorld 키로 빌드한 서버에서는 첫 idle 뒤 이 알림이 생겨 요약이 34.5px 밀리고, 키 없이 빌드하면
 "지도 키 없음"이 처음부터 있어 통과한다(빌드 키에 따라 결과가 갈렸다, FUEL-PUBLIC-MAP-RETRY-E2E). 타일 실패 자체는
 `public-fuel-map.spec.ts` "배경지도를 못 그리면"이 타일을 일부러 막아 알림 문구(목록 보기 없음)와 요약 위 배치를 따로 검사한다.
 
 ## 지역별 유가 통계 (/statistics)
 
-2026-11-27(FUEL-HISTORY-PUBLIC-UI). fuel 실행에서 `/statistics`를 `/public/fuel/statistics`로 rewrite한다(그 밖의 경로는 여전히 404,
+2026-11-27(FUEL-HISTORY-PUBLIC-UI). fuel 실행에서 `/statistics`를 `/public/forest/statistics`로 rewrite한다(그 밖의 경로는 여전히 404,
 GET·HEAD만). 지도 왼쪽 아래 "내 위치" 옆 통계 단추(아이콘+"통계", 접근 이름 "지역별 유가 통계")가 입구이고, 지도에서 유종을 골랐으면
 그 유종으로 연다. 단추 주소에는 `from=map`이 붙고 통계 화면은 첫 렌더에 읽은 뒤 주소에서 지운다. 그렇게 열린 화면의 "유가 지도"는
 뒤로 가기라 지도 위치·선택이 그대로다(새로고침·외부 링크로 연 화면은 지도를 새로 연다 — 다른 사이트로 뒤로 가지 않는다).
@@ -90,9 +90,9 @@ GET·HEAD만). 지도 왼쪽 아래 "내 위치" 옆 통계 단추(아이콘+"�
   고속도로에서는 고급유·등유를 고를 수 없다 — 그 유종으로 고속도로를 고르거나 그런 링크를 열면 휘발유로 바꾸고 알린다), 기간(30일·90일·1년·전체). 라디오 묶음·native select, 터치 목표 44px.
   화면 상태는 URL query(`scope`·`region`·`product`·`period`, 기본값 생략)에 `replaceState`로 남는다. 첫 렌더와 뒤로 가기로 돌아온 화면은
   `useSearchParams`로 그 주소의 조건을 그린다. URL의 지역은 **실제로 보이는 지역**이다.
-- 읽기: 공개 BFF `/api/public/fuel/statistics?scope=&product_code=&include_history=false`(현재 값·선택지, 30일 이력 생략), 고속도로
+- 읽기: 공개 BFF `/api/public/forest/statistics?scope=&product_code=&include_history=false`(현재 값·선택지, 30일 이력 생략), 고속도로
   "전체 노선"이면 `highways`를 먼저 읽고 끝난 뒤 노선 목록(`highway`)을 읽는다. 추이는 목록이 끝난 뒤
-  `/api/public/fuel/statistics/history`(30·90일·1년은 공개 세대 KST 날짜까지 `bucket=day`, 전체는 `auto`)를 읽는다 — 한 사용자가 같은
+  `/api/public/forest/statistics/history`(30·90일·1년은 공개 세대 KST 날짜까지 `bucket=day`, 전체는 `auto`)를 읽는다 — 한 사용자가 같은
   gateway 경로에 동시에 두 요청을 두지 않는다. `from`이 그 세대 날짜에 묶이므로 현재 값 다음이다. 시군구 목록은 sigungu 응답의 scope_key(`["시도","시군구"]`)로 묶는다.
 - 재사용·재검증(`lib/public-fuel-statistics-client.ts`): 같은 경로를 1분 안에 다시 고르면 메모리 응답을 쓴다(시군구 목록 약 146KB).
   추이는 저장한 weak ETag를 `If-None-Match`로 보내 304면 저장본을 쓴다(BFF가 304·ETag를 전달). "다시 조회"는 메모리 재사용만 건너뛴다.
@@ -139,8 +139,8 @@ fixture 입력을 사용한 compose config 해석도 통과했다.
 
 ## 명시적 정상 빌드 역할
 
-scripts/build-images.py는 명시한 fuel-api-gateway만 전용 Dockerfile로 빌드한다.
-fuel-web은 forest-admin-web artifact의 alias이므로 둘을 함께 요청해도 같은 정상
+scripts/build-images.py는 명시한 forest-public-api-gateway만 전용 Dockerfile로 빌드한다.
+forest-public-web은 forest-admin-web artifact의 alias이므로 둘을 함께 요청해도 같은 정상
 admin 이미지 하나만 만든다. 공개 입력은 기존 admin의 VWorld·Dagster URL 그대로이며
 gateway는 공개 입력을 받지 않는다. gateway도 기존 image release 환경변수 검증을
 통과하도록 RELEASE_SHA를 보존한다. 기본 core 역할·legacy 집합·검증기는 바꾸지 않는다.

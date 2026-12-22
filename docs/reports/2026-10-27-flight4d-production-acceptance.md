@@ -155,7 +155,7 @@ provider 요청0·수동 job0이다. 정상 예약 job 자체의 수집은 기�
 
 운영4d의 늦은 항공편 성공 표시와 배포 후 자연 통계 갱신은 위 범위에서 수용했다. 이전3691 첫 분석의
 12.971초 콜드 지연과 후속0.876초, 이전 네 자연 run의105.370/86.421/95.672/87.484초 및
-전국 최신 원본 반영은 [이전 원장](2026-10-27-parking-cache-rollout.md)의 역사로 유지한다.
+전국 최신 원본 반영은 [이전 원장](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-10-27-parking-cache-rollout.md)의 역사로 유지한다.
 이번147을 analytics 콜드 CPU/RSS·최초504·저장 분석1초 목표 해결로 해석하지 않는다.
 
 다음 한 작업은 T-PARK-02의 최초 분석 콜드 지연을 같은 조건의 원본/cache/API/화면 시각으로 분리하고,

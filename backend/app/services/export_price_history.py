@@ -32,7 +32,7 @@ from app.models import FuelPriceSnapshot, FuelStation, ForestCollectionState
 from app.schemas import (
     ExportPriceHistoryItem, FuelPriceHistoryExportPage, ServiceExportMeta,
 )
-from app.services.parking_history_cache import accepts_gzip
+from app.core.conditional import accepts_gzip
 from app.services.forest_collection import FUEL_STALE_AFTER, OPINET_SOURCE
 
 MAX_HISTORY_LIMIT = 5000

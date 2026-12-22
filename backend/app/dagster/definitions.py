@@ -22,7 +22,6 @@ from dagster import (
     Backoff, DagsterExecutionInterruptedError, DefaultScheduleStatus, Definitions, Failure, Field, Jitter, RetryPolicy,
     op,
 )
-from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from kortravelcommon.dagster_deadline import remaining_run_seconds
@@ -37,7 +36,7 @@ from kortravelcommon.scheduling import staggered_cron
 from app.dagster import recovery
 from app.dagster.native_recovery import with_native_recovery
 from app.dagster.recovery import (
-    AIRPORT_TRIGGER, OWNER, OWNER_LEASE, RECOVERY_BUDGET_SECONDS, CollectionLeaseLost, FuelFreshnessAlerts,
+    OWNER, OWNER_LEASE, RECOVERY_BUDGET_SECONDS, CollectionLeaseLost, FuelFreshnessAlerts,
     FuelFreshnessReport, ScanPosition, collection_owner, ensure_collection_owner_active, format_stall_alert,
     owned_session_factory, run_recovery_tick,
 )
@@ -46,11 +45,6 @@ from app.core.config import Settings, get_settings
 from app.core import ops_console
 from app.db.session import create_engine_and_session_factory
 from app.services import mobility_collection, runtime_settings
-from app.services.collection import CollectionService
-from app.services.analytics_cache import (
-    ANALYTICS_REFRESH_ALERT_STATUSES, analytics_refresh_health, refresh_default_analytics_cache,
-)
-from app.services.parking_global_archive import archive_parking_with_coverage
 from app.services.highway_retention import prune_highway_history
 from app.services.flight_status import sanitize_upstream_error
 from app.services.bus_collection import BusReferenceCollectionService
@@ -63,7 +57,6 @@ from app.services.place_locations import PlaceLocationCollectionService
 from app.services.rail_maritime_collection import RailMaritimeCollectionService
 from app.services.vadahub_collection import VadaHubCollectionService
 from app.services.rest_area_collection import REST_AREA_FUEL_SOURCE, RestAreaCollectionService
-from app.services.public_parking_collection import PublicParkingCollectionService
 from app.services.field_completeness import (
     BLOCKED_ERROR_CODE, DEGRADED_ERROR_CODE, DEGRADED_EVENT, FieldCompletenessDegradedError,
 )
@@ -85,53 +78,41 @@ MAX_RUNTIME_SECONDS = 14400
 #: 주기가 짧은 job의 실행 상한(초). coalescing schedule은 같은 job이 QUEUED·STARTED인 동안 tick을 버리므로,
 #: 5분 job에 4시간 상한을 두면 걸린 run 하나가 최대 4시간(48 tick) 수집을 막는다(2026-11-23 수집 감사 §2.5 P1 #9).
 #: 주기의 몇 배로 정하되 정상 최악 경로를 덮는다.
-#: - 5분 실시간 수집(`realtime_collection_job`, 고속도로 → 공항 → 기준정보 본문 준비가 한 프로세스에서 직렬): 2,160초(7.2주기).
+#: - 5분 실시간 수집(`realtime_collection_job`, 고속도로 → 기준정보 본문 준비가 한 프로세스에서 직렬): 1,380초(4.6주기).
 #:   op마다 따로 상한을 둔다(`OP_MAX_RUNTIME_SECONDS`, op 시작부터 잰다). 그래도 run 시작부터 잰 남은 예산을 넘지 않는다.
-#:   run 상한은 두 op의 실제 deadline(상한 − 60초) 합 + step 기동 여유 120초 + 여유 60초다 — 어느 op도 앞 op 때문에 deadline이
-#:   깎이지 않는다(`test_realtime_ops_never_squeeze_each_other`).
-#:   - 고속도로(먼저): 최초 조회 2x120초 + 빈/급감 재확인 2x120초 + 저장(운영 표본 175초+)과 claim 예약(1,140초). 1,200초.
+#:   run 상한은 고속도로 op의 실제 deadline(1,140초) + 본문 준비 예산 60초 + step 기동 여유 120초 + 여유 60초다.
+#:   - 고속도로: 최초 조회 2x120초 + 빈/급감 재확인 2x120초 + 저장(운영 표본 175초+)과 claim 예약(1,140초). 1,200초.
 #:     실측 p50 100초·p90 160초·최대 261초. 먼저 돌므로 deadline(1,140초)이 claim 예약 창과 같다 — 시간 초과로 끝나도 예약이
-#:     deadline 뒤까지 남지 않는다(공항 뒤에 돌면 깎인 deadline에 끊겨 예약이 최대 19분 남았다, 2026-12-11 적대 리뷰 P1).
-#:   - 공항: KAC·IIAC 전체 집합(원천별 재확인 1회, 최대 20쪽, 요청 15초·SDK 재시도)·일일 요금·파생 분석 캐시. 900초.
-#:     2026-12-11 odroid 24시간 실측 p50 83초·p90 132초·최대 644초. 예전 단독 job의 1,800초는 다음 5분 tick을 고속도로까지 함께
-#:     6주기 막으므로 줄였다.
+#:     deadline 뒤까지 남지 않는다.
 #: op 안의 cancellation deadline은 run **시작** 기준 남은 예산과 op 상한 중 작은 값이다(`_run_deadline_seconds`) — step이
 #: 여럿이어도 run monitoring보다 먼저 끝나 실패를 직접 기록한다.
 #: - 기준정보 파생 본문 준비: 180초(기존 값).
 #: 그 밖의 job은 주기가 4시간 이상이거나(유가 브라우저 수집 3.5시간 포함) 이어 하기 backfill이라 `MAX_RUNTIME_SECONDS`를 둔다.
-#: - 주차 통계 보관: provider 호출 없는 DB 작업. 정기 실행은 새 배치를 `PARKING_ARCHIVE_SCHEDULED_TIME_BUDGET_SECONDS`(240초)
-#:   안에서만 시작한다. 배치 하나가 예상보다 길어도 공항 수집(같은 run group)을 오래 막지 않게 기본 900초에서 끊는다. 긴 수동
-#:   backfill은 실행할 때 `dagster/max_runtime` 태그를 늘린다 — op가 run 기록의 태그로 배치 시한을 잰다(`_archive_remaining_runtime`).
-#: 5분 실시간 수집 job(공항 주차·요금 + 고속도로 소통·돌발). 사슬 구성은 `realtime_collection_job` 정의.
+#: 5분 실시간 수집 job(고속도로 소통·돌발 + 기준정보 본문 준비). 사슬 구성은 `realtime_collection_job` 정의.
 REALTIME_COLLECTION_JOB = "realtime_collection_job"
 #: 5분 실시간 수집의 schedule 위상(분). `staggered_cron(5, 1)` = 매시 1·6·11…분.
 REALTIME_PHASE_MINUTES = 1
-#: 5분 실시간 수집과 그 표를 건드리는 DB 유지 job(주차 통계 보관·고속도로 분할 정리)이 함께 쓰는 run group. 공용 instance
-#: (Manager `config/dagster-shared/dagster.yaml`)에 `kortravelforest/run_group=parking` 상한 1이 이미 있어 그 값을 쓴다 —
-#: 새 값을 쓰면 Manager 설정이 바뀌기 전까지 상한이 없다. 옛 `highway` group은 더 쓰지 않는다.
-REALTIME_RUN_GROUP = "parking"
+#: 5분 실시간 수집과 그 표를 건드리는 DB 유지 job(고속도로 분할 정리)이 함께 쓰는 run group. 공용 instance(Manager
+#: `config/dagster-shared/dagster.yaml`)에 `kortravelforest/run_group=realtime` 상한 1이 있어야 둘이 직렬화된다.
+REALTIME_RUN_GROUP = "realtime"
 JOB_MAX_RUNTIME_SECONDS = {
-    REALTIME_COLLECTION_JOB: 2160,
+    REALTIME_COLLECTION_JOB: 1380,
     "reference_export_prepare_job": 180,
-    "parking_statistics_archive_job": 900,
     "highway_retention_job": 900,
 }
 #: 한 run에 수집 op가 여럿인 job의 op별 상한(초, op 시작부터). 근거는 위 `JOB_MAX_RUNTIME_SECONDS` 주석.
 OP_MAX_RUNTIME_SECONDS = {
-    "collect_airport_parking": 900,
     "collect_highway_forest": 1200,
 }
 #: `dagster/priority`(클수록 큐에서 먼저 시작). 공용 run 큐(odroid `max_concurrent_runs` 5, location 상한)가 찰 때 사용자에게
-#: 바로 보이는 실시간 현황(공항 주차·고속도로 소통)을 먼저 띄운다. 이 태그는 공용 instance 전체의 큐 순서라 다른 테넌트(기본 0)와도
+#: 바로 보이는 실시간 현황(고속도로 소통)을 먼저 띄운다. 이 태그는 공용 instance 전체의 큐 순서라 다른 테넌트(기본 0)와도
 #: 비교된다 — 음수는 두지 않아 forest의 backfill이 다른 테넌트 뒤로 굶지 않게 하고, 나머지는 기본 0이다.
 JOB_PRIORITIES = {
     REALTIME_COLLECTION_JOB: 10,
     "fuel_collection_job": 5,
     "rest_area_fuel_price_collection_job": 5,
     "reference_export_prepare_job": 5,
-    # 주차 통계 보관은 provider 호출 없는 DB 작업이다. 실시간 수집 뒤로(기본값 0을 명시).
-    "parking_statistics_archive_job": 0,
-    # 고속도로 분할 유지·보존 정리도 provider 호출 없는 DB 작업이다.
+    # 고속도로 분할 유지·보존 정리는 provider 호출 없는 DB 작업이다. 실시간 수집 뒤로(기본값 0을 명시).
     "highway_retention_job": 0,
 }
 #: 인프라 재시도(프로세스·launcher 장애)를 허용하는 멱등 job.
@@ -436,7 +417,7 @@ MIN_RUN_DEADLINE_SECONDS = 30
 def _run_deadline_seconds(max_runtime_seconds: int) -> float:
     """이 op 안의 cancellation deadline: run 시작부터 잰 실행 상한까지 남은 시간 − 여유.
 
-    run monitoring(`dagster/max_runtime`)은 run 시작부터 잰다. step이 여럿이거나(공항: 수집 → 기준정보 본문 준비) step 기동이
+    run monitoring(`dagster/max_runtime`)은 run 시작부터 잰다. step이 여럿이거나(고속도로 수집 → 기준정보 본문 준비) step 기동이
     늦으면 step 시작부터 잰 deadline은 monitoring보다 늦어 run이 밖에서 끊긴다. 실제 run의 태그·시작 시각을 읽고, 못 읽으면
     (Dagster 밖 호출·metadata 장애) step 시작부터 잰다.
     """
@@ -543,168 +524,9 @@ def _settings() -> Settings:
     return runtime_settings.refresh_sync(_base_settings())
 
 
-async def _collect_airport_with_analytics(session, *, settings: Settings, trigger: str) -> dict[str, Any]:
-    result = await CollectionService(settings).collect(session, trigger=trigger)
-    if result.get("snapshot_count", 0) > 0 or result.get("status") == "success":
-        try:
-            # collect는 성공분과 실행 상태를 이미 commit했다. 파생 결과 실패로 원본을 되돌리지 않는다.
-            # 중복 관측뿐인 정상 tick도 이전 실패·재시작으로 놓친 cache를 복구한다.
-            refresh_outcome: dict[str, Any] = {}
-            result["analytics_cache_count"] = await refresh_default_analytics_cache(
-                session, settings, outcome=refresh_outcome,
-            )
-            await session.commit()
-            if refresh_outcome.get("skipped"):
-                # lock 경합으로 건너뛰었다. 실패는 아니지만 이어지면 대시보드가 원본 계산으로 떨어진다(아래 판정이 본다).
-                result["analytics_cache_skipped"] = refresh_outcome["skipped"]
-            if refresh_outcome.get("rollup_fallback"):
-                # 누적 집계를 못 써 원본 21일로 계산했다(결과는 같고 비용만 예전과 같다). 이어지면 원인을 본다.
-                result["analytics_rollup_fallback"] = refresh_outcome["rollup_fallback"]
-        except Exception as exc:
-            await session.rollback()
-            result["analytics_cache_error"] = _redacted_causes([_sanitize_op_error(exc, _secret_forms())])
-    # 사전집계가 밀렸는지(ANALYTICS-REFRESH-ALERT-20261124). 수집·갱신은 이미 commit/rollback했다. 판정은 인덱스 질의 셋이고,
-    # 실패하거나 늦어도 수집 결과를 바꾸지 않는다. 서버 쪽 statement_timeout으로 질의를 끊고(연결을 망가뜨리지 않는다),
-    # 클라이언트 timeout은 그 뒤의 안전망이다. 정리(rollback)의 오류·지연도 삼킨다.
-    try:
-        async with asyncio.timeout(ANALYTICS_HEALTH_TIMEOUT_SECONDS):
-            if session.bind is not None and session.bind.dialect.name == "postgresql":
-                await session.execute(text(f"SET LOCAL statement_timeout = {ANALYTICS_HEALTH_STATEMENT_TIMEOUT_MS}"))
-            result["analytics_refresh"] = (await analytics_refresh_health(session, settings)).as_dict()
-            await session.commit()  # SET LOCAL을 이 판정 transaction에서 끝낸다.
-    except Exception as exc:  # noqa: BLE001 — 부가 판정 실패로 수집을 실패시키지 않는다.
-        result["analytics_refresh_check_error"] = type(exc).__name__
-        with contextlib.suppress(Exception):
-            await asyncio.wait_for(session.rollback(), timeout=5)
-    return result
-
-
-#: 이번 실행에서 시도한 원천(공항 주차) 또는 호출(좌표 보강)이 모두 실패한 run 실패의 고정 오류 코드. 관리자 콘솔이 같은 코드로
+#: 이번 실행에서 시도한 호출(좌표 보강)이 모두 실패한 run 실패의 고정 오류 코드. 관리자 콘솔이 같은 코드로
 #: 원인·대응 문구를 보인다(`lib/dagster-failure-diagnostics.ts`). 부분 실패 기준(건수·비율)과 무관하다(소유자 결정 2026-11-24).
 ALL_SOURCES_FAILED = "ALL_SOURCES_FAILED"
-
-
-def _all_parking_sources_failed(result: dict[str, Any]) -> bool:
-    """이번 실행에서 시도한 주차 원천이 하나 이상이고 그 전부가 실패했는가(`CollectionService` 결과 계약)."""
-    total, failed = result.get("parking_sources_total"), result.get("parking_sources_failed")
-    return (result.get("status") in {"failed", "partial_success"} and type(total) is int and type(failed) is int
-            and 0 < total <= failed)
-
-
-def _all_parking_sources_description(result: dict[str, Any]) -> str:
-    return (f"주차 원천 {result['parking_sources_total']}곳이 모두 실패했습니다(ALL_SOURCES_FAILED). 저장한 요금·이력은 "
-            "유지했고 주차 현재값은 직전 성공 세대를 유지합니다.")
-
-
-def _all_parking_sources_metadata(result: dict[str, Any], source_code: Any) -> dict[str, Any]:
-    """주차 원천 전량 실패 run의 고정 metadata. `status`는 run 판정(실패)이고, DB 실행 상태(이력이 남으면 `partial_success`)는
-    `collection_run_status`, 원래 원인 분류(쿼터·응답 규격 등)는 `source_error_code`로 따로 싣는다."""
-    return {"run_id": result["collection_run_id"], "status": "failed", "retryable": False,
-            "collection_run_status": str(result.get("status")), "error_code": ALL_SOURCES_FAILED,
-            "stage": "provider_fetch", "recovery_hint": "CHECK_RUN_DETAIL", "successful_data_preserved": True,
-            "parking_sources_total": result["parking_sources_total"],
-            "parking_sources_failed": result["parking_sources_failed"],
-            **({"source_error_code": source_code}
-               if isinstance(source_code, str) and source_code not in {ALL_SOURCES_FAILED, "COLLECTION_FAILED"} else {})}
-
-
-#: 사전집계 갱신 판정 질의의 상한. 서버 쪽 문장 상한(ms)과 클라이언트 안전망(초). 공용 PG가 멈춰도 공항 수집 run을 붙잡지 않는다.
-ANALYTICS_HEALTH_STATEMENT_TIMEOUT_MS = 5000
-ANALYTICS_HEALTH_TIMEOUT_SECONDS = 15
-#: 사전집계가 밀렸을 때 공항 run에 다는 태그. 값은 `delayed`·`stale`·`missing`. run 상태(SUCCESS)는 바꾸지 않는다 —
-#: 수집은 성공했으므로(감사 2026-11-23 §2.5: 부분 성공을 FAILURE로 올린 소음). Manager가 이 태그나
-#: `/v1/forest/providers`의 `airport_analytics_cache.alerting`을 읽는 규칙은 아직 없다(Manager 후속, tasks.md
-#: ANALYTICS-REFRESH-ALERT-20261124). 그때까지는 관리 화면 홈·Dagster 로그·결과 metadata로만 보인다.
-ANALYTICS_REFRESH_TAG = "kortravel/analytics-refresh"
-
-
-def _record_analytics_refresh(context, status: str) -> None:
-    """자기 run에 사전집계 지연 태그를 단다. 부가 기록 장애로 수집을 실패시키지 않는다."""
-    try:
-        instance = getattr(context, "instance", None)
-        run_id = getattr(context, "run_id", None)
-        if instance is not None and run_id:
-            instance.add_run_tags(run_id, {ANALYTICS_REFRESH_TAG: status})
-    except Exception:
-        with contextlib.suppress(Exception):
-            context.log.warning("ANALYTICS_REFRESH_TAG_DEFERRED")
-
-
-@op
-@_redact_op_errors
-def collect_airport_parking(context) -> dict[str, Any]:
-    with collection_owner(context.run_id, context.instance):
-        settings = _settings()
-        result = asyncio.run(_run_with_session(
-            settings, functools.partial(_collect_airport_with_analytics, settings=settings), trigger=AIRPORT_TRIGGER,
-            max_runtime_seconds=OP_MAX_RUNTIME_SECONDS["collect_airport_parking"],
-        ))
-        cache_failed = "analytics_cache_error" in result
-        cache_metadata = {"analytics_cache_error": result["analytics_cache_error"]} if cache_failed else {}
-        if result.get("status") == "failed" or (
-            result.get("status") == "partial_success" and not _has_collection_progress(result)
-        ):
-            if _all_parking_sources_failed(result):
-                # 저장분도 없는 전면 장애(가장 흔한 모양)도 같은 고정 코드·원천 수로 보인다.
-                source_code = _collection_failure_metadata(result, "airport").get("error_code")
-                raise Failure(description=_all_parking_sources_description(result),
-                              metadata={**_all_parking_sources_metadata(result, source_code), **cache_metadata},
-                              allow_retries=False)
-            raise Failure(description="공항 수집의 성공분은 저장했지만 일부 수집이 실패했습니다.",
-                          metadata={"run_id": result["collection_run_id"], "status": result["status"], **cache_metadata},
-                          allow_retries=False)
-        if cache_failed or result.get("status") == "partial_success":
-            result["collection_outcome"] = "partial"
-            context.log.warning("공항 수집의 정상 저장분은 유지합니다. 미완료 원천·파생 캐시는 후속 실행에서 복구합니다.")
-        if result.get("fee_parse_failures"):
-            # 요금표 해석 실패를 부분 성공 안에 묻지 않는다. 값 없이 원천·코드·연속 실패 수만 남긴다.
-            context.log.warning(json.dumps({
-                "event": "parking_fee_parse_failed", "sources": result["fee_parse_failures"],
-                "error_code": result.get("error_code"),
-                "incheon_fee_consecutive_parse_failures": result.get("incheon_fee_consecutive_parse_failures", 0),
-            }, separators=(",", ":")))
-        if cache_failed:
-            result["cache_refresh_failed"] = True
-        metadata = _collection_output_metadata(result, "airport")
-        health = result.get("analytics_refresh")
-        if isinstance(health, dict):
-            metadata["analytics_refresh_status"] = health["status"]
-            if health.get("pending_seconds") is not None:
-                metadata["analytics_pending_seconds"] = health["pending_seconds"]
-            if health["status"] in ANALYTICS_REFRESH_ALERT_STATUSES:
-                # 수집 성공 run만 partial로 올린다. 미뤄진(deferred)·이미 partial인 run의 결과·오류 코드는 그대로 두고
-                # 원인은 태그로만 보인다.
-                if metadata["collection_outcome"] == "success":
-                    metadata["collection_outcome"] = "partial"
-                    metadata["error_code"] = "DERIVED_CACHE_DEFERRED"
-                # 운영 로그에서 바로 찾도록 한 줄 JSON(비밀·본문 없음).
-                context.log.error(json.dumps({
-                    "event": "analytics_refresh_alert", "status": health["status"],
-                    "generated_at": health["generated_at"], "pending_since": health["pending_since"],
-                    "pending_seconds": health["pending_seconds"], "cache_refresh_failed": cache_failed,
-                    "cache_refresh_skipped": result.get("analytics_cache_skipped") is not None,
-                }, separators=(",", ":")))
-                _record_analytics_refresh(context, health["status"])
-        if result.get("analytics_cache_skipped") is not None:
-            metadata["cache_refresh_skipped"] = True
-        if result.get("analytics_refresh_check_error"):
-            metadata["analytics_refresh_check_error"] = result["analytics_refresh_check_error"]
-            context.log.warning(f"공항 통계 사전집계 갱신 판정을 하지 못했습니다({result['analytics_refresh_check_error']}). "
-                                "수집 결과는 그대로입니다.")
-        if _all_parking_sources_failed(result):
-            # 주차 원천(KAC·인천)이 하나도 성공하지 못했다(제공기관 전면 장애 또는 응답 계약 변경). 요금 갱신이나 거절
-            # 원천의 이력 전용 저장이 있어도 주차 현재값은 갱신되지 않았으므로 부분 성공이 아니라 실패다(소유자 결정
-            # 2026-11-24: 전량 실패는 건수와 무관하게 실패). 행 격리 상한(20%)·직전 값 유지(1시간)는 그대로다.
-            # 사전집계 경보(태그·로그)를 남긴 뒤에 올린다. 원인 분류(쿼터·응답 규격 등)는 `source_error_code`로 둔다.
-            source_code = metadata.get("error_code")
-            raise Failure(description=_all_parking_sources_description(result),
-                          metadata={**{key: value for key, value in metadata.items()
-                                       if key not in {"retryable", "collection_outcome", "auto_retry"}},
-                                    **cache_metadata, **_all_parking_sources_metadata(result, source_code)},
-                          allow_retries=False)
-        context.add_output_metadata(metadata)
-        _record_collection_outcome(context, metadata["collection_outcome"])
-        return result
 
 
 async def _collect_forest_in_one_loop(
@@ -765,9 +587,6 @@ def _collection_failure_metadata(result: dict[str, Any], scope: str) -> dict[str
     if mentions_schema_drift(messages):
         # 라이브러리 형식 변경(`_safe_error`가 `KrexSchemaDriftError[SCHEMA_DRIFT]: …`처럼 표지를 붙인다).
         code, stage, hint = SOURCE_SCHEMA_DRIFT, "provider_parse", "CHECK_RESPONSE_CONTRACT"
-    elif result.get("error_code") == "PARKING_FEE_PARSE_FAILED":
-        # 공항 요금표(인천·KAC) 해석 실패. 주차 현황은 저장했어도 요금 규칙이 낡는다(collection.PARKING_FEE_PARSE_FAILED).
-        code, stage, hint = "PARKING_FEE_PARSE_FAILED", "provider_parse", "CHECK_RESPONSE_CONTRACT"
     elif "empty incident set after one re-fetch" in messages:
         # 상류(KREX 실시간 문자정보)가 돌발 0건을 두 번 돌려줬다. 마지막 정상 집합을 유지한다(INCIDENT-EMPTY-SET-20261124).
         code, stage, hint = "INCIDENT_EMPTY_SET", "provider_parse", "CHECK_RESPONSE_CONTRACT"
@@ -914,10 +733,9 @@ def _collection_output_metadata(result: dict[str, Any], scope: str) -> dict[str,
     metadata: dict[str, Any] = {
         "status": status, "collection_outcome": outcome, "previous_data_preserved": True,
     }
-    for key in ("collection_run_id", "raw_response_count", "snapshot_count", "fee_rule_count",
+    for key in ("collection_run_id", "raw_response_count", "snapshot_count",
                 "traffic_snapshot_count", "incident_snapshot_count", "fuel_station_count", "fuel_price_count",
-                "isolated_rows", "parking_sources_total", "parking_sources_failed",
-                "incheon_fee_consecutive_parse_failures"):
+                "isolated_rows"):
         value = result.get(key)
         if type(value) is int and 0 <= value <= 1_000_000_000:
             metadata[key] = value
@@ -1376,7 +1194,7 @@ def enrich_new_reference_locations(context, reference_result: dict[str, Any]) ->
         # 조회의 실패 TTL·예산)와 (다른 호출이 성공한 날의) 대상 몇 곳의 좌표 호출 실패는 기준정보를 저장한 정상 결과다 —
         # 같은 대상이 매일 실패해 job이 매일 FAILURE가 되면 진짜 장애가 묻힌다. 결정적으로 실패하는 대상은 영수증 대기
         # (VWorld·카카오 모두 연속 실패 n번째 뒤 2^(n-1)일, 최대 30일)로 호출 자체를 줄인다. 그래도 그 대상 하나만 호출한
-        # 날은 호출 전량 실패라 FAILURE이고, 이때 뒤의 export 준비(`prepare_reference_exports`)는 건너뛴다 — 공항 job이
+        # 날은 호출 전량 실패라 FAILURE이고, 이때 뒤의 export 준비(`prepare_reference_exports`)는 건너뛴다 — 실시간 수집 job이
         # 5분마다 같은 준비를 하므로 지연은 짧다(소유자 결정 2026-11-24가 받아들인 비용). 부분 실패는
         # `collection_outcome=partial` 태그·metadata·경고로 남긴다.
         failed = [name for name, failed in (
@@ -1455,24 +1273,6 @@ def collect_rest_area_reference(context) -> dict[str, Any]:
         settings = _settings()
         return _emit_field_completeness(context, _run_field_gated(lambda: asyncio.run(_run_with_session(
             settings, RestAreaCollectionService(settings).collect_references))))
-
-
-@op
-@_redact_op_errors
-def collect_public_parking_reference(context) -> dict[str, Any]:
-    with collection_owner(context.run_id, context.instance):
-        settings = _settings()
-        result = asyncio.run(_run_with_session(settings, PublicParkingCollectionService(settings).collect))
-        if result.get("status") == "failed" and result.get("error_type") == FieldCompletenessDegradedError.__name__:
-            raise _field_completeness_blocked("필드별 값은 수집 로그 forest_field_completeness_degraded를 보세요.")
-        if result.get("status") == "failed":
-            raise Failure(description="전국주차장 기준정보 갱신 실패. 이전 완료 집합을 보존했습니다.", allow_retries=False)
-        return _emit_field_completeness(context, result)
-
-
-@_jobs.job(tags=_REFERENCE_TAGS)
-def public_parking_reference_job() -> None:
-    collect_public_parking_reference()
 
 
 @op(retry_policy=REST_AREA_FUEL_RETRY_POLICY)
@@ -1728,192 +1528,17 @@ def reference_export_prepare_job() -> None:
     prepare_reference_exports()
 
 
-#: 주차 통계 보관 적재의 정기 실행(소유자 결정 2026-11-24: **적재만** 자동, 정리·원본 삭제는 수동 유지 —
-#: `prune_parking_raw`는 계속 항상 거부). 2026-12-01 소유자 결정으로 주 1회 → **매일**: 첫 주간 run(11-30)이 240초 예산에 약 1.5일만
-#: 적재해 매주 약 5.5일씩 밀렸다. 하루 새 분량은 배치 하나(약 2~3분)라 매일이면 예산 안에서 따라간다. 밀린 분량은 수동 backfill 한 번으로
-#: 따라잡는다(docs/architecture/parking-retention.md). 매일 05:10 KST: 유가 브라우저 수집(00:00 시작, 보통 1~2시간·최대 3.5시간)과
-#: 새벽 기준정보 job(02:30~04:45)이 끝난 뒤다. 늘 도는 것은 5분 공항·고속도로와 매시 정각 KRIC 시간표뿐이다.
-PARKING_ARCHIVE_SCHEDULE_CRON = "10 5 * * *"
-#: 수동 실행 기본값(예전 동작: 배치 1개, 공항 버킷 144, busy면 바로 끝냄).
-PARKING_ARCHIVE_DEFAULT_BUCKETS = 144
-#: 정기 실행 설정. 하루 공항 수집은 2,016 버킷(공항 14곳 x 10분 144)이라 기본값(144)으로는 하루 분량도 못 한다.
-#: 배치 하나에 하루 범위를 끝내고(`max_buckets=2016` — 같은 하루를 144씩 나누면 배치마다 그날 기존 버킷을 다시 검산한다)
-#: 시간 예산 안에서 배치를 잇는다. busy(같은 lease를 HTTP 수동 수집 등이 쥠)는 짧게 몇 번만 다시 본다.
-PARKING_ARCHIVE_SCHEDULED_CONFIG = {"max_batches": 50, "max_buckets": 2016, "busy_retries": 3, "time_budget_seconds": 240}
-#: 정기 실행의 시간 예산(`time_budget_seconds`): 이 시간이 지나면 새 배치를 시작하지 않는다. 보관 job은 공항 수집과 같은
-#: run group(`parking`, 상한 1)이라 보관 run 동안 공항 run은 Dagster 대기열에서 기다린다 — 보통 5분 수집 한 주기 안에서 끝내
-#: 공항 run은 늦어지기만 한다. 예산은 배치의 **시작**만 막으므로, 배치 하나가 길면 run이 5분을 넘고 그 사이 공항 tick 하나가
-#: coalescing에 합쳐질 수 있다(하루 1~2 tick — 11-30 첫 run의 `max_batch_seconds`는 166초).
-#: 수동 실행 기본값 0 = 예산 없음(실행 상한 `dagster/max_runtime`까지).
-PARKING_ARCHIVE_SCHEDULED_TIME_BUDGET_SECONDS = PARKING_ARCHIVE_SCHEDULED_CONFIG["time_budget_seconds"]
-#: lease 경합(`busy`) 뒤 다시 시도하는 간격(초).
-PARKING_ARCHIVE_BUSY_WAIT_SECONDS = 10
-#: 결과 metadata에 싣는 서비스 결과 필드(마지막 배치 기준). 원문·비밀값은 없다.
-PARKING_ARCHIVE_METADATA_FIELDS = frozenset({
-    "status", "coverage_status", "archived_buckets", "deferred_buckets", "pruned_snapshots",
-    "checked_at", "raw_cutoff_at", "complete_before", "max_buckets",
-    "selection_start_at", "selection_end_exclusive", "selected_observed_min_at", "selected_observed_max_at",
-    "selected_snapshots", "selected_buckets", "verified_buckets", "verification_scope",
-    "verified_min_bucket_at", "verified_max_bucket_at", "archived_min_bucket_at", "archived_max_bucket_at",
-    "verification_domain", "airport_status", "airport_coverage_status", "global_status", "global_coverage_status",
-    "latest_seeded", "oldest_pending_at", "deferred_count_scope", "blocked_scope", "blocked_reason", "blocked_bucket_at",
-    "global_buckets", "global_max_buckets", "global_deferred_buckets", "global_deferred_count_scope", "global_oldest_pending_at",
-    "global_selection_start_at", "global_selection_end_exclusive", "global_selected_observed_min_at",
-    "global_selected_observed_max_at", "global_selected_snapshots", "global_selected_buckets", "global_verified_buckets",
-    "global_verification_scope", "global_verified_min_bucket_at", "global_verified_max_bucket_at",
-    "global_archived_min_bucket_at", "global_archived_max_bucket_at",
-})
-#: 따라잡지 못하고 멈춘 사유. 실패는 아니지만(적재한 배치는 commit했다) run을 부분 완료로 표시한다.
-PARKING_ARCHIVE_BACKLOG_STOPS = frozenset({"max_batches", "time_budget", "busy"})
-
-
-def _archive_clock() -> float:
-    """보관 실행의 시간 예산·배치 시간 측정(시험이 바꿔 낀다)."""
-    return time.monotonic()
-
-
-def _archive_sleep(seconds: float) -> None:
-    """보관 실행의 busy 재시도 대기(시험이 바꿔 낀다)."""
-    time.sleep(seconds)
-
-
-def _archive_remaining_runtime(context, fallback: float) -> float:
-    """이 run에 남은 실행 상한(초). run 기록의 `dagster/max_runtime` 태그와 시작 시각으로 잰다 — 운영자가 태그를 바꾼 수동 run도
-    그 상한을 쓰고, step 기동 지연도 셈에 든다. 읽지 못하면 op 시작 기준 `fallback`."""
-    try:
-        record = call_with_deadline(lambda: context.instance.get_run_record_by_id(context.run_id), timeout_seconds=10)
-        if record is None or record.start_time is None:
-            return fallback
-        limit = int((record.dagster_run.tags or {}).get(
-            "dagster/max_runtime", job_max_runtime_seconds("parking_statistics_archive_job")))
-        return limit - (time.time() - record.start_time)
-    except Exception:  # noqa: BLE001 — 예산 계산 실패로 보관을 막지 않는다.
-        return fallback
-
-
-def _log_archive_batch(context, result: dict[str, Any], batch_seconds: float) -> None:
-    context.log.info(
-        "주차 통계 결과: status=%s coverage_status=%s selected_snapshots=%s verified_buckets=%s "
-        "archived_buckets=%s deferred_buckets=%s pruned_snapshots=%s raw_cutoff_at=%s selection=[%s,%s) "
-        "global_status=%s global_verified_buckets=%s global_buckets=%s global_deferred_buckets=%s blocked_reason=%s "
-        "batch_seconds=%.1f",
-        result.get("status"), result.get("coverage_status"), result.get("selected_snapshots", 0),
-        result.get("verified_buckets", 0), result.get("archived_buckets", 0), result.get("deferred_buckets", 0),
-        result.get("pruned_snapshots", 0), result.get("raw_cutoff_at"),
-        result.get("selection_start_at"), result.get("selection_end_exclusive"),
-        result.get("global_status"), result.get("global_verified_buckets", 0), result.get("global_buckets", 0),
-        result.get("global_deferred_buckets", 0), result.get("blocked_reason"), batch_seconds,
-    )
-
-
-@op(config_schema={
-    "max_batches": Field(int, default_value=1, is_required=False,
-                         description="이어 할 배치 수 상한(1~500). 기본 1 = 예전 수동 동작."),
-    "max_buckets": Field(int, default_value=PARKING_ARCHIVE_DEFAULT_BUCKETS, is_required=False,
-                         description="배치 하나의 공항 통계 버킷 상한(1~2016, 2016 = 하루 범위 전체)."),
-    "busy_retries": Field(int, default_value=0, is_required=False,
-                          description="DB lease 경합(busy) 뒤 다시 시도하는 횟수(0~100)."),
-    "time_budget_seconds": Field(int, default_value=0, is_required=False,
-                                 description="이 시간이 지나면 새 배치를 시작하지 않는다(0 = 예산 없음, 실행 상한까지)."),
-})
-@_redact_op_errors
-def archive_airport_parking_statistics(context) -> dict[str, Any]:
-    # 원본 수집/provider와 별개인 DB 전용 작업. 적재·검산만 하고 원본 정리(삭제)는 없다.
-    config = context.op_config
-    max_batches, max_buckets, busy_retries = config["max_batches"], config["max_buckets"], config["busy_retries"]
-    budget = config["time_budget_seconds"]
-    if not (1 <= max_batches <= 500 and 1 <= max_buckets <= 2016 and 0 <= busy_retries <= 100
-            and 0 <= budget <= 86_400):
-        raise Failure(description="주차 통계 보관 설정이 범위를 벗어났습니다"
-                                  "(max_batches 1~500, max_buckets 1~2016, busy_retries 0~100, time_budget_seconds 0~86400).",
-                      allow_retries=False)
-    settings = _settings()
-    runtime = job_max_runtime_seconds("parking_statistics_archive_job")
-    started = _archive_clock()
-    totals: dict[str, Any] = {"batches": 0, "total_archived_buckets": 0, "total_global_buckets": 0,
-                              "busy_retries_used": 0, "max_batch_seconds": 0.0, "stop_reason": ""}
-    result: dict[str, Any] = {}
-
-    def elapsed() -> float:
-        return _archive_clock() - started
-
-    def out_of_budget() -> bool:
-        return bool(budget) and elapsed() >= budget
-
-    while True:
-        batch_started = _archive_clock()
-        # 배치의 취소 시한은 이 run에 남은 실행 상한(run 기록 기준)으로 잰다(run monitoring보다 먼저 끝내 rollback한다).
-        remaining = _archive_remaining_runtime(context, runtime - elapsed())
-        result = asyncio.run(_run_with_session(
-            settings, archive_parking_with_coverage, max_buckets=max_buckets,
-            max_runtime_seconds=max(int(remaining), RUN_DEADLINE_MARGIN_SECONDS + MIN_RUN_DEADLINE_SECONDS),
-        ))
-        batch_seconds = _archive_clock() - batch_started
-        totals["max_batch_seconds"] = round(max(totals["max_batch_seconds"], batch_seconds), 3)
-        _log_archive_batch(context, result, batch_seconds)
-        status = result["status"]
-        if status == "blocked":
-            totals["stop_reason"] = "blocked"
-            # 보류 상태 commit 뒤 job은 실패시킨다. 녹색 실행으로 coverage 성공을 위장하지 않는다.
-            raise Failure(description="주차 영구 통계 검산이 보류되었습니다. parking_archive_issues를 확인하세요.",
-                          metadata={**{key: value for key, value in result.items()
-                                       if key in PARKING_ARCHIVE_METADATA_FIELDS}, **totals})
-        if status == "busy":
-            # 다른 보유자(HTTP 수동 수집·수동 보관 실행)가 lease를 쥐고 있다. 변경 0으로 돌아왔다.
-            if totals["busy_retries_used"] < busy_retries and not out_of_budget():
-                totals["busy_retries_used"] += 1
-                _archive_sleep(PARKING_ARCHIVE_BUSY_WAIT_SECONDS)
-                continue
-            totals["stop_reason"] = "busy"
-            break
-        totals["batches"] += 1
-        totals["total_archived_buckets"] += int(result.get("archived_buckets", 0) or 0)
-        totals["total_global_buckets"] += int(result.get("global_buckets", 0) or 0)
-        if status != "batch_complete":
-            # no_new_rows(새 원본 없음)·deferred(남은 가장 오래된 대상이 아직 늦은 수신 보류) — 더 돌려도 진척이 없다.
-            totals["stop_reason"] = status
-            break
-        if totals["batches"] >= max_batches:
-            totals["stop_reason"] = "max_batches"
-            break
-        if out_of_budget():
-            totals["stop_reason"] = "time_budget"
-            break
-    context.add_output_metadata({**{key: value for key, value in result.items()
-                                    if key in PARKING_ARCHIVE_METADATA_FIELDS}, **totals})
-    if max_batches > 1 and totals["stop_reason"] in PARKING_ARCHIVE_BACKLOG_STOPS:
-        # 실패는 아니다(적재한 배치는 commit했다). 남은 보관분이 있다는 것을 부분 완료 태그와 경고로 보인다 — 매일 이러면
-        # 수동 backfill 전이거나 예산이 쌓이는 양을 따라가지 못하는 것이다(docs/architecture/parking-retention.md).
-        context.log.warning(
-            f"주차 통계 보관을 {totals['stop_reason']}로 멈췄습니다(배치 {totals['batches']}개, 공항 버킷 "
-            f"{totals['total_archived_buckets']}·전국 {totals['total_global_buckets']}, 가장 긴 배치 "
-            f"{totals['max_batch_seconds']}초). 남은 가장 오래된 보관 대상: {result.get('oldest_pending_at')}.")
-        _record_collection_outcome(context, "partial")
-    return {**result, **totals}
-
-
-# 5분 실시간 수집과 같은 run group(`REALTIME_RUN_GROUP`, 상한 1)이다 — Dagster가 둘을 직렬화하고, DB는 같은 advisory lease가 지킨다.
-@_jobs.job(tags=_REALTIME_TAGS)
-def parking_statistics_archive_job() -> None:
-    archive_airport_parking_statistics()
-
-
-#: 5분 실시간 수집(공항 주차·요금 + 고속도로 소통·돌발)을 run 하나·프로세스 하나로 실행한다(2026-12-11, DAGSTER-RUN-OVERHEAD).
-#: 예전에는 job 둘(`airport_collection_job`·`highway_collection_job`)이 각각 5분마다 run worker 하나 + step마다 자식 프로세스를 띄웠다
-#: (5분 수집만 하루 최대 1,440 프로세스). 두 사슬은 서로 입력을 주고받지 않아 한쪽 수집이 실패해도 다른 쪽은 실행되고, 원천별
-#: 결과는 지금처럼 collection_runs의 trigger(`dagster_airport`·`forest_dagster_highway`)와 op metadata에 따로 남는다.
-#: 격리는 **예외**에 대해서다. 한 프로세스에서 직렬이라 한쪽이 느리면 다음 tick이 두 원천 모두 밀리고(coalescing), run worker가
-#: 죽으면(OOM 등) 두 원천 모두 그 tick을 잃는다(infra 재시도 1회).
-#: 실행 순서: 고속도로 수집 → 공항 수집 → 공항 뒤 기준정보 본문 준비(`kortravelcommon.dagster_runtime.consolidated_job`). 고속도로가 먼저인 이유는 위
-#: `JOB_MAX_RUNTIME_SECONDS` 주석(claim 예약 창과 deadline). 두 수집 시간의 합이 5분을 넘으면 coalescing schedule이 다음 tick을 합친다.
+#: 5분 실시간 수집(고속도로 소통·돌발)과 기준정보 본문 준비를 run 하나·프로세스 하나로 실행한다(DAGSTER-RUN-OVERHEAD).
+#: 두 사슬은 입력을 주고받지 않아 수집이 실패해도 본문 준비는 실행된다. 격리는 **예외**에 대해서다 — 한 프로세스에서
+#: 직렬이라 run worker가 죽으면(OOM 등) 그 tick을 모두 잃는다(infra 재시도 1회).
 realtime_collection_job = consolidated_job(
     name=REALTIME_COLLECTION_JOB,
-    chains=[(collect_highway_forest,), (collect_airport_parking, prepare_reference_exports)],
+    chains=[(collect_highway_forest,), (prepare_reference_exports,)],
     tags=_jobs.tags(REALTIME_COLLECTION_JOB, _REALTIME_TAGS),
-    description="5분 실시간 수집: 고속도로 소통·돌발과 공항 주차·요금(→ 기준정보 본문 준비). 사슬끼리 독립(예외 격리, 시간은 직렬).",
+    description="5분 실시간 수집: 고속도로 소통·돌발과 기준정보 본문 준비. 사슬끼리 독립(예외 격리, 시간은 직렬).",
 )
-#: 실시간 수집 job의 원천별 op 묶음. 한 원천만 수동으로 다시 돌리거나(Dagster launchpad op 선택) 시험에서 한쪽만 실행할 때 쓴다.
-REALTIME_AIRPORT_OPS = ("collect_airport_parking", "prepare_reference_exports")
+#: 실시간 수집 job의 사슬별 op 묶음. 한쪽만 수동으로 다시 돌리거나(Dagster launchpad op 선택) 시험할 때 쓴다.
+REALTIME_PREPARE_OPS = ("prepare_reference_exports",)
 REALTIME_HIGHWAY_OPS = ("collect_highway_forest",)
 
 
@@ -2033,7 +1658,7 @@ def kakao_place_location_collection_job() -> None:
 _RECOVERY_POSITION = ScanPosition()
 
 
-#: 5분 수집 trigger → 그 수집을 예약하는 schedule 이름(common `coalescing_schedule`은 `<job>_schedule`). 두 원천이 한 job이다.
+#: 5분 수집 trigger → 그 수집을 예약하는 schedule 이름(common `coalescing_schedule`은 `<job>_schedule`).
 _TRIGGER_SCHEDULES = {trigger: f"{realtime_collection_job.name}_schedule" for trigger in recovery.FIVE_MINUTE_TRIGGERS}
 _LOCATION_NAME = "kor-travel-forest"
 #: 유가 신선도 경보가 보는 원천의 정기 schedule. STOPPED면 그 원천은 경보에서 뺀다(`paused`).
@@ -2195,12 +1820,9 @@ _mobility_schedule = schedule_factory(
 )
 
 
-# 원천별 한 작업만 등록한다. EV 증분·단일 선박 미리보기는 예약하지 않는다.
+# 원천별 한 작업만 등록한다. 단일 선박 미리보기는 예약하지 않는다.
 MOBILITY_CRONS = {
-    "parking": "10 2 5 * *",
-    "parking-live": "10 2 6 * *",
     "shelters": "10 2 7 * *",
-    "ev": "10 2 8 * *",
     "ferry": "10 2 9 * *",
     "specs": "10 2 10 * *",
     "forecast": "0 7 * * *",
@@ -2223,9 +1845,9 @@ def _hide_mobility_http_queries():
 
 
 async def _run_mobility(
-    dataset: str, settings: Settings, key: str | None, *, maritime_log=None, parking_log=None,
+    dataset: str, settings: Settings, key: str | None, *, maritime_log=None,
 ) -> int:
-    # collect가 자체 트랜잭션으로 EV 호출 예산과 전체 교체를 각각 커밋한다.
+    # collect가 자체 트랜잭션으로 전체 교체를 커밋한다.
     ensure_collection_owner_active()
     run_id, step_key, request_id = _ops_correlation()
     async with ops_console.run_telemetry(settings, run_id=run_id, step_key=step_key, request_id=request_id):
@@ -2237,7 +1859,6 @@ async def _run_mobility(
                 return await mobility_collection.collect(
                     factory, dataset, key, forecast_today=dataset == "forecast", check_owner=ensure_collection_owner_active,
                     **({"maritime_log": maritime_log} if dataset in ("ferry", "specs") else {}),
-                    **({"parking_log": parking_log} if dataset == "parking-live" else {}),
                 )
         finally:
             await engine.dispose()
@@ -2251,14 +1872,14 @@ def _mobility_job(dataset: str):
     def collect_snapshot(context) -> int:
         with collection_owner(context.run_id, context.instance):
             try:
-                public = dataset in ("parking", "shelters")
+                public = dataset == "shelters"
                 settings = _base_settings() if public else _settings()
                 key = None if public else settings.data_go_kr_service_key
                 if not public and not (key or "").strip():
                     raise Failure(description="교통 자료 수집에 공공데이터 서비스 키가 필요합니다.", allow_retries=False)
                 with _hide_mobility_http_queries():
                     count = asyncio.run(_run_mobility(
-                        dataset, settings, key, maritime_log=context.log, parking_log=context.log,
+                        dataset, settings, key, maritime_log=context.log,
                     ))
             except (Failure, *_PASSTHROUGH_ERRORS):
                 raise
@@ -2304,10 +1925,8 @@ definitions = Definitions(
     ]],
     jobs=[
         *MOBILITY_JOBS.values(),
-        public_parking_reference_job,
         address_refresh_job,
         realtime_collection_job,
-        parking_statistics_archive_job,
         highway_retention_job,
         fuel_collection_job,
         rail_reference_collection_job,
@@ -2328,7 +1947,6 @@ definitions = Definitions(
     schedules=[
         *(_mobility_schedule(job=job, cron_schedule=MOBILITY_CRONS[dataset])
           for dataset, job in MOBILITY_JOBS.items()),
-        forest_schedule(job=public_parking_reference_job, cron_schedule="45 4 4 * *"),
         forest_schedule(
             job=realtime_collection_job,
             cron_schedule=staggered_cron(interval_minutes=5, phase_minutes=REALTIME_PHASE_MINUTES),
@@ -2338,13 +1956,6 @@ definitions = Definitions(
         forest_schedule(
             job=highway_retention_job,
             cron_schedule=HIGHWAY_RETENTION_SCHEDULE_CRON,
-        ),
-        # 주차 통계 보관 적재만 매일(정리·원본 삭제는 수동). 설정·시각 근거는 `PARKING_ARCHIVE_*` 주석.
-        forest_schedule(
-            job=parking_statistics_archive_job,
-            cron_schedule=PARKING_ARCHIVE_SCHEDULE_CRON,
-            run_config={"ops": {"archive_airport_parking_statistics": {
-                                "config": dict(PARKING_ARCHIVE_SCHEDULED_CONFIG)}}},
         ),
         # 매일 due를 평가하되 service가 마지막 성공 뒤 48시간 전에는 provider를 호출하지 않는다.
         forest_schedule(job=rail_reference_collection_job, cron_schedule="0 3 * * *"),

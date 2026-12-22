@@ -101,7 +101,7 @@ test("교통 지도와 유가 지도는 각각 허용된 종류만 조회한다"
   });
 
   await page.goto("/map");
-  await expect.poll(() => mapQueries.at(-1)?.get("kinds")).toBe("rail_station,ferry_port,bus_terminal,airport,rest_area,highway_incident,public_parking_lot");
+  await expect.poll(() => mapQueries.at(-1)?.get("kinds")).toBe("rail_station,ferry_port,bus_terminal,airport,rest_area,highway_incident");
   expect(mapQueries.at(-1)?.get("zoom")).toBeTruthy();
   expect(["min_longitude", "min_latitude", "max_longitude", "max_latitude"].every((key) => mapQueries.at(-1)?.has(key))).toBe(true);
   await expect(page.getByLabel("표시 유종")).toHaveCount(0);
@@ -123,7 +123,7 @@ test("교통 지도는 종류별 필터를 제공하고 유가 지도에는 교�
   const kindFilters = page.getByLabel("교통 종류");
   await expect(kindFilters).toBeVisible();
   await expect(kindFilters.getByRole("button", { name: "철도역", exact: true })).toHaveAttribute("aria-pressed", "true");
-  for (const kind of ["항구", "버스터미널", "공항", "휴게소", "도로 돌발", "일반 주차장"]) {
+  for (const kind of ["항구", "버스터미널", "공항", "휴게소", "도로 돌발"]) {
     await kindFilters.getByRole("button", { name: kind, exact: true }).click();
   }
   await expect.poll(() => mapQueries.at(-1)?.get("kinds")).toBe("rail_station");

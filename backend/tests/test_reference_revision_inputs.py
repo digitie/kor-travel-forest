@@ -15,29 +15,21 @@ from kortravelcommon.reverse_address import AddressTarget, reverse_address_table
 from sqlalchemy import select, text, update
 
 from app.core.time_utils import now_utc
-from app.models import Base, BusTerminalReference, FerryPort, ParkingCurrent, RailStationReference, ReferenceExportState
+from app.models import Base, BusTerminalReference, FerryPort, RailStationReference, ReferenceExportState
 from app.services import export_references
 from app.services.rail_maritime_collection import MARITIME_SOURCE
 from test_reference_export_reuse import _get, _prepare
 from test_service_exports import HEADERS, _run, export_client  # noqa: F401
 
 
-@pytest.mark.parametrize("kind", ["bus", "parking"])
-def test_bus_and_parking_reuse_and_live_value_invalidation(export_client, monkeypatch, kind):
+def test_bus_reuse_and_live_value_invalidation(export_client, monkeypatch):
     c = export_client
     if c.app.state.engine.dialect.name != "postgresql":
         pytest.skip("PostgreSQL 입력 지문 검증")
     c.app.state.settings.forest_map_current_enabled = True
     c.app.state.settings.release_sha = "unknown"
-    if kind == "bus":
-        from test_bus_export import seed, PATH
-        _run(c, seed)
-    else:
-        from test_parking_export import service, PATH
-        collector = service(c)
-        async def seed(s):
-            assert (await collector.collect(s))["status"] == "success"
-        _run(c, seed)
+    from test_bus_export import seed, PATH
+    _run(c, seed)
     first = c.get(PATH, headers=HEADERS)
     assert first.status_code == 200, first.text
     original = export_references.reference_payload_revision
@@ -51,8 +43,7 @@ def test_bus_and_parking_reuse_and_live_value_invalidation(export_client, monkey
     assert repeated.status_code == 304, repeated.text
     assert len(seen) == 1 and seen[0] is not None
     async def change(s):
-        model = BusTerminalReference if kind == "bus" else ParkingCurrent
-        await s.execute(update(model).values(**({"terminal_name": "새 터미널"} if kind == "bus" else {"name": "새 주차장"})))
+        await s.execute(update(BusTerminalReference).values(terminal_name="새 터미널"))
     _run(c, change)
     changed = c.get(PATH, headers={**HEADERS, "If-None-Match": first.headers["ETag"]})
     assert changed.status_code == 200, changed.text

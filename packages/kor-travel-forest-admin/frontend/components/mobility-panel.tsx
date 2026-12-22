@@ -1,20 +1,16 @@
 "use client";
 
-import { useParkingFreshness } from "./use-parking-freshness";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { dateTime, serviceTime, forestGet, TransportError } from "@/lib/journey";
 import { Button } from "./ui/button";
 
 const titles = {
-  parking: "전국 주차시설", "parking-live": "연계 주차장 잔여면",
-  ev: "전기차 충전소", shelters: "졸음쉼터",
+  shelters: "졸음쉼터",
   ferry: "여객선 운항 현황", forecast: "운항 예보", specs: "여객선 제원",
 };
 type Dataset = keyof typeof titles;
 type Item = {
   provider_id?: string; name?: string; address?: string; road_address?: string; lot_address?: string;
-  capacity?: number; available_spaces?: number; free_minutes?: number; availability_collected_at?: string;
-  total?: number; available?: number; max_kw?: number; hours?: string; operator?: string;
   route_name?: string; direction?: string; parking_spaces?: number; has_toilet?: boolean; amenities?: string;
   vessel_name?: string; operating_route_name?: string; departure_time?: string | number | null; port_name?: string;
   operation_status_name?: string; schedule_date?: string; forecast_date?: string; operation_type_name?: string;
@@ -30,14 +26,8 @@ function ferryDeparture(value: Item["departure_time"]) {
   return /^(?:[01]?\d|2[0-3])[0-5]\d$/.test(text) ? serviceTime(text.padStart(4, "0")) : raw;
 }
 
-function record(dataset: Dataset, item: Item, fresh: boolean) {
+function record(dataset: Dataset, item: Item) {
   switch (dataset) {
-    case "parking":
-    case "parking-live":
-      return [item.address, "총 " + units(item.capacity), dataset === "parking-live" && "잔여 " + units(fresh ? item.available_spaces : undefined),
-        item.free_minutes != null && "무료 " + units(item.free_minutes, "분")];
-    case "ev":
-      return [item.address, item.operator, item.hours, "대기 " + units(item.available, "대") + " / 총 " + units(item.total, "대"), "최대 " + units(item.max_kw, "kW")];
     case "shelters":
       return [item.route_name, item.direction, item.road_address || item.lot_address, "주차 " + units(item.parking_spaces),
         item.has_toilet == null ? "화장실 미확인" : item.has_toilet ? "화장실 있음" : "화장실 없음", item.amenities];
@@ -75,8 +65,7 @@ function Results({ dataset }: { dataset: Dataset }) {
   const [query, setQuery] = useState("");
   const [request, setRequest] = useState<{ offset: number; q: string; snapshot?: string; reset?: boolean }>({ offset: 0, q: "" });
   const active = useRef<AbortController | null>(null);
-  const [reload, setReload] = useState(0);
-  const [result, setResult] = useState<{ request: typeof request; reload: number; data?: Page; error?: string }>();
+  const [result, setResult] = useState<{ request: typeof request; data?: Page; error?: string }>();
   useEffect(() => {
     const controller = new AbortController();
     active.current = controller;
@@ -88,18 +77,14 @@ function Results({ dataset }: { dataset: Dataset }) {
           setRequest({ offset: 0, q: request.q, reset: true });
           return;
         }
-        setResult({ request, reload, data });
+        setResult({ request, data });
       })
-      .catch(error => { if (!controller.signal.aborted) setResult({ request, reload, error: error instanceof TransportError ? error.message : "자료 조회 실패" }); });
+      .catch(error => { if (!controller.signal.aborted) setResult({ request, error: error instanceof TransportError ? error.message : "자료 조회 실패" }); });
     return () => controller.abort();
-  }, [request, dataset, reload]);
+  }, [request, dataset]);
   const current = result?.request === request ? result : undefined;
-  const busy = current?.reload !== reload;
+  const busy = !current;
   const data = current?.data;
-  const refresh = useCallback(() => {
-    if (dataset === "parking-live") setReload(value => value + 1);
-  }, [dataset]);
-  const fresh = useParkingFreshness(!busy && dataset === "parking-live" ? data?.collected_at : null, refresh);
   return <div aria-busy={busy} className="mt-3 grid min-w-0 grid-cols-1 gap-3 text-sm wrap-anywhere">
     <form className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2" action={() => {
       // 폼 전환이 커밋되기 전에 이전 페이지가 검색어를 되돌리지 못하게 한다.
@@ -115,7 +100,7 @@ function Results({ dataset }: { dataset: Dataset }) {
       (data?.items.length ? "저장 기준 " + dateTime(data.collected_at) : "검색 결과가 없습니다.")}</p>
     {data?.items.map((item, i) => <article key={request.offset + i} className="td-record min-w-0 border-t border-border pt-3 wrap-anywhere">
       <strong>{item.name || item.vessel_name || item.provider_id || "이름 미제공"}</strong>
-      <p className="mt-1 text-text-secondary">{record(dataset, item, fresh).filter(Boolean).join(" · ")}</p>
+      <p className="mt-1 text-text-secondary">{record(dataset, item).filter(Boolean).join(" · ")}</p>
     </article>)}
     {data && (request.offset > 0 || data.has_more) && <div className="flex min-w-0 flex-wrap gap-2">
       <Button ref={paginationFocus} variant="outline" disabled={!request.offset} onClick={() => setRequest({ q: request.q, snapshot: data.collected_at, offset: request.offset - 5 })}>이전</Button>

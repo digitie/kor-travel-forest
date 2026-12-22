@@ -18,7 +18,6 @@
 | `python -m pytest backend/tests -q` (1차) | WSL2 셸 |
 | `npm run test -- --run`, `npm run build` (1차) | WSL2 셸 |
 | `docker compose run --rm --no-deps ...` (2차) | WSL2 셸 (Docker Desktop WSL2 backend) |
-| `npm run e2e:install`, `E2E_BASE_URL=https://pr.digitie.mywire.org npm run test:e2e` | WSL2 셸 기준. Chromium이 WSL2에 필요한 system lib 없이 실행되지 않으면 Windows PowerShell에서 같은 명령을 대신 실행해도 된다. **`E2E_BASE_URL`을 반드시 지정한다** — `frontend/playwright.config.ts`는 이 값이 없으면 `http://127.0.0.1:3000`으로 폴백하므로, 지정하지 않은 `npm run test:e2e`는 로컬 dev server를 요구하게 되고 §3의 포트 충돌 시나리오에 그대로 노출된다. |
 | `docker compose`/배포 스크립트 실행, 원격 상태 확인 | Windows PowerShell 보조 가능 (`AGENTS.md` 기준), 다만 테스트 통과 기준으로 삼지 않는다 |
 | `scripts/deploy-server14.sh` | WSL2 또는 Git Bash에서 실행 (bash 스크립트) |
 
@@ -80,19 +79,20 @@ Linux/WSL에서 선택 Node를 활성화하고 다음과 같이 npm을 선택한
 
 ```bash
 nvm use
-npm install --global "$(node -p 'require("./frontend/package.json").packageManager')"
+npm install --global "$(node -p 'require("./packages/kor-travel-forest-admin/frontend/package.json").packageManager')"
 node --version
 npm --version
-make frontend-install
-make frontend-check
 make admin-install
 make admin-check
+make forest-mcp-ui-install
+make forest-mcp-ui-check
 ```
 
 | 진입점 | 범위와 필요한 입력 |
 |---|---|
-| `make frontend-install` / `make admin-install` | 기존 두 lock을 각각 `npm ci --engine-strict`로 설치 |
-| `make frontend-check` / `make admin-check` | 공통 의존성·Doctor·단위 시험·타입·린트·빌드. 현재 CI 상대 순서 유지 |
+| `make admin-install` / `make forest-mcp-ui-install` | 기존 두 lock을 각각 `npm ci --engine-strict`로 설치 |
+| `make admin-check` | 공통 의존성·Doctor·단위 시험·타입·린트·빌드. 현재 CI 상대 순서 유지 |
+| `make forest-mcp-ui-check` | 유가 MCP 화면의 타입·단위 시험·빌드 |
 | `npm run test:watch` | 각 앱 디렉터리에서 개발용 감시 실행 |
 | `make backend-install` | 기존 `backend/uv.lock`을 변경하지 않고 개발 의존 설치 |
 | `make backend-check` | OpenAPI drift·pytest. PostgreSQL 시험은 기존 테스트 런북의 격리 DB opt-in 필요 |

@@ -12,19 +12,15 @@ ROOT = (
     else _BACKEND_ROOT.parent
 )
 _ROLES = [
-    ("docker-compose.shared.yml", "frontend", "http://127.0.0.1:${PUBLIC_WEB_PORT:-12303}/", "30s", "10"),
     ("docker-compose.forest-admin.yml", "forest-admin-web", "http://127.0.0.1:${FOREST_PUBLIC_WEB_PORT:-12305}/login", "45s", "5"),
+    ("docker-compose.forest-public.yml", "forest-public-web", "http://127.0.0.1:${FOREST_PUBLIC_APP_WEB_PORT:-12308}/", "45s", "5"),
 ]
 
 
 def _health(filename: str, role: str) -> dict:
     # BaseLoader는 Compose의 !reset 태그도 데이터로 읽고 env 보간 원문을 유지한다.
     document = yaml.load((ROOT / filename).read_text(), Loader=yaml.BaseLoader)
-    health = document["services"][role]["healthcheck"]
-    if filename == "docker-compose.shared.yml":
-        base = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
-        health = {**base["services"][role]["healthcheck"], **health}
-    return health
+    return document["services"][role]["healthcheck"]
 
 
 @pytest.mark.parametrize(("filename", "role", "url", "interval", "retries"), _ROLES)
@@ -42,7 +38,7 @@ def test_ui_health_uses_exec_form_curl_without_node(
 
 
 @pytest.mark.parametrize(
-    "dockerfile", ["frontend/Dockerfile", "packages/kor-travel-forest-admin/frontend/Dockerfile"],
+    "dockerfile", ["packages/kor-travel-forest-admin/frontend/Dockerfile"],
 )
 def test_ui_runner_images_install_curl_for_the_probe(dockerfile: str) -> None:
     path = ROOT / dockerfile

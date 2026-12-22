@@ -14,7 +14,7 @@ background task가 아니라 Dagster가 맡는다. 이 경계는 고속도로·�
 
 | 서비스 | 책임 | 사용자 코드 import |
 | --- | --- | --- |
-| `backend` | 읽기 API, 주차/교통 조회, 즉시 통계 | 하지 않음 (`SCHEDULER_MODE=dagster`) |
+| `backend` | 읽기 API, 교통 조회, 즉시 통계 | 하지 않음 (`SCHEDULER_MODE=dagster`) |
 | `migrate` | 애플리케이션 Alembic migration 1회 실행 | Alembic만 |
 | `dagster-code-server` | job 코드와 run worker 실행(`dagster code-server start`, 공용 plane의 location `kor-travel-forest`) | 함 |
 | `dagster-migrate` *(legacy-dagster)* | 옛 전용 Dagster metadata schema 1회 초기화·업그레이드 | Dagster instance migration만 |
@@ -101,14 +101,13 @@ accepted)에서는 odroid의 PG에 이 DB를 **만들지 않는다**(Manager db-
 
 | job | KST schedule | 저장 대상 | 호출량 경계 |
 | --- | --- | --- | --- |
-| `realtime_collection_job` | 5분 | 공항 주차·요금(→ 기준정보 본문 준비) + 고속도로 소통·돌발 snapshot, 한 run에서 독립 사슬 | 기존 rate-limit/backoff, KREX quota/backoff |
+| `realtime_collection_job` | 5분 | 고속도로 소통·돌발 snapshot → 기준정보 본문 준비 | KREX quota/backoff |
 | `fuel_collection_job` | 8시간 | 주유소·유가 snapshot | Playwright provider throttle |
 | `rail_reference_collection_job` | 매일 03:00 due 평가 | KRIC 공개 XLSX 역사 기준정보 | 마지막 성공 뒤 48시간이 지난 경우만 1회 |
 | `maritime_reference_collection_job` | 매월 1·4·7…일 03:00 | 항구·터미널·선박종류 기준정보 | data.go.kr 요청 세 건을 순차 실행 |
-| `public_parking_reference_job` | 매월 4일 04:45 | 전국주차장 기준정보(`public_parking_lots`, 원천 `datagokr_parking_lots`) | data.go.kr 공식 파일 다운로드 페이지 순회(서비스키 미사용), run group `reference`. 다음 성공까지 직전 세대가 현재 집합이라 성공 간격은 정상이어도 28~31일(+run group 대기·같은 날 재실행)이다. 시스템은 90일(`public_parking_routes.STALE_AFTER`) 뒤에 stale로 표시한다. 운영 확인 기준: 이번 달 4일 04:45 KST 실행 뒤의 성공이 있는지(대략 마지막 성공 35일 이내) |
 | `ferry_timetable_collection_job` | 4시간마다 45분 | 항구별 운항일 시간표 snapshot | run당 최대 280건, 배치 전용 2초 간격, 다음 run 재개 |
 
-[신규 교통 원천 7개](../design/2026-12-20-mobility.md)는 `mobility_*_collection_job`에서 수집한다. 매월 5~10일 각각 02:10에 한 원천씩 실행하고, 운항예보는 매일 07:00에 당일분을 수집한다. 7개 모두 운영자 시작 전까지 기본 정지다.
+[추가 교통 원천 4개](../design/2026-12-20-mobility.md)는 `mobility_*_collection_job`에서 수집한다. 매월 7·9·10일 각각 02:10에 한 원천씩 실행하고, 운항예보는 매일 07:00에 당일분을 수집한다. 4개 모두 운영자 시작 전까지 기본 정지다.
 
 KRIC는 인증 OpenAPI도 과도한 GET 대신 하루 한 번 이하의 batch 호출을 요청한다. 철도
 기준정보 job은 매일 due만 평가하지만 마지막 성공 수집 뒤 **48시간**이 지나기 전에는
@@ -131,7 +130,7 @@ provider가 호출 제한을 돌려주면 전 항구 요청을
 ## 운영 실행
 
 Manager가 공용 DB/네트워크와 전용 role·RustFS bucket을 provision한 뒤에만 전환한다. 새 DB가
-비어 있다고 바로 `DATABASE_URL`을 바꾸면 기존 주차·요금·수집 이력이 사라진다. 따라서
+비어 있다고 바로 `DATABASE_URL`을 바꾸면 기존 수집 이력이 사라진다. 따라서
 아래 순서를 모두 통과해야 한다.
 
 1. Manager bootstrap receipt로 두 DB/전용 role/RustFS bucket이 준비됐음을 확인한다.
@@ -153,7 +152,7 @@ Manager가 공용 DB/네트워크와 전용 role·RustFS bucket을 provision한 
    DSN의 비밀번호는 URL percent-encoding을 유지한 채 Docker command/env가 아니라 cutover workdir의
    mode `0600` passfile로만 전달하고, client command에는 passwordless URI만 넘긴다.
    base dump → legacy writer quiesce → final dump/restore → public table
-   row count와 최신 주차 observation watermark 비교를 fail-closed로 수행한다. 복원 전에는 두
+   row count와 최신 observation watermark 비교를 fail-closed로 수행한다. 복원 전에는 두
    target DSN이 정확한 Manager host/port/DB를 가리키고 모든 비시스템 schema 객체와 Alembic
    행이 비어 있는지도 확인한다. 과거 Dagster metadata DB가 있으면
    `LEGACY_DAGSTER_DATABASE_URL`로 별도 dump/restore하고, 없을 때만
@@ -235,10 +234,9 @@ Basic Auth, 공개 host `https://dagster.digitie.mywire.org`)와 공용 instance
   `profiles: [legacy-dagster]`다. 활성 서비스는 그것에 기대지 않고 그 포트(14003·14004)를 부르지 않는다. 그
   profile로 직접 띄우지 않는다 — 공용 daemon이 같은 schedule을 이미 쏜다(이중 발화).
 - 공용 instance의 상한은 Manager `config/dagster-shared/dagster.yaml`이 갖는다 — 이 location 3(옛
-  `max_concurrent_runs`), `kortravelforest/run_group` 넷 각 1(옛 값 — 2026-12-11부터 forest는 `fuel`·`parking`·`reference` 셋만 쓴다.
-  5분 실시간 수집·주차 통계 보관·고속도로 분할 정리가 `parking`을 함께 쓰고 `highway`는 비었다). 실행 상한은 job tag
-  `dagster/max_runtime`이다 — 기본 14400(옛 instance의 4시간), 5분 실시간 수집은 주기 비례 2160(op별 상한 고속도로 1200 먼저·공항
-  900 뒤, `OP_MAX_RUNTIME_SECONDS`), 기준정보 본문 준비 180(`JOB_MAX_RUNTIME_SECONDS`, `backend/app/dagster/definitions.py`).
+  `max_concurrent_runs`), `kortravelforest/run_group` 넷 각 1(옛 값 — 2026-12-11부터 forest는 `fuel`·`realtime`·`reference` 셋만 쓴다.
+  5분 실시간 수집·고속도로 분할 정리가 `realtime`을 함께 쓴다. 공용 설정에 `realtime` 상한이 없으면 첫 배포 전에 Manager에 넣어야 한다). 실행 상한은 job tag
+  `dagster/max_runtime`이다 — 기본 14400(옛 instance의 4시간), 5분 실시간 수집은 주기에 비례해 짧게(`OP_MAX_RUNTIME_SECONDS`), 기준정보 본문 준비 180(`JOB_MAX_RUNTIME_SECONDS`, `backend/app/dagster/definitions.py`).
   `dagster/priority`는 5분 실시간 수집 10,
   유가·휴게소 유가·본문 준비 5, 나머지 0(공용 큐 전체에서 비교되는 값이라 음수는 두지 않는다). 이 저장소의
   `backend/dagster_home/dagster.yaml`은 legacy-dagster(되돌리기)만 쓴다.

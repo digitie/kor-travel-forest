@@ -3,8 +3,7 @@
 ## 목적과 경계
 
 `packages/kor-travel-forest-admin/frontend`는 국내 여행 통합 교통정보의 운영 상태를
-조회하는 별도 Next.js 관리 UI다. 기존 `frontend/`의 배포 브랜드인 `parking-radar`는
-수정하거나 재기동하지 않는다.
+조회하는 별도 Next.js 관리 UI다.
 
 관리 UI는 provider API·PostgreSQL·RustFS credential을 받지 않는다. 브라우저 요청은
 HttpOnly 서명 세션을 통과한 뒤에만 Next.js server route가 다음의 저장 데이터 읽기 API를
@@ -43,8 +42,7 @@ TTL만큼 늦게 반영되고, 평균 속도는 float 합 순서 때문에 마�
 ## 화면과 지도 데이터 경계
 
 - 섹션 카드는 공용 `AdminSectionCard`에 교통 화면의 기본 크기와 제목 단계 범위를 지정한다.
-  주차장과 휴게소 상세는 `OpeningHoursList`에 [원천별 운영시간](collection.md#일반-주차장휴게소-운영시간)을 전달한다.
-  조회 시각의 운영 여부는 주차장 상세가 제공할 때만 표시한다.
+  휴게소 상세는 `OpeningHoursList`에 [원천별 운영시간](collection.md#휴게소-운영시간)을 전달한다.
 
 - 주유소 상세 카드와 공유 링크의 주유소 상세에서 `주소 공유`는 목적지 주소를 텍스트로 보내고
   `주소 복사`는 같은 주소를 클립보드에 담는다. 공유창이 없는 브라우저에서는 복사를 안내하고,
@@ -80,7 +78,7 @@ TTL만큼 늦게 반영되고, 평균 속도는 float 합 순서 때문에 마�
   (공개 요청과 따로 센다, [성능 기준](performance.md) "관리·공개 몫 나누기").
   관리 BFF는 브라우저 취소를 upstream에 전달하고 backend는 연결 끊김 때 계산을 멈춘다
   ([성능 기준](performance.md)의 "장소 지도 입장 제한·시한·연결 반납" 절).
-  공항 상세는 저장 주차를 자동 조회하고 출도착 버튼을 누를 때만 항공편 조회를 수행한다.
+  공항 상세는 출도착 버튼을 누를 때만 항공편 조회를 수행한다.
   429 보호, 타임아웃, 선택 전환 취소를 적용한다. 역에는 노선, 항구에는 저장된 위치·노선을 표시한다.
 - 지도 엔진은 `digitie/maplibre-vworld-react`다(소유자 결정 2026-10-09). `vworld-map-web`/`core` 1.0.0
   vendor tarball(`fb75475`, 해시는 `frontend/vendor/README.md`)을 설치하고 source는
@@ -115,7 +113,6 @@ TTL만큼 늦게 반영되고, 평균 속도는 float 합 순서 때문에 마�
 - VWorld 브라우저 키는 `NEXT_PUBLIC_VWORLD_API_KEY`로 Docker build 시점에 주입한다
   (`docker-compose.forest-admin.yml`의 `forest-admin-web` build arg → Dockerfile `ARG`/`ENV` →
   `next build`가 번들에 넣는다). compose는 값이 없으면 build를 거부한다(`:?`). 추적 파일에 값을 넣지 않는다.
-  기본 `docker-compose.yml`의 `frontend` 서비스에는 지도가 없어 이 키를 받지 않는다.
 
 ## 운영 경로
 
@@ -248,7 +245,7 @@ backend 직접(12302) 상한은 5000 그대로라 관리 UI의 목록 검색(500
 UI만 바뀌는 경우 전체 스택 배포는 하지 않는다. 검증한 UI 이미지만 지정한 뒤
 `up -d --no-deps --no-build --force-recreate forest-admin-web`으로 교체한다.
 이전 UI 이미지를 보존하고 실패 시 같은 명령으로 복구한다. 전후 API·worker·daemon·
-webserver·gateway·기존 parking-radar의 컨테이너 ID와 이미지를 대조한다.
+webserver·gateway의 컨테이너 ID와 이미지를 대조한다.
 서로 다른 API/worker release를 전체 Compose 명령으로 임의 통일하지 않는다.
 
 포트 전환 같은 공용 인프라 작업은 `kor-travel-docker-manager`가 소유한다. 이 저장소가

@@ -11,7 +11,7 @@ jobs:
     with:
       common-ref: b9239dac55388d343a9cc60bafeac1540fd4e40b
       frontends: >-
-        [{"package":"frontend/package.json","lock":"frontend/package-lock.json","workspace":"","profile":"web"},{"package":"packages/kor-travel-forest-admin/frontend/package.json","lock":"packages/kor-travel-forest-admin/frontend/package-lock.json","workspace":"","profile":"web"}]
+        [{"package":"packages/kor-travel-forest-admin/frontend/package.json","lock":"packages/kor-travel-forest-admin/frontend/package-lock.json","workspace":"","profile":"web"}]
       toolchain-manifests: '[]'
       node-dockerfiles: >-
-        ["frontend/Dockerfile","packages/kor-travel-forest-admin/frontend/Dockerfile"]
+        ["packages/kor-travel-forest-admin/frontend/Dockerfile"]

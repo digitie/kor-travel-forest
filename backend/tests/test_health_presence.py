@@ -15,7 +15,7 @@ from app.services import export_references
 def _health_app(tmp_path):
     app = create_app(Settings(
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'health-only.sqlite3'}",
-        seed_sample_data=False, enable_scheduler=False, release_sha="health-test",
+        enable_scheduler=False, release_sha="health-test",
     ))
     route = next(route for route in app.routes if getattr(route, "path", None) == "/health")
     return app, route.dependant.dependencies[0].call
@@ -29,10 +29,10 @@ def test_health_seeded_checks_presence_without_count(tmp_path, rows):
         try:
             async with engine.begin() as connection:
                 # 실제 endpoint가 읽는 열만 있는 독립 DB다. 운영/공유 fixture를 사용하지 않는다.
-                await connection.execute(text("CREATE TABLE parking_snapshots (id INTEGER PRIMARY KEY)"))
+                await connection.execute(text("CREATE TABLE airports (id INTEGER PRIMARY KEY)"))
                 if rows:
                     await connection.execute(
-                        text("INSERT INTO parking_snapshots (id) VALUES (:id)"),
+                        text("INSERT INTO airports (id) VALUES (:id)"),
                         [{"id": n + 1} for n in range(rows)],
                     )
             observed = []

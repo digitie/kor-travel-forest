@@ -45,7 +45,7 @@ function writable(directory) {
 }
 
 function inspectFiles(root, role) {
-  check(["frontend", "forest-admin-web"].includes(role), "RUNTIME_ROLE");
+  check(role === "forest-admin-web", "RUNTIME_ROLE");
   const pkg = json(root, "package.json");
   const request = createRequire(path.join(root, "package.json"));
   const next = JSON.parse(fs.readFileSync(request.resolve("next/package.json"), "utf8"));
@@ -71,20 +71,11 @@ function inspectFiles(root, role) {
     check(typeof entry === "string" && !entry.split("/").includes(".."), "RUNTIME_ROUTE_PATH");
     file(root, ".next/server/" + entry);
   }
-  if (role === "frontend") {
-    // 30일 전체 이력은 next.config rewrite → pages API가 맡는다. 산출물이 빠지면 공개 전체 이력이 404가 된다.
-    const pages = json(root, ".next/server/pages-manifest.json");
-    const entry = pages["/api/full-history"];
-    check(typeof entry === "string" && !entry.split("/").includes(".."), "RUNTIME_FULL_HISTORY_ROUTE");
-    file(root, ".next/server/" + entry);
-  }
   // 이번 변경은 설치 profile을 prune하지 않는다. 이 검사는 최소 의존성 집합의 증명은 아니다.
   request.resolve("typescript");
   const workers = {};
   if (role === "forest-admin-web") {
     file(root, "proxy.ts");
-    const parking = request.resolve("@kor-travel/parking-ui/api");
-    fs.accessSync(parking, fs.constants.R_OK);
     for (const name of ["maplibre-gl-worker.mjs", "maplibre-gl-shared.mjs"]) {
       const original = path.join(path.dirname(request.resolve("maplibre-gl/package.json")), "dist", name);
       const served = file(root, "public/maplibre/" + name);
@@ -97,15 +88,14 @@ function inspectFiles(root, role) {
 }
 
 function verifyIdentity(identity, env, pkg, expectedRevision, role) {
-  check(["frontend", "forest-admin-web"].includes(role), "RUNTIME_ROLE");
+  check(role === "forest-admin-web", "RUNTIME_ROLE");
   check(/^[a-f0-9]{40}$/.test(expectedRevision), "RUNTIME_REVISION");
   check(identity.uid === 1000 && identity.gid === 1000, "RUNTIME_USER");
   check(env.NODE_ENV === "production", "RUNTIME_NODE_ENV");
   check(env.HOME === "/home/node" && env.NPM_CONFIG_CACHE === "/home/node/.npm" &&
     env.XDG_CACHE_HOME === "/home/node/.cache", "RUNTIME_HOME");
   check(identity.node === pkg.engines.node && identity.npm === pkg.engines.npm, "RUNTIME_TOOLCHAIN");
-  const name = role === "frontend" ? "RELEASE_SHA" : "FOREST_ADMIN_RELEASE_SHA";
-  check(env[name] === expectedRevision, "RUNTIME_RELEASE");
+  check(env.FOREST_ADMIN_RELEASE_SHA === expectedRevision, "RUNTIME_RELEASE");
 }
 
 async function main(argv) {
@@ -129,9 +119,6 @@ async function main(argv) {
   const phase = request("next/constants").PHASE_PRODUCTION_SERVER;
   const config = await loadConfig(phase, root);
   check(config.reactStrictMode === true, "RUNTIME_NEXT_CONFIG");
-  if (role === "forest-admin-web") {
-    check(config.transpilePackages.includes("@kor-travel/parking-ui"), "RUNTIME_PARKING_CONFIG");
-  }
   console.log(JSON.stringify({ status: "PASS", scope: "image-files-config-cache-only", role,
     ...identity, ...facts, releaseMatches: true, actualHTTPBrowserAuthClaimed: false }));
 }

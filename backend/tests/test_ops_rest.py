@@ -58,7 +58,7 @@ def test_confirmations_and_action_specific_params() -> None:
 
 
 def settings(db_url: str) -> Settings:
-    return Settings(_env_file=None, database_url=db_url, seed_sample_data=False, enable_scheduler=False,
+    return Settings(_env_file=None, database_url=db_url, enable_scheduler=False,
                     ops_telemetry_enabled=True, ops_purge_interval_seconds=0, forest_admin_write_token=TOKEN)
 
 

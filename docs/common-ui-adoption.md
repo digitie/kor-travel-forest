@@ -3,7 +3,7 @@
 ## 대상
 
 관리자 `packages/kor-travel-forest-admin/frontend`와 공개 앱 `frontend`,
-공유 `@kor-travel/parking-ui`의 표·프리미티브를 함께 이전한다.
+옛 공유 주차 UI는 이 저장소에서 제거했다.
 기존 공통 LoginForm·AppMenu·DagsterOperations·map-controls 채택은 유지한다.
 인증·세션·운영 API와 수집 정책은 변경하지 않는다.
 

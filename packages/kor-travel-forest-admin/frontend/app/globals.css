@@ -7,7 +7,6 @@
  */
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "@kor-travel/parking-ui/styles.css";
 @import "@kor-travel/tokens/theme.css";
 @import "@kor-travel/tokens/radix.css";
 @import "./forest-palette.css";
@@ -19,7 +18,6 @@
 @import "./ops-calls.css";
 @import "./admin-polish.css";
 @source "../node_modules/@kor-travel/ui/dist";
-@source "../node_modules/@kor-travel/parking-ui";
 
 @custom-variant data-checked {
   &:where([data-state="checked"]),
@@ -528,7 +526,7 @@
 }
 }
 
-/* ───────── main 기능 화면 규칙(유가 요약·주차·역 시간표·마커 등). map 셸 정렬과 함께 main에서 가져왔다.
+/* ───────── main 기능 화면 규칙(유가 요약·역 시간표·마커 등). map 셸 정렬과 함께 main에서 가져왔다.
    셸 전용 규칙(.forest-shell·.admin-layout·드로어)은 map 셸로 대체해 제외했다. ───────── */
 .forest-map-workspace .kt-map-detail { padding: 0; border: 1px solid var(--kt-border); }
 .fuel-viewport-summary { flex: 0 0 auto; width: 100%; max-width: 24rem; display: grid; gap: 4px; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--panel); color: var(--ink); box-shadow: var(--shadow-map); font-size: var(--text-xs); pointer-events: auto; }
@@ -601,71 +599,6 @@
 .fuel-trend-table [data-slot="table-container"] { max-height: 10rem; overflow: auto; }
 .fuel-trend-table :is(th, td) { padding: 4px 6px; font-size: var(--text-xs); }
 .map-route-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.parking-admin {
-  --surface: var(--panel); --surface-strong: var(--panel); --input-bg: var(--panel);
-  --input-border: var(--control-line); --grid-line: var(--line); --sticky-bg: var(--surface-subtle);
-  --sticky-shadow: var(--surface-page); --button-bg: var(--brand); --button-ink: var(--brand-foreground);
-  --accent-strong: var(--brand); --accent-soft: var(--surface-subtle); --teal: var(--success); --red: var(--danger); --yellow: var(--warning);
-  --radius-card: var(--radius-panel); --radius: var(--radius-control); --shadow: none;
-  --color-chart-holiday: var(--brand); --color-chart-holiday-fill: var(--surface-subtle); --color-chart-holiday-stroke: var(--line);
-  --color-chart-saturday-fill: var(--success-tint); --color-chart-saturday-stroke: var(--line);
-  --color-chart-sunday-fill: var(--warning-tint); --color-chart-sunday-stroke: var(--line);
-  --color-chart-flight-departure: var(--brand); --color-chart-flight-arrival: var(--success);
-  --color-chart-flight-departure-border: var(--line); --color-chart-flight-arrival-border: var(--line);
-  --color-chart-series-0: var(--brand); --color-chart-series-1: var(--success); --color-chart-series-2: var(--warning);
-  --color-chart-series-3: var(--danger); --color-chart-series-4: var(--text-secondary); --color-chart-series-5: var(--text-primary); --color-chart-series-6: var(--text-secondary);
-  --color-tone-critical-bg: var(--warning-tint); --color-tone-warning-bg: var(--warning-tint); --color-tone-warning-ink: var(--warning);
-  --color-tone-busy-bg: var(--surface-subtle); --color-tone-stable-bg: var(--success-tint);
-  --color-tone-critical-solid: var(--danger); --color-tone-warning-solid: var(--warning); --color-tone-stable-solid: var(--success);
-  /* 한 열 grid의 암묵 트랙(auto)은 과거조회·일별 흐름 ECharts의 넓은 내용 폭(1792px·4배 축)을 따라 늘어나 문서 전체를 넓혔다
-     (320px에서 1842px). 트랙을 minmax(0, 1fr)로 고정해 차트는 자기 스크롤 칸 안에서만 넓다. 차트를 내렸다 다시 그리는 로딩 중에도
-     폭이 그대로라 필터 막대가 두 줄로 접혔다 펴지며 날짜 단추·달력이 움직이지 않는다. */
-  min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; font-size: var(--text-sm);
-}
-.parking-admin .page-shell { width: 100%; min-width: 0; margin: 0; }
-.parking-admin .status-header { padding: 0 0 .5rem; gap: .5rem; }
-.parking-admin .status-header h2 { margin: 0; font-size: 1rem; }
-.parking-admin .status-meta { font-size: var(--text-xs); gap: .25rem .75rem; }
-.parking-admin .detail-ribbon { gap: .5rem; padding-bottom: .75rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.parking-admin .detail-card, .parking-admin .panel-surface, .parking-admin .table-surface, .parking-admin .lot-card { padding: .75rem; border-radius: var(--radius-panel); background: var(--panel); box-shadow: none; }
-.parking-admin .detail-card { gap: .25rem; }
-.parking-admin .detail-card span, .parking-admin .detail-card small { font-size: var(--text-xs); }
-.parking-admin .detail-card strong { font-size: 1rem; line-height: 1.3; overflow-wrap: anywhere; }
-.parking-admin .panel-head { padding: 0 0 .5rem; margin: 0 0 .5rem; border: 0; }
-.parking-admin .panel-head h3, .parking-admin .lot-card h3 { margin: 0; font-size: var(--text-sm); }
-.parking-admin .panel-head p { margin: .25rem 0 0; font-size: var(--text-xs); }
-.parking-admin .input { min-height: var(--control-h); padding: .25rem .5rem; border-radius: var(--radius-control); font-size: var(--text-sm); }
-.parking-admin .field { margin: 0; min-width: 0; gap: .25rem; }
-.parking-admin .field span { font-size: var(--text-xs); }
-.parking-admin .button { min-height: var(--control-h); padding: .25rem .75rem; border-radius: var(--radius-control); font-size: var(--text-sm); }
-.parking-admin .button.secondary { width: auto; background: var(--surface-subtle); color: var(--ink); border: 1px solid var(--control-line); }
-.parking-admin .fee-form { align-items: end; gap: .75rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.parking-admin .fee-panel { margin: 0; }
-.parking-admin .fee-panel h3 { display: flex; align-items: center; gap: .25rem; }
-.parking-admin .notice, .parking-admin .history-tooltip, .parking-admin .flight-highlight-label { background: var(--panel); border-color: var(--line); }
-.parking-admin .notice { margin-block: .5rem; padding: .5rem .75rem; font-size: var(--text-sm); }
-.parking-admin .analytics-threshold-panels { padding: 0; gap: .75rem; }
-.parking-admin .history-panel { margin-top: .75rem; }
-.parking-admin .action-stack { display: flex; flex-wrap: wrap; gap: .5rem; }
-.parking-admin .parking-flight-link { color: var(--brand); text-decoration: underline; text-underline-offset: .2em; font-size: var(--text-sm); }
-.parking-admin .lot-card-grid { gap: .5rem; }
-.parking-admin .lot-card-stats { margin-top: .5rem; }
-.parking-admin .stamp { margin-block: .5rem 0; }
-.parking-admin .quote-total { gap: .5rem; }
-.parking-admin .quote-total strong { margin: 0; font-size: 1.25rem; }
-.parking-admin .daily-date-toggle { background: var(--panel); }
-.parking-admin .daily-date-toggle.holiday, .parking-admin .daily-date-toggle.holiday small { color: var(--brand); }
-.parking-admin .daily-date-toggle.saturday, .parking-admin .daily-date-toggle.saturday small { color: var(--success); }
-.parking-admin .daily-date-toggle.sunday, .parking-admin .daily-date-toggle.sunday small { color: var(--danger); }
-.parking-admin .tone-critical, .parking-admin .tone-full { background: var(--warning-tint); color: var(--danger); }
-.parking-admin .tone-warning { background: var(--warning-tint); color: var(--warning); }
-.parking-admin .tone-busy { background: var(--surface-subtle); color: var(--brand); }
-.parking-admin .tone-stable { background: var(--success-tint); color: var(--success); }
-.parking-admin .heatmap-table td { background: var(--surface-subtle); }
-.parking-admin [data-slot="tabs-list"] { max-width: 100%; overflow-x: auto; justify-content: flex-start; }
-.parking-admin [data-slot="tabs-trigger"] { flex: 0 0 auto; }
-.parking-admin .holiday-band-label { fill: var(--text-secondary); }
-.parking-admin .daily-date-toggle.special-day.holiday, .parking-admin .daily-date-toggle.special-day.holiday small { color: var(--brand); }
 .metro-station-sheet { min-width:0; }
 .metro-station-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.5rem; padding:0.5rem 0.75rem; border:1px solid var(--color-rule); border-radius:var(--radius-control); }
 .metro-station-heading > strong { font-size:1rem; }
@@ -745,14 +678,6 @@
 .rail-timetable-page .journey-data-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .rail-timetable-page .train-station-search { min-width: 0; }
 .rail-timetable-page .departure-row { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; }
-.public-parking-search { display: flex; flex-direction: row; align-items: end; flex-wrap: wrap; gap: var(--space-sm); }
-.public-parking-search > [data-slot="field"] { flex: 1 1 14rem; min-width: 0; }
-.public-parking-feedback, .public-parking-list, .public-parking-details { display: flex; flex-direction: column; gap: var(--space-sm); min-width: 0; }
-.public-parking-list .place-row { width: 100%; text-align: start; }
-.public-parking-data { margin: 0; font-size: var(--text-sm); }
-.public-parking-data > div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: var(--space-sm); padding-block: var(--space-xs); }
-.public-parking-data dt { color: var(--text-secondary); }
-.public-parking-data dd { margin: 0; overflow-wrap: anywhere; }
 .mobile-topbar { display: none; }
 .forest-menu-backdrop { position: fixed; inset: 0; z-index: var(--kt-z-overlay); background: var(--kt-overlay); }
 .fuel-stat-section { container-type: inline-size; min-width: 0; }
@@ -813,8 +738,6 @@
 .fuel-viewport-summary select { height: 44px; min-height: 44px; }
 .fuel-summary-toggle { min-height: 44px; }
 .forest-map-canvas .maplibregl-ctrl-group > button { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
-.parking-admin .kt-map-filter-field select, .parking-admin .kt-map-filter-bar button, .parking-admin .input, .parking-admin .button, .parking-admin .daily-date-toggle, .parking-admin .toggle-check, .parking-admin [data-slot="tabs-trigger"] { min-height: 44px; }
-.parking-admin [data-slot="tabs-list"] { height: auto; }
 .fuel-stat-filters select, .fuel-stat-filters .fuel-stat-refresh { min-height: 44px; }
 .fuel-long-trend-table [data-slot="pager"] button { min-height: 44px; }
 /* 공통 map-controls.css(@kor-travel/ui 0.2.8)는 coarse 포인터에서 combobox만 44px로 키우고 칩 해제 단추는 24px로 둔다.
@@ -823,19 +746,6 @@
 .kt-map-workspace .kt-map-combobox [data-slot="combobox-chip"] { height: auto; }
 .kt-map-workspace .kt-map-combobox [data-slot="combobox-chip-remove"] { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
 }
-@media (max-width: 48rem) {
-.parking-admin .fee-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.parking-admin .status-header, .parking-admin .panel-head { gap: .25rem; }
-.parking-admin .detail-ribbon { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.parking-admin .detail-card { padding: .5rem; }
-.parking-admin .detail-card strong { font-size: var(--text-sm); }
-}
-/* 입차·출차 datetime-local은 고유 최소 폭(약 228px, Chromium·Firefox)이 있어 두 칸이 나란히 들어갈 폭(약 576px)보다 좁으면 한 칸씩 쌓는다
-   (414px에서 오른쪽 칸이 문서를 441px로 넓혔다). 입력은 칸 폭을 넘지 않는다. */
-@media (max-width: 36rem) {
-.parking-admin .fee-form { grid-template-columns: minmax(0, 1fr); }
-}
-.parking-admin .fee-form .field > .input { min-width: 0; max-width: 100%; }
 @media (max-width: 42rem) {
 .rail-timetable-page .journey-data-grid { grid-template-columns: minmax(0, 1fr); }
 }

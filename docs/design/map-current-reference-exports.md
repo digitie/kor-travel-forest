@@ -1,5 +1,7 @@
 # Forest T2/T3 구현 선행 조사와 작은 PR 순서
 
+> 이 문서의 주차(parking) 부분은 이 저장소에서 제거됐다. 교통·버스·항구·철도 설계만 유효하다.
+
 - 조사 정본: `/mnt/f/dev/kor-travel-forest-map-exports`, HEAD `d697dd7832bf382bf1059f10634a689f13ea11ec`.
 - 문서 성격: 최초 조사 당시의 설계 근거를 보존한다. 현재 구현·머지·검증 상태는 아래 갱신 절과 [Map 인계](../map-service-exports-handoff.md), [수용 정산](../reports/2026-10-23-map-t2-t3-acceptance.md)을 따른다. 과거형 코드 조사는 현재 미구현 목록이 아니다.
 - 최초 계약 기준: Weather `docs/design/map-service-exports.md`의 공통 성공 snapshot/상태/§T1~T3. 현재 Forest의 확정 응답은 각 route 문서와 OpenAPI를 따른다. T1/T4/T5는 PR108~110에서 별도로 머지·배포됐다.

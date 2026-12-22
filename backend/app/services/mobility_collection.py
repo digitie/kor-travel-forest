@@ -9,7 +9,6 @@ from dataclasses import fields
 from datetime import timedelta
 from typing import get_args
 
-from kortravelcommon.page_progress import check_page_progress
 from kric import (
     KricAuthError,
     KricError,
@@ -43,146 +42,6 @@ def coordinate(value, low, high):
         return n if low <= n <= high else None
     except (ValueError, TypeError):
         return None
-
-
-def parking(row, at, operations=None, realtime=None):
-    live = "prk_center_id" in row
-    identifier = text(row.get("prk_center_id" if live else "주차장 관리번호"))
-    name = text(row.get("prk_plce_nm" if live else "주차장명"))
-    address = text(row.get("prk_plce_adres" if live else "주차장 주소"))
-    if not identifier or not name or text(row.get("주차장 폐지일자")):
-        return None
-    rt = realtime or {}
-    capacity = number(rt.get("pkfc_ParkingLots_total"))
-    if capacity is None:
-        capacity = number(row.get("prk_cmprt_co" if live else "주차장의 총 주차구획 수"))
-    free = number(rt.get("pkfc_Available_ParkingLots_total"))
-    if free is not None and capacity is not None and free > capacity:
-        free = None
-    return dict(
-        provider_id=identifier,
-        source="15099883" if live else "15134478",
-        name=name,
-        address=address or None,
-        capacity=capacity,
-        available_spaces=free,
-        availability_collected_at=at.isoformat() if free is not None else None,
-        free_minutes=number((operations or {}).get("opertn_bs_free_time")),
-        latitude=coordinate(row.get("prk_plce_entrc_la" if live else "주차장 입구위치 위도"), 32, 40),
-        longitude=coordinate(row.get("prk_plce_entrc_lo" if live else "주차장 입구위치 경도"), 124, 132),
-    )
-
-
-PARKING_MAX_PAGES = 9999
-
-
-async def parking_index(method):
-    index = {}
-    total = None
-    count = 0
-    previous = None
-    page_no = 1
-    while True:
-        page = await method(page_no=page_no, num_of_rows=100)
-        if total is None:
-            total = page.total_count
-        if total != page.total_count or page.page_no != page_no:
-            raise ValueError("주차장 페이지 변경")
-        count += len(page.items)
-        keys = [text(item.raw.get("prk_center_id")) for item in page.items]
-        fingerprint = json.dumps(keys, ensure_ascii=False)
-        has_next = page_no < page.total_pages
-        progress = check_page_progress(
-            previous, fingerprint, page_number=page_no, max_pages=PARKING_MAX_PAGES, has_next=has_next,
-        )
-        if progress.repeated:
-            # 같은 ID 목록도 응답 건수에는 포함하되 모두 중복이므로 다른 자료와 연결하지 않는다.
-            index.update(dict.fromkeys(key for key in keys if key))
-        else:
-            for key, item in zip(keys, page.items, strict=True):
-                if key:
-                    index[key] = None if key in index else item.raw
-        if not has_next:
-            if count != total:
-                raise ValueError("주차장 응답 누락")
-            return index
-        if progress.limit_exceeded:
-            raise ValueError("주차장 페이지 한도 초과")
-        previous = fingerprint
-        page_no += 1
-
-
-def _parking_failure(error):
-    from datagokr.exceptions import ApiErrorResponse, ResponseParseError, TransportError
-
-    if type(error) is TransportError:
-        status = error.status_code
-        if type(status) is int and 100 <= status <= 599:
-            return "http", status, status in (500, 502, 503, 504)
-        # 고정 SDK에서 전송 3회 소진에만 쓰는 표식. 다른 상태 없는 요청 오류는 제외한다.
-        if status is None and error.args == ("HTTP transport failed after 3 attempts",):
-            return "network_exhausted", "-", True
-        return "forest_other", "-", False
-    if isinstance(error, ApiErrorResponse):
-        return "provider_result", "-", False
-    if isinstance(error, ResponseParseError):
-        return "parse", "-", False
-    if isinstance(error, asyncio.CancelledError):
-        return "cancelled", "-", False
-    return "other", "-", False
-
-
-async def lots(client, live, at, *, check_owner=None, log=None):
-    if not live:
-        return [
-            item
-            async for row in client.file_data.iter_file_all("datagokr_parking_facilities")
-            if (item := parking(row.raw, at))
-        ]
-    api = client.parking_info
-    log = log if log is not None else logging.getLogger(__name__)
-    retried = False
-
-    async def read(stage, method):
-        if check_owner is not None:
-            check_owner()
-
-        async def request(*, page_no, num_of_rows):
-            nonlocal retried
-            attempt = 1
-            while True:
-                try:
-                    page = await method(page_no=page_no, num_of_rows=num_of_rows)
-                except (Exception, asyncio.CancelledError) as error:
-                    reason, status, transient = _parking_failure(error)
-                    retry = transient and not retried
-                    log.warning(
-                        "datagokr parking-live stage=%s page=%d size=%d attempt=%d reason=%s status=%s retry=%s",
-                        stage, page_no, num_of_rows, attempt, reason, status, retry,
-                    )
-                    if not retry:
-                        raise
-                else:
-                    if attempt == 2:
-                        log.info("datagokr parking-live stage=%s page=%d attempt=2 recovered=True", stage, page_no)
-                    return page
-                # 세 자료가 추가 SDK 호출 한 번을 공유한다. 페이지 검증과 적재는 재시도하지 않는다.
-                retried = True
-                attempt += 1
-                await asyncio.sleep(2)
-                if check_owner is not None:
-                    check_owner()
-
-        return await parking_index(request)
-
-    facilities = await read("facilities", api.facilities)
-    operations = await read("operations", api.operations)
-    realtime = await read("realtime", api.realtime)
-    return [
-        item
-        for key, row in facilities.items()
-        if row and (item := parking(row, at, operations.get(key), realtime.get(key)))
-    ]
 
 
 async def shelters(client):
@@ -618,35 +477,19 @@ async def maritime(client, dataset, day, vessel, *, forecast_today=False, check_
 
 
 async def collect(
-    factory, dataset, key=None, vessel=None, incremental=False, *,
-    forecast_today=False, check_owner=None, maritime_log=None, parking_log=None,
+    factory, dataset, key=None, vessel=None, *,
+    forecast_today=False, check_owner=None, maritime_log=None,
 ):
     if vessel is not None and (dataset != "specs" or not vessel.strip()):
         raise ValueError("선박명은 제원 미리보기에만 사용합니다.")
     at = now_utc()
-    if dataset not in ("shelters", "parking") and not key:
+    if dataset != "shelters" and not key:
         raise ValueError("서비스 키 필요")
     if dataset == "shelters":
         from krex import KrexClient
 
         async with KrexClient() as client:
             items = await shelters(client)
-    elif dataset.startswith("parking"):
-        from datagokr import DataGoKrClient
-
-        async with DataGoKrClient(
-            api_key=key if dataset == "parking-live" else None, timeout=60, max_rps=1
-        ) as client:
-            if dataset == "parking-live":
-                items = await lots(client, True, at, check_owner=check_owner, log=parking_log)
-            else:
-                items = await lots(client, False, at)
-    elif dataset == "ev":
-        from app.services.ev_collection import stations
-
-        items = await stations(factory, key, incremental, at)
-        if incremental:
-            return items
     else:
         from kric import DataGoKrMaritimeClient
 
@@ -671,7 +514,6 @@ async def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("dataset", choices=get_args(Dataset))
     parser.add_argument("--vessel", help="제원 건수만 확인하고 저장하지 않음")
-    parser.add_argument("--incremental", action="store_true")
     args = parser.parse_args()
     settings = get_settings()
     engine, factory = create_engine_and_session_factory(settings.database_url, collector=True)
@@ -679,7 +521,7 @@ async def main():
         print(
             "specs preview" if args.vessel is not None else args.dataset,
             await collect(
-                factory, args.dataset, settings.data_go_kr_service_key, args.vessel, args.incremental
+                factory, args.dataset, settings.data_go_kr_service_key, args.vessel
             ),
         )
     except Exception as exc:

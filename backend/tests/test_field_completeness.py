@@ -141,7 +141,6 @@ def test_acknowledged_setting_is_scoped_by_source(test_settings: Settings) -> No
 def _settings(test_settings: Settings, **values: object) -> Settings:
     """공용 `test_settings`의 DB(기본 임시 SQLite, CI는 PostgreSQL)를 그대로 쓴다 — JSONB·timestamptz 경로도 시험한다."""
     defaults: dict[str, object] = {
-        "seed_sample_data": False,
         "rest_area_collection_enabled": True,
         "data_go_kr_service_key": SECRET,
     }
@@ -337,53 +336,6 @@ def test_schema_drift_exception_is_recorded_as_failed_run_and_reraised(test_sett
     assert runs[0].error_message == last_error
     assert runs[0].error_message.startswith("KrexSchemaDriftError: restarea.list_all: expected fields missing")
     assert SECRET not in runs[0].error_message
-
-
-def test_blocking_mode_keeps_previous_public_parking_set(test_settings: Settings) -> None:
-    from datagokr.models import PublicParkingLot as ProviderParking
-
-    from app.models import PublicParkingLot
-    from app.services.public_parking_collection import SOURCE as PARKING_SOURCE, PublicParkingCollectionService
-
-    def lot(**values):
-        raw = {"prkplceNo": "A", "prkplceNm": "시청 주차장", "rdnmadr": "서울 중구 1", "prkplceSe": "공영",
-               "prkplceType": "노외", "latitude": 37.5, "longitude": 127.0, "prkcmprt": 10, "operDay": "평일",
-               "institutionNm": "중구청", "referenceDate": "2026-09-01", **values}
-        return ProviderParking.model_validate({**raw, "raw": raw})
-
-    def client_for(items):
-        async def iterate(**_):
-            yield SimpleNamespace(page_no=1, items=items, total_count=len(items), total_count_known=True)
-
-        async def close():
-            return None
-
-        return lambda **_: SimpleNamespace(parking=SimpleNamespace(iter_file_pages=iterate), aclose=close)
-
-    base = _settings(test_settings, public_parking_collection_enabled=True)
-    blocking = base.model_copy(update={"collection_field_completeness_blocking": True})
-
-    async def run():
-        engine, session_factory = create_engine_and_session_factory(base.database_url)
-        await init_database(engine)
-        async with session_factory() as session:
-            first = await PublicParkingCollectionService(base, client_factory=client_for([lot()])).collect(session)
-        async with session_factory() as session:
-            # 원천이 분류·관리기관 필드 이름을 바꾼 모양(값이 비어 들어옴).
-            second = await PublicParkingCollectionService(blocking, client_factory=client_for(
-                [lot(prkplceSe=None, institutionNm=None)])).collect(session)
-        async with session_factory() as session:
-            row = await session.scalar(select(PublicParkingLot).where(PublicParkingLot.source == PARKING_SOURCE))
-            snapshot = (row.category, row.institution_name)
-            runs = list((await session.scalars(select(CollectionRun).order_by(CollectionRun.id))).all())
-        await engine.dispose()
-        return first, second, snapshot, runs
-
-    first, second, snapshot, runs = asyncio.run(run())
-    assert first["status"] == "success" and first["field_completeness_status"] == "ok"
-    assert second["status"] == "failed" and second["error_type"] == "FieldCompletenessDegradedError"
-    assert snapshot == ("공영", "중구청")  # 직전 완료 집합 보존
-    assert [run.status for run in runs] == ["success", "failed"]
 
 
 def test_conditional_field_is_measured_only_where_the_condition_holds(test_settings: Settings) -> None:

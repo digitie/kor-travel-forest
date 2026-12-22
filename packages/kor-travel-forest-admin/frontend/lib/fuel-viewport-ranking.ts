@@ -42,7 +42,7 @@ export async function loadFuelRanking(
   const scope = fuelRankingScope(viewport);
   const [longitude, latitude] = viewport.center;
   const enabledFlags = FLAG_FILTERS.filter(({ key }) => filters[key]).map(({ key }) => [key, true]);
-  const upstream = await fetch("/api/public/fuel/nearby", {
+  const upstream = await fetch("/api/public/forest/nearby", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({
       longitude, latitude, product_code: productCode, search_area: scope, offset,

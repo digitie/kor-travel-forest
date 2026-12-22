@@ -1,6 +1,6 @@
 """관리자 경로 인증 회귀 테스트 (2026-10-02 공개 백업 노출 사고, ADR-012).
 
-/v1/admin/collector-status를 뺀 모든 /v1/admin/*·/v1/forest/admin/* 경로는 `x-forest-admin-token`이
+모든 /v1/admin/*·/v1/forest/admin/* 경로는 `x-forest-admin-token`이
 설정된 관리자 토큰과 일치할 때만 열린다. 불일치는 경로 존재를 숨기는 404이고, 백업 서비스
 함수는 호출되지 않아야 한다(복원 업로드는 본문을 저장하기 전에 거부).
 """
@@ -28,10 +28,9 @@ PROTECTED_REQUESTS = [
     ("GET", "/v1/admin/back%75ps/kor-travel-forest-20261002T000000Z.dump"),
     ("GET", "/v1/admin%2Fbackups"),
     ("GET", "/v1/admin/./backups"),
-    ("GET", "/v1/parking/../admin/backups"),
+    ("GET", "/v1/airports/../admin/backups"),
     ("GET", "/v1/ADMIN/BACKUPS"),
     ("POST", "/v1/admin/backups/restore"),
-    ("POST", "/v1/admin/collect"),
     ("GET", "/v1/admin/unknown"),
     ("GET", "/v1/ops/capabilities"),
     ("GET", "/v1/ops/live/events"),
@@ -52,10 +51,7 @@ def _client(tmp_path: Path, token: str | None) -> TestClient:
     (backup_dir / "kor-travel-forest-20261002T000000Z.dump").write_bytes(b"PGDMP-secret-data")
     settings = Settings(
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'test.sqlite3'}",
-        seed_sample_data=True,
         enable_scheduler=False,
-        manual_collect_enabled=True,
-        manual_collect_min_interval_seconds=0,
         data_go_kr_service_key=None,
         use_sample_client_when_no_key=True,
         airport_codes_csv="GMP,PUS,CJU",
@@ -133,15 +129,6 @@ def test_admin_backups_work_with_valid_token(tmp_path: Path) -> None:
     assert [item["filename"] for item in listing.json()["items"]] == ["kor-travel-forest-20261002T000000Z.dump"]
     assert download.status_code == 200
     assert download.content == b"PGDMP-secret-data"
-
-
-def test_collector_status_stays_public(tmp_path: Path) -> None:
-    with _client(tmp_path, TOKEN) as client:
-        response = client.get("/v1/admin/collector-status")
-        bootstrap = client.get("/v1/dashboard/bootstrap")
-
-    assert response.status_code == 200
-    assert bootstrap.status_code == 200
 
 
 def test_forest_admin_routes_work_with_valid_token(tmp_path: Path) -> None:

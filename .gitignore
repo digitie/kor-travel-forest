@@ -19,9 +19,6 @@ data/
 .claude/settings.local.json
 backups/
 backend/*.egg-info/
-frontend/*.tsbuildinfo
-frontend/test-results/
-frontend/playwright-report/
 packages/kor-travel-forest-admin/frontend/tsconfig.tsbuildinfo
 packages/kor-travel-forest-admin/frontend/test-results/
 packages/kor-travel-forest-admin/frontend/playwright-report/
@@ -37,4 +34,4 @@ packages/kor-travel-forest-admin/frontend/public/maplibre/
 
 # MCP Apps의 무비밀 웹 번들은 고정 npm lock에서 빌드한다.
 backend/app/fuel_widget/index.html
-packages/kor-travel-fuel-mcp-ui/test-results/
+packages/kor-travel-forest-mcp-ui/test-results/

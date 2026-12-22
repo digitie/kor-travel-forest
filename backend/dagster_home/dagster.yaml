@@ -52,7 +52,7 @@ run_coordinator:
         value: fuel
         limit: 1
       - key: kortravelforest/run_group
-        value: parking
+        value: realtime
         limit: 1
       - key: kortravelforest/run_group
         value: highway

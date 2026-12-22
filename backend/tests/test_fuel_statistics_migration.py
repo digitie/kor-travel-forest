@@ -11,6 +11,8 @@ from unittest.mock import Mock
 
 import pytest
 
+from migration_steps import reversible_database_url  # noqa: F401
+
 
 def _migration(file_name="0015_fuel_statistics_priced.py"):
     path = Path(__file__).parents[1] / "alembic/versions" / file_name
@@ -92,15 +94,13 @@ def test_latest_prices_downgrade_bounds_lock_and_preserves_view_on_failure(monke
     ])
 
 
-def test_postgres_migration_lock_timeout_and_recovery(test_settings):
-    if not test_settings.database_url.startswith("postgresql"):
-        pytest.skip("PostgreSQL 전용 DDL 잠금·복구 검증")
+def test_postgres_migration_lock_timeout_and_recovery(reversible_database_url):
     from sqlalchemy import text
     from app.db.session import create_engine_and_session_factory
 
     async def exercise():
-        engine, _ = create_engine_and_session_factory(test_settings.database_url)
-        env = {**os.environ, "DATABASE_URL": test_settings.database_url}
+        engine, _ = create_engine_and_session_factory(reversible_database_url)
+        env = {**os.environ, "DATABASE_URL": reversible_database_url}
 
         async def migrate(*args):
             process = await asyncio.create_subprocess_exec(
@@ -168,11 +168,6 @@ def test_postgres_migration_lock_timeout_and_recovery(test_settings):
                 assert await connection.scalar(text("SELECT indisvalid FROM pg_index WHERE indexrelid=to_regclass('ix_fuel_prices_statistics_priced')")) is True
                 assert await connection.scalar(text("SELECT to_regclass('ix_fuel_prices_statistics_collected')")) is None
         finally:
-            try:
-                # assertion 실패로 중간 revision이 남아 다음 테스트가 깨지지 않게 한다.
-                code, output = await migrate("upgrade", "head")
-                assert code == 0, output
-            finally:
-                await engine.dispose()
+            await engine.dispose()
 
     asyncio.run(exercise())

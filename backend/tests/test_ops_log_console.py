@@ -32,7 +32,7 @@ ADMIN = {"X-Forest-Admin-Token": "v" * 40, "X-Forest-Admin-Actor": "operator"}
 
 
 def config(url: str) -> Settings:
-    return Settings(_env_file=None, database_url=url, seed_sample_data=False, enable_scheduler=False,
+    return Settings(_env_file=None, database_url=url, enable_scheduler=False,
                     ops_telemetry_enabled=True, ops_purge_interval_seconds=0,
                     forest_admin_write_token=ADMIN["X-Forest-Admin-Token"])
 

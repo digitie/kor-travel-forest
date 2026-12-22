@@ -54,7 +54,7 @@ OWN_MESSAGE_ERRORS = frozenset({
 def provider_secrets(settings: Any) -> tuple[str | None, ...]:
     """drift 메시지에서 가릴 제공기관 키들."""
     return tuple(getattr(settings, name, None) for name in (
-        "data_go_kr_service_key", "public_parking_service_key", "kric_service_key", "kex_ex_api_key",
+        "data_go_kr_service_key", "kric_service_key", "kex_ex_api_key",
         "vworld_api_key", "kakao_rest_api_key"))
 
 

@@ -319,7 +319,7 @@ def test_raw_response_reference_only_for_dagster_calls() -> None:
 
 def _settings(tmp_path: Path, **overrides: Any) -> Settings:
     return Settings(_env_file=None, database_url=f"sqlite+aiosqlite:///{tmp_path / 't.sqlite3'}",
-                    seed_sample_data=False, enable_scheduler=False, forest_admin_write_token=TOKEN, **overrides)
+                    enable_scheduler=False, forest_admin_write_token=TOKEN, **overrides)
 
 
 def test_every_response_has_server_request_id_and_only_admin_bff_ids_are_trusted(tmp_path: Path) -> None:
@@ -486,7 +486,7 @@ needs_pg = pytest.mark.skipif(
 def test_postgres_unhandled_error_is_correlated_with_request_id() -> None:
     settings = Settings(_env_file=None, database_url=PG_URL, ops_telemetry_enabled=True, ops_purge_interval_seconds=0,
                         ops_request_log_sample_rate=0.0, slow_request_threshold_ms=0,
-                        seed_sample_data=False, enable_scheduler=False)
+                        enable_scheduler=False)
     app = create_app(settings)
 
     @app.get("/boom-ops-pg-test")

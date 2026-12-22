@@ -8,13 +8,13 @@ from typing import Any
 
 _COUNTS = frozenset("""
     collection_run_id completed_grids completed_sources deferred_grids error_count expected_rows
-    failed_dataset_count failed_grids failed_requests failed_sources fee_rule_count fetch_ms
+    failed_dataset_count failed_grids failed_requests failed_sources fetch_ms
     fuel_price_count fuel_station_count fuel_statistics_pruned_rows grid_failure_DB_LOCK_CONTENTION
     grid_failure_PROVIDER_NETWORK grid_failure_PROVIDER_NO_DATA grid_failure_PROVIDER_PARSE
     grid_failure_PROVIDER_SERVER grids_fetched highway_fetch_seconds http_status
     incident_snapshot_count invalid_rows invalid_values isolated_rows kakao_provider_calls
-    kakao_provider_failed missing_values normalize_ms page_size parking_sources_failed
-    parking_sources_total parsed_rows planned_grids provider_calls provider_failed publish_ms
+    kakao_provider_failed missing_values normalize_ms page_size
+    parsed_rows planned_grids provider_calls provider_failed publish_ms
     published_values raw_response_count received_rows requested_page requests_fetched returned_page
     returned_rows run_id snapshot_count successful_dataset_count total_count traffic_changed_rows
     traffic_commit_seconds traffic_current_upsert_seconds traffic_history_seconds
@@ -79,7 +79,7 @@ _CHOICES = {
                    "KeyError", "TypeError", "OperationalError", "IntegrityError", "DagsterExecutionStepExecutionError",
                    "SchemaError", "ValidationError"},
 }
-_REFERENCE_KINDS = {"rail-stations-v1", "ferry-ports-v1", "bus-terminals-v1", "parking-current-v1"}
+_REFERENCE_KINDS = {"rail-stations-v1", "ferry-ports-v1", "bus-terminals-v1"}
 _GRID_CODES = {"PROVIDER_NETWORK", "PROVIDER_SERVER", "PROVIDER_PARSE", "PROVIDER_NO_DATA", "DB_LOCK_CONTENTION"}
 _TRAFFIC_REASON_KEYS = {"traffic_statistics_deferred_reason", "traffic_store_failure_reason", "traffic_statistics_repair_reason"}
 _REPAIR_DEFER_REASONS = {"run_budget", "window_deferred", "failure_backoff"}

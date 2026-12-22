@@ -43,8 +43,7 @@ NEXT_PUBLIC 값은 웹 산출물에 포함될 수 있지만 빌드 로그·recei
 | 요청 역할 | 실제 이미지와 Dockerfile | 허용 public 입력 |
 |---|---|---|
 | backend, dagster-code-server, migrate | 동일 backend 이미지, backend/Dockerfile | 없음 |
-| frontend | frontend/Dockerfile의 production runner target | NEXT_PUBLIC_API_BASE_URL, NEXT_PUBLIC_API_PORT |
-| forest-admin-web | 관리자 Dockerfile runner, repo root context·공유 frontend 유지 | NEXT_PUBLIC_VWORLD_API_KEY, NEXT_PUBLIC_FOREST_DAGSTER_URL |
+| forest-admin-web | 관리자 Dockerfile runner, repo root context | NEXT_PUBLIC_VWORLD_API_KEY, NEXT_PUBLIC_FOREST_DAGSTER_URL |
 | dagster-gateway | 비활성 LEGACY 소유 산출물, backend/Dockerfile.dagster-gateway | 없음 |
 
 migrate는 이미지 별칭일 뿐이며 컨테이너나 migration을 실행하지 않는다.
@@ -156,7 +155,7 @@ actualApplyAllowed: false, deployReady: false는 항상 유지한다.
 ## 검증과 남은 gate
 
 독립 Python 시험은 real Git archive와 fake Docker를 사용한다. dirty·moved·wrong image/role/
-args/OCI/release, ignored secret, 공유 frontend COPY, source 재작성, 출력 redaction,
+args/OCI/release, ignored secret, source 재작성, 출력 redaction,
 소유 process group 취소와 원본 receipt 연결을 검사한다. 실제 image나 ABI smoke 결과가 아니다.
 추적 지도 E2E는 absolute overlay wrapper와 panel bbox·읽을 수 있는 제목·overflow,
 Escape 및 실제 목록 opener focus 복귀를 검사한다. 제품 CSS나 공통 라이브러리는 바꾸지 않는다.
@@ -184,14 +183,14 @@ CI 순서·needs·fail-fast 분석과 재배치는 이 범위에 포함하지 �
 이 문서의 명령은 준비된 검사 절차이며 현재 실제 image 실행 증거가 아니다.
 
 ```text
-docker run --rm --network none --entrypoint node <공개immutable-imageID> /app/verify-web-runtime.cjs frontend <전체mergedSHA>
+docker run --rm --network none --entrypoint node <공개immutable-imageID> /app/verify-web-runtime.cjs forest-admin-web <전체mergedSHA>
 docker run --rm --network none --entrypoint node <관리자immutable-imageID> /app/verify-web-runtime.cjs forest-admin-web <전체mergedSHA>
 ```
 
 검사는 image 자체의 /app과 /home/node cache에서만 실행한다. host bind·임의 --user·키 값은 주지 않는다.
 기본 node의 파일 읽기/캐시 쓰기·Next config/native loader·worker 파일 동일성 범위이며
 서버 시작·HTTP/로그인·worker 실행/browser의 별도 실제 수용을 대체하지 않는다.
-probe 단위 fixture는 make frontend-check/CI에서 실제 temp 파일과 negative permission control로 검사한다.
+probe 단위 fixture는 make admin-check/CI에서 실제 temp 파일과 negative permission control로 검사한다.
 
 
 ## 역할별 build와 최종 적용 인계
@@ -199,7 +198,7 @@ probe 단위 fixture는 make frontend-check/CI에서 실제 temp 파일과 negat
 | 실제 역할 | build 산출물 / 적용 증거 |
 |---|---|
 | backend / dagster-code-server / migrate | 같은 소유 backend 이미지. migrate는 이미지 별칭만 제공하며 wrapper가 실행하지 않음 |
-| 공개 frontend / forest-admin-web | 각 소유 production runner, 실제 merged source의 정상 build/immutable ID/OCI/default release·runtime QA |
+| forest-admin-web | 각 소유 production runner, 실제 merged source의 정상 build/immutable ID/OCI/default release·runtime QA |
 | 비활성 LEGACY dagster-gateway | 선택 가능한 소유 Dockerfile 산출물. 현재 API gateway coverage나 활성 운영 역할로 쓰지 않음 |
 | 현재 forest-api-gateway | 외부 upstream nginx의 pinned immutable image ID/architecture + 추적 template·helper의 경로/bytes hash + actual merged source tree. 기존 SDK508 admin paired-role receipt 사용 |
 
@@ -230,10 +229,9 @@ build-only 산출물이 될 수 있다. 운영 factory는 별도로 actual merge
 | /home/node/.npm·.cache | 이미지 안에서만 생성·node 소유. HOME/npm/XDG cache 위치를 명시 |
 
 **standalone을 쓰지 않는 근거(세부)**: 현재 Next config는 TypeScript이며 설치된 Next loader는 tsconfig와 SWC/native
-binding을 읽는 경로가 있다. Compose는 공개의 직접 next binary와 관리자의 npm start를 사용한다. 관리자 parking-ui는
-install-links=true로 설치된 package를 transpile하며 기존 worker는 prebuild가 생성한 두 public 파일을 함께 요구한다.
+binding을 읽는 경로가 있다. Compose는 npm start를 사용한다. 기존 worker는 prebuild가 생성한 두 public 파일을 함께 요구한다.
 이를 별도 tracing 검증 없이 server.js/의존성 prune으로 바꾸지 않는다. 원본 UI·config 내용·인증 정책·공통 C11 bytes·
-공유 frontend root context는 유지한다.
+빌드 context는 저장소 루트다.
 
 **역할별 예외의 현재 계약**: backend/CS는 같은 Python 이미지를 쓰며 entrypoint·이미지 내 bootstrap과 collector-state/
 backup·root 소유 bind config 읽기 계약이 따로 있다. migrate는 이 이미지의 one-shot 역할이다. 비활성 LEGACY Dagster
@@ -243,7 +241,7 @@ coverage로 세지 않는다. 정상 build-only wrapper는 migration/downgrade/�
 
 **검증과 적용 조건**: 소스 검사는 final runner 선택과 실제 image Config.User=node를 요구한다. 이미지에 포함한
 verify-web-runtime.cjs는 해당 이미지의 기본 USER로 실행해야 하며 관측 uid/gid·Node/npm·baked release·config/manifest/
-entry 파일·parking package·worker 원본 hash·cache의 실제 쓰기/삭제를 검사하고 실제 Next production loader도 실행한다
+entry 파일·worker 원본 hash·cache의 실제 쓰기/삭제를 검사하고 실제 Next production loader도 실행한다
 (명령은 위 "새 웹 이미지의 production probe"). 원문 config/ENV/key나 compiled JS는 출력하지 않는다. probe의 PASS는
 파일/config/cache 범위다. 별도 새 amd64/arm64 이미지에서 정상 start·기존 Compose command·HTTP health·공개 proxy·관리자
 로그인fixture/보호 경로·logout·SSR·worker 실행/browser를 검증해야 한다. 권한을 가짜로 넘기거나 --user root로 실행한

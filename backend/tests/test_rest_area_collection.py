@@ -17,7 +17,6 @@ from app.services.rest_area_collection import RestAreaCollectionService
 def _settings(tmp_path: Path, **values: object) -> Settings:
     defaults: dict[str, object] = {
         "database_url": f"sqlite+aiosqlite:///{tmp_path / 'rest-area.sqlite3'}",
-        "seed_sample_data": False,
         "enable_scheduler": False,
         "rest_area_collection_enabled": True,
         "data_go_kr_service_key": "test-key",

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # 현재 단일 Compose project에서 admin/gateway 두 서비스만 갱신한다.
-# backend/frontend/Dagster는 이 스크립트의 Docker 변경 대상이 아니다.
+# backend/Dagster는 이 스크립트의 Docker 변경 대상이 아니다.
 if [[ "$#" != 2 || "$1" != "--host" || -z "$2" ]]; then
   echo "Usage: $0 --host <IPv4 address>" >&2
   exit 2
@@ -156,7 +156,7 @@ cd "${REMOTE_APP_DIR}"
 
 # api-gateway는 설정 파일을 bind mount한다. image digest만으로는 파일 내용 변경을
 # 감지하지 못하므로, 이 전용 두 서비스를 명시적으로 재생성해 공개 allowlist가
-# 이전 설정에 머무르지 않게 한다. 같은 project의 backend/frontend/code-server를
+# 이전 설정에 머무르지 않게 한다. 같은 project의 backend/code-server를
 # orphan으로 지우지 않도록 아래 명시한 두 서비스만 갱신한다.
 # BEGIN admin replacement gate
 if [[ "${admin_deploy_mode}" == deploy-prebuilt ]]; then

@@ -30,7 +30,6 @@ import gzip
 import ipaddress
 import json
 import logging
-import re
 import unicodedata
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from datetime import datetime, timedelta
@@ -50,15 +49,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.core.problems import FAST_SOURCE_RETRY_AFTER_SECONDS, ProblemCode, source_retry_after_seconds, unavailable
 from app.core.time_utils import now_utc, serialize_utc
-from app import ev_stations
 from app.models import (
-    MobilityRecord,
-    Airport,
     FuelLatestPrice,
     FuelStation,
     HighwayIncident,
     HighwayIncidentSnapshot,
-    ParkingLot,
     RestAreaCode,
     RestAreaFoodMenu,
     RestAreaFuelPrice,
@@ -68,9 +63,6 @@ from app.models import (
 )
 from app.schemas import (
     AirportExportResponse,
-    EvExportCollection,
-    EvStationExportPage,
-    ExportEvStation,
     ExportAirport,
     ExportCollectionState,
     ExportFuelPrice,
@@ -91,13 +83,12 @@ from app.services.current_projection import fuel_rows, projected_rows
 from app.services.export_addresses import build_admin_addresses, fetch_admin_address_rows
 from app.services.export_airport_detail import build_airport_detail_router
 from app.mobility import mobility_router
-from app.public_parking_routes import build_public_parking_export_router
 from app.services.export_current import build_current_export_router
 from app.services.export_references import build_reference_export_router
 from app.services.export_price_distribution import build_price_distribution_router
 from app.services.export_price_history import build_price_history_router
 from app.services.export_rail_timetable import build_rail_timetable_router
-from app.services.parking_history_cache import accepts_gzip
+from app.core.conditional import accepts_gzip
 from app.services.highway_incidents import current_incidents
 from app.services.rest_area_collection import REST_AREA_FOOD_SOURCE, REST_AREA_FUEL_SOURCE, REST_AREA_SOURCE, rest_area_hours
 from app.services.rest_area_menu_store import (
@@ -238,60 +229,8 @@ def build_service_export_router(
     router = APIRouter(prefix="/service/exports", dependencies=[Depends(require_service_token)],
                        tags=["service-exports"])
     router.include_router(mobility_router(get_db, export=True))
-    router.include_router(build_public_parking_export_router(get_db))
     # app마다 하나. 기동 전(event loop 밖)에 만들어도 anyio가 첫 사용 때 backend에 묶는다(`fuel_map_limiter`와 같다).
     render_limiter = CapacityLimiter(RENDER_CONCURRENCY)
-
-    @router.get("/ev-stations", response_model=EvStationExportPage)
-    @_bounded
-    async def export_ev_stations(
-        request: Request,
-        cursor: str | None = Query(default=None, max_length=75),
-        limit: int = Query(default=500, ge=1, le=MAX_PAGE_SIZE),
-        session: AsyncSession = Depends(get_db),
-    ) -> Response:
-        """충전소 전량 게시본. 세대가 바뀌면 이전 커서로 이어 읽을 수 없다."""
-        start = 0
-        if cursor is not None:
-            match = re.fullmatch(r"([0-9a-f]{64})[.]([1-9][0-9]{0,9})", cursor)
-            if match is None:
-                raise HTTPException(422, "이전 응답의 next_cursor를 그대로 보내세요.")
-            start = _decode_cursor(match[2])
-        await _begin_snapshot(session)
-        head = await ev_stations.current(session)
-        if cursor is not None and match[1] != head.generation:
-            raise HTTPException(409, "충전소 자료가 갱신되었습니다. 첫 페이지부터 다시 조회하세요.")
-        # 증분으로 0번 행 시각이 변경돼도 전량 원장의 유효 기간은 연장하지 않는다.
-        payload = await session.scalar(select(MobilityRecord.payload).where(
-            ev_stations.EV, MobilityRecord.ordinal == 0,
-        ))
-        if not isinstance(payload, dict):
-            raise ev_stations.inconsistent()
-        full_at = await ev_stations.full_time(session, payload, head.collected_at)
-        if full_at is None or head.collected_at > now_utc():
-            raise ev_stations.inconsistent()
-        expected = payload.get("full_count")
-        if expected is not None and (type(expected) is not int or expected < 1):
-            raise ev_stations.inconsistent()
-        # 참조 집합과 같이 정기 주기 3회(월 최대 31일)를 넘긴 원장으로 교체하지 않는다.
-        if now_utc() - full_at > timedelta(days=31 * 3):
-            raise unavailable(ProblemCode.EXPORT_SOURCE_NOT_CURRENT, "충전소 전량 자료가 오래되었습니다.")
-        rows = await ev_stations.station_rows(session, select(
-            MobilityRecord.ordinal, MobilityRecord.match_key, _raw_text(MobilityRecord.payload),
-        ).where(ev_stations.EV, MobilityRecord.ordinal >= start).order_by(
-            MobilityRecord.ordinal,
-        ).limit(limit + 1), head)
-        await ev_stations.require_unique(session, [r.match_key for r in rows[:limit]])
-        await _end_snapshot(session)
-        if expected is not None and start < expected and len(rows) != min(expected - start, limit + 1):
-            raise ev_stations.inconsistent()
-        if not rows:
-            raise HTTPException(422, "충전소 페이지 범위를 벗어났습니다.")
-        if any(row.ordinal != start + i for i, row in enumerate(rows)):
-            raise ev_stations.inconsistent()
-        return await _render(request, session, render_limiter, partial(
-            _ev_station_page, head, full_at, rows[:limit], len(rows) > limit,
-        ))
 
     @router.get("/fuel-stations", response_model=FuelStationExportPage)
     @_bounded
@@ -482,19 +421,14 @@ def build_service_export_router(
     @router.get("/airports", response_model=AirportExportResponse)
     @_bounded
     async def export_airports(request: Request, session: AsyncSession = Depends(get_db)) -> Response:
-        """운영 중인 국내 공항 전체(krairport 번들 메타데이터, 주차 수집 여부와 무관)."""
-        await _begin_snapshot(session)
-        with_parking = set((await session.scalars(
-            select(Airport.code).join(ParkingLot, ParkingLot.airport_id == Airport.id).distinct()
-        )).all())
-        await _end_snapshot(session)
-        return await _render(request, session, render_limiter, partial(_airport_page, with_parking))
+        """운영 중인 국내 공항 전체(krairport 번들 메타데이터)."""
+        return await _render(request, session, render_limiter, _airport_page)
 
     router.include_router(build_current_export_router(settings, get_db))
     router.include_router(build_reference_export_router(settings, get_db))
     router.include_router(build_price_history_router(settings, get_db))
     router.include_router(build_price_distribution_router(get_db))
-    router.include_router(build_airport_detail_router(get_db))
+    router.include_router(build_airport_detail_router())
     router.include_router(build_rail_timetable_router(get_db))
     return router
 
@@ -749,18 +683,6 @@ def _loads(value: str | None) -> Any:
 
 # 아래 구성 함수는 worker thread에서 돈다. 인자는 닫힌 snapshot에서 꺼낸 Core `Row`·평범한 값뿐이다.
 
-def _ev_station_page(head, full_at, rows, has_more) -> EvStationExportPage:
-    items = []
-    for row in rows:
-        item = ev_stations.station(row.match_key, row.payload if isinstance(row.payload, dict) else _loads(row.payload))
-        items.append(ExportEvStation(**item.model_dump(), natural_key=item.station_id))
-    return EvStationExportPage(
-        **head.model_dump(), generated_at=now_utc(), items=items, has_more=has_more,
-        next_cursor=f"{head.generation}.{rows[-1].ordinal + 1}" if has_more else None,
-        collection=EvExportCollection(last_success_at=head.collected_at, full_collected_at=full_at),
-    )
-
-
 def _fuel_station_page(
     collection: ExportCollectionState, page: Sequence[Any], has_more: bool, price_rows: Sequence[Any],
     address_rows: Sequence[tuple[int, Any, Any]],
@@ -919,7 +841,7 @@ def _incident_raw(value: Any) -> Any:
     return (value or {}).get("raw") if isinstance(value, dict) else None
 
 
-def _airport_page(with_parking: set[str]) -> AirportExportResponse:
+def _airport_page() -> AirportExportResponse:
     # 정적 번들 공개 함수다 — 요청마다 httpx 클라이언트 2개를 만들던 `KrairportClient()`를 쓰지 않는다(감사 T1-08).
     items = [ExportAirport(
         code=airport.code, icao_code=airport.icao_code, name_korean=airport.name_korean,
@@ -927,6 +849,6 @@ def _airport_page(with_parking: set[str]) -> AirportExportResponse:
         longitude=airport.coordinate.lon if airport.coordinate else None,
         latitude=airport.coordinate.lat if airport.coordinate else None,
         airport_type=getattr(airport.airport_type, "value", airport.airport_type),
-        metadata_source=airport.source, has_parking_data=airport.code in with_parking,
+        metadata_source=airport.source,
     ) for airport in sorted(list_airports(active=True), key=lambda value: value.code)]
     return AirportExportResponse(generated_at=now_utc(), items=items)

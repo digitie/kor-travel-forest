@@ -10,7 +10,6 @@ from app.models import (
     FerryPort,
     FuelStation,
     HighwayIncidentSnapshot,
-    PublicParkingLot,
     RailStationReference,
     RestAreaReference,
     ForestCollectionState,
@@ -28,8 +27,7 @@ def current_rest_area_conditions() -> list:
     `forest_collection_states.last_success_at`에 남긴다. 원천에서 사라졌거나 자연키가 바뀐 옛 행은 표에 남아
     있어도 지도에 다시 나오지 않는다 — 2026-12 필드 이름 변경 사고 뒤 옛 키 `이름::::` 215행이 새 키
     `이름::노선::방향` 215행과 같은 좌표에 겹쳐 보였다. Map용 export(`/v1/service/exports/rest-areas`)는 자연키
-    이관을 위해 따로 3일 겹침 창(`CURRENT_SET_WINDOW`)을 쓰며 이 조건과 무관하다. 전국주차장
-    (`current_parking_conditions`)과 같은 규칙이다.
+    이관을 위해 따로 3일 겹침 창(`CURRENT_SET_WINDOW`)을 쓰며 이 조건과 무관하다.
     """
     generation = select(ForestCollectionState.last_success_at).where(
         ForestCollectionState.source == REST_AREA_SOURCE,
@@ -43,7 +41,6 @@ def place_queries(requested, coordinate_conditions, include_unlocated, has_bound
         "rail_station": (RailStationReference, "id source station_name longitude latitude rail_operator_name operating_line_name station_phone_number station_type road_address lot_address last_seen_at", (RailStationReference.last_seen_at.desc(), RailStationReference.id.desc())),
         "ferry_port": (FerryPort, "id source port_id port_name longitude latitude location_source location_point_count last_seen_at", (FerryPort.last_seen_at.desc(), FerryPort.id.desc())),
         "bus_terminal": (BusTerminalReference, "id source terminal_id terminal_name city_name longitude latitude service_type location_source last_seen_at", (BusTerminalReference.last_seen_at.desc(), BusTerminalReference.id.desc())),
-        "public_parking_lot": (PublicParkingLot, "id source provider_id name longitude latitude road_address land_address phone capacity fee_info last_seen_at", (PublicParkingLot.id,)),
         "rest_area": (RestAreaReference, "id source name longitude latitude direction route_name phone_number has_gas_station has_lpg_station has_ev_charger last_seen_at", (RestAreaReference.name, RestAreaReference.id)),
         "highway_incident": (HighwayIncidentSnapshot, "id source identity_key point_name incident_type longitude latitude route_no route_name process_status direction message collected_at observed_at", (HighwayIncidentSnapshot.observed_at.desc(), HighwayIncidentSnapshot.id.desc())),
     }

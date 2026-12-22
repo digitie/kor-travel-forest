@@ -3,7 +3,7 @@ map_hash_bucket_size 128;
 
 # 이 파일은 공식 nginx 이미지의 http 문맥(conf.d)에 들어간다. 소요 시간 access log 형식이다.
 # 요청 줄($request)·query($args) 대신 클라이언트가 보낸 경로(디코드 전, query 제외)만 남겨 export
-# cursor·query 값을 로그에 싣지 않는다. 경로 안의 공개 식별자(station_key, 주차장 id 등)는 남는다.
+# cursor·query 값을 로그에 싣지 않는다. 경로 안의 공개 식별자(station_key 등)는 남는다.
 # nginx 1.21.1+는 요청 줄의 공백을 거절하므로 디코드 전 경로에는 공백이 없다(필드 위치가 고정된다).
 # rt=gateway 전체, uct=upstream 연결, uht=upstream 첫 응답 header, urt=upstream 응답 끝까지(초).
 # 읽는 법: docs/runbooks/request-timing-logs.md
@@ -30,7 +30,7 @@ map $arg_limit $forest_places_limit {
 
 # export 동시 처리 상한(아래 limit_conn). 주소별이 아니라 listener 전체를 한 key로 센다. 몫은 둘이다.
 # - forest_export: Map 일괄 페이지(T1·T2/T3)와 가격 이력(T4, Map 프록시) — Map 순차 paging용.
-# - forest_export_detail: 상세 시트 경로(공항 출도착·주차, 역 시간표, 주유소 가격 분포). PinVi 서버가 시트마다 두 번
+# - forest_export_detail: 상세 시트 경로(공항 출도착, 역 시간표, 주유소 가격 분포). PinVi 서버가 시트마다 두 번
 #   부르고 출도착은 제공기관 대기로 최대 약 20초 slot을 잡으므로, Map paging 몫을 굶기지 않게 따로 센다.
 map $server_port $forest_export_slot {
     default export;
@@ -109,8 +109,8 @@ server {
     }
 
     # 공개 forest API는 저장 장소 조회와 제한된 항구 실시간 시간표를 포함한 읽기 endpoint만 제공한다.
-    # 기본 backend의 주차·관리·백업/복원 경로를 이 listener로 전달하지 않는다.
-    location ~ ^/v1/forest/(collector-status|providers|statistics|parking-lots|parking-lots/[1-9][0-9]*|highways/traffic|highways/incidents|fuel/(stations|statistics|regions)|fuel/stations/[1-9][0-9]*/price-history|features/places|bus/(terminals|timetable)|rail/(timetables|departures|stations)|rail/stations/[1-9][0-9]*/timetable|ports/timetables|ports/[^/]+/timetable)$ {
+    # 기본 backend의 관리·백업/복원 경로를 이 listener로 전달하지 않는다.
+    location ~ ^/v1/forest/(collector-status|providers|statistics|highways/traffic|highways/incidents|fuel/(stations|statistics|regions)|fuel/stations/[1-9][0-9]*/price-history|features/places|bus/(terminals|timetable)|rail/(timetables|departures|stations)|rail/stations/[1-9][0-9]*/timetable|ports/timetables|ports/[^/]+/timetable)$ {
         limit_except GET { deny all; }
         proxy_pass http://127.0.0.1:12302;
         proxy_http_version 1.1;
@@ -199,7 +199,7 @@ server {
 
         # 상세 시트 경로는 별도 몫(forest_export_detail)이다. 정규식은 디코드된 $uri에 맞춘다(역 키의 `|`·한글·`/`).
         # 중첩 location은 proxy 설정을 물려받지 않으므로 다시 적는다. 접근 허용(allow/deny)은 같은 파일을 다시 넣는다.
-        location ~ ^/v1/service/exports/(airports/[^/]+/(flights|parking)|rail-stations/.+/timetable|fuel-stations/[^/]+/price-distribution)$ {
+        location ~ ^/v1/service/exports/(airports/[^/]+/flights|rail-stations/.+/timetable|fuel-stations/[^/]+/price-distribution)$ {
             include /etc/nginx/forest-export-allow.conf;
             limit_except GET { deny all; }
             proxy_pass http://127.0.0.1:12302;
@@ -210,7 +210,7 @@ server {
             proxy_connect_timeout 5s;
             # backend handler 상한(25초)보다 길게 둬 code 있는 503이 소비자에게 닿게 한다.
             proxy_read_timeout 60s;
-            # 상세 본문은 작다(주차·시간표 수십 KB, 인천 출도착 하루 gzip 수십~수백 KB). 요청당 512KiB로 묶는다.
+            # 상세 본문은 작다(시간표 수십 KB, 인천 출도착 하루 gzip 수십~수백 KB). 요청당 512KiB로 묶는다.
             proxy_buffers 32 16k;
             proxy_max_temp_file_size 0;
             limit_conn forest_export_detail 8;

@@ -223,4 +223,4 @@ James/Popper의 사전 독립 리뷰에서 다음 세 가지 실제 회귀를 �
 
 Map 본체와 다른 소비자의 최종 패키지/작업면 계약, 실제 Android/iOS 기기와 운영 배포 후 지도·목록·주소/초점은 후속이다.
 C-MAP-01/T-MAP-01 상위 task는 유지하며 철도 시간표·주차 운영·주유소 이력/브랜드·선호 조건의 실제 데이터 수용을
-레이아웃/fixture 성공으로 완료하지 않는다. 공항 주차의 후속 소스·운영 인계는 [통합 기록](2026-10-26-parking-admin-integration-acceptance.md)을 따른다.
+레이아웃/fixture 성공으로 완료하지 않는다. 공항 주차의 후속 소스·운영 인계는 [통합 기록](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-10-26-parking-admin-integration-acceptance.md)을 따른다.

@@ -1,8 +1,8 @@
 """배포 직후 새 code-server 이미지에서 기준정보 본문(ADR-016 artifact)을 준비한다.
 
 입력 revision에는 본문을 만드는 코드의 지문(`REFERENCE_PAYLOAD_FINGERPRINT`, ADR-016)이 들어간다. 본문 코드·page
-schema·형제 라이브러리 버전이 바뀐 배포는 모든 본문이 무효가 된다(관계없는 배포는 그대로 재사용한다). 다음 공항 수집의
-준비 step은 code-server 냉기동·schedule tick·공항 수집 뒤에야 도므로, 그 사이 Map 첫 페이지가 요청 안에서 전체를 구성한다.
+schema·형제 라이브러리 버전이 바뀐 배포는 모든 본문이 무효가 된다(관계없는 배포는 그대로 재사용한다). 다음 실시간 수집의
+준비 step은 code-server 냉기동·schedule tick·고속도로 수집 뒤에야 도므로, 그 사이 Map 첫 페이지가 요청 안에서 전체를 구성한다.
 Dagster run을 새로 띄우지 않고(공용 run 큐·'reference' run_group 대기 p95 10~50분) 같은 준비 함수를 새 code-server
 컨테이너에서 직접 부른다.
 
@@ -14,16 +14,16 @@ Dagster run을 새로 띄우지 않고(공용 run 큐·'reference' run_group 대
   RELEASE_SHA는 보지 않는다 — RELEASE_SHA만 다르고 코드가 같으면 같은 본문이다.
 - 이 컨테이너에서 지문을 만들 수 없으면(소스 없는 이미지) artifact 경로가 꺼져 있으므로 준비하지 않는다(종료 코드 6,
   `fingerprint_unavailable`). 불일치(4)와 구분한다.
-- Map이 읽는 철도역·여객선 본문만 준비한다(bus·parking/current는 소비자가 없고 5분 공항 수집의 준비가 맡는다).
+- Map이 읽는 철도역·여객선 본문만 준비한다(bus는 소비자가 없고 5분 실시간 수집의 준비가 맡는다).
   준비 뒤 제한 정리(만료 handle → 미사용 본문)도 한다. 전체 예산은 120초(`--timeout-seconds`보다 10초 짧게 줄인다).
-- Dagster run 밖이라 run_group 상한·수집 owner가 없다. 5분 공항 수집의 준비와 같은 본문을 두고 겹칠 수 있지만,
+- Dagster run 밖이라 run_group 상한·수집 owner가 없다. 5분 실시간 수집의 준비와 같은 본문을 두고 겹칠 수 있지만,
   겹친 종류는 `busy`(실패 아님)로 끝나고 어느 쪽도 실패하지 않는다(`prepare_reference_exports`).
 
 stdout에는 종류별 결과 JSON 한 줄만 낸다(kind·status·duration_ms·error_type 등, DSN·토큰 없음). 종료 코드:
 
 - 0 = 대상 종류를 모두 준비·재사용했다(또는 Map current 비활성 `disabled`).
 - 5 = 고장은 아니지만 본문이 다 준비되지는 않았다 — 원천 미완결(`not_ready`)·다른 준비와 경합(`busy`)·예산 소진(`deferred`).
-  다음 공항 수집의 준비나 첫 Map 페이지가 만든다.
+  다음 실시간 수집의 준비나 첫 Map 페이지가 만든다.
 - 1 = 일부·전체 실패(`partial_success`·`failed`)·시간 초과(`timeout`)·실행 오류(`error`).
 - 4 = 본문 코드 지문 불일치로 건너뜀(`fingerprint_mismatch`).
 - 6 = 이 컨테이너에서 지문을 만들 수 없어 건너뜀(`fingerprint_unavailable`, artifact 경로 꺼짐).

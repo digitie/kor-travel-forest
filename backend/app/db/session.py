@@ -16,7 +16,7 @@ from app.models import Base
 from app.core.problems import DatabaseConnectError, DatabaseConnectTimeout
 from app.core.read_timing import observe_engine
 
-ALEMBIC_HEAD = "0072_mobility"
+ALEMBIC_HEAD = "0073_drop_parking_ev"
 
 #: 수집 엔진의 문장 상한(초). 이미 쓰던 asyncpg `command_timeout`(클라이언트 측)과 같은 값을 서버
 #: `statement_timeout`에도 둔다. 서버 측 실행 시간은 클라이언트 왕복보다 길 수 없으므로 지금 통과하는
@@ -24,8 +24,7 @@ ALEMBIC_HEAD = "0072_mobility"
 #: 것이 목적이다(유가 bulk 묶음 크기도 이 60초에 맞춰 정했다 — `forest_collection.py`).
 COLLECTOR_STATEMENT_TIMEOUT_SECONDS = 60
 #: API 엔진의 서버 측 문장 상한(초). 지금까지는 상한이 없었다. 요청 경로는 앱 deadline(통계 25초)과
-#: 관리 프록시(30초) 안에 끝나고, 가장 긴 실측 읽기는 n150 30일 전체 주차 이력 약 52만 행 DB 읽기
-#: 2.0~2.8초다(journal 2026-10-01). in_process 수집(개발 기본값)의 유가 bulk 묶음은 수집 엔진의 60초에
+#: 관리 프록시(30초) 안에 끝난다. in_process 수집(개발 기본값)의 유가 bulk 묶음은 수집 엔진의 60초에
 #: 맞춰 있다. 120초는 이들보다 넉넉한 backstop이며 취소된 요청의 문장이 서버에 남는 것만 막는다.
 API_STATEMENT_TIMEOUT_SECONDS = 120
 #: API 엔진의 asyncpg **새 접속** 상한(초). asyncpg 기본 60초는 Map read timeout(30초)보다 길어 PG가 응답하지 않는
@@ -68,9 +67,9 @@ SERVER_JIT = "off"
 # 보정은 수집이 잡은 행 잠금(`FOR UPDATE`)을 기다리며, in_process 수집(개발 기본)도 같은 API 엔진으로 수집 잠금을
 # 기다린다. 엔진 전체 상한은 이 대기를 55P03 실패로 바꾼다. 짧은 대기가 맞는 경로는 이미 트랜잭션 안에서
 # `SET LOCAL lock_timeout`을 둔다(T2/T3 export 2초, 자동 역 매핑 2초). `idle_in_transaction_session_timeout`·
-# `transaction_timeout`은 어느 엔진에도 두지 않는다 — 공항(`collection.py` 공항 수집 lease)·버스 기준정보
+# `transaction_timeout`은 어느 엔진에도 두지 않는다 — 버스 기준정보
 # (`bus_collection.py`)·일반철도(`general_rail_collection.py`)·KRIC 시간표(`kric_collection.py`)의 세션 advisory
-# lease 연결은 `pg_try_advisory_lock` 뒤 commit하지 않아 SQLAlchemy autobegin으로 run 내내(공항 최대 1,800초)
+# lease 연결은 `pg_try_advisory_lock` 뒤 commit하지 않아 SQLAlchemy autobegin으로 run 내내
 # idle in transaction이다. 서버가 끊으면 unlock이 실패해 run이 RuntimeError로 끝나고 실행 중 lease를 잃는다
 # (감사 WLH-09 검증 정정). 먼저 lease 획득 직후 commit을 넣어야 한다.
 
@@ -191,42 +190,6 @@ async def init_database(engine: AsyncEngine) -> None:
             return
 
         await connection.run_sync(Base.metadata.create_all)
-        await connection.execute(
-            text(
-                "CREATE INDEX IF NOT EXISTS ix_parking_snapshots_airport_observed "
-                "ON parking_snapshots (airport_id, observed_at)"
-            )
-        )
-        await connection.execute(
-            text(
-                "CREATE INDEX IF NOT EXISTS ix_parking_snapshots_lot_observed "
-                "ON parking_snapshots (parking_lot_id, observed_at)"
-            )
-        )
-        await connection.execute(
-            text(
-                "CREATE INDEX IF NOT EXISTS ix_parking_snapshots_airport_lot_observed "
-                "ON parking_snapshots (airport_id, parking_lot_id, observed_at)"
-            )
-        )
-        await connection.execute(
-            text(
-                "CREATE INDEX IF NOT EXISTS ix_parking_snapshots_airport_lot_observed_desc "
-                "ON parking_snapshots (airport_id, parking_lot_id, observed_at DESC, id DESC)"
-            )
-        )
-        await connection.execute(
-            text(
-                "CREATE INDEX IF NOT EXISTS ix_parking_snapshots_collected_at "
-                "ON parking_snapshots (collected_at)"
-            )
-        )
-        await connection.execute(
-            text(
-                "CREATE INDEX IF NOT EXISTS ix_parking_snapshots_collection_run_id "
-                "ON parking_snapshots (collection_run_id)"
-            )
-        )
         await connection.execute(
             text(
                 "CREATE INDEX IF NOT EXISTS ix_raw_api_responses_collection_run_id "

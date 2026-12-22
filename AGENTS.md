@@ -163,19 +163,18 @@ journal·resume가 220 KiB에 근접하면 `docs/archive/` 분리 규약(kor-tra
 > 정책·결정은 본 파일·`SKILL.md`가 갖는다. 이 저장소는 `CLAUDE.md` + `AGENTS.md` 두 파일만
 > AI agent entry로 둔다 (Copilot/Cursor 등 IDE-side 룰 파일은 두지 않음 — drift 회피).
 
-이 문서는 `kor-travel-forest` 저장소(배포되는 웹앱 브랜드는 여전히 `parking-radar`)에서
+이 문서는 `kor-travel-forest` 저장소에서
 작업하는 사람과 에이전트가 공통으로 따라야 할 기준을 정리한다. 이 저장소의 목적은 국내
 여행 교통정보를 주기적으로 수집해 PostgreSQL에 저장하고, 외부 OpenAPI와 내부 통계로
 제공하는 통합 라이브러리/API를 운영하는 것이다.
 
 ## 프로젝트 목표
 
-- 국내 공항 주차장 혼잡도와 잔여 주차면을 빠르게 확인할 수 있어야 한다.
-- 현재 상태뿐 아니라 최근 7일 30분 간격의 과거 흐름도 함께 볼 수 있어야 한다.
-- 시간대별, 날짜별, 요일별, 공휴일별, 임계치 이벤트 관점의 분석이 가능해야 한다.
-- 공휴일과 비행편 정보는 주차 수집과 분리해 조회한다. 최근 7일 주차 시계열에는 비행편을 섞지 않고, 별도의 하루 흐름 오버레이 차트에서 0~24시 시간축 위에 표시한다.
-- 한국공항공사 요금 데이터 기준으로 주차요금 계산이 가능해야 한다.
-- 모바일과 PC 모두에서 동일한 핵심 기능이 동작해야 한다.
+- 항공편·고속도로·휴게소·철도·버스·여객선·유가를 수집해 저장하고, 저장 데이터로 조회와 통계를 제공해야 한다.
+- 공휴일과 비행편은 정기 수집과 분리해 조회한다.
+- Map과 PinVi에 내부 export 계약을 안정적으로 제공해야 한다.
+- 관리 화면과 공개 유가 웹의 핵심 기능이 모바일과 PC에서 동일하게 동작해야 한다.
+- 공항 주차와 전기차 충전소는 이 저장소의 범위가 아니다.
 
 ## AI 작업 문서와 진입 순서
 
@@ -229,7 +228,7 @@ GitHub 운영은 `docs/runbooks/branch-protection.md`, `docs/runbooks/cross-repo
 - provider 응답 필드 의미·파싱 규칙 같은 데이터 정합성의 1차 책임은 해당 provider
   라이브러리에 있다. 불일치나 부족한 기능을 발견하면 이 저장소 안에 우회 코드를 추가하지
   말고, 해당 라이브러리(`F:\dev\python-krairport-api` 등)를 직접 수정해 개선한 뒤 그 결과를
-  `parking-radar`(이 저장소가 배포하는 웹앱)가 소비한다.
+  이 저장소가 소비한다.
 
 ## 기본 원칙
 
@@ -238,29 +237,22 @@ GitHub 운영은 `docs/runbooks/branch-protection.md`, `docs/runbooks/cross-repo
 - 운영 환경은 Docker Compose를 기준으로 설계한다.
 - 기능 변경 시 문서와 테스트를 함께 갱신한다.
 - 운영 중 발견한 예외사항, 외부 API 접근 상태, 타임존 기준, 수집 제한 규칙은 문서로 남긴다.
-- 공항/주차장/스냅샷/요금 규칙의 역할을 섞지 않는다.
-- 수집 원본 데이터와 분석 결과를 분리한다. 주차 원본은 48시간, 집계 통계는 영구 보존하는 정책을 따른다.
-  현재는 영구 통계의 선행 저장 단계이며, 모든 분석 읽기 전환·검산 전에는 원본을 삭제하지 않는다.
-  단계와 정확도는 `docs/architecture/parking-retention.md`를 따른다.
+- 수집 원본 데이터와 통계 결과를 분리한다.
 
 ## 백엔드 작업 원칙
 
 - API 스키마는 `backend/app/schemas.py`에 명시적으로 정의한다.
-- 분석 로직은 `backend/app/services/analytics.py`에 모은다.
-- 수집/파싱/요금 계산 책임을 한 파일에 섞지 않는다.
+- 통계 로직은 `backend/app/services/*_statistics.py`에 둔다.
+- 수집/파싱/통계 책임을 한 파일에 섞지 않는다.
 - 공휴일 API 조회/파싱 책임은 `backend/app/services/holidays.py`에 둔다.
-- 공휴일 정보는 `parking_snapshots`에 저장하지 않고 조회/분석 보조 데이터로 다룬다.
 - 새로운 분석 기능을 추가할 때는 최소 1개 이상의 단위 테스트와 API 테스트를 추가한다.
 
 ## 프론트엔드 작업 원칙
 
-- 대시보드는 모바일/데스크톱 모두 지원해야 한다.
+- 화면은 모바일/데스크톱 모두 지원해야 한다.
 - 데이터 시각화는 반응형 레이아웃에서 줄바꿈, 오버플로, 가독성을 먼저 고려한다.
 - 새로운 데이터 패널을 추가하면 모바일 뷰와 데스크톱 뷰를 모두 테스트한다.
-- API 호출은 `frontend/src/lib/api.ts`를 통해 일관되게 처리한다.
-- 최근 7일 주차 시계열은 실제 주차 관측 구간만 보여주고, 기본 미래 축을 추가하지 않는다.
-- 비행편 마커는 `하루 흐름과 비행편` 오버레이 차트에서만 표시한다.
-- 공휴일 배경, 날짜별 선 토글, 비행편 마커 hover/click 같은 상호작용을 추가하면 컴포넌트 테스트를 함께 갱신한다.
+- API 호출은 화면 패키지의 `lib/` 모듈을 통해 일관되게 처리한다.
 
 ## 테스트 원칙
 
@@ -297,10 +289,9 @@ GitHub 운영은 `docs/runbooks/branch-protection.md`, `docs/runbooks/cross-repo
 - Windows 로컬 테스트는 지양하며, 필요할 때도 참고 결과로만 취급한다.
 - 1차 테스트는 `WSL2` 셸에서 직접 실행한다.
   - 백엔드: `python -m pytest backend/tests -q`
-  - 프론트엔드: `npm run test -- --run`, `npm run build`
+  - 프론트엔드: `make admin-check`
 - 2차 테스트는 `WSL2 + Docker`에서 실행한다.
   - 백엔드: `docker compose run --rm --no-deps backend pytest -q`
-  - 프론트엔드: `docker compose run --rm --no-deps frontend npm run test -- --run`
 - Odroid 배포는 1차/2차 테스트 이후 현재 배포 런북과 ADR-014 절차로 진행한다.
 - Windows PowerShell은 배포 스크립트 실행과 원격 상태 확인 보조 용도로 사용하고, 테스트 기준 환경으로 간주하지 않는다.
 - 운영 장애 조사 중 사용자가 명시하지 않은 다른 WSL 프로젝트의 컨테이너/프로세스는 임의로 중지하거나 변경하지 않는다.
@@ -308,9 +299,8 @@ GitHub 운영은 `docs/runbooks/branch-protection.md`, `docs/runbooks/cross-repo
 ## 작업 후 체크리스트
 
 - [ ] `python -m pytest backend/tests -q` (WSL2 1차)
-- [ ] `npm run test -- --run`, `npm run build` (frontend, WSL2 1차)
-- [ ] `docker compose run --rm --no-deps backend pytest -q`,
-      `docker compose run --rm --no-deps frontend npm run test -- --run` (WSL2 2차)
+- [ ] `make admin-check` (WSL2 1차)
+- [ ] `docker compose run --rm --no-deps backend pytest -q` (WSL2 2차)
 - [ ] `docs/journal.d/<브랜치>.md` 추가
 - [ ] 조각의 `- 다음:` 줄에 후속 작업 기록
 - [ ] 완료 task는 `docs/tasks.md` → `docs/tasks-done.md`로 이동

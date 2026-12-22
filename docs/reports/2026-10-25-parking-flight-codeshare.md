@@ -15,7 +15,7 @@ PG의 독립 container wait도1이다. 두 실패는 공유 pytest `.pyc`의 WSL
 정본은 `/var/tmp/codex-flight-consumer-final-v2.kUWMro/verification-final.json`과
 `pg/{full.log,pycache-path-inspection.json,path-isolated-focused.log,path-isolated-focused.exit}`다.
 실제6GET·473행과 최종 SDK/API 재생, 캐시와의 합성21개·25소스파일(`.py`24+`py.typed`1)/106버전 대조는
-[통합 소스·검증·운영 인계](2026-10-26-parking-admin-integration-acceptance.md)를 따른다.
+[통합 소스·검증·운영 인계](https://github.com/digitie/kor-travel-transport/blob/bc721730a8fed32053fe32f21ac202d7f5503222/docs/reports/2026-10-26-parking-admin-integration-acceptance.md)를 따른다.
 
 ## 문제와 책임 경계
 

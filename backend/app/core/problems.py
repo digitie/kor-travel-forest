@@ -25,7 +25,7 @@ _logger = logging.getLogger(__name__)
 
 
 class ProblemCode(StrEnum):
-    #: T1 참조 집합(주유소·휴게소·휴게소 유가·공공 주차장)의 근거 수집 마지막 성공이 stale 기준을 넘었다.
+    #: T1 참조 집합(주유소·휴게소·휴게소 유가)의 근거 수집 마지막 성공이 stale 기준을 넘었다.
     #: 다음 정기 수집이 성공하기 전에는 풀리지 않는다.
     EXPORT_SOURCE_NOT_CURRENT = "EXPORT_SOURCE_NOT_CURRENT"
     #: 근거 수집이 한 번도 성공하지 않았다(T2/T3는 설정에 활성인 scope의 승인 head가 아직 없다).
@@ -49,7 +49,7 @@ class ProblemCode(StrEnum):
     #: 같은 조회를 곧바로 반복하지 않도록 짧게(5초) 기다린 뒤 다시 묻는다.
     EXPORT_QUERY_TIMEOUT = "EXPORT_QUERY_TIMEOUT"
     #: T2/T3 export가 설정(`FOREST_MAP_CURRENT_ENABLED=false`)으로 꺼져 있거나, 그 기준정보의 source가 하나도
-    #: 설정되지 않았다(예: 주차장 source 없음). 운영 설정을 바꿔야 풀린다.
+    #: 설정되지 않았다. 운영 설정을 바꿔야 풀린다.
     EXPORT_DISABLED = "EXPORT_DISABLED"
     #: 승인 head·membership·본문·handle이 서로 맞지 않거나 필수 이름·코드가 비었다. 다음 수집·준비가 고친다.
     EXPORT_SOURCE_INCONSISTENT = "EXPORT_SOURCE_INCONSISTENT"
@@ -96,7 +96,7 @@ SOURCE_RETRY_AFTER_MAX_SECONDS = 3600
 SOURCE_RUN_OVERRUN_RETRY_SECONDS = 300
 #: 진행 중 판정에서 실패 기록(`updated_at`)과 시작 기록(`last_started_at`)의 시계 차이 허용(같은 claim의 두 now_utc()).
 _START_RECORD_TOLERANCE = timedelta(seconds=5)
-#: 5분 주기 집합(교통 current·주차장 current·고속도로 돌발)의 이력 없음 Retry-After(초).
+#: 5분 주기 집합(교통 current·고속도로 돌발)의 이력 없음 Retry-After(초).
 FAST_SOURCE_RETRY_AFTER_SECONDS = 300
 
 TRANSIENT_DB_DETAIL = "데이터베이스에 잠시 연결할 수 없습니다. 잠시 후 다시 요청하세요."

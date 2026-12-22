@@ -454,7 +454,7 @@ def test_public_gateways_overwrite_the_listener_marker_for_places():
     assert len(places_locations) >= 2
     for block in places_locations:
         assert marker in block
-    fuel = (deploy / "forest-fuel" / "api-gateway.conf.template").read_text(encoding="utf-8")
+    fuel = (deploy / "forest-public" / "api-gateway.conf.template").read_text(encoding="utf-8")
     server_level = fuel.split("location ")[0]
     # server 단계 proxy_set_header는 자체 proxy_set_header가 없는 location에 그대로 이어진다.
     assert marker in server_level

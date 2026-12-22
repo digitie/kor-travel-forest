@@ -85,17 +85,16 @@ test("시외버스 한국 날짜가 넘어가면 기존 날짜의 결과를 즉�
   expect(host.querySelector<HTMLInputElement>("#bus-service-date")?.value).toBe("2026-11-12");
 });
 
-test("공항 주차 HTTP 실패는 요청 정체를 유지해 무한 로딩으로 보이지 않는다", async () => {
+test("항공편 HTTP 실패는 요청 정체를 유지해 무한 로딩으로 보이지 않는다", async () => {
   const airport = { id: 1, kind: "airport", provider_id: "GMP", source: "fixture", name: "김포", latitude: null, longitude: null, prices: [], line_names: [], facilities: [], updated_at: "2026-11-11T00:00:00Z" };
   fetchMock.mockImplementation(async (url: string) => {
     if (url.includes("features/places")) return json({ items: [airport] });
-    if (url.includes("parking/current")) return json({ detail: "현재 주차 조회 실패" }, 503);
-    if (url.includes("flights/status")) return json({ status: "success", items: [], error_message: null });
+    if (url.includes("flights/status")) return json({ detail: "항공편 조회 실패" }, 503);
     return json({ items: [], generated_at: "2026-11-11T00:00:00Z" });
   });
   await act(async () => root.render(<FlightJourney />));
-  expect(host.textContent).toContain("주차 현황을 불러오지 못했습니다.");
-  expect(host.textContent).not.toContain("주차 현황을 확인하는 중입니다…");
+  expect(host.textContent).toContain("항공편 정보를 불러오지 못했습니다.");
+  expect(host.textContent).not.toContain("항공편을 확인하는 중입니다…");
 });
 
 
@@ -162,8 +161,8 @@ test("공항 목록이 시한 초과(504)로 실패하면 서버 안내를 보�
     expect(host.textContent).toContain("공항 목록을 불러오지 못했습니다. 장소 지도 조회 시간이 초과되었습니다.");
     const retry = () => [...host.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent?.includes("다시 조회") && button.closest('[data-slot="alert"], [role="alert"]'));
     expect(retry()?.disabled).toBe(true);
-    // 기존 "주차·항공편 새로고침"도 Retry-After 전에는 공항 목록을 다시 묻지 않는다.
-    await click("주차·항공편 새로고침");
+    // 기존 "항공편 새로고침"도 Retry-After 전에는 공항 목록을 다시 묻지 않는다.
+    await click("항공편 새로고침");
     expect(catalogCalls()).toBe(1);
     await advance(8000);
     expect(retry()?.disabled).toBe(false);
@@ -179,7 +178,7 @@ test("공항 목록 실패 뒤 기존 새로고침 버튼도 공항 목록을 �
     catalogResponses([json({ detail: "server error" }, 500)]);
     await act(async () => root.render(<FlightJourney />));
     expect(host.textContent).toContain("공항 목록을 불러오지 못했습니다.");
-    await click("주차·항공편 새로고침");
+    await click("항공편 새로고침");
     await advance(0);
     expect(catalogCalls()).toBe(2);
     expect(host.textContent).not.toContain("공항 목록을 불러오지 못했습니다");

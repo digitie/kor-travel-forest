@@ -80,7 +80,7 @@ async def test_mobility_call_records_are_redacted_and_single(monkeypatch):
         return 0
 
     monkeypatch.setattr(dag.mobility_collection, "collect", collect)
-    assert await dag._run_mobility("ev", settings, None) == 0
+    assert await dag._run_mobility("ferry", settings, None) == 0
     record, = records
     assert "mock-private" not in str(record)
     assert record["error_class"] == "httpx.ReadTimeout"

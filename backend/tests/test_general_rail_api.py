@@ -102,7 +102,7 @@ def test_public_station_guide_is_keyless_and_independent_of_tago_denial(test_set
     train = FakeTrain()
     train.failure = TransportError("private source error", status_code=403)
     monkeypatch.setattr("app.general_rail_routes.DataGoKrClient", fake_client(train))
-    settings = test_settings.model_copy(update={"seed_sample_data": False, "data_go_kr_service_key": "fake"})
+    settings = test_settings.model_copy(update={"data_go_kr_service_key": "fake"})
     with TestClient(create_app(settings)) as client:
         # 이전 버전이 저장한 빈 분류 카탈로그가 있어도 배포 직후 전체 역을 읽어야 한다.
         import asyncio, json
@@ -150,7 +150,7 @@ def test_unknown_guide_category_is_checked_against_the_kind_page_before_any_prov
     from kric import KorailGuideCategory
     calls = []
     _guide_client(monkeypatch, calls, (KorailGuideCategory("ktx1", "경부선", "ktx"),))
-    with TestClient(create_app(test_settings.model_copy(update={"seed_sample_data": False}))) as client:
+    with TestClient(create_app(test_settings)) as client:
         # kind 페이지가 없으면 한 번 받아 저장한 뒤 검증한다.
         assert client.get("/v1/forest/rail/general/guide", params={"category_code": "unknown"}).status_code == 422
         assert calls == [("located", "")]
@@ -170,7 +170,7 @@ def test_daily_cap_retry_after_points_to_the_next_korean_midnight(test_settings,
     # 저장 시 32일 지난 행 정리도 같은 시각을 써야 한다. 실제 시각을 쓰면 고정 시각+32일(2026-11-28 11:00 UTC)부터
     # 방금 저장한 kind 페이지가 지워져 요청마다 provider를 두 번 불러 상한에 일찍 걸렸다.
     monkeypatch.setattr("app.services.general_rail_storage.now_utc", lambda: fixed)
-    with TestClient(create_app(test_settings.model_copy(update={"seed_sample_data": False}))) as client:
+    with TestClient(create_app(test_settings)) as client:
         for index in range(95):  # kind 페이지 1회 + 권역 95회 = 일일 96회
             assert client.get("/v1/forest/rail/general/guide", params={"category_code": f"c{index}"}).status_code == 200
         capped = client.get("/v1/forest/rail/general/guide", params={"category_code": "c99"})
@@ -198,7 +198,7 @@ def test_separate_cache_misses_share_one_provider_rate_limiter(test_settings, mo
         async def __aenter__(self): return self
         async def __aexit__(self, *_): pass
     monkeypatch.setattr("app.general_rail_routes.DataGoKrClient", Client)
-    with TestClient(create_app(test_settings.model_copy(update={"seed_sample_data": False, "data_go_kr_service_key": "fake"}))) as client:
+    with TestClient(create_app(test_settings.model_copy(update={"data_go_kr_service_key": "fake"}))) as client:
         assert client.get("/v1/forest/rail/general/catalog").status_code == 200
         for city in ("11", "21"):
             assert client.get("/v1/forest/rail/general/stations", params={"city_code": city}).status_code == 200

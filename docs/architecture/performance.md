@@ -2,15 +2,12 @@
 
 ## 통합 조회 지연 목표
 
-- 저장 데이터 기반 API의 요청부터 본문 수신 완료까지 1초 이내를 목표로 한다. 단,
-  기존 `/v1/parking/history`의 `limit` 없는 전체·오래된 순서 응답은 계약을
-  유지하면서 3초 이내를 목표로 한다. 운영의
+- 저장 데이터 기반 API의 요청부터 본문 수신 완료까지 1초 이내를 목표로 한다. 운영의
   DB·애플리케이션·응답 직렬화 시간을 함께 측정하며, 기본값뿐 아니라 허용된 큰
   `limit`와 유종 필터도 점검한다. 외부 제공기관을 실시간 호출하는 비행편·누락
   배편은 별도로 계측하고 이 DB 목표 달성으로 오인하지 않는다.
 - 2026-09-30 변경 전 n150 단건 기준: `/v1/forest/fuel/stations?days=7&limit=1000`
-  3.84~4.67초, 유가 지도 `limit=5000` 1.78~4.09초, `/v1/dashboard/analytics?airport_code=GMP`
-  1.57~2.28초, GMP 주차 이력 30일은 2.90초(약 6.3MB)였다.
+  3.84~4.67초, 유가 지도 `limit=5000` 1.78~4.09초였다.
   고속도로 1,000건과 다른 장소 기준정보는 1초 이내였다. 동시
   요청 시 수치는 더 나빠질 수 있으므로 배포 뒤 냉·온 조회와 반복 표본을 다시 남긴다.
 - 원인 분리: 운영 DB의 유가 1,000곳 최신 가격 window 쿼리는 `EXPLAIN ANALYZE`
@@ -49,238 +46,8 @@
   최신 가격 ORM 객체를 만들지 않고 표시 필드만 투영한다. 같은 로컬 표본의
   5,000곳 응답 10회 중앙값은 0.53초·최대 0.65초였다. 이는 운영 달성 수치가 아니다.
 
-## 주차 공휴일 패턴
-
-통합 분석의 지연은 공휴일/주말 8개 날짜 사이의 모든 주차 관측을 읽는 범위
-쿼리에서 두드러졌다. 선택된 한국 시간 날짜 각각의 UTC 하루 범위만 조회하도록
-변경했다. 날짜·요일별 분석 계산과 응답 계약은 유지한다.
-
-## 장기 주차 이력
-
-30일 원본 이력은 GMP만 약 60,585행이다. PostgreSQL에서
-`parking_snapshots` ORM 전체 행·원본 JSONB를 만들고 Python으로 중복 제거하던
-경로를, 원본 우선순위(`migration_`보다 live, 그다음 수집시각·ID)를 같은 규칙의
-SQL window로 옮기고 응답에 필요한 네 필드만 읽는다. DB 계획 자체는 운영 표본
-약 177ms였다. 응답에 필요한 네 필드를 Core JSON 인코더로 직접 반환해
-Pydantic 객체 생성·이중 직렬화를 피한다.
-실제 이력 화면이 쓰는 90일 `/parking/analytics/timeseries`는 각 시각·주차장의 최신
-관측 원본을 기간당 한 번 훑어 `date_bin`/`DISTINCT ON`으로 주차장·버킷의
-최신 유효 관측을 고른 뒤, DB에서 버킷별 합계를 만든다. 각 버킷마다 주차장별
-`LATERAL` 탐색을 반복하지 않는다. 한국시간 자정, live/migration 중복 우선순위,
-수집 공백 시 요청한 종료일 고정은 유지한다. 각 버킷은 이전 한 간격 안의 관측만
-사용하며, 마지막 관측 이후나 중간 수집 공백에는 오래된 주차값을 이월하지 않는다.
-날짜 범위의 생략 기본값은 공개 `/v1` 계약대로 10분을 유지한다. n150의
-90일·10분 12,960개 버킷의 운영 표본은 이전 단일 스캔 후보와 기존 쿼리가
-일치했고 `EXPLAIN ANALYZE`는 약 0.17~0.42초였다. 적대적 리뷰가 정확히
-경계인 관측의 다음 버킷 누락을 찾아 후보를 보강했으므로, 최종 SQL 동등성과
-본문 수신까지의 HTTP 1초 목표는 새 버전 배포 전후에 다시 검증한다.
-30일 원본 이력은 `limit`을 지정해 최신 1,000건씩 커서로 조회한다.
-서명된 커서는 기간 시작을 고정한다. 기존 무제한 호출은 전체 반환·오래된 순서를
-유지하고 3초를 별도로 목표로 한다. 대량 데이터의 1초 조회 목표에는 명시적
-페이지를 사용한다. n150에서
-1,001개 키와 유효 관측의 조인 SQL은 약 7ms였으나, 이 역시 배포 전
-DB 내부 실행시간일 뿐이다.
-커서 서명 키는 비공개 DB 접속 문자열에서 용도별로 파생하므로 같은 DB 설정의
-프로세스·재시작 간 유효하다. DB 자격증명 교체 시 기존 커서는 만료된다.
-커서는 첫 페이지에서 읽은 최대 스냅샷 ID도 고정해 이후 들어온 과거 관측이
-다음 페이지에 끼어들지 않게 한다. PostgreSQL 전체 응답은 `DISTINCT ON`으로
-중복을 원본에서 한 번 정리하고 필요한 열만 반환한다. 2026-10-01 운영의
-30일 무제한 표본은 약 52만 건·75MB였으며, 읽기 전용 진단의 반복 실행은
-DB 읽기 약 2.0~2.8초와 앱 직렬화 약 2.7초로 3초 목표에 미달했다.
-DB 자체 JSON 집계는 45초로 더 느려 채택하지 않는다. 목표 충족 전까지
-이를 완료로 표시하거나 머지하지 않는다.
-
-사용자는 2026-10-01 전체·오래된 순서 JSON 계약을 유지하는 조건으로 최대 30초
-지난 사전 생성 결과를 허용했다. PostgreSQL API 기동 후 백그라운드에서 30일 범위의 live 우선
-중복 제거 결과를 한 번 만들고 각 행의 JSON을 보관한다. 무제한 요청은 요청 당시의
-`days` 시작 시각·공항·주차장 조건으로 행 조각을 선택·연결하므로 기간 경계와
-필터 계약을 유지한다. 클라이언트가 `br` 또는 `gzip`을 허용하면 압축해 전송한다.
-새 스냅샷을 게시하기 전에 기본 30일 전체 조회의 gzip 본문을 날짜 조각 압축을 이어 붙여
-미리 만든다(아래 PARKING-HISTORY-INCREMENTAL 단락). 같은 스냅샷·조회 시작 행·필터·압축 형식은 준비된 바이트를
-재사용하며 압축 응답만 최대 8개 보유한다(75MB 수준의 비압축 본문은 보유하지 않는다).
-시작 행이 바뀌거나 원본이 갱신되면
-새로 만든다. 이 캐시는 응답 계약을 바꾸지 않고 반복 압축 CPU만 줄인다.
-압축 준비 중 원본 지문이 달라지면 준비 결과를 그대로 게시하지 않는다. 준비 전에만 지문을 읽고 끝난 시각을
-새로 찍는 신선도 오류를 막기 위한 것이다. 증분 결과는 버리고 다음 폴링에 재시도하고, 전체 재생성 결과는 증분
-기준으로 채택해 그 뒤 행만 따라잡은 결과를 다시 확인한 뒤 게시한다(아래 PARKING-HISTORY-INCREMENTAL 단락의 "전체 재생성 채택").
-5초마다 원본 최대 ID와 PostgreSQL의 해당 테이블 insert/update/delete 통계
-변화를 확인해 변경 시 백그라운드에서 재생성한다. 마지막 정상 확인이 30초를
-넘거나 캐시가 요청 기간을 전부 덮지 못하면 오래된 캐시를 반환하지 않고
-기존 직접 SQL로 돌아간다. 8일 이상의 공항·전체 범위 직접 SQL은 프로세스당 동시 1건이다(아래 절).
-DB 장애·긴 재생성 중에는 3초 목표보다 느릴 수
-있으며, 운영 실측에서 이를 별도로 구분한다. 정상적인 무변경 구간의 최대 ID
-확인은 내용을 다시 스캔하지 않는다. 운영 표본의 캐시된 52만 행 JSON 연결은
-약 0.25초였다. 그때 요청마다 쓰던 gzip 수준 1은 약 5.4MB, 품질 6 Brotli는 약 2.7MB였다.
-지금 캐시 적중 gzip은 날짜 조각 압축(보관 수준 9, 첫 날짜 6), 캐시 미사용 직접 조회 gzip은 수준 6이다.
-압축률 수치는 배포 전 동일 표본 분석이며 HTTP 3초 달성을 뜻하지 않는다.
-공개 웹 프록시의 무제한 이력(`limit` 없음)은 next.config `rewrites`(beforeFiles)로 pages API
-`src/pages/api/full-history.ts`가 맡아 backend 압축 본문과 `content-encoding`을
-그대로 스트림으로 넘긴다. backend 무제한 이력 응답은 캐시 적중·직접 조회 모두 64KiB 청크 스트리밍이라
-`content-length`가 없다(프록시는 있으면 함께 넘긴다). Next 서버 압축은 이미 인코딩된 응답을 건너뛴다. App Router route handler는 응답의
-`content-encoding`·`content-length`를 버리고(Next 16.4 send-response) 다시 압축하므로, 거기서 압축 본문을 넘기면
-이중 gzip이 됐다(2026-11-24 운영 검증, HISTORY-DOUBLE-GZIP-20261124). rewrite를 비껴 App Router에 온 무제한 이력은
-fallback으로 identity를 받아 스트림으로 넘기고 Next가 한 번 압축한다(압축 본문이 오면 풀고, 모르는 인코딩이면 502). 일반 JSON
-프록시에서는 자동 압축 해제 후 잘못된 `Content-Length`를 버린다. 캐시 응답의
-캐시 적중·실패 시 직접 조회 모두 직렬화부터 실제 전송 완료까지 최대 2건만
-동시 실행해 대용량 본문의 메모리
-점유를 제한한다. 응답은 64KiB 청크로 전송해 느린 수신자의 backpressure를
-받으며, 실패·취소 시 슬롯을 반환한다. 캐시 판정은 슬롯 대기 뒤 다시 한다.
-공개 프록시는 전체 전송 시간이 아니라 상류 비활성 시간을 제한한다.
-앞선 응답의 전송 슬롯을 기다리는 새 요청에 일반 JSON의 짧은 헤더 제한을
-적용하지 않도록 전체 이력 헤더 대기 한도를 최소 120초로 둔다.
-헤더 대기 요청은 프록시 프로세스당 최대 8건이며 초과 요청은 503으로
-빠르게 거절한다. PostgreSQL 무제한 이력의 공항 필터는 캐시 적중/전송
-슬롯 대기 전에 연결을 획득하지 않는다.
-PostgreSQL 통계 반영 지연·낮은 ID의 뒤늦은 커밋은
-엄밀한 30초 신선도 보장의 잔여 위험이다. 증분 갱신(2026-11-24)부터 뒤늦은 낮은 ID 커밋은 다음 갱신의
-`count(*) WHERE id <= W` 검사로 전체 재생성된다(아래 PARKING-HISTORY-INCREMENTAL 단락).
-
-2026-10-01 n150 재측정에서는 `parking_snapshots`의 추정 행 수가 실제 약
-77만 행에 비해 3.6만 행에 머물고 `last_analyze`가 비어 있었다. `ANALYZE` 뒤
-공항·관측시각 인덱스를 선택했지만, 30일 GMP 약 6만 행의 heap 접근이
-많아 공유 호스트 부하 중에는 SQL만 약 10초 걸렸다. `0021`은
-`(airport_id, observed_at)`에 순위 계산과 응답에 필요한 열을 포함하는
-covering index를 concurrent로 만들고 해당 테이블의 auto-analyze 임계비를
-0.02로 낮춘다. index-only scan은 visibility map에 좌우되므로 인덱스
-생성만으로 1초 목표를 달성했다고 간주하지 않는다. 배포 뒤
-`EXPLAIN (ANALYZE, BUFFERS)`의 heap fetch와 본문 수신 완료 시간을 다시
-측정한다. 중단으로 invalid index가 남으면 해당 이름·valid 상태를 확인한 뒤
-그 인덱스만 별도로 정리하고 migration을 재실행한다. 롤백에서는 버전 갱신과
-원자적으로 묶을 수 없는 concurrent 인덱스 삭제를 하지 않는다. 안전한 추가
-인덱스를 남기고 테이블 설정만 되돌리며, 재적용은 정의를 확인해 재사용한다.
-
-### 주차 이력 생성 CPU 중복 제거(2026-11-19)
-
-운영 철도역 조회의5초 표본에서 별도 주차 이력 생성 스레드가 계속 UTC 변환과 행 인코딩을 수행했다. 각 행의 인덱스 시각과 JSON 시각을 따로 변환하던 부분은 한 번 변환한 값으로 통일하고, 동일한 공항/주차장 식별자 접근도 재사용한다. 기존 pydantic-core 인코더, 정렬·필터·신선도·재생성 조건은 유지한다. 로컬10만 SQLAlchemy Row 동일 입력 교대6회에서 생성 CPU 중앙452.04→338.03ms, 벽시계452.11→340.22ms, 전체/필터 바이트와 index는 같았다. 이25.22%는 생성 구간의 로컬 결과이며 운영 철도역4.30초와 최초 cold18.73초의 개선율이나 수용 결과로 확대하지 않는다.
-
-### 주차 이력 갱신 계측과 직접 조회 상한(2026-11-24)
-
-2026-11-24 Map 호출 감사(RT-01·G3-02 P1, WLH-01, RT 누락 #1·#2)의 이력 재생성 비용은 증분 갱신(아래
-PARKING-HISTORY-INCREMENTAL 단락)이 주로 줄였다. 통계 반영 지연으로 갱신 결과를 버려도 다음 확인이 싼 증분으로
-다시 맞추므로 폐기 조건은 따로 바꾸지 않는다. 이 절은 갱신 계측과 캐시를 쓸 수 없을 때의 직접 조회를 다룬다. 응답
-계약(전체·오래된 순서, 최대 30초 신선도)과 API lifespan 시작 순서는 바꾸지 않는다.
-
-- 갱신 로그(`event=parking_history_rebuild`)에 `peak_rss_kib`(start·finish, `getrusage(RUSAGE_SELF).ru_maxrss`, 즉 프로세스
-  시작 이후 최고 RSS — finish가 start보다 크면 그 갱신이 최고점을 올린 것이다, POSIX가 아니면 null), `worker_cpu_ms`(갱신
-  worker thread 안에서 `thread_time()`으로 잰 전체 적재 변환·증분 반영·30일 gzip 조립 CPU 합계, event loop 위의 DB 행 수신은
-  빠진다), `process_cpu_ms`(같은 구간의 프로세스 전체 CPU, 요청 처리도 섞인다)를 더한다. 계측기는 context 변수로 넘겨
-  `load_snapshot`·`load_changes`의 호출 모양은 그대로다. 다른 코드가 읽을 수 있게 `ParkingHistoryReadCache.rebuild_active`를
-  둔다(아직 읽는 곳은 없다).
-- 직접 조회가 쓰이는 때. 기동 직후 첫 전체 적재와, 전체 재생성(새벽 안전망·늦은 커밋·update/delete·대량 변경·증분 오류)이
-  30초 유효 시간을 넘는 동안(운영 ARM 전체 적재 77~98초)에는 캐시를 쓸 수 없어 무제한 요청이 직접 조회로 간다. 수집마다의
-  증분 갱신은 수 초라 이 구간을 만들지 않는다.
-- 직렬화 범위. 주차장 하나가 아닌 8일 이상 범위(전체 30일 약 52만 행·75MB)만 프로세스당 동시 1건으로 묶는다. 주차장
-  하나(30일도 약 8,640행)와 7일 이하 범위(기본 3일)는 기존처럼 전송 슬롯 안에서 바로 돈다.
-- 기다림. 차례를 기다리는 요청은 캐시가 게시·재확인되거나 앞선 직접 조회가 끝나면 바로 깨어 다시 판정하고, 쓸 수 있는
-  캐시가 있으면 그것으로 응답한다(신호를 놓쳐도 1초마다 다시 확인한다). 전송 슬롯이 2개라 차례를 기다리는 요청은 최대
-  1건이다. 기다림의 상한은 앞선 직접 조회 1건(DB 문장 상한 120초 + 변환·압축)과 다음 캐시 재확인 중 이른 쪽이다. 나머지
-  요청은 DB 연결 없이 전송 슬롯을 기다린다. 차례를 얻은 요청은 연결이 이미 끊겼는지(공개 프록시 헤더 대기 120초 초과, 닫힌
-  탭) 확인하고, 끊겼으면 직접 조회 없이 499로 끝낸다.
-- 스트리밍. 같은 `DISTINCT ON` 문장을 2048행씩 server-side cursor로 받아 바로 행 JSON으로 바꾸고, br/gzip 요청이면
-  조각마다 압축해(gzip 수준 6, br 품질 6) 비압축 본문을 모으지 않는다. identity는 행 JSON 조각과 최종 본문 한 벌만 만든다.
-  압축 bytes는 캐시 본문과 다를 수 있지만 압축을 푼 본문은 이전 직렬화·캐시 본문과 같다(시험). 묶음마다 변환·압축하는
-  동안에도 cursor 문장의 snapshot을 쥐므로, 전체를 한 번에 받던 이전보다 xmin(vacuum horizon)을 그 변환 시간만큼 더 오래
-  붙잡는다(로컬 약 4초 CPU, ARM은 더 길다).
-- 측정(로컬 x86·PostgreSQL 18, 최근 30일 본문 50.96만 행·73.87MB 합성 표본, 이전·새 직접 조회를 교대로 5회씩 돈 중앙값,
-  다른 작업이 함께 도는 호스트). tracemalloc 최대 할당은 identity 418→149MB, gzip 418→11MB, br 418→4.5MB다. 프로세스 CPU는
-  4.27→4.13초, 5.36→4.78초, 5.69→5.39초다. 벽시계는 7.80→9.24초, 9.36→10.43초, 10.32→11.81초로 10~18% 늘었다. 2048행씩 받는
-  수신 왕복과 묶음 처리가 직렬이기 때문이다(수신만 5.3~6.2초, CPU 2.0초). 수신과 변환을 겹치는 방식도 재 보았지만 둘 다
-  GIL을 쥐는 Python 작업이라 줄지 않아 넣지 않았다. 긴 범위 직접 조회는 동시 1건이므로 메모리 상한을 앞에 둔다. 운영은 ARM
-  Cortex-A55·PostgreSQL 18이라 크게 느리다(감사 추정 약 5배). 운영 직접 조회 시간과 갱신 최고 RSS는 배포 뒤 위 로그
-  필드로 실측하는 후속이다.
-- live E2E. 무제한 이력 요청 시험은 모두 `frontend/e2e/full-history-encoding.spec.ts` 한 파일에 둔다(`fullyParallel: false`라
-  한 worker에서 차례로 돈다). 다른 파일에서 동시에 보내면 긴 범위 직접 조회 차례를 서로 기다려 시간 한도를 넘길 수 있다.
-  배포 직후 첫 전체 적재(운영 77~98초) 전에는 캐시가 없으므로 3초 브라우저 시험은 캐시가 게시된 뒤에 돌린다.
-- 채택하지 않은 것. 갱신 중 이전 캐시를 30초 넘게 내주는 방식은 최대 30초 계약을 바꾸므로 소유자 결정이 필요하다.
-  `gc.freeze`는 동결 뒤 생긴 순환 쓰레기가 회수되지 않는 위험을 시험으로 배제하지 못해 넣지 않았다. 기동 직후 첫 갱신 지연과
-  lifespan 순서는 별도 작업(reference export prewarm) 몫이다.
-
-## 첫 화면
-
-첫 화면은 `GET /v1/dashboard/bootstrap` 한 번으로 공항·주차 현황·수집기 상태·공휴일 요약을 받는다. 기존 개별 endpoint는 하위 호환과 직접 진단용으로 유지한다. `/v1/airports`는 `selectinload`로 주차장 목록을 한 번에 읽어 공항 수만큼 반복하던 N+1 조회를 제거했다.
-
-## 지연 분석
-
-분석 섹션은 viewport 근처에 들어올 때만 요청한다. 데이터베이스 기반 5개 분석을 `GET /v1/dashboard/analytics`로 묶고, 외부 API가 느려도 주차 분석을 막지 않도록 비행편은 별도 요청과 6초 client timeout을 유지한다. 기본 기간의 시계열·요일·임계치 결과는 `analytics_caches`를 사용한다(7일 시계열은 0063부터 항목을 저장하지 않고 읽을 때 칸 표에서 만든다 — data-model.md. 읽기 비용은 로컬 요청당 약 +2 ms, odroid 측정 약 +7 ms p50 / +10 ms p95(#374 적대 리뷰, 상한 추정) — 갱신의 payload UPDATE 약 110회/run 감소와 바꾼다).
-
-공항 수집 job은 수집 commit 직후 기본 범위 사전집계를 다시 만든다(미리 데우기, `refresh_default_analytics_cache`; 수집 lock 경합으로
-건너뛰면 경고 로그). 갱신은 공항별 원본 21일을 다시 읽지 않는다 — `parking_snapshots` trigger가 남긴 바뀐 (주차장, 관측 범위)만 누적
-집계 표(10분 칸·1시간 묶음·임계치 통과)에 반영하고 payload는 그 표에서 만든다(`0062_parking_analytics_rollup`, data-model "주차 분석 누적
-집계"). 결과는 예전 전체 재계산과 같다(`test_parking_analytics_incremental.py`). 배포 뒤 첫 갱신 한 번만 최근 22일 원본으로 표를 채운다. 같은 op가 사전집계에 반영되지 않은 가장 오래된 적재가 15분을 넘으면(또는 사전집계 2시간 초과) run 태그
-`kortravel/analytics-refresh`·결과 metadata·한 줄 JSON 로그로 알린다(run은 SUCCESS). 관리 화면 홈 운영 상태와 `/v1/forest/providers`의
-`airport_analytics_cache`에도 같은 판정이 보인다(ANALYTICS-REFRESH-ALERT-20261124). 대시보드 묶음(`/v1/dashboard/analytics`)은 엄격한 재사용 조건(생성 10분 이내·그 뒤 같은 범위 새 적재 없음)을
-못 채워도 직전 사전집계를 낸다: 사전집계 뒤의 새 적재가 모두 `DASHBOARD_REFRESH_GRACE`(40분 — 수집 상한 30분 + 갱신) 안이면 갱신 대기로,
-새 적재가 없으면 그대로 맞는 값으로 본다. 사전집계는 `DASHBOARD_STALE_CACHE_MAX_AGE`(2시간)를 넘으면 쓰지 않고, 유예보다 오래된 새 적재가
-있으면(갱신 실패·중단) 원본에서 계산한다. 그래서 수집 직후 몇 분은 시계열 마지막 점·임계 이벤트가 현재값 카드보다 한 수집 주기 늦을 수 있다
-(`generated_at`은 시계열·임계 요약 payload에만 있고 화면에는 아직 표시하지 않는다). 단독 분석 route(`/v1/parking/analytics/*`)는 엄격한
-조건만 쓴다. 응답 머리말 `X-Analytics-Source`가 경로를 알린다(`cache` 엄격 재사용·`cache-grace` 유예·`source` 원본 계산 또는 memo·`mixed`;
-공개 웹 프록시는 이 머리말을 넘기지 않으므로 backend에 직접 요청해 본다). 원본 계산은 DB 읽기 뒤 계산을 thread에서 한다
-(순수 Python이라 GIL을 쥐지만 event loop를 계산 내내 막지는 않는다). 특수일 시각별 집계는 지난 날짜분을 5분 보관하고 오늘(현지
-주말·공휴일)분만 매번 집계해 합친다(DASHBOARD-STATS-OFFLOAD-20261124).
-30일 주차 이력 캐시(`/v1/parking/history` 전체 응답용, `parking_history_cache.py`)는 수집마다 30일 전체를 다시 만들지 않는다
-(PARKING-HISTORY-INCREMENTAL-20261124). 예전에는 수집마다 55만 행을 다시 읽고 인코딩했다(운영 ARM 77~98초, GIL을 쥐는 순수 Python이라 같은 프로세스의
-다른 공항 요청이 함께 느려졌다). 자식 프로세스로 옮기는 안은 pickling 때문에 더 느려 버렸다.
-
-- **증분**: 원본은 삽입 전용이다. 직전 읽기의 최대 id(`W`) 이후 새 행이 닿은 (관측 시각, 주차장) 키만 찾고, 그 키들의 옛 행·새 행을
-  전체 재생성과 같은 SQL(`history_rows_statement`, DISTINCT ON·live 우선·최신 수집)로 다시 골라 정렬된 꼬리에 끼워 넣는다. 같은 관측의 다른 source,
-  늦게 들어온 옛 관측, 이관 행 우선순위가 전체 재생성과 같은 결과가 된다. 바뀌지 않은 항목은 인코딩 bytes 객체를 그대로 재사용한다(참조 복사).
-  30일 창 밖 앞부분은 갱신마다 잘라 낸다.
-- **정확성 조건**: 읽기는 REPEATABLE READ 한 transaction(최대 id·행 수·본문이 같은 시점). 시퀀스는 commit 순서가 아니므로, 직전 읽기 때
-  진행 중이던 transaction이 낮은 id로 늦게 commit하면 `count(*) WHERE id <= W`가 저장값과 달라진다 → 전체 재생성. 삭제도 같은 검사로,
-  update·delete는 `pg_stat` 지문으로 잡는다(운영 코드에 이 쓰기 경로는 없다). 새 키가 5만 개를 넘으면(대량 이관·복원) 전체 재생성.
-  안전망으로 마지막 전체 재생성이 20시간을 넘으면 새벽(KST 03~04시)에 한 번 전체 재생성한다.
-- **전체 재생성 채택**(PARKING-HISTORY-ADOPT-FULL-REBUILD, #284·#281 후속): 전체 재생성(운영 ARM 77~98초) 중 수집이 끼어 지문이
-  바뀌면 예전에는 결과를 버리고 다음 확인에서 또 전체 재생성했다. 지금은 그 결과를 증분 기준으로 채택한다. 전체 적재는 REPEATABLE READ 한
-  시점의 (최대 id, 행 수, 본문)이라 기동 직후 전체 적재와 똑같이 증분 기준이 된다. 곧바로 그 뒤 행만 증분으로 따라잡고(`load_changes`),
-  따라잡은 결과를 읽기 직전 지문과 읽은 뒤 지문이 같을 때만 게시·검증한다 — 일반 증분 게시와 같은 신선도 근거라 30초 계약은 그대로다.
-  - 채택하지 않고 예전처럼 버리는(`outcome=source_changed`, 다음 확인이 전체 재생성) 경우: 전체 적재 직전 지문부터 update·delete 통계가
-    움직였다(적재 시점 뒤의 update는 행 수 검사가 못 본다), 최대 id가 줄었다, 따라잡기 증분이 늦게 commit된 낮은 id·삭제(`count(*) WHERE id <= W`)·
-    대량 변경을 찾았다, 따라잡기(증분·사전 압축·지문 확인 중 어느 것이든)가 오류로 실패했다(`catchup_error:*`). rollback된 행은 어느 읽기
-    시점에도 보이지 않아 최대 id·행 수·본문에 들지 않는다.
-  - 따라잡는 사이에도 수집이 끼면 최대 3번(`ADOPT_MAX_CATCHUPS`) 다시 따라잡는다. 그래도 바뀌면 마지막 결과와 그 읽기 직전 지문을
-    검증 전 기준(`pending_base`)으로만 둔다(`outcome=adopted_pending`). 이 기준은 요청에 쓰지 않고, 다음 확인이 이 기준·지문으로 `refresh_mode`를
-    판단해(`reason=adopted_pending`) 증분한다. 그 증분 중에도 지문이 바뀌면 결과를 버리지 않고 새 기준(그 읽기 직전 지문과 함께)으로 올린다
-    (점점 커지는 차이를 다시 읽지 않게). 그 뒤 update·delete 통계가 보이면 이 지문과 비교해 전체 재생성으로 간다.
-  - 게시된 snapshot에서 한 일반 증분의 지문 변화는 그대로 버린다(다음 확인의 같은 기준 증분이 싸다).
-  - 메모리: 검증 전 기준이 있는 동안은 게시된 snapshot과 두 벌이 남는다(기동 직후가 아니면 이력 캐시 상주가 약 2배). 그래서 수집이 몰릴 때
-    finish 로그의 `peak_rss_kib`가 오를 수 있다. 기준에서 증분이 안 되어 전체 재생성으로 가면 전체 적재 전에 그 기준을 놓는다.
-  - 로그 finish에 `adoption`·`catchups`(성공한 따라잡기 증분 수)·`phases_ms.catchup_ms`(따라잡기 합계)·`catchup_count_ms`·`catchup_changes_ms`·
-    `catchup_splice_ms`(따라잡기 증분 내부, 여러 번이면 합)가 붙는다. 전체 재생성 비용을 비교할 때는 `duration_ms`(채택·따라잡기 포함)가 아니라
-    `phases_ms.full_load_ms`를 쓴다.
-
-  | finish `outcome` | `adoption` | 다음 `reason` | 사용자가 보는 것 |
-  |---|---|---|---|
-  | `published` | null | — | 새 캐시(일반 증분·전체 재생성) |
-  | `published` | `published` | — | 전체 재생성이 수집과 겹쳤지만 따라잡아 새 캐시. 두 번째 전체 재생성 없음 |
-  | `adopted_pending` | `adopted_pending` | `adopted_pending`(증분) | 아직 새 캐시 없음. 이전 캐시가 30초 안에 확인됐으면 그것, 아니면 직접 SQL. 다음 확인(5초 뒤)이 증분으로 이어 감 |
-  | `source_changed` | null | 같은 기준 증분 | 이전 캐시(30초 확인 안) 또는 직접 SQL. 다음 확인이 싼 증분 |
-  | `source_changed` | `update_or_delete`·`max_id_decreased`·`late_commit_or_delete`·`too_many_changes`·`catchup_error:*` | `cold` 또는 그 이유의 전체 재생성 | 예전과 같다. 다음 확인이 전체 재생성(운영 ARM 77~98초) 동안 직접 SQL |
-- **날짜 조각**: 범위(전체·공항·주차장)마다 항목을 UTC 하루 단위 조각(불변)으로 나눠 둔다. 증분은 바뀐 키가 있는 날짜의 조각과 기간
-  경계의 첫 조각만 새로 만들고 나머지 조각 객체를 그대로 넘긴다(전체 튜플 복사 없음, 55만 항목 기준 0.3초 → 10~20ms).
-- **보관 기간**: 30일 + 15분 여유. 여유가 없으면 갱신 직전에 시각을 정하고 전송 슬롯을 기다리던 30일 요청이 앞부분이 잘린 snapshot을
-  못 쓰고 직접 SQL로 떨어진다.
-- **고장 회복**: 증분이 `IncrementalUnavailable`이 아닌 오류(DB·코드)로 실패해도 같은 갱신에서 전체 재생성으로 회복한다
-  (`reason=incremental_error:<예외 이름>`, traceback 로그, 연속 횟수 `incremental_errors` — 0이 아니면 증분이 고장 난 채 매 수집 전체 재생성 중이다).
-- **gzip 조각 이어 붙이기**(#270 경로와 일관): 조각마다 독립 deflate(Z_FULL_FLUSH, 수준 9 — 요청마다 새로 만드는 첫 날짜 부분은 6)를 처음 쓸 때 만들어 조각에 보관하고, 요청 때
-  gzip 머리말 + 첫 날짜(부분)·나머지 조각 + 빈 마지막 블록 + CRC32(`crc32_combine`)·길이로 한 member의 정상 gzip을 조립한다. 갱신 뒤에는
-  바뀐 날짜와 첫 날짜만 새로 압축한다(예전 갱신마다 85MB br 6 + gzip 9 약 7초 → 0.1초 안팎, x86). 크기는 본문 전체를 같은 수준으로
-  압축한 것과 같다. 기동·전체 재생성 뒤에는 범위별 첫 gzip 요청이 그 범위의 모든 날짜를 압축한다(30일 전체 본문은 게시 전에 만든다).
-  캐시 적중 응답은 클라이언트가 gzip을 받으면 gzip이다(br은 매번 전체 압축이 필요해 gzip을 받지 않는 클라이언트에만). 그래서 공개 전체 이력
-  (`br, gzip`)은 br 약 1.2MB 대신 gzip 약 2.0MB(합성 55만 행)를 받는다 — 갱신 비용과 바꾼 선택이다. 30일 전체 gzip 본문은 게시 전에 만들어 둔다.
-- 로그 `event=parking_history_rebuild`에 `mode`(`incremental`·`full`)·`reason`(`new_rows`·`cold`·`late_commit_or_delete`·`update_or_delete`·
-  `too_many_changes`·`periodic`·`incremental_error:*`·`adopted_pending` 등)·`changed_keys`·`phases_ms`(`count_ms`·`changes_ms`·`splice_ms`·`full_load_ms`·`gzip_ms`·`catchup_ms`)가 붙는다.
-- 남은 한계: 늦은 commit 감지용 `count(*)`는 기간이 아니라 표 전체를 센다(원본 정리가 막혀 표가 계속 커진다 — `count_ms`로 본다).
-  update·delete 감지는 `pg_stat` 통계(`track_counts` 켜짐 전제)에 기대며 반영 지연 동안은 직전 값을 낼 수 있다. 공항 코드 변경은
-  다음 전체 재생성(새벽 안전망)까지 반영되지 않는다. 원본 정리(`parking-retention.md`)를 켜면 정리마다 전체 재생성이 돈다.
-- 측정은 journal 2026-11-24 PARKING-HISTORY-INCREMENTAL 항목과 PR 본문 표.
-
 ## PostgreSQL 인덱스
 
-- `parking_snapshots (airport_id, parking_lot_id, observed_at DESC, id DESC)` — 주차장별 최신 관측
-- `parking_snapshots (airport_id, parking_lot_id, observed_at)` — 기간 분석
-- `parking_snapshots (airport_id, observed_at) INCLUDE (parking_lot_id, id, collected_at, source, occupied_spaces, total_spaces, available_spaces)` — 30일 원본 이력
-- `parking_snapshots (collected_at)` — 수집 신선도 확인
-- `parking_snapshots (collection_run_id)` — 실행과 원본 추적
 - `highway_traffic_snapshots (route_no, observed_at, direction) INCLUDE (speed, free_flow_speed)` —
   노선 동일성·기간 범위로 좁혀진 고속도로 통계의 index-only 집계
 
@@ -330,38 +97,8 @@ journal 2026-12-03 HOT-SCAN).
 
 ## 수용 기준
 
-- bootstrap 성공 후 주차 현황이 표시되고 외부 비행편 지연으로 loading 전체가 붙잡히지 않는다.
 - 모바일에서 page-level 가로 스크롤은 없고, 큰 테이블/차트만 자체 스크롤한다.
-- 14 운영에서 `/health` 200, `/v1/parking/current`, `/v1/dashboard/bootstrap`, `/v1/dashboard/analytics`가 정상 응답한다.
-
-## 공항 주차 수집의 반복 조회 감소 (2026-10-18)
-
-관측 저장 한 번 안에서 공항 코드별 ORM 객체만 재사용한다. 1,000개 관측이 3개
-공항에 속하는 경우 공항 SELECT는 1,000회에서 3회로 줄어든다. 이름·영문명·
-updated_at은 여전히 관측마다 갱신한다. 원천, 원본 payload, 주차장 식별자,
-관측 중복 unique key와 snapshot savepoint는 그대로다. 캐시는 저장 호출이 끝나면
-폐기하므로 rollback 이후 재호출이나 다음 수집으로 객체가 넘어가지 않는다.
-메모리는 관측 수 대신 해당 배치의 공항 수에 비례한다.
-
-WSL RAM SQLite의 실제 공항 helper를 1,000관측/3공항으로 각 3회 독립 프로세스에서
-교대로 측정했다. 양쪽 모두 관측마다 flush해 실제 다음 lot SELECT의 autoflush를
-모사했으며 UPDATE는 양쪽 모두 1,000회다. CPU 중앙값은 1,227.9ms → 543.9ms
-(55.7% 감소), Python 할당 peak 중앙값은 171,567 → 171,144 bytes다.
-RSS 중앙값은 55,424 → 55,408 KiB로 사실상 같아서 메모리 개선으로 주장하지 않는다.
-이는 공항 helper 국소 수치다. provider·lot/snapshot·네트워크·운영 PostgreSQL을
-제외했으므로 전체 수집이나 Odroid CPU 감소율을 의미하지 않는다.
-Odroid ARM64의 격리 컨테이너에서도 동일 1,000관측/3공항을 기준·후보 각각
-3회 측정했다(SQLAlchemy 2.1.5). CPU 중앙값은 15.2357초 → 7.7411초
-(49.2% 감소), wall 중앙값은 15.5154초 → 7.8708초다. SELECT 1,000→3 및
-UPDATE 1,000 유지도 확인했다. RSS 중앙값은 51,640→51,540 KiB로 사실상 같고
-Python 할당 peak 중앙값은 136,465→132,479 bytes다. WSL과 ARM은 별도 환경의
-측정이므로 둘 사이 절대시간을 성능 변화로 비교하지 않는다.
-
-[ARM 원시 6표본](../audits/2026-10-18-airport-helper-arm-ab.json)과
-[검증 이력 및 한계](../reviews/2026-10-18-collector-airport-cpu.md)를 보존한다.
-이 ARM 결과도 SQLite RAM DB의 공항 helper만 측정했으며 외부 네트워크와 운영 DB에
-접근하지 않았다. 실제 운영 job 전체 CPU·메모리 사용량이나 idle 부하는 아직 증명하지
-않았다. live UI·독립 리뷰·배포는 별도 게이트다. Dagster daemon은 OFF를 유지한다.
+- 14 운영에서 `/health` 200, `/v1/forest/statistics`가 정상 응답한다.
 
 ## 2026-11-18 다중 지도와 조건부 참조 읽기
 
@@ -379,46 +116,7 @@ CPU는 프로세스 누적 CPU 차이이므로 동시 작업의 영향을 포함
 공용PG의다른DB/다른표commit은무효화하지않는다.자기transaction쓰기때는항상재계산하고저장하지않는다.
 0043의9component/36statement trigger가원본과함께증가하며무변경투영은제외한다.
 revision구성누락은503이고MVCC/TTLfallback은없다.자세한측정·미완운영수용은
-[보고서](../reports/2026-11-18-read-performance.md)를따른다.주차재구성의프로세스이동은운영p95
-채택판정이남아있으며이변경에포함하지않는다.
-
-## 주차 이력 변환 중 API 스레드 실행 기회 (2026-11-19)
-
-기존 이력 구성은 별도 thread에서 실행되지만, 긴 Python 행 변환이 GIL을 계속
-다투면 API의 응답 처리와 DB 결과 소비도 늦어진다. 실제 c43 rail 1,000건 GET
-4.297초 표본에서 별도 history 생성 thread가 같은 5초 표본 내내 관측됐다.
-이 표본으로 과거 최초 cold18.728초의 단독 원인을 확정하지 않는다.
-
-ParkingHistorySnapshot.from_rows는 UTC 값 재사용을 유지하면서
-HISTORY_ENCODING_YIELD_ROWS = 400행마다 time.sleep(0)으로 실행 기회를 돌려준다.
-400은 동일500k SQLAlchemy Row와 실제 합성 rail PG/ASGI 요청의 교대 비교에서
-선택한 값이다. 모든 행의 인코딩·순서·공항/주차장 인덱스를 끝까지 구성한다.
-TTL·폴링·신선도·원본 SQL·전체 인터프리터의 switch interval은 기존 계약을 따른다.
-
-| 로컬 median | 기준3af | yield400 |
-|---|---:|---:|
-| 최초 cadence 비교 rail | 700.22ms | 258.19ms |
-| 같은 비교 background thread CPU | 1916.62ms | 2055.64ms |
-| 같은 비교 background wall | 1977.75ms | 2191.98ms |
-| 이름 있는 상수를 사용한 최종 rail | 690.31ms | 281.07ms |
-| 최종 client SQL 시간 | 334.69ms | 126.47ms |
-| 최종 background thread CPU | 1888.49ms | 1994.02ms |
-| 최종 background wall | 1974.48ms | 2147.26ms |
-
-각 비교는 순차3쌍과 background 없는 control1회다. 최초 rail 감소63.13%의 비용은
-background CPU+7.25%/wall+10.83%였다. 최종 정확 코드 비교도 rail 59.28% 감소와
-background CPU+5.59%/wall+8.75%를 기록했다. 최종 control은
-167.52ms다. SQL18·page build1·fingerprint0과
-전체 HTTP bytes/ETag/cursor, artifact digest/count, history bytes/index가 같았다.
-
-고정 clock/handle UUID는 로컬 본문 동등성 시험의 입력이며 실제 monotonic 시간·PG·RR·
-검증 경로를 사용했다. HTTP process CPU/client SQL 시간에는 병행 작업의 비용도 섞이고,
-history CPU는 thread_time()으로 따로 측정했다. 두 history 구현 모두 GET 종료 때도
-동작 중이었다. 운영 API의 1초 목표 달성과 실환경 영향은 배포 후 별도로 검증해야 한다.
-
-집중 회귀는29PASS/실제PG 전용1SKIP이다. 변환 완료 전 bounded peer 실행,
-399/400/401/800행 경계, 같은 시각 순서·필터 및 UTC/naive/KST/+05:45/NY fold를
-포함한다. 전체 backend 반복 실행과 운영 목표 검증을 대신하지 않는다.
+[보고서](../reports/2026-11-18-read-performance.md)를따른다.
 
 ## 철도 내보내기 기동 시 입력 지문 준비
 
@@ -553,9 +251,8 @@ T1의 55P03·57014·요청 상한 503은 이 경로가 직접 낸다(`Retry-Afte
   비교한다. 증명은 새 env 없이 쓰기 토큰에서 만든다.
 - **함께 요구하는 조건**(공개로 내리기만 한다): ASGI peer가 loopback이고, `Forwarded`·`X-Forwarded-For` header가
   없고(gateway를 거치지 않은 직접 호출 — `fuel_manual_refresh.py`의 private access와 같은 방식), `x-forest-listener`
-  표지가 없어야 한다. 공개 forest gateway(:12301 → `X-Forwarded-For` 추가), 공개 fuel gateway(:12307), 공개
-  parking-radar BFF(:12303 `frontend/src/app/api/backend/[...path]/route.ts`)는 모두 `x-forest-listener: public`을
-  덮어쓴다(nginx `proxy_set_header`, BFF는 허용한 header만 새로 만든다). 이 표지·forwarded header는 공개로
+  표지가 없어야 한다. 공개 forest gateway(:12301 → `X-Forwarded-For` 추가), 공개 fuel gateway(:12307)는 모두 `x-forest-listener: public`을
+  덮어쓴다(nginx `proxy_set_header`). 이 표지·forwarded header는 공개로
   내리기만 하므로 클라이언트가 꾸며도 얻는 것이 없다. 증명 없이 :12302를 직접 부르는 요청도 공개다.
 - **몫**: 동시 계산 전체 `PLACES_MAX_RUNNING`(4) 가운데 공개는 `PLACES_MAX_RUNNING - PLACES_ADMIN_RESERVED_RUNNING`
   (기본 3)건까지 쓴다. 관리는 공개가 기다리지 않으면 `PLACES_MAX_RUNNING - 1`(3)건까지, **공개가 기다리는 동안에는
@@ -640,10 +337,7 @@ yield 전에 task만 만들고 아무것도 기다리지 않는다(포트 개방
    무시한다. 이미 요청이 연결을 쓰고 있으면(기동 직후 burst) 아무것도 하지 않는다. 쥐는 시간은 보통 수십 ms이고,
    그동안 들어온 요청은 overflow 연결(`max_overflow` 5)을 쓴다. 시험 DB 모드 엔진(NullPool)에서는 no-op이다.
 2. 입력 지문 memo — Map이 읽는 T3인 철도역 → 여객선 터미널을 하나씩(종류별 10초, 읽기 전용 RR).
-   bus-terminals·parking/current는 Map 소비자가 없어 데우지 않는다.
-3. 위 둘이 끝나면 주차 이력 캐시 첫 구성을 시작한다(이력 구성 CPU가 첫 export와 겹치지 않게). 지연은 보통 수 초,
-   최악 약 23초(풀 3초 + 지문 10초×2)이고 안전 상한은 30초다. 그 사이 `/parking/history`는 캐시 없이 직접 SQL
-   (무거운 대체 경로)로 응답한다.
+   bus-terminals는 Map 소비자가 없어 데우지 않는다.
 
 끝나면 `{"event": "startup_warmup", "pool_prefilled": n, "kinds": [{kind, status, duration_ms}], ...}` 한 줄을
 **WARNING**으로 남긴다(성공도 남겨 'warm 실패'와 'warm 전 도착'을 가른다). API는 app logger에 handler·level을 두지
@@ -657,12 +351,12 @@ yield 전에 task만 만들고 아무것도 기다리지 않는다(포트 개방
 경로다 — 준비가 없거나 실패해도 첫 페이지가 같은 입력으로 같은 본문을 만든다. 그래서(감사 T23-04·T23-05·T23-12·
 WLH-04):
 
-- **종류별 격리와 순서** — Map이 읽는 철도역·여객선을 먼저, 이어 버스·주차 순으로 한다. 한 종류의 실패
+- **종류별 격리와 순서** — Map이 읽는 철도역·여객선을 먼저, 이어 버스 순으로 한다. 한 종류의 실패
   (membership 불일치·상한 초과·DB 오류)가 다른 종류의 준비를 막지 않는다. 결과는 종류별
   `{kind, status, duration_ms, item_count, error_type, sqlstate, reason}`이다.
 - **전체 예산 하나** — 모든 종류·경합 재시도·정리가 예산 하나를 나눠 쓴다(종류·재시도마다 새로 시작하지 않는다).
   전용 job·배포 직후·주소 갱신 뒤는 120초, 수집 job 꼬리(5분 공항 수집 등)는 60초다 — 꼬리가 길면 run이 STARTED로
-  남아 coalescing schedule이 주차 tick을 버린다. 호출자는 run deadline(전용 job은 180−60초)보다 10초 먼저 끝나게
+  남아 coalescing schedule이 실시간 수집 tick을 버린다. 호출자는 run deadline(전용 job은 180−60초)보다 10초 먼저 끝나게
   더 줄인다. 남은 예산이 5초 미만이면 그 종류는 시작하지 않고 `deferred`, 예산 끝에서 난 구성 상한·statement
   timeout도 `deferred`다. 문장·잠금 상한(60초·5초)도 남은 예산보다 길지 않게 줄인다. HTTP 첫 페이지는 그대로
   15초·10초·2초다(Map 응답 시간).
@@ -693,7 +387,7 @@ WLH-04):
 ADR-016 결정 갱신. 입력 revision namespace의 배포 식별자가 `RELEASE_SHA`에서 본문 코드 지문
 (`export_references.REFERENCE_PAYLOAD_FINGERPRINT`, `app/services/reference_payload_fingerprint.py`)으로 바뀌었다.
 
-- **무효화 범위** — 전에는 배포마다(같은 코드의 재배포·문서만 바뀐 배포 포함) rail·ferry·bus·parking 본문이 모두
+- **무효화 범위** — 전에는 배포마다(같은 코드의 재배포·문서만 바뀐 배포 포함) rail·ferry·bus 본문이 모두
   무효가 되어, 배포 직후 준비나 첫 Map 페이지가 전체를 다시 구성했다(감사 WLH-03·MC-07). 이제는 `PAYLOAD_CODE` 모듈
   (`export_references`·`export_addresses`·`rail_station_mapping`·`app.core.time_utils`·`reference_artifacts`·
   `reference_export_revision`)의 전체 소스, builder 모듈의 단순 상수, 네 page model의 JSON schema, 형제 라이브러리·
