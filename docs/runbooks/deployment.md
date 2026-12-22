@@ -75,6 +75,12 @@ Dagster 화면은 공용 `https://dagster.digitie.mywire.org`다. forest 전용 
 
 이미지는 개발 PC의 WSL에서 amd64로 빌드한다. 운영 서버에서 빌드하지 않는다. 관리 화면과 백엔드 두 개다.
 
+`--repo`로 넘기는 저장소는 다음을 모두 만족해야 한다. 하나라도 다르면 스크립트가 빌드하지 않고 멈춘다.
+
+- `HEAD`가 배포할 커밋이다(`git checkout --detach "$SHA"`).
+- 작업 폴더가 깨끗하다. 새 파일도 없어야 하므로 새로 clone한 폴더를 쓰는 편이 낫다.
+- `origin`이 `https://github.com/digitie/kor-travel-forest.git`이다. SSH 주소나 로컬 경로면 `git remote set-url`로 바꾼다.
+
 ```bash
 SHA=<배포할 커밋 40자>
 OUT=<저장소 밖의 새 폴더>
@@ -94,7 +100,7 @@ rsync --bwlimit=10M forest-images.tar.zst <n150>:<받을 폴더>/               
 zstd -dc forest-images.tar.zst | docker load                                    # n150에서 실행한다
 ```
 
-2026-12-22에 개발 PC에서 재 보니 빌드는 두 개에 약 4분(패키지 캐시가 있을 때), 압축한 파일은 약 550MB였다. 10MB/s로 옮기면 약 1분이다.
+2026-12-22에 개발 PC에서 재 보니 빌드는 두 개에 약 4분(패키지 캐시가 있을 때), 압축한 파일은 약 270MB였다. 10MB/s로 옮기면 약 30초다.
 
 gateway는 nginx 공식 이미지를 그대로 쓴다. 기동 명령이 `--pull never`라, n150에 `docker-compose.forest-admin.yml`에 적힌 digest의 이미지가 없으면 먼저 받는다.
 옵션과 결과 파일은 [이미지 빌드](../design/2026-11-13-normal-image-build.md)에 있다.

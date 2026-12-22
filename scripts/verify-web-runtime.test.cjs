@@ -3,6 +3,7 @@
 "use strict";
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -30,8 +31,11 @@ function fixture(t) {
     "node_modules/@kor-travel/ui/dist/admin-password-rotation.js":
       'import "./admin-password.js"; export const initializePasswordStore = 1;',
     "public/maplibre/maplibre-gl-worker.mjs": "export const fixtureWorker = true;",
-    "public/maplibre/maplibre-gl-shared.mjs": "export const fixtureShared = true;",
+    // maplibre-gl 6.17.0의 실제 파일도 0바이트다.
+    "public/maplibre/maplibre-gl-shared.mjs": "",
   };
+  entries["maplibre.sha256"] = ["maplibre-gl-worker.mjs", "maplibre-gl-shared.mjs"].map((name) =>
+    crypto.createHash("sha256").update(entries["public/maplibre/" + name]).digest("hex") + "  " + name + "\n").join("");
   for (const [name, content] of Object.entries(entries)) {
     const target = path.join(root, name);
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -49,11 +53,18 @@ test("실제 fixture 파일을 읽고 cache를 쓰고 거둔다. 이미지 수�
   assert.deepEqual(fs.readdirSync(path.join(root, ".next/cache")), []);
 });
 for (const missing of ["server.js", ".next/server/middleware.js", ".next/static/chunks/main.js",
-  ".next/static/media/font.woff2", "public/maplibre/maplibre-gl-shared.mjs", ".next/server/app/page.js"]) {
+  ".next/static/media/font.woff2", "public/maplibre/maplibre-gl-shared.mjs", "maplibre.sha256", ".next/server/app/page.js"]) {
   test("누락 runtime 파일 거절: " + missing, (t) => {
     const root = fixture(t);
     fs.unlinkSync(path.join(root, missing));
     assert.throws(() => inspectFiles(root, "forest-admin-web"));
+  });
+}
+for (const name of ["maplibre-gl-worker.mjs", "maplibre-gl-shared.mjs"]) {
+  test("원본과 다른 지도 파일 거절: " + name, (t) => {
+    const root = fixture(t);
+    fs.appendFileSync(path.join(root, "public/maplibre", name), "// 다른 판");
+    assert.throws(() => inspectFiles(root, "forest-admin-web"), { code: "RUNTIME_WORKER_BYTES" });
   });
 }
 for (const extra of ["eslint", "typescript", "next/node_modules/cross-spawn", "@img/sharp-linux-x64"]) {
