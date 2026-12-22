@@ -58,9 +58,9 @@ class ProviderTransport(httpx.AsyncBaseTransport):
             # 주소에는 키가 들어 있어 적지 않는다.
             logger.warning("provider_html_page host=%s treated_as=503", request.url.host)
             return httpx.Response(503, request=request)
-        # 본문은 이미 압축을 풀었다.
-        headers = [(name, value) for name, value in response.headers.multi_items()
-                   if name.lower() not in ("content-encoding", "content-length", "transfer-encoding")]
+        # 본문은 이미 압축을 풀었다. 포털은 `Content-Disposition`에 한글 파일 이름을 그대로 넣으므로 받은 바이트를 그대로 옮긴다.
+        headers = [(name, value) for name, value in response.headers.raw
+                   if name.lower() not in (b"content-encoding", b"content-length", b"transfer-encoding")]
         return httpx.Response(200, headers=headers, stream=_Rest(bytes(head), chunks, response),
                               extensions=response.extensions, request=request)
 

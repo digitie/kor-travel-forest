@@ -235,16 +235,21 @@ def test_maintenance_page_is_a_temporary_failure(test_settings, run_db, monkeypa
     run_db(body)
 
 
+#: 포털이 실제로 보내는 모양. 파일 이름의 한글을 그대로 넣는다.
+DISPOSITION = (b"Content-Disposition", 'attachment; filename="숲길.zip"'.encode())
+
+
 @pytest.mark.parametrize("content", [
     b'{"note": "<html>"}', b"<?xml version='1.0'?><OpenAPI_ServiceResponse/>", b"PK\x03\x04" + b"<html>" * 1000, b""])
 def test_other_answers_pass_through_unchanged(content):
     async def main():
         transport = ProviderTransport(httpx.MockTransport(lambda _request: httpx.Response(
-            200, headers={"content-type": "text/html", "content-encoding": "gzip"}, content=gzip.compress(content))))
+            200, headers=[(b"content-type", b"text/html"), (b"content-encoding", b"gzip"), DISPOSITION], content=gzip.compress(content))))
         async with httpx.AsyncClient(transport=transport) as client:
             return await client.get("https://www.data.go.kr/x")
     response = asyncio.run(main())
     assert response.status_code == 200 and response.content == content
+    assert DISPOSITION in response.headers.raw
 
 
 # 3. 자료 하나라도 실패하면 활성 집합이 그대로다.
