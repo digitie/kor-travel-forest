@@ -37,6 +37,7 @@ from app.services.collection_failures import (
     failure_code,
     is_transient,
 )
+from app.services.fetch_pages import forget_saved_pages
 from app.services.field_completeness import CompletenessSpec, record_field_completeness
 from app.services.collection_state import get_or_create_state
 from app.services.mountain_courses import COURSE_SUBSETS, fetch_courses, select_courses
@@ -277,6 +278,8 @@ class SourceFeatureCollectionService:
                     await session.rollback()
                     failures[subset] = exc
             self._raise_if_incomplete(failures)
+            # 뒤에서 이 집합을 거절해도 다음 실행은 새로 받는다.
+            await forget_saved_pages(session, dataset.key)
             results = await self._replace_all(session, loaded, collected_at)
             totals = {name: sum(result[name] for result in results.values())
                       for name in ("received", "stored", "added", "changed", "retired", "retired_explained")}

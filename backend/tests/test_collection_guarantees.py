@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import hashlib
 import json
 import logging
@@ -19,13 +20,15 @@ import httpx
 import pytest
 from dagster import DagsterInstance, DagsterRunStatus, RunRequest, build_sensor_context
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from app.core.time_utils import now_utc
 from app.db.session import create_engine_and_session_factory, init_database
 from app.main import create_app
 from app.models import CollectionRun, ForestCollectionState, RawApiResponse, SourceFeature, SourceFetchPage
 from app.services import recreation_forests, trail_points
+from app.services.collection_failures import rerun_delay
+from app.services.provider_transport import ProviderTransport
 from app.services.source_features import MOUNTAIN_COURSES, RECREATION_FORESTS, TRAIL_POINTS, SourceFeatureCollectionService
 from test_mountain_sources import FILES, KEY, ROWS, archive
 from test_recreation_forests import FIXTURE, HEADERS, TOKEN, forest
@@ -182,14 +185,66 @@ def test_provider_errors_keep_received_pages_and_the_reason(test_settings, run_d
         network.answers["15098010", 3] = answer
         with pytest.raises(Exception, match="15098010 3페이지"):
             await service.collect(session)
-        assert network.pages() == [1, 2, *[3] * attempts] and await saved(session) == 2
+        # 끝까지 받은 다른 자료의 한 페이지도 남는다.
+        assert network.pages() == [1, 2, *[3] * attempts] and await saved(session) == 3
         state = await state_of(session)
         assert detail in state.last_error and KEY not in state.last_error
         assert state.last_error_code == expected
         network.answers.clear()
         await service.collect(session)
-        assert network.pages() == [3, 4]
+        # 받은 자료는 다시 받지 않는다.
+        assert network.calls == [("15098010", 3), ("15098010", 4)] and await saved(session) == 0
     run_db(body)
+
+
+def test_expired_first_pages_do_not_block_saving_again(test_settings, run_db, network):
+    async def body(session):
+        service = collector(test_settings, TRAIL_POINTS)
+        network.answers["15098010", 4] = lambda: httpx.Response(504)
+        with pytest.raises(Exception, match="15098010 4페이지"):
+            await service.collect(session)
+        await session.execute(update(SourceFetchPage).where(SourceFetchPage.page == 1).values(
+            fetched_at=SourceFetchPage.fetched_at - trail_points.SAVED_PAGE_MAX_AGE - timedelta(hours=1)))
+        await session.commit()
+        network.answers.clear()
+        network.calls.clear()
+        assert (await service.collect(session))["stored"] == 38 and network.pages() == [1, 2, 3, 4]
+    run_db(body)
+
+
+# 점검 화면은 HTTP 200으로 와도 일시 오류다. 형식이 바뀐 것으로 보면 사람이 고칠 때까지 멈춘다.
+
+MAINTENANCE = b"\xef\xbb\xbf\n<!DOCTYPE html>\n<html lang='ko'><body>\xec\xa0\x90\xea\xb2\x80 \xec\xa4\x91</body></html>"
+
+
+@pytest.mark.parametrize("dataset", [TRAIL_POINTS, MOUNTAIN_COURSES, RECREATION_FORESTS], ids=lambda item: item.key)
+def test_maintenance_page_is_a_temporary_failure(test_settings, run_db, monkeypatch, dataset):
+    calls = []
+
+    async def maintenance(_transport, request):
+        calls.append(request.url.path)
+        return httpx.Response(200, headers={"content-type": "text/html", "content-encoding": "gzip"}, content=gzip.compress(MAINTENANCE))
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", maintenance)
+
+    async def body(session):
+        with pytest.raises(Exception) as caught:
+            await collector(test_settings, dataset).collect(session)
+        assert (await state_of(session)).last_error_code == "PROVIDER_UNAVAILABLE" and rerun_delay(caught.value)
+        assert len(calls) > max(len(dataset.subsets), 1)
+    run_db(body)
+
+
+@pytest.mark.parametrize("content", [
+    b'{"note": "<html>"}', b"<?xml version='1.0'?><OpenAPI_ServiceResponse/>", b"PK\x03\x04" + b"<html>" * 1000, b""])
+def test_other_answers_pass_through_unchanged(content):
+    async def main():
+        transport = ProviderTransport(httpx.MockTransport(lambda _request: httpx.Response(
+            200, headers={"content-type": "text/html", "content-encoding": "gzip"}, content=gzip.compress(content))))
+        async with httpx.AsyncClient(transport=transport) as client:
+            return await client.get("https://www.data.go.kr/x")
+    response = asyncio.run(main())
+    assert response.status_code == 200 and response.content == content
 
 
 # 3. 자료 하나라도 실패하면 활성 집합이 그대로다.
@@ -465,6 +520,20 @@ def test_recoverable_failures_run_again_a_limited_number_of_times(dagster_module
         assert requests(module, instance) == []
 
 
+def test_inherited_rerun_plan_is_ignored(dagster_module, network, schedule_running, monkeypatch):
+    """Dagster 화면에서 다시 실행하면 앞 실행의 tag가 물려진다. 그 예약은 앞 실행의 것이다."""
+    schedule_running(dagster_module, True)
+    now = time.time()
+    with DagsterInstance.ephemeral() as instance:
+        network.answers["15098010", 2] = lambda: httpx.Response(504)
+        first = execute(dagster_module, instance)
+        plan = instance.get_run_by_id(first.run_id).tags["kortravelforest/rerun_at"]
+        network.answers["15098010", 2] = lambda: code("30")
+        assert not execute(dagster_module, instance, tags={"kortravelforest/rerun_at": plan}).success
+        monkeypatch.setattr(dagster_module.time, "time", lambda: now + 48 * 3600)
+        assert requests(dagster_module, instance) == []
+
+
 def test_failures_that_need_a_person_are_not_repeated(dagster_module, network, schedule_running, monkeypatch):
     schedule_running(dagster_module, True)
     now = time.time()
@@ -512,5 +581,5 @@ def test_run_deadline_is_recorded_and_pages_are_kept(dagster_module, network, mo
         assert "kortravelforest/rerun_at" in instance.get_run_by_id(result.run_id).tags
 
     async def body(session):
-        assert (await state_of(session)).last_error_code == "RUN_DEADLINE_EXCEEDED" and await saved(session) == 2
+        assert (await state_of(session)).last_error_code == "RUN_DEADLINE_EXCEEDED" and await saved(session) == 3
     run_db(body)

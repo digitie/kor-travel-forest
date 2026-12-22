@@ -3,8 +3,8 @@
 원본: kor-travel-map `d2e269f3e` `src/kortravelmap/providers/travel_content.py`의 `place_bundles`. 원천 식별자와 원본 dict는
 Map과 같다. 페이지 검사, 파싱, 이어받기 위치는 `python-krmount-api`가 맡는다.
 
-공공데이터 서버가 504를 자주 낸다. 받은 페이지를 저장해 두고, 다음 실행이 그다음 페이지부터 이어 받는다. 마지막 페이지는 저장하지
-않고 끝까지 받으면 모두 지우므로, 저장한 것만으로 한 집합이 완성되는 일은 없다.
+공공데이터 서버가 504를 자주 낸다. 받은 페이지를 저장해 두고, 다음 실행이 그다음 페이지부터 이어 받는다. 한 자료만 실패하면 끝까지 받은
+다른 자료도 다시 받지 않는다. 모든 자료를 받으면 저장하기 전에 수집 서비스가 페이지를 모두 지운다(`forget_saved_pages`).
 """
 
 from __future__ import annotations
@@ -20,11 +20,13 @@ import httpx
 from kortravelcommon.retrying import RetryPolicy, acall_with_retries
 from krmount import MountClient, MountError, PageMismatchError, Record, RecordPage
 from krmount.records import parse_page
-from sqlalchemy import delete, select
+from sqlalchemy import or_, select
 
 from app.core.time_utils import now_utc
 from app.models import SourceFetchPage
 from app.services.collection_failures import MissingServiceKeyError, is_transient
+from app.services.fetch_pages import forget_saved_pages
+from app.services.provider_transport import ProviderTransport
 from app.services.source_feature_identity import make_payload_hash
 from app.services.source_feature_types import FetchContext, Fetched, SelectContext, Selection, SourceFeatureRecord
 from app.services.source_geometry import in_korea
@@ -55,18 +57,21 @@ class TrailPointPageError(RuntimeError):
 
 
 async def _forget_pages(context: FetchContext, *extra: Any) -> None:
-    await context.session.execute(delete(SourceFetchPage).where(
-        SourceFetchPage.source == context.source, SourceFetchPage.subset == context.subset, *extra))
-    await context.session.commit()
+    await forget_saved_pages(context.session, context.source, SourceFetchPage.subset == context.subset, *extra)
 
 
 async def _saved_pages(context: FetchContext) -> list[tuple[int, list[Record], int]]:
-    """1페이지부터 빠짐없이 이어지는 저장 페이지."""
+    """1페이지부터 빠짐없이 이어지는 저장 페이지. 쓸 수 없는 나머지는 지운다.
+
+    앞쪽 페이지만 만료되면 뒤쪽이 남는다. 그대로 두면 같은 번호를 다시 저장할 때 충돌한다.
+    """
     rows = (await context.session.execute(select(SourceFetchPage.page, SourceFetchPage.body).where(
         SourceFetchPage.source == context.source, SourceFetchPage.subset == context.subset,
         SourceFetchPage.page_size == PAGE_SIZE).order_by(SourceFetchPage.page))).all()
     await context.session.rollback()
-    return [(row.page, *parse_page(row.body, row.page)) for index, row in enumerate(rows, 1) if row.page == index]
+    usable = [row for index, row in enumerate(rows, 1) if row.page == index]
+    await _forget_pages(context, or_(SourceFetchPage.page_size != PAGE_SIZE, SourceFetchPage.page > len(usable)))
+    return [(row.page, *parse_page(row.body, row.page)) for row in usable]
 
 
 async def _save_page(context: FetchContext, page: RecordPage) -> None:
@@ -125,10 +130,9 @@ async def _read_all(context: FetchContext, client: MountClient) -> Fetched:
     while collected.last is None or collected.last.received < collected.last.total:
         page = await _load_page(context, client, collected.last)
         collected.add(page)
-        if page.received < page.total:
+        # "자료 없음" 응답은 저장하지 않는다. 다음 실행이 다시 물어본다.
+        if page.total:
             await _save_page(context, page)
-    # 뒤에서 이 집합을 거절해도 다음 실행은 새로 받는다.
-    await _forget_pages(context)
     logger.info("trail_point_fetched subset=%s records=%d pages=%d reused_pages=%d", context.subset,
                 len(collected.records), collected.last.number, reused)
     return Fetched(collected.records, {
@@ -145,7 +149,7 @@ async def fetch_points(context: FetchContext, *, transport: httpx.AsyncBaseTrans
     if not key:
         raise MissingServiceKeyError(f"{context.subset}: DATA_GO_KR_SERVICE_KEY가 없습니다")
     await _forget_pages(context, SourceFetchPage.fetched_at < now_utc() - SAVED_PAGE_MAX_AGE)
-    async with MountClient(service_key=key, transport=transport) as client:
+    async with MountClient(service_key=key, transport=ProviderTransport(transport)) as client:
         for restart in range(MAX_RESTARTS + 1):
             try:
                 return await _read_all(context, client)
