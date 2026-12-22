@@ -1,29 +1,6 @@
-# MCP Apps는 빌더 CPU에서 무비밀 단일 HTML로 묶고, Python 런타임에는 결과만 복사한다.
 # 베이스 이미지는 common 권장안(docs/standards/container-base-images.md §3·§4)을 따른다 — tag에 배포판을 적고
 # multi-arch index digest(linux/amd64·linux/arm64 포함, 2026-12-19 `docker buildx imagetools inspect`로 확인)를 병기한다.
-# node:26.13.1-trixie-slim(Debian 13) · python:3.12-slim-trixie(Python 3.12, Debian 13). 갱신 절차는 권장안 §4.3.
-FROM --platform=$BUILDPLATFORM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS forest-mcp-ui
-WORKDIR /ui/packages/kor-travel-forest-mcp-ui
-COPY packages/kor-travel-forest-mcp-ui/package.json packages/kor-travel-forest-mcp-ui/package-lock.json packages/kor-travel-forest-mcp-ui/.npmrc ./
-# 배포 입력 검사는 정적 COPY만 허용한다. 패키지 갱신 시 MCP UI 잠금 파일과 함께 아래 파일명을 바꾼다.
-COPY packages/kor-travel-forest-admin/frontend/vendor/kor-travel-tokens-1.7.3.tgz \
-     packages/kor-travel-forest-admin/frontend/vendor/kor-travel-ui-1.7.3.tgz \
-     packages/kor-travel-forest-admin/frontend/vendor/vworld-map-core-1.2.0.tgz \
-     packages/kor-travel-forest-admin/frontend/vendor/vworld-map-web-1.2.0.tgz \
-     /ui/packages/kor-travel-forest-admin/frontend/vendor/
-RUN --mount=type=cache,id=kor-travel-web-npm-v2,target=/root/.npm,sharing=locked \
-    npm install --global npm@12.0.1 \
-    && npm ci --engine-strict --prefer-offline --no-audit --no-fund
-COPY packages/kor-travel-forest-mcp-ui/build.mjs packages/kor-travel-forest-mcp-ui/tsconfig.json ./
-COPY packages/kor-travel-forest-mcp-ui/src ./src
-COPY packages/kor-travel-forest-admin/frontend/app/forest-palette.css /ui/packages/kor-travel-forest-admin/frontend/app/forest-palette.css
-COPY packages/kor-travel-forest-admin/frontend/lib/fuel-station-links.ts /ui/packages/kor-travel-forest-admin/frontend/lib/fuel-station-links.ts
-RUN npm run type-check && npm run build
-
-# 무비밀 UI 산출물만 꺼내는 검증 target. Python 런타임 이미지와 별개다.
-FROM scratch AS forest-mcp-ui-export
-COPY --from=forest-mcp-ui /ui/backend/app/fuel_widget/index.html /index.html
-
+# python:3.12-slim-trixie(Python 3.12, Debian 13). 갱신 절차는 권장안 §4.3.
 FROM ghcr.io/astral-sh/uv:0.11.21@sha256:ff07b86af50d4d9391d9daf4ff89ce427bc544f9aae87057e69a1cc0aa369946 AS uv
 
 # ── builder: 컴파일러·헤더·git은 여기에만 둔다(권장안 §6.1). 결과(/opt/venv)만 runtime으로 복사한다. ──
@@ -65,8 +42,7 @@ ARG TARGETARCH
 # uv는 builder에만 있다. HOME은 USER의 passwd 항목(/home/appuser)에서 Docker가 정한다.
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
-ENV PATH="/opt/venv/bin:$PATH" \
-    PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+ENV PATH="/opt/venv/bin:$PATH"
 
 WORKDIR /app
 
@@ -90,14 +66,7 @@ RUN groupadd --system --gid 10001 appuser \
 
 COPY --from=python-builder /opt/venv /opt/venv
 
-# Chromium은 운영 기능이라 runtime에 남긴다 — 오피넷 주유소·유가 수집(fuel_collection_job, OPINET_BROWSER_ENABLED)과
-# 수동 유가 갱신(fuel_manual_refresh), ITS 수집기가 Playwright로 띄운다. 브라우저는 root HOME이 아니라 모든
-# 사용자가 읽는 PLAYWRIGHT_BROWSERS_PATH(/opt/ms-playwright)에 둔다. --with-deps가 받은 apt 목록도 같은 RUN에서 지운다.
-RUN playwright install --with-deps chromium \
-    && rm -rf /var/lib/apt/lists/*
-
 COPY backend /app
-COPY --from=forest-mcp-ui /ui/backend/app/fuel_widget/index.html /app/app/fuel_widget/index.html
 COPY scripts /app/scripts
 # Backend regression container also verifies the committed shared Dagster environment contract.
 # This file contains no credentials; runtime secrets stay in the host-only env file.
@@ -126,19 +95,17 @@ COPY docker-compose.db.yml docker-compose.live.yml /app/compose-contract/
 # 운영 code-server overlay 계약(test_forest_override_contract.py)도 같은 무비밀 계약 사본으로 둔다.
 COPY forest.override.yml /app/compose-contract/forest.override.yml
 COPY deploy/forest-admin /app/compose-contract/deploy/forest-admin
-COPY docker-compose.forest-public.yml /app/compose-contract/docker-compose.forest-public.yml
-COPY deploy/forest-public /app/compose-contract/deploy/forest-public
 COPY packages/kor-travel-forest-admin/frontend /app/compose-contract/packages/kor-travel-forest-admin/frontend
 
 COPY backend/entrypoint.sh /entrypoint.sh
-# 쓰기 경로만 appuser 소유로 둔다 — 백업(BACKUP_DIR), Opinet 체크포인트(opinet-checkpoints 볼륨),
+# 쓰기 경로만 appuser 소유로 둔다 — 백업(BACKUP_DIR),
 # 공용 Dagster instance의 로컬 쓰기(공용 dagster.yaml의 /opt/dagster/state/artifacts·compute_logs), DAGSTER_HOME.
 # /opt/dagster/state 자체는 root 0755로 둔다 — 운영은 그 자리에 Manager가 검증하는 state volume(root 소유·group/other
 # 쓰기 없음, generation marker)을 nocopy로 붙인다. 빈 named volume은 처음 붙을 때 이 소유권을 받는다. 기존 운영 볼륨의
-# 옛 root 소유 파일은 scripts/align-runtime-volume-ownership.sh로 맞춘다. 앱 소스·venv·브라우저는 root 소유 읽기 전용이다.
+# 옛 root 소유 파일은 scripts/align-runtime-volume-ownership.sh로 맞춘다. 앱 소스·venv는 root 소유 읽기 전용이다.
 RUN chmod +x /entrypoint.sh \
-    && mkdir -p /app/backups /app/collector-state /opt/dagster/state/artifacts /opt/dagster/state/compute_logs \
-    && chown 10001:10001 /app/backups /app/collector-state /opt/dagster/state/artifacts /opt/dagster/state/compute_logs /app/dagster_home
+    && mkdir -p /app/backups /opt/dagster/state/artifacts /opt/dagster/state/compute_logs \
+    && chown 10001:10001 /app/backups /opt/dagster/state/artifacts /opt/dagster/state/compute_logs /app/dagster_home
 
 ARG RELEASE_SHA=unknown
 ENV RELEASE_SHA=${RELEASE_SHA}

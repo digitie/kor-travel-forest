@@ -1,4 +1,4 @@
-# kor-travel-docker-manager가 운영하는 운영 호스트(n150, ADR-014)의 host-network 공용 PostgreSQL/RustFS를
+# kor-travel-docker-manager가 운영하는 운영 호스트(n150, ADR-014)의 host-network 공용 PostgreSQL을
 # 소비하는 운영 overlay. 운영 런타임도 Weather 정본과 동일하게 host-network를 쓰며,
 # 공용 DB는 컨테이너별 bridge gateway가 아니라 `127.0.0.1:11000`으로 접근한다.
 # 로컬의 기존 `docker-compose.yml` + `docker-compose.db.yml` 흐름은 빠른 개발·legacy
@@ -6,7 +6,7 @@
 
 #
 # Dagster는 공용 제어 평면(kor-travel-docker-manager ADR-54)에 합류했다. 공용 daemon·webserver
-# (`127.0.0.1:11002`)·gateway(`forest-dagster.digitie.mywire.org`)가 이 프로젝트의 code-server를 workspace
+# (`127.0.0.1:11002`)·gateway(`dagster.digitie.mywire.org`)가 이 프로젝트의 code-server를 workspace
 # location `kor-travel-forest`로 싣는다. 이 파일에 남는 Dagster 프로세스는 code-server 하나다.
 # 옛 webserver·daemon·gateway와 옛 metadata DB의 migrate는 `profiles: [legacy-dagster]`에 남는다 — Manager 전환
 # 스크립트의 모양 파생(펜스할 옛 서비스)이 찾는다. 평소 `up`은 그것들을 띄우지 않는다. 되돌리기는 지원하지 않는다
@@ -29,24 +29,18 @@ x-dagster-shared-environment: &dagster-shared-environment
   # Application schema DDL belongs only to the migrate one-shot service.
   RUN_DB_MIGRATIONS: "false"
 
-# API(`backend`)와 code-server가 이 앵커 하나를 함께 병합해 **같은 정본**을 읽는다.
+# API(`backend`)와 code-server가 함께 병합하는 값.
 x-forest-scope-environment: &forest-scope-environment
   OPS_TELEMETRY_ENABLED: "${OPS_TELEMETRY_ENABLED:-false}"
 
-# code-server와 그 run worker만 provider·application DB·RustFS secrets를 받는다.
+# code-server와 그 run worker만 provider·application DB secrets를 받는다.
 # 공용 webserver/daemon은 이 값을 모른다 — gRPC workspace로만 이 code-server에 닿는다.
 x-dagster-execution-environment: &dagster-execution-environment
   <<: [*dagster-shared-environment, *forest-scope-environment]
   DATABASE_URL: "${DATABASE_URL:?set the application database DSN}"
-  SCHEDULER_MODE: dagster
   ENABLE_SCHEDULER: "true"
   APP_TIMEZONE: "${APP_TIMEZONE:-Asia/Seoul}"
   DATA_GO_KR_SERVICE_KEY: "${DATA_GO_KR_SERVICE_KEY:-}"
-  VWORLD_API_KEY: "${VWORLD_API_KEY:-}"
-  KAKAO_REST_API_KEY: "${KAKAO_REST_API_KEY:-}"
-  ADDRESS_REFRESH_AUTO_ENABLED: "${ADDRESS_REFRESH_AUTO_ENABLED:-true}"
-  ADDRESS_REFRESH_BATCH_SIZE: "${ADDRESS_REFRESH_BATCH_SIZE:-50}"
-  ADDRESS_REFRESH_TIMEOUT_SECONDS: "${ADDRESS_REFRESH_TIMEOUT_SECONDS:-5}"
   # 관리자 설정 provider 키 암호문을 푸는 key(API와 같은 값, 쉼표 목록 = 회전 중). 없으면 키 저장은 503이고, 이미 DB에 저장된 키는 env로 대신하지 않고 비운다.
   FOREST_CREDENTIAL_ENCRYPTION_KEY: "${KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY:-${FOREST_CREDENTIAL_ENCRYPTION_KEY:-}}"
   # 숲·산 원천의 전체 집합에서 이유를 모르는 부재가 이 비율을 넘으면 저장하지 않고 직전 집합을 유지한다.
@@ -56,25 +50,10 @@ x-dagster-execution-environment: &dagster-execution-environment
   COLLECTION_FIELD_COMPLETENESS_BLOCKING: "${COLLECTION_FIELD_COMPLETENESS_BLOCKING:-false}"
   COLLECTION_FIELD_COMPLETENESS_REBASELINE_RUNS: "${COLLECTION_FIELD_COMPLETENESS_REBASELINE_RUNS:-3}"
   COLLECTION_FIELD_COMPLETENESS_ACKNOWLEDGED_CSV: "${COLLECTION_FIELD_COMPLETENESS_ACKNOWLEDGED_CSV:-}"
-  FOREST_COLLECTION_ENABLED: "${FOREST_COLLECTION_ENABLED:-false}"
-  FOREST_COLLECT_INTERVAL_SECONDS: "${FOREST_COLLECT_INTERVAL_SECONDS:-300}"
-  OPINET_BROWSER_ENABLED: "${OPINET_BROWSER_ENABLED:-true}"
-  OPINET_QUERY_LEVEL: "${OPINET_QUERY_LEVEL:-sigungu}"
-  OPINET_BROWSER_CHANNEL: "${OPINET_BROWSER_CHANNEL:-}"
-  OPINET_BROWSER_TIMEOUT_MS: "${OPINET_BROWSER_TIMEOUT_MS:-60000}"
-  OPINET_CHECKPOINT_PATH: "${OPINET_CHECKPOINT_PATH:-/app/collector-state/opinet.sqlite3}"
-  FOREST_STATISTICS_CACHE_SECONDS: "${FOREST_STATISTICS_CACHE_SECONDS:-60}"
-  FOREST_STATISTICS_MAX_CONCURRENT_MISSES: "${FOREST_STATISTICS_MAX_CONCURRENT_MISSES:-2}"
-  FOREST_STATISTICS_TIMEOUT_SECONDS: "${FOREST_STATISTICS_TIMEOUT_SECONDS:-20}"
-  PLACES_MAX_RUNNING: "${PLACES_MAX_RUNNING:-4}"
-  PLACES_MAX_WAITING: "${PLACES_MAX_WAITING:-8}"
-  PLACES_DEADLINE_SECONDS: "${PLACES_DEADLINE_SECONDS:-25}"
-  PLACES_ADMIN_RESERVED_RUNNING: "${PLACES_ADMIN_RESERVED_RUNNING:-1}"
-  PLACES_ADMIN_MAX_WAITING: "${PLACES_ADMIN_MAX_WAITING:-4}"
 
 services:
   backend:
-    # 상주 peak와 worker 여유를 둔 초기 한도; 실제 Opinet 수용은 별도 기록한다.
+    # 상주 peak와 worker 여유를 둔 초기 한도.
     mem_limit: 512m
     memswap_limit: 513m
     image: "${BACKEND_RUNTIME_IMAGE:-kor-travel-forest-backend:latest}"
@@ -84,22 +63,13 @@ services:
     extra_hosts: !reset []
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "${PUBLIC_API_PORT:-12402}", "--ws-ping-interval", "20", "--ws-ping-timeout", "20", "--ws-max-size", "16384"]
     environment:
-      # Map current 플래그·수집 범위는 code-server와 같은 앵커를 읽는다(export 활성·scope hash 일치).
       <<: *forest-scope-environment
       DATABASE_URL: "${DATABASE_URL:?set the application database DSN}"
       RUN_DB_MIGRATIONS: "false"
-      SCHEDULER_MODE: dagster
       ENABLE_SCHEDULER: "true"
       DATA_GO_KR_SERVICE_KEY: "${DATA_GO_KR_SERVICE_KEY:-}"
-      VWORLD_API_KEY: "${VWORLD_API_KEY:-}"
-      KAKAO_REST_API_KEY: "${KAKAO_REST_API_KEY:-}"
-      ADDRESS_REFRESH_AUTO_ENABLED: "${ADDRESS_REFRESH_AUTO_ENABLED:-true}"
-      ADDRESS_REFRESH_BATCH_SIZE: "${ADDRESS_REFRESH_BATCH_SIZE:-50}"
-      ADDRESS_REFRESH_TIMEOUT_SECONDS: "${ADDRESS_REFRESH_TIMEOUT_SECONDS:-5}"
       FOREST_ADMIN_WRITE_TOKEN: "${FOREST_ADMIN_WRITE_TOKEN:-}"
       PROMETHEUS_METRICS_ENABLED: "${PROMETHEUS_METRICS_ENABLED:-false}"
-      FOREST_VALKEY_URL: "${FOREST_VALKEY_URL:-}"
-      FOREST_VALKEY_PASSWORD: "${FOREST_VALKEY_PASSWORD:-}"
       FOREST_METRICS_TOKEN: "${FOREST_METRICS_TOKEN:-}"
       # 운영 관리 경로는 관리 BFF의 역할 헤더(x-forest-admin-roles)를 반드시 요구한다(없으면 403, app/core/admin_roles.py).
       FOREST_ADMIN_ROLES_REQUIRED: "${FOREST_ADMIN_ROLES_REQUIRED:-true}"
@@ -117,23 +87,12 @@ services:
       OPS_DAGSTER_GRAPHQL_URL: "${OPS_DAGSTER_GRAPHQL_URL:-${FOREST_DAGSTER_INTERNAL_URL:-http://127.0.0.1:11002}/graphql}"
       # kor-travel-map이 읽는 내부 export 토큰(ADR-013). 비면 /v1/service/exports/*는 404다.
       FOREST_SERVICE_EXPORT_TOKEN: "${FOREST_SERVICE_EXPORT_TOKEN:-}"
-      FOREST_FUEL_MCP_ENABLED: "${FOREST_FUEL_MCP_ENABLED:-false}"
-      FOREST_FUEL_MCP_VWORLD_BROWSER_KEY: "${NEXT_PUBLIC_VWORLD_API_KEY:-}"
       # export에 접속할 수 있는 peer 대역(CIDR). 운영은 Map이 host network라 loopback만 연다.
       SERVICE_EXPORT_ALLOWED_CLIENTS_CSV: "${SERVICE_EXPORT_ALLOWED_CLIENTS_CSV:-127.0.0.1/32,::1/128}"
-      # 휴게소 수집 상태(/v1/forest/providers)가 Dagster 수집기와 같은 설정을 보도록 backend에도 준다.
-      FOREST_STATISTICS_CACHE_SECONDS: "${FOREST_STATISTICS_CACHE_SECONDS:-60}"
-      FOREST_STATISTICS_MAX_CONCURRENT_MISSES: "${FOREST_STATISTICS_MAX_CONCURRENT_MISSES:-2}"
-      FOREST_STATISTICS_TIMEOUT_SECONDS: "${FOREST_STATISTICS_TIMEOUT_SECONDS:-20}"
-      PLACES_MAX_RUNNING: "${PLACES_MAX_RUNNING:-4}"
-      PLACES_MAX_WAITING: "${PLACES_MAX_WAITING:-8}"
-      PLACES_DEADLINE_SECONDS: "${PLACES_DEADLINE_SECONDS:-25}"
       # slow_request 로그 임계(ms). export 요청은 값과 무관하게 항상 남는다(docs/runbooks/request-timing-logs.md).
       SLOW_REQUEST_THRESHOLD_MS: "${SLOW_REQUEST_THRESHOLD_MS:-1000}"
       # export 경로의 slow_request 임계(ms). 그 미만 export는 export_request로 남는다.
       SLOW_EXPORT_THRESHOLD_MS: "${SLOW_EXPORT_THRESHOLD_MS:-5000}"
-      PLACES_ADMIN_RESERVED_RUNNING: "${PLACES_ADMIN_RESERVED_RUNNING:-1}"
-      PLACES_ADMIN_MAX_WAITING: "${PLACES_ADMIN_MAX_WAITING:-4}"
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -183,7 +142,7 @@ services:
   #   instance의 로컬 쓰기(`/opt/dagster/state`)는 이 컨테이너 안에서 풀린다(root라 쓸 수 있다).
   # - 옛 metadata DSN(`DAGSTER_POSTGRES_URL`)은 받지 않는다.
   dagster-code-server:
-    # 상주 peak와 worker 여유를 둔 초기 한도; 실제 Opinet 수용은 별도 기록한다.
+    # 상주 peak와 worker 여유를 둔 초기 한도.
     mem_limit: 2560m
     memswap_limit: 2561m
     # batch run worker가 이 컨테이너 안에서 돈다. 4코어 운영 호스트가 포화(2026-12-03 96.5%)일 때 한 location의 batch가
@@ -206,7 +165,6 @@ services:
       FOREST_DAGSTER_NATIVE_RECOVERY_REPOSITORY_ORIGIN_ID: "${FOREST_DAGSTER_NATIVE_RECOVERY_REPOSITORY_ORIGIN_ID:-}"
     volumes:
       - "${KOR_TRAVEL_DAGSTER_SHARED_INSTANCE_CONFIG:-/opt/kor-travel-docker-manager/config/dagster-shared/dagster.yaml}:/app/dagster_home/dagster.yaml:ro"
-      - opinet-checkpoints:/app/collector-state
     extra_hosts: !reset []
     # H1: heartbeat 래퍼가 같은 프로세스에서 `dagster code-server start`(proxy)를 실행한다. 래퍼의 스레드가 30초마다
     # 옛 healthcheck 판정(proxy `Check` → 자식 `ListRepositories`, 자식 장기 실패 때 PID 1 종료, 첫 healthy 뒤 고아

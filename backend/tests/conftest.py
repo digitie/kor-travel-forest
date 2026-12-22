@@ -30,12 +30,9 @@ def test_settings(tmp_path: Path) -> Settings:
             async with engine.begin() as connection:
                 await connection.execute(
                     text(
-                        "TRUNCATE TABLE source_features, source_fetch_pages, fuel_region_summaries, reverse_address_entries, reverse_address_control, fuel_statistics_states, fuel_statistics_points, fuel_statistics_daily, fuel_statistics_history, "
-                        "fuel_refresh_prices, fuel_refresh_station_gates, fuel_refresh_budget, fuel_latest_prices, fuel_price_snapshots, "
-                        "forest_collection_states, raw_api_responses, "
-                        "collection_runs, "
-                        "runtime_settings, runtime_setting_audits, admin_auth_events, "
-                        "fuel_stations RESTART IDENTITY CASCADE"
+                        "TRUNCATE TABLE source_features, source_fetch_pages, forest_collection_states, raw_api_responses, "
+                        "collection_runs, runtime_settings, runtime_setting_audits, admin_auth_events "
+                        "RESTART IDENTITY CASCADE"
                     )
                 )
             await engine.dispose()

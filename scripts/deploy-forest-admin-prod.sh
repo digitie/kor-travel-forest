@@ -51,10 +51,6 @@ done
 grep -Eq "^FOREST_UI_PASSWORD='pbkdf2_sha256\\\$[0-9]+\\\$[A-Za-z0-9_-]+\\\$[A-Za-z0-9_-]{43}'\$" "${REMOTE_APP_DIR}/${REMOTE_ENV_FILE}" || {
   echo "FOREST_UI_PASSWORD는 작은따옴표로 감싼 PBKDF2 해시여야 합니다(docs/admin-password-rotation.md)." >&2; exit 2;
 }
-# 비밀번호 저장소 볼륨이 없으면 compose가 빈 볼륨을 새로 만들고 로그인이 막힌다. 그 전에 멈춘다.
-docker volume inspect kor-travel-forest_kor-travel-forest-ui-auth >/dev/null 2>&1 || {
-  echo "비밀번호 저장소 볼륨이 없습니다. 처음이면 준비 절차를, 쓰던 것이면 백업 복원을 먼저 합니다(docs/admin-password-rotation.md)." >&2; exit 2;
-}
 # Dagster는 공용 제어 평면이다 — 운영 UI는 공용 webserver(loopback 11002)만 부른다. 옛 값(전용 webserver 14004)이
 # 남아 있으면 지워진 webserver를 부르게 되므로 배포하지 않는다. 비우면 compose 기본값(11002)이다.
 dagster_url="$({ grep -E '^FOREST_DAGSTER_INTERNAL_URL=' "${REMOTE_APP_DIR}/${REMOTE_ENV_FILE}" || true; } | tail -n 1 | cut -d= -f2- | tr -d "\"'")"
@@ -65,12 +61,12 @@ fi
 unset dagster_url
 write_token="$(grep -E '^FOREST_ADMIN_WRITE_TOKEN=' "${REMOTE_APP_DIR}/${REMOTE_ENV_FILE}" | tail -n 1 | cut -d= -f2-)"
 [[ ${#write_token} -ge 32 ]] || { echo "FOREST_ADMIN_WRITE_TOKEN은 32자 이상이어야 합니다." >&2; exit 2; }
-admin_check="$(curl --fail --silent --show-error --max-time 5 -H @- http://127.0.0.1:12402/v1/forest/admin/address-refresh <<<"X-Forest-Admin-Token: ${write_token}
+admin_check="$(curl --fail --silent --show-error --max-time 5 -H @- http://127.0.0.1:12402/v1/admin/me <<<"X-Forest-Admin-Token: ${write_token}
 X-Forest-Admin-Roles: viewer")" || {
   echo "관리자 토큰이 맞는 backend를 먼저 배포해야 합니다." >&2; exit 2;
 }
 unset write_token
-grep -Fq '"refresh_months":' <<<"${admin_check}" || {
+grep -Fq '"roles":' <<<"${admin_check}" || {
   echo "backend 관리자 API 응답 계약이 일치하지 않습니다." >&2; exit 2;
 }
 unset admin_check
@@ -166,13 +162,27 @@ cd "${REMOTE_APP_DIR}"
 # 감지하지 못하므로, 이 전용 두 서비스를 명시적으로 재생성해 공개 allowlist가
 # 이전 설정에 머무르지 않게 한다. 같은 project의 backend/code-server를
 # orphan으로 지우지 않도록 아래 명시한 두 서비스만 갱신한다.
+# 비밀번호 저장소(볼륨·파일·계정·이미지 기능)를 Manager의 관문으로 확인한다. 통과(0)가 아니면 컨테이너를 바꾸지 않는다.
+# compose 출력에는 비밀값이 있으므로 파이프로만 넘긴다.
+require_password_gate() {
+  docker compose --project-name kor-travel-forest --env-file "${REMOTE_ENV_FILE}" "$@" config --format json \
+    | sudo -n "${ktdctl}" ui-password gate forest "${gate_image[@]}" || {
+    echo "관리자 비밀번호 저장소가 준비되지 않았거나 확인할 수 없습니다. 배포를 멈춥니다(Manager docs/ui-password.md)." >&2
+    exit 2
+  }
+}
+ktdctl=/opt/kor-travel-docker-manager/backend/.venv/bin/ktdctl
 # BEGIN admin replacement gate
 if [[ "${admin_deploy_mode}" == deploy-prebuilt ]]; then
+  gate_image=(--image "${prebuilt_admin_id}")
   prebuilt_admin_compose="${stage}/prebuilt-admin-compose.json"
   python3 ./scripts/verify-prebuilt-handoff.py --admin-overlay --revision "${CANDIDATE_SHA}" \
     --admin-image-id "${prebuilt_admin_id}" --gateway-image-id "${prebuilt_gateway_id}" > "${prebuilt_admin_compose}"
+  require_password_gate -f docker-compose.forest-admin.yml -f "${prebuilt_admin_compose}"
   FOREST_ADMIN_RELEASE_SHA="${CANDIDATE_SHA}" docker compose --project-name kor-travel-forest --env-file "${REMOTE_ENV_FILE}" -f docker-compose.forest-admin.yml -f "${prebuilt_admin_compose}" up -d --no-build --pull never --no-deps --force-recreate forest-api-gateway forest-admin-web
 else
+gate_image=()
+require_password_gate -f docker-compose.forest-admin.yml
 FOREST_ADMIN_RELEASE_SHA="${CANDIDATE_SHA}" docker compose --project-name kor-travel-forest --env-file "${REMOTE_ENV_FILE}" -f docker-compose.forest-admin.yml up -d --build --force-recreate forest-api-gateway forest-admin-web
 fi
 # END admin replacement gate

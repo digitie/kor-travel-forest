@@ -38,7 +38,6 @@ COLLECTION: tuple[str, ...] = (
     "CREATE INDEX ix_collection_runs_orchestrator_run_id ON collection_runs (orchestrator_run_id)",
     "CREATE INDEX ix_collection_runs_started_at ON collection_runs (started_at)",
     "CREATE INDEX ix_collection_runs_status_id ON collection_runs (status, id)",
-    "CREATE INDEX ix_collection_runs_trigger_started ON collection_runs (trigger, started_at)",
     """CREATE TABLE raw_api_responses (
     id serial PRIMARY KEY,
     collection_run_id integer,

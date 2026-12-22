@@ -7,7 +7,7 @@ services:
     healthcheck:
       test: ["CMD", "find", "/tmp/kt-heartbeat", "-mmin", "+2", "-exec", "python", "-I", "-m", "kortravelcommon.heartbeat", "check", "--max-age", "120", "--escalate-after", "600", "--escalate-never-healthy-after", "1800", "--hold-while-run-workers", "--escalate-ceiling", "7200", "--file", "{}", "+"]
 
-    # 운영 상태 볼륨(Manager가 만든다). 공용 instance bind와 Opinet 체크포인트는 base에서 그대로 상속한다.
+    # 운영 상태 볼륨(Manager가 만든다). 공용 instance bind는 base에서 그대로 상속한다.
     volumes:
       - type: volume
         source: kor-travel-forest-dagster-state

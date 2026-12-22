@@ -75,7 +75,6 @@ require_exact() {
 
 require_exact PUBLIC_API_PORT 12402
 require_exact ENABLE_SCHEDULER true
-require_exact SCHEDULER_MODE dagster
 require_exact RUN_DB_MIGRATIONS true
 require_exact BACKUP_DIR /app/backups
 if [[ ! "${DATABASE_URL:-}" =~ ^postgresql\+asyncpg://[^@]+@127\.0\.0\.1:11000/kor_travel_forest$ ]]; then

@@ -34,13 +34,12 @@ unset PASSWORD
 FOREST_UI_PASSWORD='pbkdf2_sha256$600000$...$...'
 ```
 
-**2. 볼륨과 저장소를 만든다.** 순서와 명령은 kor-travel-docker-manager `docs/prod-deployment.md`의 "UI 비밀번호 교체"를 따른다. 요점은 다음과 같다.
+**2. 볼륨과 저장소를 만든다.** kor-travel-docker-manager의
+[docs/ui-password.md](https://github.com/digitie/kor-travel-docker-manager/blob/main/docs/ui-password.md)를 따른다
+(`ktdctl ui-password prepare forest --confirm`, `enable forest --confirm`). 해시 만들기도 이 명령이 한다.
 
-- 볼륨은 compose로 만든다(`docker compose … run --rm --no-deps --entrypoint /bin/true forest-admin-web`). 그래야 볼륨이 compose project에 속한다.
-- 빈 볼륨에 `auth` 디렉터리를 `node` 소유, 모드 0700으로 만든다. 볼륨이 비어 있지 않으면 멈춘다.
-- `node` 사용자로 `initializePasswordStore(경로, 계정)`을 한 번 실행한다. 파일이 이미 있으면 실패하며 덮어쓰지 않는다.
-
-`scripts/deploy-forest-admin-prod.sh`는 해시 형식과 볼륨이 있는지 먼저 확인하고, 없으면 배포하지 않는다.
+`scripts/deploy-forest-admin-prod.sh`는 해시 형식을 먼저 보고, 컨테이너를 바꾸기 직전에 `ktdctl ui-password gate forest`로 볼륨, 저장소 파일, 계정,
+이미지 기능을 확인한다. 통과가 아니면 배포하지 않는다.
 
 **3. 배포 뒤 확인하고 바꾼다.** 첫 비밀번호로 로그인하고, 설정 화면에서 바로 바꾼다. 새 비밀번호로는 로그인되고 이전 비밀번호로는 안 되는지 본다.
 CI의 실환경 시험이 쓰는 Actions secret `FOREST_ADMIN_E2E_PASSWORD`도 새 비밀번호로 바꾼다.
@@ -57,7 +56,6 @@ CI의 실환경 시험이 쓰는 Actions secret `FOREST_ADMIN_E2E_PASSWORD`도 �
 - 두 사람이 동시에 바꾸면 한쪽은 409다. 화면을 새로 고치고 다시 한다.
 - 이미 로그인한 세션은 유지된다. 모두 내보내려면 `FOREST_UI_SESSION_SECRET`을 바꾸고 다시 띄운다.
 - API는 `GET /api/auth/password`(현재 버전)와 `POST /api/auth/password`(`current_password`, `new_password`, `expected_version`)다.
-- 공개 웹(`forest-public-web`)에는 저장소와 로그인 값을 주지 않는다.
 
 ## 백업과 복구
 

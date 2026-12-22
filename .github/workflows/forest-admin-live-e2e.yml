@@ -16,7 +16,7 @@ on:
       dagster_url:
         description: "공용 Dagster gateway URL(forest는 공용 plane의 location kor-travel-forest)"
         required: true
-        default: "https://forest-dagster.digitie.mywire.org"
+        default: "https://dagster.digitie.mywire.org"
         type: string
       release_sha:
         description: "배포 스크립트가 기록한 candidate Git SHA"

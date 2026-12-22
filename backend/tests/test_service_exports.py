@@ -4,14 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import re
-from datetime import date, timedelta
+from datetime import timedelta
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from app.core.config import Settings
-from app.core.time_utils import now_utc, serialize_utc
-from app.dagster.definitions import definitions
+from app.core.time_utils import now_utc
 from app.main import create_app
 from app.models import FuelPriceSnapshot, FuelStation, ForestCollectionState
 from app.services.forest_collection import OPINET_SOURCE, upsert_latest_fuel_prices

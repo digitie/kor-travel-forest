@@ -26,13 +26,11 @@ BUILD_RECIPES = {
     "backend": ("backend/Dockerfile", None, "RELEASE_SHA"),
     "forest-admin-web": ("packages/kor-travel-forest-admin/frontend/Dockerfile", "runner", "FOREST_ADMIN_RELEASE_SHA"),
     "dagster-gateway": ("backend/Dockerfile.dagster-gateway", None, "RELEASE_SHA"),
-    "forest-public-api-gateway": ("deploy/forest-public/Dockerfile.gateway", None, "RELEASE_SHA"),
 }
 BUILD_ROLE_IMAGE = {
     "backend": "backend", "dagster-code-server": "backend", "migrate": "backend",
     "forest-admin-web": "forest-admin-web",
     "dagster-gateway": "dagster-gateway",
-    "forest-public-api-gateway": "forest-public-api-gateway", "forest-public-web": "forest-admin-web",
 }
 LEGACY_BUILD_ROLES = {"dagster-gateway"}
 BUILD_SOURCE = "https://github.com/digitie/kor-travel-forest.git"

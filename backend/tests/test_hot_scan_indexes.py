@@ -5,11 +5,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import sqlalchemy as sa
 from app.models import COLLECTION_RUN_RUNNING, CollectionRun
-from app.services.forest_collection import fuel_runs_in_flight
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 
-PRESENT = ("ix_collection_runs_status_id", "ix_collection_runs_trigger_started")
+INDEX = "ix_collection_runs_status_id"
 
 
 def _postgres_sql(statement) -> str:
@@ -21,14 +20,11 @@ def test_running_status_is_a_sql_literal_not_a_bind_parameter():
     reconcile = select(CollectionRun.id).where(CollectionRun.id > 0, CollectionRun.status == COLLECTION_RUN_RUNNING)
     rendered = _postgres_sql(reconcile)
     assert "collection_runs.status = 'running'" in rendered, rendered
-    in_flight = _postgres_sql(select(CollectionRun.id).where(fuel_runs_in_flight("forest_dagster_fuel")))
-    assert "collection_runs.status = 'running'" in in_flight, in_flight
 
 
 def test_postgres_running_runs_use_the_status_index_even_with_a_generic_plan(client):
-    """실제 PostgreSQL: 두 인덱스가 유효하게 있고 쓰지 않는 인덱스는 없으며, prepared statement의 generic plan도
-    실행 중 행을 `ix_collection_runs_status_id`로 읽는다(literal이 아니면 기본키를 끝까지 훑는다). 드문 trigger의 마지막 시작은
-    `started_at`을 거꾸로 훑으며 다른 trigger를 거르지 않고 `ix_collection_runs_trigger_started` 한 항목을 읽는다."""
+    """실제 PostgreSQL: prepared statement의 generic plan도 실행 중 행을 `ix_collection_runs_status_id`로 읽는다
+    (literal이 아니면 기본키를 끝까지 훑는다)."""
     engine = client.app.state.engine
     if engine.dialect.name != "postgresql":
         pytest.skip("실제 PostgreSQL 계획을 본다")
@@ -36,15 +32,9 @@ def test_postgres_running_runs_use_the_status_index_even_with_a_generic_plan(cli
 
     async def run():
         async with engine.begin() as connection:
-            names = list(PRESENT)
-            rows = (await connection.execute(sa.text(
-                "SELECT c.relname, i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
-                "WHERE c.relname = ANY(:names)"), {"names": names})).all()
-            assert dict(rows) == {name: True for name in PRESENT}
             await connection.execute(sa.insert(CollectionRun), [
                 {"started_at": start + timedelta(minutes=i), "status": "running" if i == 2999 else "success",
-                 "trigger": "dagster_forest_points" if i in (10, 20, 30) else "dagster_forest" if i % 2
-                 else "forest_dagster_fuel", "orchestrator_run_id": f"r{i}"}
+                 "trigger": "dagster_trail_point" if i % 2 else "dagster_mountain_course", "orchestrator_run_id": f"r{i}"}
                 for i in range(3000)
             ])
             await connection.exec_driver_sql("ANALYZE collection_runs")
@@ -55,9 +45,6 @@ def test_postgres_running_runs_use_the_status_index_even_with_a_generic_plan(cli
             plan = "\n".join(row[0] for row in (await connection.exec_driver_sql(
                 "EXPLAIN EXECUTE hot_scan_reconcile(0, 100)")).all())
             await connection.exec_driver_sql("DEALLOCATE hot_scan_reconcile")
-            assert "ix_collection_runs_status_id" in plan, plan
-            latest = "\n".join(row[0] for row in (await connection.exec_driver_sql(
-                "EXPLAIN SELECT started_at FROM collection_runs WHERE trigger = 'dagster_forest_points' "
-                "ORDER BY started_at DESC LIMIT 1")).all())
-            assert "ix_collection_runs_trigger_started" in latest, latest
+            assert INDEX in plan, plan
+
     asyncio.run(run())

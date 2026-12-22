@@ -46,11 +46,8 @@ jobs:
       # 모의하지 않은 BFF 호출은 닫힌 loopback 포트에서 즉시 실패한다(운영·외부 backend로 나가지 않음).
       FOREST_API_INTERNAL_URL: http://127.0.0.1:9
       FOREST_DAGSTER_INTERNAL_URL: http://127.0.0.1:9
-      FUEL_REFRESH_INTERNAL_URL: http://127.0.0.1:9
-      BACKEND_INTERNAL_URL: http://127.0.0.1:9
       # 기본으로 skip되는 격리 spec 묶음을 켠다. 모두 page.route 모의 응답만 쓴다.
       E2E_MAP_WORKSPACE: "true"
-      E2E_FUEL_STATISTICS: "true"
       # 실제 SDK/MapLibre 엔진을 자리표시자 키 빌드로 돌린다. VWorld 타일 요청은 spec이 page.route로 PNG를 돌려준다.
       E2E_MAP_SDK: "true"
     steps:
@@ -110,66 +107,8 @@ jobs:
           done
           cat next-start.log
           exit 1
-      # 공개 유가(forest-public-web)는 같은 빌드를 FOREST_UI_MODE=public으로 한 번 더 띄운다. `--hostname localhost`여야 fuel proxy의
-      # `/`·`/statistics` rewrite가 자기 자신에게 HTTP로 되돌아가지 않는다(docs/runbooks/testing.md 공개 유가 격리 e2e).
-      # 유가 BFF upstream(job env BACKEND_INTERNAL_URL)도 닫힌 loopback 포트이고, 갱신 경로(FUEL_REFRESH_*)는 주지 않는다.
-      - name: Start public fuel frontend on loopback
-        env:
-          FOREST_UI_MODE: public
-          FOREST_UI_PUBLIC_ORIGIN: http://localhost:12391
-        run: |
-          nohup npx next start --hostname localhost --port 12391 > next-start-fuel.log 2>&1 &
-          for _ in $(seq 1 60); do
-            if curl -sf -o /dev/null http://localhost:12391/; then exit 0; fi
-            sleep 1
-          done
-          cat next-start-fuel.log
-          exit 1
       - name: Isolated E2E (loopback only)
         run: npm run test:e2e -- --workers 2 --shard ${{ matrix.shard }}/2
-      - name: Public fuel isolated E2E (loopback only)
-        if: ${{ !cancelled() }}
-        env:
-          E2E_PUBLIC_FUEL: "true"
-          E2E_BASE_URL: http://localhost:12391
-          PLAYWRIGHT_JSON_OUTPUT_NAME: test-results/public-fuel/forest-public-fuel-isolated-e2e.json
-        # Playwright는 시작할 때 출력 폴더를 비운다. 관리 실행의 실패 기록을 지우지 않도록 하위 폴더에 쓴다.
-        run: >-
-          npx playwright test e2e/public-fuel- --project=chromium --workers 2 --shard ${{ matrix.shard }}/2
-          --output test-results/public-fuel --reporter list,json
-      # 주소 갱신(address-refresh*.spec.ts, 18건)은 BFF가 서버에서 관리 API·Dagster를 직접 부른다. page.route로는 못 막으므로
-      # 같은 빌드를 24305에 한 번 더 띄우고 upstream을 loopback fixture로 돌린다(docs/runbooks/testing.md 주소 갱신 격리 e2e):
-      #   관리 API 24302·Dagster GraphQL 24102 = e2e/fixtures/address-refresh-fixtures.mjs(메모리 상태, 외부 요청 없음)
-      #   지연 proxy 24602 = e2e/fixtures/native-delay-proxy.mjs(24102로만 전달). 모두 127.0.0.1에만 붙는다.
-      # 두 spec이 fixture 큐와 proxy를 공유하므로 shard 1에서 worker 1로 순차 실행한다(약 1분).
-      - name: Start address refresh fixtures and frontend on loopback
-        if: ${{ matrix.shard == 1 && !cancelled() }}
-        env:
-          FOREST_UI_PUBLIC_ORIGIN: http://127.0.0.1:24305
-          FOREST_API_INTERNAL_URL: http://127.0.0.1:24302
-          FOREST_DAGSTER_INTERNAL_URL: http://127.0.0.1:24602
-        run: |
-          token="$(openssl rand -hex 24)"
-          echo "::add-mask::${token}"
-          FIXTURE_ADMIN_TOKEN="${token}" nohup node e2e/fixtures/address-refresh-fixtures.mjs > address-fixtures.log 2>&1 &
-          nohup node e2e/fixtures/native-delay-proxy.mjs > address-proxy.log 2>&1 &
-          FOREST_ADMIN_WRITE_TOKEN="${token}" nohup npx next start --hostname 127.0.0.1 --port 24305 > next-start-address.log 2>&1 &
-          for _ in $(seq 1 60); do
-            if curl -sf -o /dev/null http://127.0.0.1:24305/login; then exit 0; fi
-            sleep 1
-          done
-          cat next-start-address.log address-fixtures.log address-proxy.log
-          exit 1
-      - name: Address refresh isolated E2E (loopback fixtures)
-        if: ${{ matrix.shard == 1 && !cancelled() }}
-        env:
-          ADDRESS_REFRESH_UI_E2E: "1"
-          ADDRESS_REFRESH_NATIVE_DELAY_E2E: "1"
-          E2E_BASE_URL: http://127.0.0.1:24305
-          PLAYWRIGHT_JSON_OUTPUT_NAME: test-results/address-refresh/forest-address-refresh-isolated-e2e.json
-        run: >-
-          npx playwright test e2e/address-refresh --project=chromium --workers 1
-          --output test-results/address-refresh --reporter list,json
       - uses: actions/setup-python@v5
         if: ${{ matrix.shard == 1 && !cancelled() }}
         with:
@@ -184,8 +123,6 @@ jobs:
       - if: failure()
         run: |
           tail -n 200 next-start.log
-          tail -n 200 next-start-fuel.log
-          tail -n 100 next-start-address.log address-fixtures.log address-proxy.log 2>/dev/null || true
       # 모의 응답·CI 더미 암호만 담긴다(운영 자격증명 없음).
       - if: failure()
         uses: actions/upload-artifact@v4

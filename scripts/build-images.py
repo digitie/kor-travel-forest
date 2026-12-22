@@ -32,7 +32,6 @@ ContractError = contract.ContractError
 PUBLIC_INPUTS = {
     "backend": set(),
     "dagster-gateway": set(),
-    "forest-public-api-gateway": set(),
     "forest-admin-web": {
         "NEXT_PUBLIC_VWORLD_API_KEY",
         "NEXT_PUBLIC_FOREST_DAGSTER_URL",

@@ -41,8 +41,6 @@ class CollectionRun(Base):
         # 실행 중 행(평소 0~2개)만 읽는다: Dagster 회수.
         # 질의는 `COLLECTION_RUN_RUNNING` literal을 쓴다 — 아래 상수 설명.
         Index("ix_collection_runs_status_id", "status", "id"),
-        # trigger별 마지막 시작(정체 경보·provider 상태)을 한 항목으로 읽는다.
-        Index("ix_collection_runs_trigger_started", "trigger", "started_at"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

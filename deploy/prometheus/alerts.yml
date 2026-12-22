@@ -39,48 +39,6 @@ groups:
           summary: "Forest backend has been returning server errors"
           description: "5xx responses have been observed for at least 10 minutes."
 
-      # 연료 데이터가 낡았다 — 마지막 성공 나이가 위험 기준(export stale 기준의 80%)을 넘었다. 실패 여부와 무관하다(수집이 멈춰도 잡는다).
-      # 기준 숫자는 앱이 gauge로 낸다(정본: backend/app/dagster/recovery.py) — 규칙은 비교만 한다.
-      - alert: KorTravelForestFuelDataStale
-        expr: |
-          max by (source) (forest_fuel_last_success_age_seconds{job="kor-travel-forest-backend"})
-          > on (source)
-          max by (source) (forest_fuel_critical_threshold_seconds{job="kor-travel-forest-backend"})
-        for: 5m
-        keep_firing_for: 15m
-        labels:
-          severity: critical
-        annotations:
-          summary: "Forest fuel data is nearly stale"
-          description: "{{ $labels.source }} was last collected successfully {{ $value | humanizeDuration }} ago, past its critical threshold (80% of the export stale limit); exports return 503 at the limit. Check the Dagster fuel schedule and the provider."
-
-      # 경고: 위험 기준 전이라도 마지막 시도가 실패했고 나이가 경고 기준(2주기)을 넘었다.
-      - alert: KorTravelForestFuelDataAging
-        expr: |
-          max by (source) (forest_fuel_last_success_age_seconds{job="kor-travel-forest-backend"})
-          > on (source)
-          max by (source) (forest_fuel_warning_threshold_seconds{job="kor-travel-forest-backend"})
-          and on (source)
-          max by (source) (forest_fuel_last_attempt_failed{job="kor-travel-forest-backend"}) == 1
-        for: 5m
-        keep_firing_for: 15m
-        labels:
-          severity: warning
-        annotations:
-          summary: "Forest fuel collection is failing and the data is ageing"
-          description: "{{ $labels.source }} has had no successful collection for over two schedule cycles and its latest attempt failed."
-
-      - alert: KorTravelForestFuelStateUnknown
-        expr: |
-          absent(forest_fuel_state_pairs{job="kor-travel-forest-backend"})
-          and on(job) up{job="kor-travel-forest-backend"} == 1
-        for: 30m
-        labels:
-          severity: warning
-        annotations:
-          summary: "Forest has not reported fuel freshness"
-          description: "The backend omits the fuel freshness gauges when its database read fails (see forest_metrics_errors_total{operation=\"fuel_freshness\"}), which would silence KorTravelForestFuelDataStale and KorTravelForestFuelDataAging."
-
       - alert: KorTravelForestSecretUnreadable
         expr: |
           max by (code) (forest_secret_unreadable{job="kor-travel-forest-backend"}) == 1

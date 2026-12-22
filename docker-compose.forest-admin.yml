@@ -5,11 +5,11 @@ name: kor-travel-forest
 #
 # Dagster는 공용 제어 평면(kor-travel-docker-manager ADR-54)이다. UI는 공용 webserver
 # (`127.0.0.1:11002`)에 이 location(`kor-travel-forest`)으로 좁힌 이름 붙은 query만 보낸다
-# (`lib/dagster-scope.ts`). 외부 Dagster UI는 공용 gateway(`forest-dagster.digitie.mywire.org`)다 — 이 스택의
+# (`lib/dagster-scope.ts`). 외부 Dagster UI는 공용 gateway(`dagster.digitie.mywire.org`)다 —
 # 이 host는 Manager 공용 gateway(11001)로 이어진다. forest 전용 Dagster gateway는 없다.
 services:
   forest-api-gateway:
-    # 상주 peak와 worker 여유를 둔 초기 한도; 실제 Opinet 수용은 별도 기록한다.
+    # 상주 peak와 worker 여유를 둔 초기 한도.
     mem_limit: 64m
     memswap_limit: 65m
     # common 권장안 nginx 안정 줄 + index digest. scripts/gateway-probe.py의 NGINX_IMAGE와 같은 값이어야 한다.
@@ -30,7 +30,7 @@ services:
       retries: 5
 
   forest-admin-web:
-    # 상주 peak와 worker 여유를 둔 초기 한도; 실제 Opinet 수용은 별도 기록한다.
+    # 상주 peak와 worker 여유를 둔 초기 한도.
     mem_limit: 512m
     memswap_limit: 513m
     build:
@@ -38,7 +38,7 @@ services:
       dockerfile: packages/kor-travel-forest-admin/frontend/Dockerfile
       args:
         FOREST_ADMIN_RELEASE_SHA: "${FOREST_ADMIN_RELEASE_SHA:-unknown}"
-        NEXT_PUBLIC_FOREST_DAGSTER_URL: "${NEXT_PUBLIC_FOREST_DAGSTER_URL:-https://forest-dagster.digitie.mywire.org}"
+        NEXT_PUBLIC_FOREST_DAGSTER_URL: "${NEXT_PUBLIC_FOREST_DAGSTER_URL:-https://dagster.digitie.mywire.org}"
         NEXT_PUBLIC_VWORLD_API_KEY: "${NEXT_PUBLIC_VWORLD_API_KEY:?set the VWorld browser key}"
     restart: unless-stopped
     network_mode: host

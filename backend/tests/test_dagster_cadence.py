@@ -6,32 +6,27 @@ from test_common_recovery_adoption import origin
 from app.dagster.definitions import definitions
 from app.services.source_features import DATASETS
 
-#: job → (cron, run_group, 우선순위, 실행기, infra 재시도 대상인가)
-JOBS = {
-    "fuel_collection_job": ("0 */8 * * *", "fuel", "5", "multiprocess", False),
-    **{dataset.job_name: (dataset.cron, "reference", "0", "in_process", True) for dataset in DATASETS.values()},
-}
+JOBS = {dataset.job_name: dataset.cron for dataset in DATASETS.values()}
 
 
 @pytest.mark.parametrize("name", JOBS)
 def test_schedule_and_resource_contract(name):
-    cron, group, priority, executor, idempotent = JOBS[name]
     schedule = definitions.get_schedule_def(name + "_schedule")
     job = definitions.get_job_def(name)
     assert schedule.job.name == name
-    assert schedule.cron_schedule == cron
+    assert schedule.cron_schedule == JOBS[name]
     assert schedule.execution_timezone == "Asia/Seoul"
     assert schedule.default_status.name == "STOPPED"
-    assert job.executor_def.name == executor
+    assert job.executor_def.name == "in_process"
     assert set(job.resource_defs) == {"io_manager"}
     assert job.tags == {
         "kortravelcommon/project": "forest",
         "kortravelcommon/job": f"forest/{name}",
         "dagster/max_runtime": "14400",
-        "dagster/max_retries": "1" if idempotent else "0",
+        "dagster/max_retries": "1",
         "dagster/retry_on_asset_or_op_failure": "false",
-        "dagster/priority": priority,
-        "kortravelforest/run_group": group,
+        "dagster/priority": "0",
+        "kortravelforest/run_group": "reference",
         "dagster/code_location": "kor-travel-forest",
     }
 
