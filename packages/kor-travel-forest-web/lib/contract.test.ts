@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, it } from "vitest";
 
 import { RESTROOM_MIN_ZOOM } from "./format";
+import { TRAIL_ZOOM } from "./spread";
 
 const ROOT = path.resolve(__dirname, "../../..");
 const schemas = JSON.parse(readFileSync(path.join(ROOT, "docs/openapi.json"), "utf8")).components.schemas as Record<string, { properties: Record<string, unknown> }>;
@@ -22,7 +23,8 @@ it.each([
   expect(names(type).sort()).toEqual(Object.keys(schemas[schema].properties).sort());
 });
 
-it("화장실이 나오는 확대 단계가 서버와 같다", () => {
+it("화장실이 나오고 산을 묶지 않는 확대 단계가 서버와 같다", () => {
   const catalog = readFileSync(path.join(ROOT, "backend/app/services/public_catalog.py"), "utf8");
   expect(catalog).toMatch(new RegExp(`^RESTROOM_MIN_ZOOM = ${RESTROOM_MIN_ZOOM}(\\.0)?$`, "m"));
+  expect(catalog).toMatch(new RegExp(`^TRAIL_MIN_ZOOM = ${TRAIL_ZOOM}(\\.0)?$`, "m"));
 });

@@ -11,6 +11,7 @@ import { NEUTRAL_TILE_DATA_URI, parseVWorldBrowserKey } from "@kor-travel/ui/vwo
 
 import type { Cluster, Course, MapData, MapItem, Place, Trail } from "@/lib/api";
 import { KINDS, kindColor } from "@/lib/format";
+import { bunchPixels, TRAIL_ZOOM, trailOffsets } from "@/lib/spread";
 import { KindIcon } from "./kind-icon";
 
 maplibregl.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
@@ -23,9 +24,6 @@ const errorFallback = createMapStatusFallback({
     "webgl-unsupported": { hint: "브라우저의 그래픽 가속을 켜거나 다른 브라우저로 열어 주세요. 검색으로 장소를 찾을 수 있습니다." },
   },
 });
-/** 이 확대 단계부터 산 이름을 적는다. 그보다 넓으면 글자가 서로 겹친다. */
-const LABEL_ZOOM = 9.3;
-
 export type Seen = { bbox: string; zoom: number; center: { longitude: number; latitude: number } };
 export type Camera = { id: string } & ({ center: [number, number]; minZoom: number } | { bounds: [number, number, number, number] });
 
@@ -121,11 +119,12 @@ function TrailLines({ courses, chosen, onCourse }: { courses: Course[]; chosen: 
   return null;
 }
 
+const HERE: [number, number] = [0, 0];
 const kindName = (place: Place) => KINDS.find(({ kind }) => kind === place.kind)?.name ?? "";
 
-function Pin({ place, label = false, chosen = false, onSelect }: { place: Place; label?: boolean; chosen?: boolean; onSelect?: (place: Place) => void }) {
+function Pin({ place, label = false, chosen = false, offset, onSelect }: { place: Place; label?: boolean; offset?: [number, number]; chosen?: boolean; onSelect?: (place: Place) => void }) {
   return <Marker lngLat={[place.longitude, place.latitude]} ariaLabel={`${place.name}, ${kindName(place)}`} interactionId={`place:${place.id}`}
-    className={chosen ? "pin chosen" : "pin"} zIndex={chosen ? 4 : undefined} onClick={onSelect && (() => onSelect(place))}>
+    offset={offset ?? HERE} className={chosen ? "pin chosen" : "pin"} zIndex={chosen ? 4 : undefined} onClick={onSelect && (() => onSelect(place))}>
     <span className="marker" style={kindColor(place.kind)} title={place.name}>
       <span className="vis"><KindIcon icon={place.icon} /></span>
       {label ? <span className="marker-label" aria-hidden="true">{place.name}</span> : null}
@@ -133,7 +132,7 @@ function Pin({ place, label = false, chosen = false, onSelect }: { place: Place;
   </Marker>;
 }
 
-const bunchSize = (count: number) => ({ "--size": `${count > 99 ? 46 : count > 19 ? 40 : count > 5 ? 34 : 30}px` }) as React.CSSProperties;
+const bunchSize = (count: number) => ({ "--size": `${bunchPixels(count)}px` }) as React.CSSProperties;
 
 export type ForestMapProps = {
   data: MapData | null; zoom: number; trail: Trail | null; course: Course | null; chosen: Place | null; me: [number, number] | null;
@@ -151,6 +150,14 @@ export default function ForestMap({ data, zoom, trail, course, chosen, me, listI
   const [overlap, setOverlap] = useState<{ center: [number, number]; items: MapItem[]; opener: HTMLElement } | null>(null);
   const closeOverlap = () => { if (overlap?.opener.isConnected) overlap.opener.focus(); setOverlap(null); };
   const pick = (place: Place) => { setOverlap(null); setExpand(null); onSelect(place); };
+
+  // 서버에 보낸 값과 같은 자리에서 반올림해야 묶지 않은 산과 이름이 함께 나타난다.
+  const named = Number(zoom.toFixed(1)) >= TRAIL_ZOOM;
+  const offsets = useMemo(() => {
+    if (!named || !data) return null;
+    const single = data.items.filter(item => item.cluster === null && item.id !== chosen?.id);
+    return trailOffsets(chosen ? [...single, chosen] : single, data.clusters, zoom);
+  }, [named, data, chosen, zoom]);
 
   const open = (cluster: Cluster, index: number, element: HTMLElement) => {
     const center: [number, number] = [cluster.longitude, cluster.latitude];
@@ -176,7 +183,7 @@ export default function ForestMap({ data, zoom, trail, course, chosen, me, listI
         {course ? <Marker lngLat={course.lines[0][0]} zIndex={5}><span className="start-mark"><span>출발</span></span></Marker> : null}
       </> : <>
         {data?.items.map(item => item.cluster === null && item.id !== chosen?.id
-          ? <Pin key={item.id} place={item} label={item.kind === "trail" && zoom > LABEL_ZOOM} onSelect={pick} /> : null)}
+          ? <Pin key={item.id} place={item} label={item.kind === "trail" && named} offset={offsets?.get(item.id)} onSelect={pick} /> : null)}
         {data?.clusters.map((cluster, index) => <Marker key={`${cluster.longitude},${cluster.latitude}`} lngLat={[cluster.longitude, cluster.latitude]} isCluster zIndex={3}
           className="bunch" interactionId={`cluster:${index}`} ariaLabel={`${clusterCountLabel(cluster.count)} 묶음, ${cluster.same_spot ? "눌러 고르기" : "눌러 확대"}`}
           onClick={(_event, _context, marker) => open(cluster, index, marker.getElement())}>

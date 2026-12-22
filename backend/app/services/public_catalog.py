@@ -50,6 +50,8 @@ PUBLIC_DATASETS = (*PLACE_DATASETS, COURSES)
 TRAIL_SUBSETS = (TOP_100_SUBSET, "15108080", "15098179")
 #: 화장실은 600곳이라 이보다 넓게 보면 내지 않는다.
 RESTROOM_MIN_ZOOM = 11.0
+#: 이 확대 단계부터 산을 묶지 않는다. 지도에서 산 이름이 사라지지 않게 한다. 산끼리는 여기서 겹치지 않는다.
+TRAIL_MIN_ZOOM = 9.0
 SAME_FOREST_METERS, SAME_SPOT_METERS = 1000.0, 50.0
 CHECK_SECONDS, RETRY_SECONDS = 60.0, 10.0
 #: 장소 번호만 바뀌면(Map 번호 이어받기) 성공 시각이 그대로다. 그때도 늦지 않게 다시 읽는다.
@@ -221,11 +223,14 @@ def clusters_of(places: Sequence[Place], zoom: float) -> list[Cluster]:
     """화면에서 겹칠 만큼 가까운 곳을 묶는다. 둘 이상인 것만 돌려준다.
 
     먼저 확대 단계마다 고정된 64px 칸으로 나눠 지도를 조금 옮겨도 묶음이 바뀌지 않게 한다. 칸의 경계에서 맞닿은 묶음은 큰 쪽에 합친다.
+    `TRAIL_MIN_ZOOM`부터 산은 묶지 않는다.
     """
     scale = 512 * 2 ** (math.floor(zoom * 2) / 2)
     points = [_pixel(place.longitude, place.latitude, scale) for place in places]
     cells: dict[tuple[int, int], list[int]] = defaultdict(list)
     for index, (x, y) in enumerate(points):
+        if zoom >= TRAIL_MIN_ZOOM and places[index].kind == "trail":
+            continue
         cells[int(x // CLUSTER_PIXELS), int(y // CLUSTER_PIXELS)].append(index)
 
     def middle(members: list[int]) -> tuple[float, float]:
