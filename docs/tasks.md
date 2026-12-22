@@ -6,6 +6,22 @@
 tasks-done "2026-11-30 — tasks.md 정리"에 있다. 운영은 Odroid(n150 퇴역)다. 2026-11-28 348048d 배포부터 11-24~11-27 코드가
 운영에 들어가 있으므로(tasks-done FUEL-HISTORY-VERIFY) "배포 뒤 확인" 항목은 지금 확인할 수 있다.
 
+## Forest 전환 — 숲·산 데이터의 원천으로
+
+자세한 순서와 근거는 [숲·산 데이터 이전과 교통 데이터 정리 계획](plans/forest-data-migration.md)이 정본이다. 이 절 아래의 나머지 항목은
+transport에서 복사해 온 것이며 FOREST-TRANSPORT-REMOVAL에서 정리한다.
+
+- [ ] **FOREST-SOURCES-MIGRATION / P1 / Forest·Map** — Map의 숲·산 수집(휴양림·수목원·산림복지, 등산로·둘레길·숲길, 국립공원, 산사태)을 옮긴다.
+  코스 계산과 중복 규칙도 함께 가져온다. 선행: 가져오기·정리 PR 병합.
+- [ ] **FOREST-TRANSPORT-REMOVAL / P1 / Forest** — 남은 교통 데이터(항공, 철도, 고속도로, 휴게소, 유가, 버스, 여객선)를 하나씩 지운다. 유가는
+  산림 공개 화면을 만든 뒤 마지막에 지운다. 선행: FOREST-SOURCES-MIGRATION의 첫 수집기.
+- [ ] **FOREST-DOCS-CLEANUP / P1 / Forest** — transport의 작업 이력과 교통 전용 문서를 코드 삭제에 맞춰 지우고, Map에서 옮겨 오는 기능의
+  문서를 forest에 맞게 더한다. 코드와 시험이 읽는 문서를 먼저 확인한다.
+- [ ] **FOREST-N150-DEPLOY / P1 / Forest·Manager** — 포트와 배포 스크립트를 n150(amd64)에 맞추고 배포한다. 선행: 교통 수집 중단, Manager 등록.
+- [ ] **FOREST-MAP-EXPORT / P2 / Forest·Map** — Map이 forest의 내보내기로 받게 한다. `feature_id`가 그대로인지 전부 비교한 뒤 Map의 직접 수집을 끈다.
+- [ ] **FOREST-PINVI-DIRECT / P2 / Forest·PinVi** — 상세부터 직접 읽고, 새 결정 기록 뒤 지도와 검색도 직접 읽는다. 저장된 여행 장소의 id 연결이 먼저다.
+- [ ] **FOREST-MAP-REMOVAL / P3 / Map** — PinVi 직결이 안정된 뒤 Map에서 숲·산 항목과 그 문서를 지운다.
+
 ## P0/P1 — 지금 할 일
 
 - [ ] **PARKING-ANALYTICS-INCREMENTAL-0062 / P1 / 배포 담당** — 0062 배포(0059~0062 묶음 배포의 마지막 버전). 첫 공항 갱신이 22일
