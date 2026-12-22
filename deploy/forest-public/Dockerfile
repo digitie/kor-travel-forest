@@ -10,8 +10,7 @@ ARG NEXT_PUBLIC_FOREST_API_URL
 ARG NEXT_PUBLIC_VWORLD_API_KEY
 ENV NEXT_PUBLIC_FOREST_API_URL=${NEXT_PUBLIC_FOREST_API_URL} NEXT_PUBLIC_VWORLD_API_KEY=${NEXT_PUBLIC_VWORLD_API_KEY} NEXT_TELEMETRY_DISABLED=1
 COPY packages/kor-travel-forest-web ./
-RUN test -n "$NEXT_PUBLIC_FOREST_API_URL" && npm run check:dependencies && npm run build \
-    && find out -type f \( -name '*.js' -o -name '*.mjs' -o -name '*.css' -o -name '*.html' -o -name '*.svg' \) -exec gzip -9 -k {} +
+RUN npm run check:dependencies && npm run build && node scripts/compress.mjs
 
 # docker-compose.forest-admin.yml의 gateway와 같은 이미지다. scripts/gateway-probe.py가 같은 값인지 확인한다.
 FROM nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce

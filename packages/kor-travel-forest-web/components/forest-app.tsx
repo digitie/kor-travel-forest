@@ -147,6 +147,8 @@ function TopBar({ query, searchKey, kinds, chips, onQuery, onClear, onKinds }: {
   const input = useRef<HTMLInputElement>(null);
   const refocus = useRef(false);
   const search = useImeSearch({ value: query, resetKey: searchKey, normalize: value => value.trim(), onCommit: onQuery });
+  // 지우면 입력칸을 새로 만든다. 지우기 단추로 지웠을 때는 새 입력칸에서 이어 쓰게 한다.
+  useEffect(() => { if (refocus.current) { refocus.current = false; input.current?.focus(); } }, [searchKey]);
   const toggle = (kind: Kind) => onKinds(KINDS.flatMap(item => (item.kind === kind) !== kinds.includes(item.kind) ? [item.kind] : []));
   return <header className="top">
     <h1 className="brand"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2 5 11h3l-4 6h6v5h4v-5h6l-4-6h3z" /></svg>{TITLE}</h1>
