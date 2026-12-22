@@ -73,8 +73,7 @@ export function failureSnapshot(items: ForestFailure[] | undefined, page: OpsMet
 export function datasetNotices(items: ForestDataset[] | undefined) {
   return items?.flatMap(item => {
     if (item.state !== "stale" && item.state !== "failing") return [];
-    const reason = item.state === "failing" ? "수집 실패"
-      : item.dataset_key === "opinet_browser" ? "유가 읽기 모델 게시 지연" : "자료 지연";
+    const reason = item.state === "failing" ? "수집 실패" : "자료 지연";
     const at = formatKst(item.actual.last_success_at);
     return [item.label + " · " + reason + " · 마지막 수집 성공 " + (at ? at + " KST" : "확인 불가")];
   });

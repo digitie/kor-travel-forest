@@ -125,7 +125,7 @@ test("tier three requires the exact phrase and recovery rechecks the same action
   let submissions = 0;
   let recoveries = 0;
   await page.route(`**${path}`, route => route.fulfill({ json: envelope({
-    run: { run_id: runId, job_key: "forest:fuel_collection_job", status: "CANCELING", started_at: at, ended_at: null, duration_ms: null },
+    run: { run_id: runId, job_key: "forest:recreation_forest_collection_job", status: "CANCELING", started_at: at, ended_at: null, duration_ms: null },
     steps: [], tags: {}, allowed_actions: [{ action, tier: 3, confirm_phrase: confirmation }],
   }) }));
   await page.route(`**${path}/stall`, route => route.fulfill({ json: envelope({ stalled: false }) }));
@@ -218,13 +218,13 @@ for (const width of [320, 390, 1440]) {
       provided: ["open_signatures", "running_runs", "stalled_runs", "stale_datasets", "recent_actions"],
       running_runs: 2, stalled_runs: 0, open_signatures: 3, stale_datasets: 1, recent_actions: [],
     }) }));
-    const run = { run_id: runId, job_key: "forest:fuel_collection_job", status: "STARTED", started_at: at };
+    const run = { run_id: runId, job_key: "forest:recreation_forest_collection_job", status: "STARTED", started_at: at };
     await page.route("**/api/ops/dagster/diagnostics", route => route.fulfill({ json: envelope({
-      active_runs: [run, { ...run, job_key: "forest:rail", status: "QUEUED", started_at: null, run_id: requestId }],
+      active_runs: [run, { ...run, job_key: "forest:trail_point_collection_job", status: "QUEUED", started_at: null, run_id: requestId }],
       recent_runs: [], active_limit_reached: false, schedules: [],
     }) }));
     await page.route("**/api/ops/datasets", route => route.fulfill({ json: envelope({
-      items: [{ dataset_key: "opinet_browser", label: "전국 주유소 유가", state: "stale", actual: { last_success_at: at } }],
+      items: [{ dataset_key: "krforest_recreation_forests", label: "자연휴양림", state: "stale", actual: { last_success_at: at } }],
     }) }));
     await page.route("**/api/ops/failures?**", route => route.fulfill({ json: envelope({ items: [{
       signature: "sig", state: "open", job_keys: [run.job_key], last_seen_at: at, count_24h: 4, reason: "TIMEOUT",
@@ -232,7 +232,7 @@ for (const width of [320, 390, 1440]) {
     await page.route("**/api/ops/dagster/runs/**", route => route.fulfill({ status: 503, json: { code: "NOT_AVAILABLE" } }));
     await page.goto("/ops");
     const dashboard = page.locator('[data-slot="ops-dashboard"]');
-    await expect(dashboard).toContainText("유가 읽기 모델 게시 지연");
+    await expect(dashboard).toContainText("자연휴양림 · 자료 지연");
     await expect(dashboard).toContainText("24시간 4회");
     await expect(dashboard).toContainText("주기 조회");
     await expect(page.getByRole("navigation", { name: "운영 콘솔 화면" })).toHaveCount(0);
@@ -243,18 +243,18 @@ for (const width of [320, 390, 1440]) {
     if (width === 1440) {
       // 공용 메뉴 순서(홈 → 도메인 → 운영 → 시스템)라 운영 항목은 rail 안에서 스크롤해 닿는다.
       const rail = page.getByRole("navigation", { name: "주요 메뉴" });
-      for (const name of ["운영 개요", "주소 갱신"]) {
+      for (const name of ["운영 개요", "수집 상태"]) {
         const link = rail.getByRole("link", { name });
         await link.scrollIntoViewIfNeeded();
         await expect(link).toBeInViewport();
       }
     }
     await expect(dashboard).toContainText(requestId);
-    await search.fill("fuel");
+    await search.fill("recreation");
     await search.press("Enter");
     await expect(dashboard).not.toContainText(requestId);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    const link = dashboard.getByRole("link", { name: "forest:fuel_collection_job · " + runId });
+    const link = dashboard.getByRole("link", { name: "forest:recreation_forest_collection_job · " + runId });
     await link.click();
     await expect(page).toHaveURL(/view=run&id=/);
     await expect(page.getByRole("heading", { level: 1, name: "숲·산 - Dagster 카탈로그" })).toBeVisible();

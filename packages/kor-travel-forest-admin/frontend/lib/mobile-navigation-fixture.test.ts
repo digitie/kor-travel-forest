@@ -50,11 +50,11 @@ test.each(["http://127.0.0.1:12405", "https://localhost:3456", "http://[::1]:124
     expect(fake.addCookies).toHaveBeenCalledTimes(1);
     expect(fake.addCookies.mock.calls[0][0]).toEqual([expect.objectContaining({ url: origin })]);
     expect(fake.route).toHaveBeenCalledTimes(2);
-    expect(fake.goto).toHaveBeenCalledWith(origin + "/fuel");
+    expect(fake.goto).toHaveBeenCalledWith(origin + "/forests/recreation");
   },
 );
 
-test.each(["https://menu-guard.invalid/fuel", "//menu-guard.invalid/fuel", "http://user:fixture@localhost:12405/fuel", "blob:http://localhost:12405/fixture"])(
+test.each(["https://menu-guard.invalid/forests/recreation", "//menu-guard.invalid/forests/recreation", "http://user:fixture@localhost:12405/forests/recreation", "blob:http://localhost:12405/fixture"])(
   "모의 경로 %s도 origin 검사 후에만 사용할 수 있다", async (path) => {
     const fake = fakePage();
     await expect(openIsolatedMenuPage(fake.page, "http://localhost:12405", path)).rejects.toThrow("origin");

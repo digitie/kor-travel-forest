@@ -46,8 +46,11 @@ for (const width of [375, 1440]) test(`자연휴양림 지도와 목록이 같�
   const clusters = map.getByRole("button", { name: /묶음 — 눌러 확대/ });
   await expect(clusters.first()).toBeVisible({ timeout: 20_000 });
   const before = await clusters.count();
-  await clusters.first().click();
+  // 키보드로 눌러도 묶음이 풀린 뒤 초점이 지도 캔버스에 남는다.
+  await clusters.first().focus();
+  await page.keyboard.press("Enter");
   await expect.poll(async () => (await clusters.count()) !== before || await map.locator(".forest-map-marker").count() > 0).toBe(true);
+  await expect(map.locator("canvas.maplibregl-canvas")).toBeFocused();
   await listing.getByRole("button", { name: /춘천숲자연휴양림/ }).click();
   await expect(page.getByRole("article", { name: "춘천숲자연휴양림 상세" })).toContainText("숲속의집, 산림휴양관");
   await expect(map.locator('[aria-pressed="true"]')).toHaveAccessibleName("춘천숲자연휴양림");

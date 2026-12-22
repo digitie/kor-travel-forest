@@ -67,8 +67,4 @@
   --danger: var(--destructive);
   --color-panel: var(--panel);
   --color-rule: var(--line);
-
-  /* 유가 통계 차트 높이 */
-  --fuel-chart-height: 20rem;
-  --fuel-chart-height-mobile: 17rem;
 }

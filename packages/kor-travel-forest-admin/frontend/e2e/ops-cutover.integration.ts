@@ -23,7 +23,7 @@ test("real authenticated BFF reads scoped Dagster diagnostics and keeps the old 
   const reads: string[] = [];
   page.on("request", request => reads.push(new URL(request.url()).pathname));
   await page.goto("/");
-  await expect(page.getByRole("region", { name: "최근 실행", exact: true })).toContainText("주유소·유가");
+  await expect(page.getByRole("region", { name: "최근 실행", exact: true })).toContainText("자연휴양림");
   await expect(page.getByTestId("home-stat-pipeline")).toContainText("1");
   const actual = await page.request.get(overview);
   expect(actual.status()).toBe(200);
@@ -33,7 +33,7 @@ test("real authenticated BFF reads scoped Dagster diagnostics and keeps the old 
   expect(JSON.stringify(body)).not.toContain("server-only-canary");
 
   await page.goto("/collections");
-  await expect(page.getByRole("region", { name: "최근 실행", exact: true })).toContainText("주유소·유가");
+  await expect(page.getByRole("region", { name: "최근 실행", exact: true })).toContainText("자연휴양림");
   expect(reads).not.toContain(events(runId));
   const [details] = await Promise.all([
     page.waitForResponse(response => {

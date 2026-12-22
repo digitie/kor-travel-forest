@@ -30,7 +30,6 @@ class OpsRunItem(_Model):
     trigger_kind: str | None = None
     trigger_name: str | None = None
     max_runtime_ms: int | None = None
-    collection_outcome: Literal["partial", "deferred"] | None = None
     field_completeness: Literal["degraded"] | None = None
 
 

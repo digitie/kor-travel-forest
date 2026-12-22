@@ -12,15 +12,13 @@ ADR-023. 표는 migration `0001_initial`의 `OPS_CONSOLE`(common DDL 생성기 �
   요청(클라이언트가 끊음)은 499.
 - **system 로그**(`ops_log` + 원장 `log.tail`): common `OpsLogHandler`(기본 WARNING 이상)를 root와 `uvicorn.error`에 단다.
   SQLAlchemy `[parameters: …]`와 설정된 원천 키 문자열을 한 번 더 지운다.
-- **호출 로그**(`ops_call_log`): provider 라이브러리(`python-datagokr-api`·`python-krmount-api`·
-  `python-opinet-api`·`python-vworld-api`)는 httpx client를 각자 만든다. 라이브러리마다 client 주입 방식이 달라(ADR-006 — 라이브러리 기능을 backend에 다시 만들지 않는다)
+- **호출 로그**(`ops_call_log`): provider 라이브러리(`python-datagokr-api`·`python-krmount-api`)는 httpx client를 각자 만든다. 라이브러리마다 client 주입 방식이 달라(ADR-006 — 라이브러리 기능을 backend에 다시 만들지 않는다)
   프로세스 안 httpx 기본 transport(`AsyncHTTPTransport`·`HTTPTransport`) 한 곳에 기록 훅을 건다. 기록 sink를 연
   프로세스(API lifespan, Dagster run worker의 op 실행 구간)에서만 기록하고, 그 밖(daemon·sensor·CLI)은 원래 함수 그대로다.
   target은 요청 host에서 정한다. 본문 읽기와 닫기까지 걸린 시간·받은 바이트를 센다. 본문은 저장하지 않는다 — 원천 응답 본문 보관은 계속 `raw_api_responses`가 맡는다.
   **`raw_api_responses` 참조**: Dagster run의 호출 기록은 `run_id`(= `collection_runs.orchestrator_run_id`)와 시각으로
   그 run의 `raw_api_responses`(`collection_run_id`)를 찾는다(`raw_response_scope`). 두 표 사이에 FK는 없다 — 호출 로그는
   손실 허용 큐로 쓰이고 30일 뒤 지워진다.
-  브라우저 수집(OpiNet — Playwright)은 httpx가 아니라 기록되지 않는다(알려진 공백).
 - **보존**: API lifespan의 1시간 주기 loop가 원장 24시간(seq 기준 `purge_ledger`)·`ops_log` 14일·요청 로그 7일·호출 로그
   30일·`ops_action` 400일(완료 행만)을 지운다. 표마다 실패를 격리한다.
 
@@ -183,8 +181,8 @@ def _scrub_value(value: Any) -> Any:
     return value
 
 
-#: 호출 URL에서 값을 지우는 query 이름(소문자). 공개 요청이 넘긴 사용자 위치·검색어가 원천 호출에 실린다(유가 MCP의
-#: 역주소 `coord2address?x=&y=`, VWorld `point=` 등) — 30일 호출 로그에 사용자 위치를 남기지 않는다(§10 PII).
+#: 호출 URL에서 값을 지우는 query 이름(소문자). 위치·검색어가 원천 호출에 실려도 30일 호출 로그에
+#: 남기지 않는다(§10 PII).
 LOCATION_QUERY_PARAMS = frozenset({
     "x", "y", "lat", "lon", "lng", "latitude", "longitude", "point", "coords", "coord", "q", "query", "keyword",
     "address", "addr", "bbox", "radius", "psnshpnm",

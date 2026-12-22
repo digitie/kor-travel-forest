@@ -46,7 +46,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const heading = getAdminPageHeading(pathname);
   // rail 하단 계정·권한(common AC-6). 응답 전·조회 실패면 표시하지 않는다(로그아웃은 그대로). 역할 형식 오류는
   // "권한 확인 불가"로 표시하고 본문 위에 공용 안내(AC-17)를 둔다 — 셸·로그아웃은 그대로다.
-  const identity = useAdminIdentity(pathname !== "/login" && !pathname?.startsWith("/public"));
+  const identity = useAdminIdentity(pathname !== "/login");
 
   if (pathname === "/login") return <>{children}</>;
 
@@ -61,8 +61,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
         collapsedStorageKey={SIDEBAR_COLLAPSED_KEY}
         labels={{ collapseRail: "좌측 메뉴 접기", expandRail: "좌측 메뉴 펼치기" }}
         testId="admin-shell"
-        // 관리 화면 다듬기 규칙(app/admin-polish.css)은 이 클래스 아래에만 건다. 공개 유가 화면(/public)은 제외한다.
-        className={pathname?.startsWith("/public") ? undefined : "ktt-admin"}
+        // 관리 화면 다듬기 규칙(app/admin-polish.css)은 이 클래스 아래에만 건다.
+        className="ktt-admin"
         mainId="main-content"
         mainClassName="px-6 py-6"
         // Concierge식 브랜드 rail(common AC-7). rail 안에는 kt- 토큰만 쓴다.

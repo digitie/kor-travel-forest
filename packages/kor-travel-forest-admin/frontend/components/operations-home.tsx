@@ -24,7 +24,7 @@ import { activeRunCounts, JOB_LABELS, statusLabel, type DagsterOverview } from "
 import { dagsterLocationUrl } from "@/lib/dagster-scope";
 import { opsHref } from "@/lib/ops-console-client";
 import { needsProviderAttention } from "@/lib/provider-status";
-import { dateTime, forestGet } from "@/lib/journey";
+import { dateTime, forestGet } from "@/lib/forest-request";
 import { useDagsterDiagnostics } from "./use-dagster-diagnostics";
 import { HomeOpsMenu, useOpsAccess } from "./ops-navigation";
 import { cn } from "@/lib/utils";
@@ -83,7 +83,6 @@ const DOMAIN_LINKS = [
   ["/forests/recreation", "자연휴양림", "휴양림 위치·이용 정보"],
   ["/forests/courses", "숲길 코스", "등산·둘레길 코스의 선"],
   ["/forests/points", "숲길 지점", "전망·편의·안내 지점"],
-  ["/fuel", "유가 지도", "주유소별 최신 가격"],
 ] as const;
 
 export function OperationsHome() {

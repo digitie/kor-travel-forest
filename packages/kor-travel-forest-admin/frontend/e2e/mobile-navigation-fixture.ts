@@ -9,7 +9,7 @@ export function requireLoopbackOrigin(baseURL: string | undefined): string {
   return url.origin;
 }
 
-export async function openIsolatedMenuPage(page: Page, baseURL: string | undefined, path = "/fuel"): Promise<void> {
+export async function openIsolatedMenuPage(page: Page, baseURL: string | undefined, path = "/forests/recreation"): Promise<void> {
   const origin = requireLoopbackOrigin(baseURL);
   const target = new URL(path, origin);
   if (!["http:", "https:"].includes(target.protocol) || target.origin !== origin || target.username || target.password) {
@@ -22,12 +22,7 @@ export async function openIsolatedMenuPage(page: Page, baseURL: string | undefin
   }]);
   await page.route("https://api.vworld.kr/**", (route) => route.abort());
   await page.route((url) => url.origin === origin && url.pathname.startsWith("/api/forest/"), (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith("/catalog")) return route.fulfill({ json: { cities: [], train_classes: [], items: [] } });
-    return route.fulfill({ json: {
-      items: [], total: 0, truncated: false, stale: false, available_sources: [],
-      current: { items: [] }, collector: {}, holidays: null,
-    } });
+    return route.fulfill({ json: { items: [], total: 0, next_cursor: null } });
   });
   await page.goto(target.href);
 }

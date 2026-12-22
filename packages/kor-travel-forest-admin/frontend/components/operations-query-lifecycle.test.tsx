@@ -5,9 +5,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { OpsMenuProvider } from "./ops-navigation";
 import { OperationsHome } from "./operations-home";
 import { CollectionStatus } from "./collection-status";
-import { forestGet } from "@/lib/journey";
+import { forestGet } from "@/lib/forest-request";
 import { getDagsterOverview, type DagsterOverview } from "@/lib/dagster";
-vi.mock("@/lib/journey", async (original) => ({ ...await original<typeof import("@/lib/journey")>(), forestGet: vi.fn() }));
+vi.mock("@/lib/forest-request", async (original) => ({ ...await original<typeof import("@/lib/forest-request")>(), forestGet: vi.fn() }));
 vi.mock("@/lib/dagster", async (original) => ({ ...await original<typeof import("@/lib/dagster")>(), getDagsterOverview: vi.fn() }));
 function deferred<T>() { let resolve!: (value: T) => void; return { promise: new Promise<T>(done => { resolve = done; }), resolve: (value: T) => resolve(value) }; }
 const provider = { source: "sample", name: "검증 수집원", enabled: true, mode: "scheduled", status: "ok", last_success_at: null, next_due_at: null, error_code: null, job_name: null, interval_seconds: null, last_started_at: null };

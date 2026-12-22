@@ -15,13 +15,10 @@ test.each([
   ["/", "/"],
   ["/forests/recreation", "/forests/recreation"],
   ["/forests/recreation/place/1", "/forests/recreation"],
-  ["/fuel", "/fuel"],
-  ["/fuel/statistics", "/fuel/statistics"],
-  ["/fuel/statistics/variant", "/fuel/statistics"],
+  ["/forests/points", "/forests/points"],
   ["/collections", "/ops/x/collections"],
   ["/ops/x/collections", "/ops/x/collections"],
-  ["/ops/x/address-refresh", "/ops/x/address-refresh"],
-  ["/ops/x/address-refresh/runs/example", "/ops/x/address-refresh"],
+  ["/ops/x/collections/runs/example", "/ops/x/collections"],
   ["/api-test", "/api-test"],
   ["/settings", "/settings"],
   ["/forests/courses/trail/1", "/forests/courses"],
@@ -37,7 +34,7 @@ test.each([
   expect(current[0]).toContain(`href="${href}"`);
 });
 
-test.each(["/mapping", "/not-ops/address-refresh-other", "/forests/recreational", "/collections-other"])("%s는 비슷한 접두사의 메뉴를 활성화하지 않는다", (pathname) => {
+test.each(["/mapping", "/not-ops/collections-other", "/forests/recreational", "/collections-other"])("%s는 비슷한 접두사의 메뉴를 활성화하지 않는다", (pathname) => {
   navigation.pathname = pathname;
   const html = renderToStaticMarkup(
     <AdminShell>
@@ -84,7 +81,7 @@ test("로그인 화면에는 관리 메뉴와 로그아웃이 없다", () => {
 });
 
 test("페이지 제목은 공통 한 줄 상단 바와 설명·액션을 사용한다", () => {
-  navigation.pathname = "/ops/x/address-refresh";
+  navigation.pathname = "/ops/x/collections";
   const html = renderToStaticMarkup(
     <PageHeader title="전달된 제목" description="전달된 설명" actions={<button type="button">동작</button>} />,
   );
@@ -99,28 +96,26 @@ test("페이지 제목은 공통 한 줄 상단 바와 설명·액션을 사용�
 });
 
 test("페이지 헤더는 breadcrumbs가 있으면 섹션 라벨 대신 breadcrumb을 그린다", () => {
-  navigation.pathname = "/fuel/statistics";
+  navigation.pathname = "/forests/courses";
   const html = renderToStaticMarkup(
     <PageHeader
-      title="유가 통계"
+      title="숲길 코스"
       breadcrumbs={[
-        { label: "유가", href: "/fuel" },
-        { label: "유가 통계" },
+        { label: "자연휴양림", href: "/forests/recreation" },
+        { label: "숲길 코스" },
       ]}
     />,
   );
-  expect(html).toContain('href="/fuel"');
-  expect(html).not.toContain(">유가</p>");
+  expect(html).toContain('href="/forests/recreation"');
+  expect(html).not.toContain(">숲·산</p>");
 });
 
 test.each([
   ["/", "운영 홈"],
   ["/collections", "수집 상태"],
   ["/ops/x/collections", "수집 상태"],
-  ["/ops/x/address-refresh", "주소 갱신"],
-  ["/fuel", "유가 지도"],
   ["/forests/recreation", "자연휴양림"],
-  ["/fuel/statistics", "유가 통계"],
+  ["/forests/courses", "숲길 코스"],
 ])("%s 첫 서버 렌더부터 맨 위 한 줄 제목은 '숲·산 - %s'이고 설명도 같은 줄에 있다", (pathname, page) => {
   navigation.pathname = pathname;
   const html = renderToStaticMarkup(

@@ -100,7 +100,7 @@ def test_the_version_guard_runs_after_the_build_and_before_any_container_change(
 
 @pytest.mark.parametrize(
     ("current", "at_head"),
-    [("0023_rest_area_fuel (head)\n", True), ("0022_fuel_latest_prices\n", False), ("", False)],
+    [("0002_next (head)\n", True), ("0001_initial\n", False), ("", False)],
 )
 def test_prepare_requires_the_database_at_the_release_head(current: str, at_head: bool) -> None:
     text = _REMOTE.read_text(encoding="utf-8")

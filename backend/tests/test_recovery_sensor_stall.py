@@ -224,11 +224,9 @@ class _SlowDb:
 
             async def scalar(self, _statement):
                 await db._wait()
-                # 5분 수집 행 없음 → 신선도 판정 생략. 오피넷 상태 행 없음 → 유가 시도 소실 판정 생략
 
             async def scalars(self, _statement):
                 await db._wait()
-                # 유가 상태 행 없음 → 유가 신선도 판정 생략
                 return SimpleNamespace(all=lambda: [])
 
             async def execute(self, statement):

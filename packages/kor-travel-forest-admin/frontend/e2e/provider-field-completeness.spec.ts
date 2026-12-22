@@ -10,7 +10,7 @@ const providerRow = (page: Page, name: string) =>
 const item = (source: string, name: string, job: string, extra: Record<string, unknown>) => ({
   source, name, job_name: job, job_status: "success", enabled: true, mode: "scheduled", status: "success",
   interval_seconds: 86400, last_started_at: "2026-12-02T18:40:00Z", last_success_at: "2026-12-02T18:41:00Z",
-  next_due_at: null, error_code: null, isolated_rows: null, job_isolated_rows: null, ...extra,
+  next_due_at: null, error_code: null, ...extra,
 });
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
@@ -31,7 +31,6 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
           item("krmount_points", "숲길 지점", "trail_point_collection_job", {
             status: "failed", error_code: "collection_failed" }),
         ] } });
-      if (url.pathname === "/api/address-refresh") return route.fulfill({ status: 503, json: {} });
       if (url.pathname === "/api/ops/dagster/diagnostics") return route.fulfill({ json: { data: { recent_runs: [], active_runs: [], active_limit_reached: false, schedules: [] }, meta: {} } });
       return route.fulfill({ json: { items: [] } });
     }));

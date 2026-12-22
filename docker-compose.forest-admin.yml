@@ -19,7 +19,6 @@ services:
     environment:
       FOREST_PUBLIC_API_PORT: "${FOREST_PUBLIC_API_PORT:-12401}"
       FOREST_EXPORT_CONSUMER_CIDR: "${FOREST_EXPORT_CONSUMER_CIDR:-}"
-      FOREST_MCP_CONSUMER_CIDR: "${FOREST_MCP_CONSUMER_CIDR:-}"
     volumes:
       - ./deploy/forest-admin/api-gateway.conf.template:/etc/nginx/templates/default.conf.template:ro
       - ./deploy/forest-admin/19-export-allowlist.sh:/docker-entrypoint.d/19-export-allowlist.sh:ro
@@ -44,8 +43,6 @@ services:
     network_mode: host
     environment:
       FOREST_API_INTERNAL_URL: "${FOREST_API_INTERNAL_URL:-http://127.0.0.1:12402}"
-      # 공용 Dagster webserver의 loopback(인증 없음). 옛 전용 webserver(14004)는 legacy-dagster로 내려갔다.
-      FOREST_DAGSTER_INTERNAL_URL: "${FOREST_DAGSTER_INTERNAL_URL:-http://127.0.0.1:11002}"
       FOREST_UI_USER: "${FOREST_UI_USER:-admin}"
       # 첫 비밀번호 변경 전까지 쓰는 PBKDF2 해시다. 저장소를 켰으므로 평문은 통하지 않는다(docs/admin-password-rotation.md).
       FOREST_UI_PASSWORD: "${FOREST_UI_PASSWORD:?set the PBKDF2 hash of the initial forest admin password}"

@@ -2,7 +2,6 @@
 // 이 파일에는 JSX가 없어 PageHeader와 AdminShell이 서로 순환 import하지 않는다.
 import {
   ChartNoAxesCombinedIcon,
-  FuelIcon,
   HomeIcon,
   MapPinIcon,
   RouteIcon,
@@ -32,14 +31,6 @@ export const NAV_GROUPS = [
       { href: "/forests/points", label: "숲길 지점", icon: MapPinIcon },
     ],
   },
-  {
-    group: "유가",
-    section: "유가",
-    items: [
-      { href: "/fuel", label: "유가 지도", icon: FuelIcon },
-      { href: "/fuel/statistics", label: "유가 통계", icon: ChartNoAxesCombinedIcon },
-    ],
-  },
 ] as const;
 
 /** 시스템 그룹 항목. 라벨은 공용 `ADMIN_SYSTEM_MENU_LABELS`(설정·API 점검, 이 순서)와 같다. */
@@ -58,7 +49,6 @@ export const OPS_EXTENSIONS_LABEL = "숲·산 운영 도구";
 
 export const OPS_EXTENSIONS = {
   collections: { href: "/ops/x/collections", title: "수집 상태", description: "모든 제공기관의 연결·수집 상태와 Dagster 실행 기록을 확인합니다. 활성 설정과 실제 수집 성공을 구분합니다." },
-  "address-refresh": { href: "/ops/x/address-refresh", title: "주소 갱신", description: "주소 갱신 실행의 상태를 확인하거나 새 실행을 예약합니다." },
 } as const;
 
 const navItems = [
@@ -91,8 +81,6 @@ export const PAGE_HEADINGS = {
   "/forests/recreation": { title: "자연휴양림", description: "전국휴양림표준데이터로 받은 휴양림의 위치와 이용 정보를 확인합니다." },
   "/forests/courses": { title: "숲길 코스", description: "한국등산·트레킹지원센터 GPX로 받은 등산·둘레길 코스의 선을 확인합니다." },
   "/forests/points": { title: "숲길 지점", description: "숲길 주변의 전망·편의·안내 지점을 확인합니다." },
-  "/fuel": { title: "유가 지도", description: "주유소별 최신 가격과 유종 정보를 지도에서 확인합니다." },
-  "/fuel/statistics": { title: "유가 통계", description: "수집 완료 시점의 지역별 가격과 30일·90일·1년·전체 기간 추이를 확인합니다." },
   "/ops": { title: "운영 콘솔", description: "파이프라인, 수집 신선도, API 호출과 로그를 확인합니다." },
   "/settings/audit": { title: "로그인·관리자 감사", description: "관리 화면 로그인·로그아웃 결과를 확인합니다." },
   "/settings/credentials": { title: "비밀번호·키", description: "관리자 비밀번호와 제공기관 키를 관리합니다." },

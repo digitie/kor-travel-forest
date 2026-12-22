@@ -45,11 +45,6 @@ jobs:
       FOREST_UI_PUBLIC_ORIGIN: http://127.0.0.1:12405
       # 모의하지 않은 BFF 호출은 닫힌 loopback 포트에서 즉시 실패한다(운영·외부 backend로 나가지 않음).
       FOREST_API_INTERNAL_URL: http://127.0.0.1:9
-      FOREST_DAGSTER_INTERNAL_URL: http://127.0.0.1:9
-      # 기본으로 skip되는 격리 spec 묶음을 켠다. 모두 page.route 모의 응답만 쓴다.
-      E2E_MAP_WORKSPACE: "true"
-      # 실제 SDK/MapLibre 엔진을 자리표시자 키 빌드로 돌린다. VWorld 타일 요청은 spec이 page.route로 PNG를 돌려준다.
-      E2E_MAP_SDK: "true"
     steps:
       - uses: actions/checkout@v4
         with:

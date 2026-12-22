@@ -19,7 +19,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
     <html lang="ko" className="font-sans">
       <body>
         <ConfirmDialogProvider>
-          {process.env.FOREST_UI_MODE === "public" ? children : <AdminShell>{children}</AdminShell>}
+          <AdminShell>{children}</AdminShell>
         </ConfirmDialogProvider>
         <Toaster position="top-right" />
       </body>

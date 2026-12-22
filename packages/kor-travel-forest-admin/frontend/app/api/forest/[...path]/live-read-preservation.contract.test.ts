@@ -10,7 +10,7 @@ async function authenticated(path: string) {
  const session = await createSessionValue("fixture-admin");
  return new NextRequest(`http://forest.test/api/forest/${path}`, { headers: { cookie: `kor_travel_forest_admin_session=${session}` } });
 }
-test.each(["forest/source-features/krforest_recreation_forests?limit=100&q=수지%20%26%20중앙&cursor=a%2Fb%2B%3D", "forest/fuel/regions",
+test.each(["forest/source-features/krforest_recreation_forests?limit=100&q=수지%20%26%20중앙&cursor=a%2Fb%2B%3D", "forest/providers",
  "forest/source-features/krmount_courses/274/geometry"])('%s는 인증된 읽기만 같은 query로 중계한다', async path => {
  const context = {params: Promise.resolve({path: path.split("?")[0].split("/")})};
  const upstream = vi.fn().mockResolvedValue(new Response('{"items":[]}', {headers: {"content-type":"application/json"}})); vi.stubGlobal("fetch", upstream);
@@ -22,7 +22,7 @@ test.each(["forest/source-features/krforest_recreation_forests?limit=100&q=수�
  expect(sent.pathname).toBe(wanted.pathname);expect([...sent.searchParams]).toEqual([...wanted.searchParams]);
  expect(response.headers.get("cache-control")).toBe("no-store, private");
 });
-test.each(["forest/source-features/krmount_courses/0/geometry", "forest/source-features/krmount_courses/274/delete", "forest/rail/stations", "forest/admin/collect"])('%s는 새 읽기 허용목록에 섞이지 않는다', async path => {
+test.each(["forest/source-features/krmount_courses/0/geometry", "forest/source-features/krmount_courses/274/delete", "forest/fuel/stations", "forest/admin/collect"])('%s는 새 읽기 허용목록에 섞이지 않는다', async path => {
  const upstream = vi.fn();vi.stubGlobal("fetch", upstream);
  expect((await GET(await authenticated(path), {params:Promise.resolve({path:path.split("/")})})).status).toBe(404);
  expect(upstream).not.toHaveBeenCalled();

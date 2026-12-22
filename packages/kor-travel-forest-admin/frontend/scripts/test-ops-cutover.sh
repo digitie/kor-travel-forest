@@ -34,7 +34,6 @@ export FOREST_UI_PUBLIC_ORIGINS="$FOREST_UI_PUBLIC_ORIGIN" FOREST_API_INTERNAL_U
 export FOREST_ADMIN_WRITE_TOKEN="$(openssl rand -hex 32)"
 export FOREST_UI_USER=admin FOREST_UI_PASSWORD="$(openssl rand -hex 24)"
 export E2E_FOREST_UI_PASSWORD="$FOREST_UI_PASSWORD" FOREST_UI_SESSION_SECRET="$(openssl rand -hex 32)"
-unset FOREST_UI_MODE
 
 cd "$backend_root"
 uv sync --python 3.12 --locked --extra dev >"$test_dir/setup.log" 2>&1

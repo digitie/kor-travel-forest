@@ -123,18 +123,7 @@ export function OverlapPopup({ lngLat, onClose, children }: { lngLat: [number, n
  */
 export type CameraTarget = {
   center: [number, number]; zoom?: number; id: string | number;
-  /** 있으면 center와 직전 위치를 함께 담는다. 직전 위치는 화면 안의 현위치(user), 없으면 옮기기 전 지도 중심이다. */
-  withPrevious?: { user?: [number, number] };
 };
-
-/** 직전 위치와 목표가 요약 패널 아래에 함께 보이는 카메라. 지금보다 확대하지는 않는다. */
-function cameraWithPrevious(map: maplibregl.Map, target: [number, number], user?: [number, number]) {
-  const previous = user && map.getBounds().contains(user) ? user : map.getCenter();
-  // 요약 패널은 통계가 도착하면 다섯 유종까지 커진다(최대 지도 절반 − 40px, globals.css data-station-centered). 지금 높이가 아닌 그 최대를 비운다.
-  const top = Math.min(map.getContainer().clientHeight / 2 + 8, 360);
-  return map.cameraForBounds(new maplibregl.LngLatBounds(target, target).extend(previous),
-    { padding: { top, bottom: 64, left: 56, right: 56 }, maxZoom: map.getZoom(), bearing: map.getBearing() });
-}
 
 /** 지도가 준비된 뒤 첫 요청은 바로 옮기고(초기 카메라), 그 뒤 요청은 부드럽게 옮긴다. */
 export function CameraRequest({ target }: { target: CameraTarget | undefined }) {
@@ -145,7 +134,6 @@ export function CameraRequest({ target }: { target: CameraTarget | undefined }) 
   const lat = target?.center[1];
   const zoom = target?.zoom;
   const id = target?.id;
-  const withPrevious = target?.withPrevious;
   useEffect(() => {
     if (map === null) return;
     const first = firstRef.current;
@@ -154,14 +142,14 @@ export function CameraRequest({ target }: { target: CameraTarget | undefined }) 
     appliedRef.current = id;
     const camera = { center: [lng, lat] as [number, number], zoom: zoom === undefined ? map.getZoom() : Math.min(zoom, map.getMaxZoom()) };
     if (first) map.jumpTo(camera);
-    else map.easeTo((withPrevious && cameraWithPrevious(map, camera.center, withPrevious.user)) || camera);
-  }, [map, lng, lat, zoom, id, withPrevious]);
+    else map.easeTo(camera);
+  }, [map, lng, lat, zoom, id]);
   return null;
 }
 
 export type BoundsTarget = { bounds: [number, number, number, number]; id: string | number };
 
-/** 공개 유가 "지역 이동": [서, 남, 동, 북] 범위를 화면에 맞춘다(한 점뿐인 범위도 너무 확대하지 않게 상한 14). */
+/** 코스 선 전체 보기: [서, 남, 동, 북] 범위를 화면에 맞춘다(한 점뿐인 범위도 너무 확대하지 않게 상한 14). */
 export function FitBoundsRequest({ target }: { target: BoundsTarget | undefined }) {
   const map = useMap();
   const appliedRef = useRef<string | number | undefined>(undefined);
@@ -175,32 +163,7 @@ export function FitBoundsRequest({ target }: { target: BoundsTarget | undefined 
   return null;
 }
 
-/** 내 위치 점. 상호작용 없는 MapLibre 마커라 지도 끌기·확대를 막지 않는다. */
-export function UserLocationMarker({ position }: { position: [number, number] | undefined }) {
-  const map = useMap();
-  const markerRef = useRef<maplibregl.Marker | null>(null);
-  const lng = position?.[0];
-  const lat = position?.[1];
-  useEffect(() => {
-    if (map === null) return;
-    if (lng === undefined || lat === undefined) { markerRef.current?.remove(); markerRef.current = null; return; }
-    if (!markerRef.current) {
-      const element = document.createElement("div");
-      element.className = "user-location-marker";
-      element.setAttribute("role", "img");
-      element.setAttribute("aria-label", "내 위치");
-      // 주유소 마커(선택 4·묶음 3)보다 위에 그려 주유소 위에 서 있어도 가려지지 않게 한다.
-      element.style.zIndex = "6";
-      markerRef.current = new maplibregl.Marker({ element }).setLngLat([lng, lat]).addTo(map);
-    } else {
-      markerRef.current.setLngLat([lng, lat]);
-    }
-  }, [map, lng, lat]);
-  useEffect(() => () => { markerRef.current?.remove(); markerRef.current = null; }, [map]);
-  return null;
-}
-
-/** 나침반 없는 확대·축소 버튼. 공개 유가 지도는 오른쪽 아래에 배치한다. */
+/** 나침반 없는 확대·축소 버튼. */
 export function ZoomButtons({ position = "top-right" }: { position?: maplibregl.ControlPosition }) {
   const map = useMap();
   useEffect(() => {
@@ -215,14 +178,5 @@ export function ZoomButtons({ position = "top-right" }: { position?: maplibregl.
       try { map.removeControl(control); } catch { /* 지도가 이미 지워졌다 */ }
     };
   }, [map, position]);
-  return null;
-}
-
-/** 지도 출처를 ⓘ 하나로 접은 채 시작한다. MapLibre는 좁은 표시를 처음 한 번 펼치고, 접은 뒤에는 누를 때만 다시 펼친다. */
-export function CollapsedAttribution() {
-  const map = useMap();
-  useEffect(() => {
-    map?.getContainer().querySelector(".maplibregl-ctrl-attrib.maplibregl-compact-show")?.classList.remove("maplibregl-compact-show");
-  }, [map]);
   return null;
 }

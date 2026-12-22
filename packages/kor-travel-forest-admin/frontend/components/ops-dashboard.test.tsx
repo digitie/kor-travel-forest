@@ -62,15 +62,15 @@ test("미해결 원인과 24시간 표본을 구분하고 실패 메시지 원�
   expect(screen.queryByText(/raw-message-marker/)).toBeNull();
 });
 
-test("Dagster 장애에도 독립 조회의 실제 0건과 유가 게시 지연은 유지한다", async () => {
+test("Dagster 장애에도 독립 조회의 실제 0건과 자료 지연은 유지한다", async () => {
   setup(response({ provided: ["stale_datasets", "stalled_runs"], stale_datasets: 1, stalled_runs: null }, {
     sources: [{ name: "dagster", status: "unavailable", checked_at: at }],
   }), Response.json({ code: "UPSTREAM" }, { status: 503 }),
   response({ items: [] }, { page: { page_size: 25, next_cursor: null } }),
-  response({ items: [{ label: "유가", dataset_key: "opinet_browser", state: "stale", actual: { last_success_at: at } }] }));
+  response({ items: [{ label: "숲길 코스", dataset_key: "krmount_courses", state: "stale", actual: { last_success_at: at } }] }));
   render(<Overview capabilities={["overview", "dagster", "datasets", "failures"]} />);
   await screen.findByText(/Dagster 진단 조회 실패/);
-  expect(screen.getByText(/유가 읽기 모델 게시 지연/).textContent).toContain("마지막 수집 성공");
+  expect(screen.getByText(/숲길 코스 · 자료 지연/).textContent).toContain("마지막 수집 성공");
   expect(screen.getByText("정체 의심 확인 불가")).toBeTruthy();
   expect(screen.getByRole("link", { name: /24시간 실패/ }).textContent).toContain("0수동 취소 제외");
   expect(screen.getByRole("link", { name: /신선도 위반/ }).textContent).toContain("1자료 지연·수집 실패 합계");

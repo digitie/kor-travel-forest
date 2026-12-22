@@ -126,13 +126,13 @@ def test_fixed_n150_targets_and_isolated_failures(monkeypatch):
     assert hosts["odroid"]["psi"] is None and hosts["n150"]["psi"] is not None
     assert [d["mount"] for d in hosts["odroid"]["disks"]] == ["/"]
     assert [d["mount"] for d in hosts["n150"]["disks"]] == ["/"]
-    assert len(data["containers"]) == 9
+    assert len(data["containers"]) == 7
     assert all(c["host"] == "n150" and c["shared_network"] and c["name"] in query for c in data["containers"])
     assert {c["name"] for c in data["containers"]} == {
         "kor-travel-forest-backend-1", "kor-travel-forest-dagster-code-server-1",
         "kor-travel-forest-forest-api-gateway-1",
-        "kor-travel-forest-forest-admin-web-1", "kor-travel-forest-public-forest-public-api-gateway-1",
-        "kor-travel-forest-public-forest-public-web-1", "kor-travel-shared-postgres",
+        "kor-travel-forest-forest-admin-web-1",
+        "kor-travel-shared-postgres",
         "kor-travel-dagster-daemon", "kor-travel-dagster-webserver",
     }
     assert {s["name"]: s["status"] for s in response.json()["meta"]["sources"]} == {

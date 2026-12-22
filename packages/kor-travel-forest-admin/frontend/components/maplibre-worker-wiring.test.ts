@@ -23,7 +23,7 @@ import { WORKER_FILES, copyMaplibreWorker } from "@kor-travel/ui/copy-maplibre-w
  */
 
 const FRONTEND_ROOT = path.resolve(__dirname, "..");
-const MAP_VIEW = path.join(FRONTEND_ROOT, "components", "forest-map.tsx");
+const MAP_VIEW = path.join(FRONTEND_ROOT, "components", "source-feature-map.tsx");
 const PACKAGE_JSON = path.join(FRONTEND_ROOT, "package.json");
 
 function copiedFileNames(): string[] {

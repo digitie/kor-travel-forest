@@ -23,7 +23,7 @@ RUN --mount=type=cache,id=kor-travel-web-npm-v2,target=/root/.npm,sharing=locked
 
 FROM dependencies AS builder
 ARG BUILDARCH
-ARG NEXT_PUBLIC_FOREST_DAGSTER_URL=https://forest-dagster.digitie.mywire.org
+ARG NEXT_PUBLIC_FOREST_DAGSTER_URL=https://dagster.digitie.mywire.org
 ENV NEXT_PUBLIC_FOREST_DAGSTER_URL=${NEXT_PUBLIC_FOREST_DAGSTER_URL}
 ARG NEXT_PUBLIC_VWORLD_API_KEY
 ENV NEXT_PUBLIC_VWORLD_API_KEY=${NEXT_PUBLIC_VWORLD_API_KEY}

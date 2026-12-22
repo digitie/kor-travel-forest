@@ -32,7 +32,8 @@ def test_forest_admin_uses_shared_project_but_separate_service_scope() -> None:
     assert "http://127.0.0.1:12402" in compose
     # Dagster는 공용 제어 평면이다(Manager ADR-54) — 공용 webserver의 loopback을 부르고, 옛 전용
     # webserver(14004)와 그 앞의 전용 gateway는 없다.
-    assert 'FOREST_DAGSTER_INTERNAL_URL: "${FOREST_DAGSTER_INTERNAL_URL:-http://127.0.0.1:11002}"' in compose
+    # 화면은 Dagster를 직접 부르지 않는다. 운영 조회는 backend의 ops 경로가 맡는다.
+    assert 'FOREST_DAGSTER_INTERNAL_URL' not in compose
     assert "127.0.0.1:14004" not in compose
     assert "\n  forest-dagster-gateway:" not in compose  # 서비스 정의가 없다(주석의 언급은 무관)
     assert "FOREST_DAGSTER_PORT" not in compose

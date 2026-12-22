@@ -202,17 +202,9 @@ def test_backend_copy_inputs_from_committed_recipe(builder, tmp_path):
     dockerfile = builder.contract.BUILD_RECIPES["backend"][0]
     copied = builder.copy_inputs(source, dockerfile, snapshot)
 
-    ui = source / "packages/kor-travel-forest-mcp-ui"
-    lock = json.loads((ui / "package-lock.json").read_text(encoding="utf-8"))
-    archives = {
-        (ui / spec.removeprefix("file:")).resolve().relative_to(source).as_posix()
-        for spec in lock["packages"][""]["dependencies"].values()
-        if spec.startswith("file:")
-    }
-    # runtime도 관리자 디렉터리 전체를 복사하므로 files에만 있으면 빌더 누락을 놓친다.
-    assert archives
-    assert archives == {path for path in copied["selectors"] if path.endswith(".tgz")}
-    assert archives <= copied["files"].keys()
+    # Python 의존성은 wheel을 내려받는다. 저장소에 둔 화면 묶음을 backend 이미지로 복사하지 않는다.
+    assert not [path for path in copied["selectors"] if path.startswith("packages/")]
+    assert {"backend/pyproject.toml", "backend/uv.lock"} <= copied["files"].keys()
 
 
 def test_clean_archive_excludes_ignored_untracked_and_covers_shared_admin(

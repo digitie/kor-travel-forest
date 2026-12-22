@@ -7,25 +7,15 @@ const password = process.env.E2E_FOREST_UI_PASSWORD;
 const expectedReleaseSha = process.env.E2E_FOREST_RELEASE_SHA;
 const webBase = process.env.E2E_BASE_URL ?? "https://forest.digitie.mywire.org";
 const apiBase = process.env.E2E_FOREST_API_BASE_URL ?? "https://forest-api.digitie.mywire.org";
-const dagsterBase = process.env.E2E_FOREST_DAGSTER_BASE_URL ?? "https://forest-dagster.digitie.mywire.org";
 
 type EndpointCase = { name: string; path: string; arrayKey: string };
 
-const statisticsCases: EndpointCase[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((days) => (
-  { name: `statistics all ${days}d`, path: `forest/statistics?days=${days}`, arrayKey: "fuel" }));
-const fuelCases: EndpointCase[] = [1, 2, 3, 7].flatMap((days) => ["B027", "D047", "B034", "C004", "K015"].map((productCode, index) => ({
-  name: `fuel ${productCode} ${days}d`,
-  path: `forest/fuel/stations?days=${days}&limit=10&product_code=${productCode}&sido_value=${["11", "26", "27", "28", "41"][index]}`,
-  arrayKey: "items",
-})));
+// 바깥 API 주소(gateway)로 읽을 수 있는 것은 원천 상태 하나다. 숲·산 목록은 로그인한 관리 화면만 읽는다.
+const publicCases: EndpointCase[] = [{ name: "all provider status", path: "forest/providers", arrayKey: "items" }];
 const endpointCases: EndpointCase[] = [
-  { name: "collector status", path: "forest/collector-status", arrayKey: "sources" },
-  { name: "saved map places", path: "forest/features/places?limit=10", arrayKey: "items" },
-  { name: "recreation forests", path: "forest/source-features/krforest_recreation_forests?limit=10", arrayKey: "items" },
-  { name: "all provider status", path: "forest/providers", arrayKey: "items" },
-  { name: "map fuel_station", path: "forest/features/places?kind=fuel_station&include_unlocated=true&limit=10", arrayKey: "items" },
-  ...statisticsCases,
-  ...fuelCases,
+  ...publicCases,
+  ...["krforest_recreation_forests", "krmount_courses", "krmount_points"].map((dataset) => (
+    { name: dataset, path: `forest/source-features/${dataset}?limit=10`, arrayKey: "items" })),
 ];
 
 async function login(page: Page) {
@@ -65,7 +55,7 @@ test("잘못된 자격증명은 세션을 만들지 않고 로그인 화면에 �
   await page.getByLabel("비밀번호").fill("invalid-password");
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   await expect(page.locator("[data-slot=login-error]")).toHaveText("아이디 또는 비밀번호가 올바르지 않습니다.");
-  expect((await request.get("/api/forest/forest/statistics?days=1")).status()).toBe(401);
+  expect((await request.get("/api/forest/forest/providers")).status()).toBe(401);
 });
 
 test.describe("비인증 관리 proxy 경계", () => {
@@ -77,7 +67,7 @@ test.describe("비인증 관리 proxy 경계", () => {
 });
 
 test.describe("공개 저장 forest API 행렬", () => {
-  for (const endpoint of endpointCases) {
+  for (const endpoint of publicCases) {
     test(`public ${endpoint.name}`, async ({ request }) => {
       await expectJsonArray(request, `${apiBase}/v1/${endpoint.path}`, endpoint.arrayKey);
     });
@@ -115,8 +105,8 @@ test.describe("인증된 관리 proxy 행렬과 UI", () => {
     });
   }
 
-  // 제목은 PAGE_HEADINGS와 공용 운영 메뉴 라벨을 사용한다("숲·산 - <title>"). /forest는 홈으로 redirect한다.
-  for (const [path, heading] of [["/fuel", "유가 지도"], ["/forests/recreation", "자연휴양림"], ["/forests/courses", "숲길 코스"], ["/forests/points", "숲길 지점"], ["/collections", "수집 상태"], ["/api-test", "API 점검"], ["/ops", "운영 개요"]] as const) {
+  // 제목은 PAGE_HEADINGS와 공용 운영 메뉴 라벨을 사용한다("숲·산 - <title>").
+  for (const [path, heading] of [["/forests/recreation", "자연휴양림"], ["/forests/courses", "숲길 코스"], ["/forests/points", "숲길 지점"], ["/collections", "수집 상태"], ["/api-test", "API 점검"], ["/ops", "운영 개요"]] as const) {
     test(`navigation ${path}`, async () => {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1, name: `숲·산 - ${heading}`, exact: true })).toBeVisible();
@@ -128,7 +118,7 @@ test.describe("인증된 관리 proxy 행렬과 UI", () => {
       const mobileContext = await browser.newContext({ baseURL: webBase, viewport: { width, height: 900 } });
       const mobilePage = await mobileContext.newPage();
       await login(mobilePage);
-      for (const [path, heading] of [["/", "운영 홈"], ["/forests/recreation", "자연휴양림"], ["/forests/courses", "숲길 코스"], ["/forests/points", "숲길 지점"], ["/fuel", "유가 지도"]] as const) {
+      for (const [path, heading] of [["/", "운영 홈"], ["/forests/recreation", "자연휴양림"], ["/forests/courses", "숲길 코스"], ["/forests/points", "숲길 지점"]] as const) {
         await mobilePage.goto(path);
         await expect(mobilePage.getByRole("heading", { level: 1, name: `숲·산 - ${heading}`, exact: true })).toBeVisible();
         expect(await mobilePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -137,43 +127,13 @@ test.describe("인증된 관리 proxy 행렬과 UI", () => {
     }
   });
 
-  test("지도는 저장 장소 API를 읽고, 타일 실패를 목록 보기로 안내한다", async ({ browser }) => {
-    const mapContext = await browser.newContext({ baseURL: webBase });
-    const mapPage = await mapContext.newPage();
-    await login(mapPage);
-    const mapPlaceRequests = new Map<string, URL>();
-    mapPage.on("request", (request) => {
-      if (request.url().includes("/api/forest/forest/features/places?kind=")) {
-        const url = new URL(request.url());
-        if (url.searchParams.has("zoom")) mapPlaceRequests.set(url.searchParams.get("kind") ?? "", url);
-      }
-    });
-    await mapPage.goto("/fuel");
-    await expect(mapPage.getByLabel("유가 지도", { exact: true })).toBeVisible();
-    await expect(mapPage.getByText("지도나 목록에서 장소를 선택하면 가격·노선·출도착·편의정보를 확인할 수 있습니다.", { exact: true })).toHaveCount(0);
-    await expect(mapPage.getByRole("combobox", { name: "데이터 출처" })).toBeVisible();
-    await expect(mapPage.getByLabel("장소 목록에서 선택")).toHaveCount(0);
-    await expect(mapPage.locator("canvas.maplibregl-canvas")).toBeVisible({ timeout: 20_000 });
-    await expect.poll(() => mapPlaceRequests.size).toBe(1);
-    const mapRequest = [...mapPlaceRequests.values()][0];
-    expect(mapRequest.searchParams.get("kind")).toBe("fuel_station");
-    expect(mapRequest.searchParams.get("zoom")).toBeTruthy();
-    // 합계 상한은 종류별 상한 × 종류 수(최대 900, 공개 gateway 상한)이다.
-    expect(Number(mapRequest.searchParams.get("limit"))).toBeGreaterThan(0);
-    expect(Number(mapRequest.searchParams.get("limit"))).toBeLessThanOrEqual(900);
-    expect(["min_longitude", "min_latitude", "max_longitude", "max_latitude"].every((key) => mapRequest.searchParams.has(key))).toBe(true);
-    await mapPage.waitForTimeout(2_000);
-    // 배경지도 타일이 모두 실패하면(국외 러너 등) 지도 대신 목록 보기로 안내해야 한다(forest-map basemapNotices).
-    const tileError = mapPage.getByRole("status").filter({ hasText: "바탕지도 서비스가 일시 중단되었습니다" }).first();
-    if (await tileError.isVisible()) await expect(tileError).toContainText("지도 위 정보는 계속 볼 수 있습니다");
-    await mapPage.getByRole("tab", { name: "목록", exact: true }).click();
-    // 장소 행만 센다(목록 영역의 재조회·안내 버튼 제외). 상세 제목은 선택한 장소 이름이다.
-    const placeRows = mapPage.locator(".map-place-list button.place-row");
-    await expect.poll(() => placeRows.count()).toBeGreaterThan(0);
-    const firstName = (await placeRows.first().locator("strong").textContent())?.trim();
-    await placeRows.first().click();
-    await expect(mapPage.getByLabel("선택 장소 상세").getByRole("heading", { level: 2 }).first()).toHaveText(firstName!);
-    await mapContext.close();
+  test("휴양림 지도와 목록은 저장 자료를 읽고 고른 항목의 상세를 연다", async () => {
+    await page.goto("/forests/recreation");
+    await expect(page.getByRole("region", { name: "휴양림 지도" }).locator("canvas.maplibregl-canvas")).toBeVisible({ timeout: 20_000 });
+    const rows = page.getByRole("list", { name: "휴양림 목록" }).getByRole("button");
+    await expect.poll(() => rows.count()).toBeGreaterThan(0);
+    await rows.first().click();
+    await expect(page.getByRole("article", { name: /상세$/ })).toBeVisible();
   });
 
   test("allowlist 밖의 관리 proxy 경로는 숨긴다", async () => {
@@ -189,22 +149,12 @@ test.describe("인증된 관리 proxy 행렬과 UI", () => {
 });
 
 test.describe("공개 gateway 쓰기·비허용 경계", () => {
-  for (const path of ["forest/collector-status", "forest/statistics?days=1", "forest/fuel/stations?days=1", "forest/features/places", "forest/source-features/krforest_recreation_forests"]) {
-    test(`public POST ${path} is denied`, async ({ request }) => {
-      expect((await request.post(`${apiBase}/v1/${path}`)).status()).toBe(403);
-    });
-  }
-  for (const path of ["/v1/admin/backups", "/v1/forest/admin/collect", "/v1/source-features/collect"]) {
+  test("원천 상태에는 쓰기를 받지 않는다", async ({ request }) => {
+    expect((await request.post(`${apiBase}/v1/forest/providers`)).status()).toBe(403);
+  });
+  for (const path of ["/v1/admin/backups", "/v1/forest/source-features/krforest_recreation_forests", "/v1/ops/capabilities"]) {
     test(`public GET ${path} is hidden`, async ({ request }) => {
       expect((await request.get(`${apiBase}${path}`)).status()).toBe(404);
     });
   }
-});
-
-test("Dagster health는 공개하되 cross-origin GraphQL POST는 CSRF로 차단한다", async ({ request }) => {
-  expect((await request.get(`${dagsterBase}/health`)).status()).toBe(204);
-  expect((await request.post(`${dagsterBase}/graphql`, {
-    data: { query: "{ __typename }" },
-    headers: { Origin: "https://evil.example" },
-  })).status()).toBe(403);
 });

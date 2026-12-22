@@ -9,7 +9,7 @@ const activeId = "ac1f2b3c-4d5e-4f60-8a71-92b3c4d5e6f7";
 const now = Math.floor(Date.now() / 1000);
 const owned = { repositoryLocationName: location, repositoryName: repository };
 const recent = {
-  runId, jobName: "fuel_collection_job", status: "FAILURE", repositoryOrigin: owned, startTime: now - 300, endTime: now,
+  runId, jobName: "recreation_forest_collection_job", status: "FAILURE", repositoryOrigin: owned, startTime: now - 300, endTime: now,
   tags: [{ key: "fixture/private", value: "server-only-canary" }],
 };
 const foreign = { ...recent, runId: foreignId, repositoryOrigin: { ...owned, repositoryLocationName: "foreign-code-location" } };
@@ -40,7 +40,7 @@ function result(name, { filter, selector, limit, runId: requestedId }) {
     return { runsOrError: { __typename: "Runs", results: [{ ...row, eventConnection: {
       __typename: "EventConnection", cursor: null, hasMore: false, events: [{
         __typename: "ExecutionStepFailureEvent", runId: row.runId, eventType: "STEP_FAILURE", level: "ERROR", timestamp: String(now * 1000),
-        stepKey: "collect_fuel_forest", message: "fixture failure",
+        stepKey: "collect_recreation_forest", message: "fixture failure",
         failureMetadata: { metadataEntries: [
           { label: "error_code", text: "ALL_SOURCES_FAILED" }, { label: "provider_failed", intValue: 3 },
           { label: "raw_payload", text: "server-only-canary" },

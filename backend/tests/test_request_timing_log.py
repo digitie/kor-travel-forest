@@ -75,7 +75,7 @@ async def test_export_requests_are_always_logged_without_query_or_ids(caplog):
 
     with caplog.at_level(logging.INFO, logger=read_timing.LOGGER_NAME):
         await _call(read_timing.ReadTimingMiddleware(endpoint), {
-            "path": "/v1/service/exports/fuel-stations/opinet:SECRET-ID/price-history",
+            "path": "/v1/service/exports/source-features/SECRET-ID",
             "query_string": b"cursor=SECRET-CURSOR&limit=500",
         })
     kind, fields = _fields(caplog)
@@ -92,7 +92,7 @@ async def test_status_distinguishes_unstarted_response_from_unhandled_error(capl
 
     middleware = read_timing.ReadTimingMiddleware(endpoint)
     with caplog.at_level(logging.INFO, logger=read_timing.LOGGER_NAME), pytest.raises(error):
-        await _call(middleware, {"path": "/v1/service/exports/fuel-stations"})
+        await _call(middleware, {"path": "/v1/service/exports/source-features/krmount_courses"})
     fields = _fields(caplog)[1]
     assert fields["status"] == status
     assert fields["error"] == error.__name__
@@ -106,7 +106,7 @@ async def test_error_after_response_start_is_not_logged_as_plain_success(caplog)
         raise RuntimeError("SECRET-DSN")
 
     with caplog.at_level(logging.INFO, logger=read_timing.LOGGER_NAME), pytest.raises(RuntimeError):
-        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/service/exports/fuel-stations"})
+        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/service/exports/source-features/krmount_courses"})
     fields = _fields(caplog)[1]
     assert fields["status"] == "200" and fields["error"] == "RuntimeError"
     # 예외 메시지는 남기지 않는다.
@@ -118,14 +118,14 @@ async def test_successful_request_logs_error_none(caplog):
         await Response("ok")(scope, receive, send)
 
     with caplog.at_level(logging.INFO, logger=read_timing.LOGGER_NAME):
-        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/service/exports/fuel-stations"})
+        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/service/exports/source-features/krmount_courses"})
     assert _fields(caplog)[1]["error"] == "none"
 
 
 @pytest.mark.parametrize(("route", "label"), [
     (None, "unmatched"),
     (_route("/v1/forest/source-features/{dataset}"), "/v1/forest/source-features/{dataset}"),
-    # app.mount("/", 공개 유가 MCP)의 Mount.path는 ""다. 빈 route= 대신 fallback mount로 남긴다.
+    # app.mount("/", …)의 Mount.path는 ""다. 빈 route= 대신 fallback mount로 남긴다.
     (Mount("/", app=Response("x")), "/*"),
     (Mount("/tools", app=Response("x")), "/tools/*"),
 ])
@@ -245,7 +245,7 @@ async def test_export_uses_its_own_slow_threshold(caplog, monkeypatch):
     clock = iter([0.0, 2.0, 2.0, 2.0])  # 시작 0초, 끝 2초(화면 기준 1초는 넘고 export 기준 5초는 못 넘는다)
     monkeypatch.setattr(read_timing._timing, "perf_counter", lambda: next(clock, 2.0))
     with caplog.at_level(logging.INFO, logger=read_timing.LOGGER_NAME):
-        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/service/exports/fuel-stations"})
+        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/service/exports/source-features/krmount_courses"})
     assert _fields(caplog)[0] == "export_request"
 
     caplog.clear()
@@ -257,5 +257,5 @@ async def test_export_uses_its_own_slow_threshold(caplog, monkeypatch):
     caplog.clear()
     clock = iter([0.0, 6.0, 6.0, 6.0])
     with caplog.at_level(logging.INFO, logger=read_timing.LOGGER_NAME):
-        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/service/exports/fuel-stations"})
+        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/service/exports/source-features/krmount_courses"})
     assert _fields(caplog)[0] == "slow_request"

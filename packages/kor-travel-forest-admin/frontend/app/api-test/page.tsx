@@ -13,10 +13,11 @@ import { PageHeader } from "@/components/admin-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { opsHref } from "@/lib/ops-console-client";
+import { SOURCE_FEATURE_DATASETS } from "@/lib/source-features";
 
 const endpoints = [
-  "forest/collector-status", "forest/statistics?days=7",
-  "forest/source-features/krforest_recreation_forests?limit=10", "forest/fuel/stations?days=2&limit=10",
+  "forest/providers",
+  ...SOURCE_FEATURE_DATASETS.map((dataset) => `forest/source-features/${dataset}?limit=10`),
 ];
 
 export default function ApiTestPage() {

@@ -240,13 +240,11 @@ class OpsRest:
         tags = tags_for(row)
         kind, name = run_trigger(tags)
         duration = tags.get("dagster/max_runtime", "")
-        outcome = tags.get("kortravel/collection-outcome")
         return OpsRunItem(run_id=row["runId"], job_key=self.job_key(row["jobName"]), status=row["status"],
                           started_at=began, ended_at=ended,
                           duration_ms=max(0, int((ended - began).total_seconds() * 1000)) if began and ended else None,
                           trigger_kind=kind, trigger_name=scrub(name)[:200] if name else None,
                           max_runtime_ms=int(duration) * 1000 if re.fullmatch(r"[0-9]{1,7}", duration) and int(duration) else None,
-                          collection_outcome=outcome if outcome in {"partial", "deferred"} else None,
                           field_completeness="degraded" if tags.get("kortravel/field-completeness") == "degraded" else None)
 
     async def catalog(self, access: ActionAccess, *, name: str | None = None) -> OpsCatalogLocation:

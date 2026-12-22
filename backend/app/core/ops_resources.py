@@ -17,8 +17,6 @@ CONTAINERS = (
     ("n150", "kor-travel-forest-dagster-code-server-1"),
     ("n150", "kor-travel-forest-forest-api-gateway-1"),
     ("n150", "kor-travel-forest-forest-admin-web-1"),
-    ("n150", "kor-travel-forest-public-forest-public-api-gateway-1"),
-    ("n150", "kor-travel-forest-public-forest-public-web-1"),
     ("n150", "kor-travel-shared-postgres"),
     ("n150", "kor-travel-dagster-daemon"),
     ("n150", "kor-travel-dagster-webserver"),
