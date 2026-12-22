@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
 # Origin: kor-travel-weather@ab6a2b21 scripts/build-images.py
-# Derived-From: kor-travel-forest@ab69bdc scripts/build-images.py
-# Derived-From: kor-travel-forest@1c52b06a scripts/build-images.py
+# Derived-From: kor-travel-transport@ab69bdc scripts/build-images.py
+# Derived-From: kor-travel-transport@1c52b06a scripts/build-images.py
 # Modified: 2026-12-15 — Git 실행을 주입하고 압축 경로와 COPY 옵션 검증을 강화했다.
 """정상 이미지 제작용 Git 추적 사본과 제한된 Dockerfile COPY 입력을 검증한다."""
 

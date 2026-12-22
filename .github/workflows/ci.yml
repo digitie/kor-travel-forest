@@ -166,7 +166,7 @@ jobs:
         if: matrix.shard == 1
         run: >-
           python ../.common-python-policy/tools/check_versions.py .
-          --repo kor-travel-forest --strict-python-application
+          --repo kor-travel-transport --strict-python-application
           --json common-python-application-report.json
       - uses: astral-sh/setup-uv@v6
         with:

@@ -35,7 +35,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           cd consumer && python3 -IB ../common/tools/consumer_adoption.py --base "$BASE" \
-          --repo kor-travel-forest --app frontend \
+          --repo kor-travel-transport --app frontend \
           --lock npm frontend/package-lock.json root \
           --lock npm packages/kor-travel-forest-admin/frontend/package-lock.json root \
           --lock npm packages/kor-travel-fuel-mcp-ui/package-lock.json root \

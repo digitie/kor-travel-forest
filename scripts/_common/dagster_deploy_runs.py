@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
-# Origin: kor-travel-forest@1c52b06a scripts/dagster-forest-quiesce.py
+# Origin: kor-travel-transport@1c52b06a scripts/dagster-transport-quiesce.py
 # Derived-From: kor-travel-docker-manager@824083ee0a00b8e96f47a910b63f92780683ca61
 #   backend/src/kor_travel_docker_manager/services/service_release_core_candidate.py (_quiet)
 # Modified: 2026-12-15 — 배포 전 전체 활성 실행의 완전성과 위치 판정을 분리했다.

@@ -15,7 +15,7 @@ vi.mock("@kor-travel/ui/ops", async importOriginal => ({
   ...await importOriginal<typeof import("@kor-travel/ui/ops")>(),
   useOpsLive(options: UseOpsLiveOptions) {
     live = options;
-    return { state: options.forest === "polling" ? "polling" : "live" };
+    return { state: options.transport === "polling" ? "polling" : "live" };
   },
   FailureInbox(props: FailureInboxProps) { inbox = props; return null; },
   FailureSignatureDetail(props: FailureSignatureDetailProps) { detail = props; return null; },
@@ -103,7 +103,7 @@ test.each([true, false])("실시간 연결 없이 REST 갱신 및 종료 정리 
   const view = render(<Failures {...props} liveEnabled={liveEnabled} liveUrl={null} />);
   await finish(4);
   expect(live.enabled).toBe(liveEnabled);
-  expect(live.forest).toBe("polling");
+  expect(live.transport).toBe("polling");
   await tick(16_000);
   expect(requests).toHaveLength(2);
   await tick(16_000);
