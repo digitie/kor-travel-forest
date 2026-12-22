@@ -1,26 +1,18 @@
 from __future__ import annotations
 
-from kortravelcommon.reverse_address import reverse_address_tables
-
-from datetime import date, datetime
+from datetime import datetime
 from typing import Any
-from uuid import uuid4
 
 from sqlalchemy import (
     JSON,
-    Boolean,
     BigInteger,
     CheckConstraint,
-    Computed,
-    Date,
     DateTime,
     Float,
     ForeignKey,
     Index,
     Identity,
     Integer,
-    Numeric,
-    PrimaryKeyConstraint,
     String,
     LargeBinary,
     Text,
@@ -36,10 +28,6 @@ class Base(DeclarativeBase):
     pass
 
 
-# 파생 주소는 원천 주소·좌표와 분리해 같은 소비자 DB에 저장한다.
-reverse_address_tables(Base.metadata)
-
-
 JSON_TYPE = JSON().with_variant(JSONB, "postgresql")
 
 
@@ -50,7 +38,7 @@ class CollectionRun(Base):
         Index("ix_collection_runs_field_completeness", "trigger", "id",
               postgresql_where=text("field_completeness IS NOT NULL"),
               sqlite_where=text("field_completeness IS NOT NULL")),
-        # 실행 중 행(평소 0~2개)만 읽는다: Dagster 회수·유가 진행 중 확인·수집 상태의 실행 중 목록.
+        # 실행 중 행(평소 0~2개)만 읽는다: Dagster 회수.
         # 질의는 `COLLECTION_RUN_RUNNING` literal을 쓴다 — 아래 상수 설명.
         Index("ix_collection_runs_status_id", "status", "id"),
         # trigger별 마지막 시작(정체 경보·provider 상태)을 한 항목으로 읽는다.
@@ -81,8 +69,7 @@ COLLECTION_RUN_RUNNING = literal("running", String(30), literal_execute=True)
 class RawApiResponse(Base):
     __tablename__ = "raw_api_responses"
     __table_args__ = (
-        # 대상별 마지막 영수증(`source`·`endpoint`의 가장 최근 `received_at`·`id`)을 찾는다. 장소 위치 보강은 실행마다 대상
-        # 수천 개를 한 건씩 확인한다(예전에는 `source` 인덱스로 그 원천의 응답을 모두 정렬했다).
+        # 원천·주소별 마지막 응답을 찾는다.
         Index("ix_raw_api_responses_source_endpoint_received", "source", "endpoint",
               text("received_at DESC"), text("id DESC")),
         # 원천별 하루 호출 수·최근 실패를 센다.
@@ -104,287 +91,6 @@ class RawApiResponse(Base):
     parse_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
-    # 항목 원본(`raw_item_json`, 운영 행당 약 580바이트·행의 78%)은 두지 않는다. 같은 원본이 실행마다
-    # `raw_api_responses.body_text`의 `items`에 압축돼 남는다 — 보존 정리 뒤에는 35일만. 그보다 오래된 관측에는 원본이 없다.
-
-
-class FuelStation(Base):
-    __tablename__ = "fuel_stations"
-    __table_args__ = (
-        UniqueConstraint("source", "identity_key", name="uq_fuel_station_identity"),
-        Index("ix_fuel_stations_last_seen", "last_seen_at"),
-        Index("ix_fuel_stations_seen_id", text("last_seen_at DESC"), text("id DESC")),
-        Index("ix_fuel_stations_region", "sido_value", "sigungu_value"),
-        Index(
-            "ix_fuel_stations_map_coordinates",
-            "longitude",
-            "latitude",
-            postgresql_where=text("longitude BETWEEN -180 AND 180 AND latitude BETWEEN -90 AND 90"),
-            sqlite_where=text("longitude BETWEEN -180 AND 180 AND latitude BETWEEN -90 AND 90"),
-        ),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    source: Mapped[str] = mapped_column(String(40))
-    identity_key: Mapped[str] = mapped_column(String(300))
-    source_station_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    name: Mapped[str] = mapped_column(String(200))
-    brand_code: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    brand_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    phone: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    address: Mapped[str | None] = mapped_column(String(300), nullable=True)
-    business_number: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    cb_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    station_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    query_level: Mapped[str] = mapped_column(String(20))
-    sido_value: Mapped[str] = mapped_column(String(40))
-    sido_name: Mapped[str] = mapped_column(String(80))
-    sigungu_value: Mapped[str] = mapped_column(String(80))
-    sigungu_name: Mapped[str] = mapped_column(String(120))
-    dong_value: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    dong_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    katec_x: Mapped[float | None] = mapped_column(Float, nullable=True)
-    katec_y: Mapped[float | None] = mapped_column(Float, nullable=True)
-    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
-    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
-    source_kinds: Mapped[list[str]] = mapped_column(JSON_TYPE)
-    is_illegal: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    is_self: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    is_24h: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    is_kpetro: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    is_electronic: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    is_good: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    is_good_strong: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    is_region_franchise: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    has_carwash: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    has_maintenance: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    has_cvs: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    cs_yn: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    discount_info: Mapped[str | None] = mapped_column(Text, nullable=True)
-    save_event_info: Mapped[str | None] = mapped_column(Text, nullable=True)
-    representative_event_info: Mapped[str | None] = mapped_column(Text, nullable=True)
-    on_event_info: Mapped[str | None] = mapped_column(Text, nullable=True)
-    other_business_info: Mapped[str | None] = mapped_column(Text, nullable=True)
-    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    raw_item_json: Mapped[dict[str, Any] | None] = mapped_column(JSON_TYPE, nullable=True)
-
-
-class FuelPriceSnapshot(Base):
-    __tablename__ = "fuel_price_snapshots"
-    __table_args__ = (
-        UniqueConstraint(
-            "fuel_station_id",
-            "source",
-            "product_code",
-            "observed_at",
-            name="uq_fuel_price_snapshot",
-        ),
-        CheckConstraint("price IS NULL OR price >= 0", name="ck_fuel_price_nonnegative"),
-        # 주유소 가격 이력(service export). 유종·수집 시각 단독 인덱스와 실행 id 인덱스는 두지 않는다(transport 운영 사용 0~3회).
-        Index("ix_fuel_prices_station_observed", "fuel_station_id", "observed_at"),
-        Index(
-            "ix_fuel_prices_statistics_priced",
-            "collected_at",
-            "product_code",
-            "fuel_station_id",
-            postgresql_include=["price", "observed_at"],
-            postgresql_where=text("price IS NOT NULL"),
-            sqlite_where=text("price IS NOT NULL"),
-        ),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    #: 처음 저장한 실행. 감사용 연결이라 FK를 두지 않는다(행마다 `collection_runs` 확인, 실행 행은 지우지 않는다).
-    collection_run_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    fuel_station_id: Mapped[int] = mapped_column(ForeignKey("fuel_stations.id", ondelete="CASCADE"))
-    source: Mapped[str] = mapped_column(String(40))
-    product_code: Mapped[str] = mapped_column(String(20))
-    price: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
-    provider_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    # 항목 원본은 두지 않는다. 예전에는 그 수집 시점의 주유소 원본 전체를 유종마다 다시 써 행의 92%(운영 평균 1,068바이트 중
-    # 985바이트)가 이 열이었고, 코드는 읽지 않았다. 지운 뒤에는 수집별 원본 이력이 없다 — `fuel_stations.raw_item_json`은 수집마다
-    # 덮어써 마지막 원본만 남고, 오피넷 `raw_api_responses`에는 본문 대신 건수만 남는다.
-
-
-class FuelLatestPrice(Base):
-    """주유소·유종별 최신 유가. 원본 유가 행과 같은 트랜잭션에서 upsert한다.
-
-    예전에는 전 이력을 다시 읽는 materialized view였다. 이력이 커지며 갱신과
-    대조 질의가 60초 statement timeout을 넘겨 영구 stale로 굳었다(2026-10-02 n150).
-    """
-
-    __tablename__ = "fuel_latest_prices"
-    # 수집마다 모든 행의 `collected_at`(세대 표지)·`snapshot_id`를 바꾼다. 보조 인덱스·FK가 없어 그 갱신은 HOT이 될 수 있고,
-    # 페이지 절반을 비워 둔다.
-    __table_args__ = ({"postgresql_with": {"fillfactor": 50}},)
-
-    fuel_station_id: Mapped[int] = mapped_column(
-        ForeignKey("fuel_stations.id", ondelete="CASCADE"), primary_key=True,
-    )
-    product_code: Mapped[str] = mapped_column(String(20), primary_key=True)
-    #: 이 최신 값을 쓴 `fuel_price_snapshots.id`. 원본 행은 지우지 않으므로 FK를 두지 않는다.
-    snapshot_id: Mapped[int] = mapped_column(Integer)
-    price: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
-    provider_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-
-
-class FuelRefreshPrice(Base):
-    """Short-lived OpenAPI price for map and station reads, outside the batch cohort."""
-
-    __tablename__ = "fuel_refresh_prices"
-    __table_args__ = (Index("ix_fuel_refresh_prices_expires_at", "expires_at"),)
-
-    fuel_station_id: Mapped[int] = mapped_column(
-        ForeignKey("fuel_stations.id", ondelete="CASCADE"), primary_key=True,
-    )
-    product_code: Mapped[str] = mapped_column(String(20), primary_key=True)
-    price: Mapped[float] = mapped_column(Numeric(10, 2))
-    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-
-
-class FuelRefreshStationGate(Base):
-    __tablename__ = "fuel_refresh_station_gates"
-
-    fuel_station_id: Mapped[int] = mapped_column(
-        ForeignKey("fuel_stations.id", ondelete="CASCADE"), primary_key=True,
-    )
-    allowed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-
-
-class FuelRefreshBudget(Base):
-    """One DB-wide lease and daily OpenAPI call counter shared by the API workers."""
-
-    __tablename__ = "fuel_refresh_budget"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
-    day: Mapped[date] = mapped_column(Date)
-    used: Mapped[int] = mapped_column(Integer)
-    lease_id: Mapped[str | None] = mapped_column(String(32))
-    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-
-
-class FuelStatisticsState(Base):
-    """준비가 끝난 통계의 공개 세대. 원본 저장과 별도로 전환한다."""
-
-    __tablename__ = "fuel_statistics_states"
-    source: Mapped[str] = mapped_column(String(40), primary_key=True)
-    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    day: Mapped[date] = mapped_column(Date)
-
-
-#: `fuel_statistics_points.fuel_station_id` 계산식. PostgreSQL·SQLite가 같은 뜻으로 읽는 식만 쓴다(정규식 없음).
-#: `0001_initial.py`가 같은 식을 쓴다.
-FUEL_POINT_STATION_ID_SQL = (
-    "CASE WHEN source = 'opinet_browser' AND length(station_key) BETWEEN 1 AND 9 "
-    "AND trim(station_key, '0123456789') = '' THEN CAST(station_key AS INTEGER) END"
-)
-
-
-class FuelStatisticsPoint(Base):
-    """지도 통계 전용 가격 세대. 공개 포인터와 일치하는 완성 세대만 조회한다."""
-
-    __tablename__ = "fuel_statistics_points"
-    # DB 계산 열(`fuel_station_id`)을 INSERT RETURNING으로 미리 읽지 않는다(읽을 때 가져온다). 여러 행 ORM insert가
-    # RETURNING 행을 매개변수와 맞추는 데 SQLite에서 시각 표현이 달라 실패했다.
-    __mapper_args__ = {"eager_defaults": False}
-    __table_args__ = (
-        # 공개 화면은 늘 "한 세대 + 유종"을 읽는다. 기본키를 세대·유종 순으로 두어 그 읽기·정리·세대 비교가 기본키
-        # 앞부분을 쓴다 — 예전 세대·세대+유종 인덱스 둘은 지웠다(인덱스 4개 → 2개, 게시 WAL −15%). 새 세대 행은 기본키 오른쪽에
-        # 쌓이고 지난 세대를 지운 왼쪽 페이지는 VACUUM 뒤 재사용되므로 크기는 세대 약 3개 분량에서 멈춘다(로컬 16주기 측정).
-        # 운영 205 MB는 정리가 밀렸던 54세대 시절의 흔적이다. 주유소 하나의 point 읽기는 (세대 × 유종) skip scan이다.
-        PrimaryKeyConstraint("source", "generated_at", "product_code", "station_key", name="fuel_statistics_points_pkey"),
-        Index("ix_fuel_statistics_points_bbox", "longitude", "latitude"),
-    )
-    source: Mapped[str] = mapped_column(String(40), primary_key=True)
-    station_key: Mapped[str] = mapped_column(String(80), primary_key=True)
-    product_code: Mapped[str] = mapped_column(String(20), primary_key=True)
-    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
-    #: 오피넷 point의 `fuel_stations.id`(= int(station_key)). 숫자가 아닌 키는 NULL이다. DB가 계산해
-    #: 저장하는 열(STORED generated)이라 쓰는 쪽은 넣지 않고, 채우기·빈 구간이 없다. 주유소 조인은 이 정수 열로 한다 — 예전
-    #: `id = CASE WHEN source = ... THEN station_key::int END` 조인식은 계획기가 선택도를 몰라 주유소 쪽 두 입력을 곱으로 묶고
-    #: point를 쌍마다 찾았다(운영 37.8초). 열은 표의 실제 값이라 통계·등가 클래스가 생긴다. FK는 두지 않는다(파생 표).
-    fuel_station_id: Mapped[int | None] = mapped_column(Integer, Computed(FUEL_POINT_STATION_ID_SQL, persisted=True))
-    name: Mapped[str] = mapped_column(String(200))
-    address: Mapped[str | None] = mapped_column(String(300), nullable=True)
-    brand_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
-    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
-    price: Mapped[float] = mapped_column(Numeric(10, 2))
-
-
-class FuelStatisticsDaily(Base):
-    """KST 하루의 마지막 정상 수집 기준 집계. 기간 제한 없이 보존한다."""
-
-    __tablename__ = "fuel_statistics_daily"
-    __table_args__ = (
-        # 통계 페이지의 "공개 세대 하루의 모든 범주" 읽기. 기본키는 scope_key가 day보다 앞서서, 시군구처럼 범주가 많은
-        # scope는 모든 날짜·유종의 색인 항목(과 그 죽은 행)을 훑었다(운영 시군구 2~3초).
-        Index("ix_fuel_statistics_daily_current", "source", "scope", "day", "product_code"),
-    )
-    source: Mapped[str] = mapped_column(String(40), primary_key=True)
-    scope: Mapped[str] = mapped_column(String(24), primary_key=True)
-    scope_key: Mapped[str] = mapped_column(String(512), primary_key=True)
-    product_code: Mapped[str] = mapped_column(String(20), primary_key=True)
-    day: Mapped[date] = mapped_column(Date, primary_key=True)
-    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    label: Mapped[str] = mapped_column(String(300))
-    metrics_json: Mapped[dict[str, Any]] = mapped_column(JSON_TYPE)
-
-
-class FuelStatisticsHistory(Base):
-    """장기 가격 추이용 일별 요약. ``fuel_statistics_daily``와 같은 키·같은 공개 transaction으로 쓰고 영구 보존한다.
-
-    일별 행의 ``metrics_json``(10곳 순위 포함, 시군구 하루 약 1MB)을 읽지 않고 몇 년치 평균·최저·최고·주유소 수를
-    읽기 위한 좁은 표다. 값은 같은 날짜 일별 행의 지표와 같다(평균은 소수 둘째 자리 반올림 값).
-    """
-
-    __tablename__ = "fuel_statistics_history"
-    __table_args__ = (
-        CheckConstraint("station_count > 0 AND average_price > 0", name="ck_fuel_statistics_history_values"),
-        # 공개 transaction의 "그날 행 교체"(source, day). 기본키는 day가 마지막이라 표가 자랄수록 범주마다 다시 찾는다.
-        Index("ix_fuel_statistics_history_day", "source", "day"),
-    )
-    source: Mapped[str] = mapped_column(String(40), primary_key=True)
-    scope: Mapped[str] = mapped_column(String(24), primary_key=True)
-    scope_key: Mapped[str] = mapped_column(String(512), primary_key=True)
-    product_code: Mapped[str] = mapped_column(String(20), primary_key=True)
-    day: Mapped[date] = mapped_column(Date, primary_key=True)
-    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    label: Mapped[str] = mapped_column(String(300))
-    average_price: Mapped[float] = mapped_column(Numeric(10, 2))
-    minimum_price: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
-    maximum_price: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
-    station_count: Mapped[int] = mapped_column(Integer)
-
-
-class FuelRegionSummary(Base):
-    """수집 성공 세대별 행정구역 통계. 지도는 공개 세대만, 이력은 영구 보존한다."""
-
-    __tablename__ = "fuel_region_summaries"
-    __table_args__ = (
-        CheckConstraint("scope IN ('sido', 'sigungu')", name="ck_fuel_region_scope"),
-        CheckConstraint("station_count > 0 AND average_price > 0", name="ck_fuel_region_values"),
-    )
-    source: Mapped[str] = mapped_column(Text, primary_key=True)
-    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
-    scope: Mapped[str] = mapped_column(Text, primary_key=True)
-    region_key: Mapped[str] = mapped_column(Text, primary_key=True)
-    product_code: Mapped[str] = mapped_column(Text, primary_key=True)
-    label: Mapped[str] = mapped_column(Text)
-    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
-    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
-    average_price: Mapped[float] = mapped_column(Numeric(12, 4))
-    station_count: Mapped[int] = mapped_column(Integer)
-    metrics_json: Mapped[dict[str, Any]] = mapped_column(JSON_TYPE)
-
-
 class ForestCollectionState(Base):
     __tablename__ = "forest_collection_states"
     __table_args__ = (
@@ -399,15 +105,6 @@ class ForestCollectionState(Base):
     next_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-
-
-class InputRevision(Base):
-    """장소 지도·내부 상태 조회가 읽는 입력 표의 문장 단위 revision. 무관한 PG commit과 독립이다."""
-
-    __tablename__ = "input_revisions"
-    component: Mapped[str] = mapped_column(String(40), primary_key=True)
-    epoch: Mapped[str] = mapped_column(String(36), nullable=False, default=lambda: str(uuid4()))
-    revision: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
 
 
 class RuntimeSetting(Base):

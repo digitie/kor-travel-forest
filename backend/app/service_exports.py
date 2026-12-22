@@ -1,15 +1,15 @@
 """내부 서비스용 일괄 export `/v1/service/exports/*` (ADR-013).
 
-kor-travel-map이 OpiNet·숲길 데이터를 provider에 직접 묻지 않고 forest가 저장한 값을
+kor-travel-map이 숲·산 원천 데이터를 provider에 직접 묻지 않고 forest가 저장한 값을
 읽어 가는 경로다. 공개 지도 API와 달리 원본 provider 행(`raw`)을 함께 주므로 토큰과 **접속한
 쪽의 주소**(loopback 기본)로 닫는다. 토큰이 없거나 짧거나 다르거나, 허용 대역 밖에서 접속하면 경로
-자체를 숨긴다(404) — 관리자 좌표 보정 경로와 같은 관례다. `Host` 헤더는 호출자가 마음대로 정하는
+자체를 숨긴다(404) — 관리자 경로와 같은 관례다. `Host` 헤더는 호출자가 마음대로 정하는
 값이라 판정에 쓰지 않는다(backend는 host network라 `request.client`가 실제 peer 주소다).
 
 모든 dataset은 같은 원칙을 따른다: 200이면 그 응답의 집합은 "마지막 성공 수집의 현재 집합"이라는
 뜻이고, 소비자는 거기 없는 행을 사라진 것으로 다뤄도 된다. 그 전제가 서지 않으면 503이다.
 
-- 참조 데이터(주유소, 숲·산 원천)는 **마지막 성공 수집 시각**으로만 판정한다. 성공이 stale
+- 참조 데이터(숲·산 원천)는 **마지막 성공 수집 시각**으로만 판정한다. 성공이 stale
   기준(`REFERENCE_STALE_AFTER`) 안이면 그 뒤의 시도가 실패했어도 마지막 성공 수집의 집합을 200으로
   낸다(실패한 시도는 저장 transaction을 되돌려 그 집합을 바꾸지 않는다). 그 사실은
   `collection.last_attempt_failed`로 알린다. 성공이 없거나 기준을 넘었으면 503이다.
@@ -39,64 +39,33 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from kortravelcommon.auth import constant_time_equal, peer_in_networks
 from kortravelcommon.pg_errors import pg_error_info
 from pydantic import BaseModel, TypeAdapter
-from sqlalchemy import Text, cast, false, func, select
+from sqlalchemy import Text, cast, func, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.problems import ProblemCode, source_retry_after_seconds, unavailable
 from app.core.time_utils import now_utc, serialize_utc
-from app.models import (
-    FuelLatestPrice,
-    FuelStation,
-    ForestCollectionState,
-    SourceFeature,
-)
+from app.models import ForestCollectionState, SourceFeature
 from app.schemas import (
     ExportCollectionState,
-    ExportFuelPrice,
-    ExportFuelStation,
     ExportSourceDataset,
     ExportSourceFeature,
-    FuelStationExportPage,
     SourceFeatureExportPage,
 )
-from app.services.current_projection import fuel_rows
-from app.services.export_addresses import build_admin_addresses, fetch_admin_address_rows
-from app.services.export_price_distribution import build_price_distribution_router
-from app.services.export_price_history import build_price_history_router
 from app.core.conditional import accepts_gzip
 from app.services.source_features import DATASETS
 from app.services.source_feature_types import SourceDataset
 from app.services.source_geometry import to_geojson
-from app.services.forest_collection import (
-    FUEL_FETCH_TIMEOUT_SECONDS,
-    FUEL_STALE_AFTER,
-    OPINET_SOURCE,
-)
 
 SERVICE_TOKEN_HEADER = "x-kor-travel-forest-service-token"
 MIN_SERVICE_TOKEN_LENGTH = 32
-#: 참조 데이터는 마지막 성공 수집보다 이만큼 이전까지 본 행을 현재 집합으로 본다. 한 번의 부분
-#: 수집(일부 지역 실패)으로 행이 사라졌다고 판단하지 않기 위한 여유다.
-CURRENT_SET_WINDOW = timedelta(days=3)
 #: 참조 데이터 stale 기준 — 마지막 **성공** 수집에서 이만큼 지나면 503(그 사이의 실패한 시도는 503 사유가
-#: 아니다). 정기 주기(유가 8시간, 숲·산은 데이터셋마다 다름)의 약 3배. 오피넷은 공개 API의 유가
-#: 신선도(`FUEL_STALE_AFTER`, 24시간)에 유가 수집 한 번의 상한(`FUEL_FETCH_TIMEOUT_SECONDS`, 3.5시간)을 더한다.
-#: 유예는 첫 성공의 **완료** 시각부터 재는데 다음 정기 시도는 시작 기준 8시간 tick이라, 세 번째 시도가 첫 성공보다
-#: 오래 걸리면 그 차이만큼 503이 났다(남은 틈 (1) — docs/architecture/service-exports.md §4, ADR-013 결정 3,
-#: 감사 G1-F4(a), 2026-11-24). 공개 화면의 유가
-#: 신선도 표시는 그대로 24시간이고, Map Valkey max_age(48시간)보다 작게 둔다.
-REFERENCE_STALE_AFTER = {
-    OPINET_SOURCE: FUEL_STALE_AFTER + timedelta(seconds=FUEL_FETCH_TIMEOUT_SECONDS),
-    **{key: 3 * dataset.interval for key, dataset in DATASETS.items()},
-}
+#: 아니다). 데이터셋마다 정기 주기의 3배다.
+REFERENCE_STALE_AFTER = {key: 3 * dataset.interval for key, dataset in DATASETS.items()}
 #: stale 503의 `Retry-After` 힌트 계산에 쓰는 수집 한 번의 예상 수행 시간. 진행 중인 수집은 시작 + 이 시간,
-#: 아니면 다음 예정 + 이 시간 뒤에 새 성공을 기대한다(ADR-013 개정 2026-11-24). 유가는 odroid 성공 run
-#: 5,946~6,371초를 덮는 2시간이다.
-EXPECTED_RUN_DURATION = {
-    OPINET_SOURCE: timedelta(hours=2),
-}
+#: 아니면 다음 예정 + 이 시간 뒤에 새 성공을 기대한다(ADR-013 개정 2026-11-24).
+EXPECTED_RUN_DURATION = timedelta(minutes=10)
 MAX_PAGE_SIZE = 1000
 #: keyset cursor는 int4 PK다. 범위 밖 값은 bind 단계에서 DataError(일반 500)가 되므로 422로 막는다(감사 T1-09).
 MAX_CURSOR = 2**31 - 1
@@ -118,13 +87,12 @@ BUSY_RETRY_AFTER_SECONDS = 10
 TIMEOUT_RETRY_AFTER_SECONDS = 60
 LOCK_NOT_AVAILABLE = "55P03"
 QUERY_CANCELED = "57014"
-#: 본문 구성(DTO·JSON·gzip)을 동시에 돌리는 worker thread 수 상한(감사 T1-03). 공개 유가 지도
-#: `fuel_map_limiter`와 같은 2다 — 단일 프로세스의 GIL·CPU를 export가 독점하지 않게 한다.
+#: 본문 구성(DTO·JSON·gzip)을 동시에 돌리는 worker thread 수 상한(감사 T1-03). 단일 프로세스의 GIL·CPU를 export가 독점하지 않게 한다.
 RENDER_CONCURRENCY = 2
-#: 이보다 작은 본문은 압축하지 않는다(T4 가격 이력 `_response`와 같은 기준, 감사 T1-06).
+#: 이보다 작은 본문은 압축하지 않는다(감사 T1-06).
 GZIP_MIN_BYTES = 512
-#: 한 번의 `dump_json`으로 직렬화하는 item 수. 이 단위로 GIL을 놓아 event loop가 끼어들 틈을 둔다(로컬 500행
-#: 주유소 페이지에서 묶음당 약 5ms 이하, 전체 직렬화 시간은 한 번에 할 때와 비슷했다).
+#: 한 번의 `dump_json`으로 직렬화하는 item 수. 이 단위로 GIL을 놓아 event loop가 끼어들 틈을 둔다(합성 500행에서
+#: 묶음당 약 5ms 이하였다).
 DUMP_GROUP = 25
 
 logger = logging.getLogger(__name__)
@@ -139,17 +107,6 @@ def _raw_text(column: Any) -> Any:
     return cast(column, Text).label(column.key)
 
 
-_FUEL_STATION_COLUMNS = (
-    FuelStation.id, FuelStation.source_station_id, FuelStation.source, FuelStation.name, FuelStation.brand_code,
-    FuelStation.brand_name, FuelStation.phone, FuelStation.address, FuelStation.longitude, FuelStation.latitude,
-    FuelStation.is_self, FuelStation.is_24h, FuelStation.has_carwash, FuelStation.has_maintenance,
-    FuelStation.has_cvs, FuelStation.first_seen_at, FuelStation.last_seen_at,
-    _raw_text(FuelStation.raw_item_json),
-)
-_FUEL_PRICE_COLUMNS = (
-    FuelLatestPrice.fuel_station_id, FuelLatestPrice.product_code, FuelLatestPrice.price,
-    FuelLatestPrice.provider_updated_at, FuelLatestPrice.observed_at, FuelLatestPrice.collected_at,
-)
 _SOURCE_FEATURE_COLUMNS = (
     SourceFeature.id, SourceFeature.subset, SourceFeature.geometry_wkb, SourceFeature.source_entity_id, SourceFeature.name, SourceFeature.latitude,
     SourceFeature.longitude, SourceFeature.region_name, SourceFeature.address, SourceFeature.phone_number,
@@ -157,6 +114,8 @@ _SOURCE_FEATURE_COLUMNS = (
     SourceFeature.first_seen_at, SourceFeature.last_seen_at, SourceFeature.raw_payload_hash,
     _raw_text(SourceFeature.attributes_json), _raw_text(SourceFeature.raw_item_json),
 )
+
+
 def build_service_export_router(
     settings: Settings, get_db: Callable[..., AsyncIterator[AsyncSession]],
 ) -> APIRouter:
@@ -165,41 +124,8 @@ def build_service_export_router(
 
     router = APIRouter(prefix="/service/exports", dependencies=[Depends(require_service_token)],
                        tags=["service-exports"])
-    # app마다 하나. 기동 전(event loop 밖)에 만들어도 anyio가 첫 사용 때 backend에 묶는다(`fuel_map_limiter`와 같다).
+    # app마다 하나. 기동 전(event loop 밖)에 만들어도 anyio가 첫 사용 때 backend에 묶는다.
     render_limiter = CapacityLimiter(RENDER_CONCURRENCY)
-
-    @router.get("/fuel-stations", response_model=FuelStationExportPage)
-    @_bounded
-    async def export_fuel_stations(
-        request: Request,
-        cursor: str | None = Query(default=None, max_length=20),
-        limit: int = Query(default=500, ge=1, le=MAX_PAGE_SIZE),
-        session: AsyncSession = Depends(get_db),
-    ) -> Response:
-        """오피넷 주유소와 유종별 최신 가격. 안정 ID(uni_id)가 없는 행은 내보내지 않는다."""
-        await _begin_snapshot(session)
-        state = await _state(session, OPINET_SOURCE)
-        collection = _require_current(_reference_collection(OPINET_SOURCE, state), state)
-        after = _decode_cursor(cursor)
-        query = (
-            select(*_FUEL_STATION_COLUMNS)
-            .where(FuelStation.source == OPINET_SOURCE, FuelStation.source_station_id.is_not(None),
-                   FuelStation.id > after)
-            .order_by(FuelStation.id).limit(limit + 1)
-        )
-        query = _current_set(query, FuelStation.last_seen_at, state)
-        stations = await fuel_rows(session, query)
-        page, has_more = stations[:limit], len(stations) > limit
-        prices: Sequence[Any] = ()
-        if page:
-            prices = (await session.execute(select(*_FUEL_PRICE_COLUMNS).where(
-                FuelLatestPrice.fuel_station_id.in_([row.id for row in page]),
-            ).order_by(FuelLatestPrice.fuel_station_id, FuelLatestPrice.product_code))).all()
-        addresses = await fetch_admin_address_rows(session, "fuel_station", page)
-        await _end_snapshot(session)
-        return await _render(request, session, render_limiter, partial(
-            _fuel_station_page, collection, page, has_more, prices, addresses,
-        ))
 
     @router.get("/source-features/{dataset}", response_model=SourceFeatureExportPage)
     @_bounded
@@ -228,13 +154,11 @@ def build_service_export_router(
             _source_feature_page, spec, collection, rows[:limit], len(rows) > limit,
         ))
 
-    router.include_router(build_price_history_router(settings, get_db))
-    router.include_router(build_price_distribution_router(get_db))
     return router
 
 
 def require_service_access(request: Request, settings: Settings) -> None:
-    """내부 export와 같은 토큰·실제 peer 경계를 MCP에도 적용한다."""
+    """서비스 토큰과 실제 접속 주소를 함께 본다."""
     configured = settings.forest_service_export_token or ""
     provided = request.headers.get(SERVICE_TOKEN_HEADER, "")
     if len(configured) < MIN_SERVICE_TOKEN_LENGTH or not constant_time_equal(
@@ -298,7 +222,7 @@ def _bounded(handler: Callable[..., Awaitable[Response]]) -> Callable[..., Await
 
 
 async def _end_snapshot(session: AsyncSession) -> None:
-    """마지막 SQL 뒤 읽기 snapshot을 닫아 pool 연결을 돌려준다(감사 T1-04·RT-08, T4 `price_history`와 같다).
+    """마지막 SQL 뒤 읽기 snapshot을 닫아 pool 연결을 돌려준다(감사 T1-04·RT-08).
 
     읽기 전용이라 rollback이다. rollback은 세션의 ORM 객체(`state`)를 만료시키므로 이 뒤에는 ORM 속성을
     읽지 않는다 — 만료된 속성을 읽으면 async lazy load가 `MissingGreenlet`을 낸다. 데이터 행은 Core `Row`,
@@ -345,7 +269,7 @@ def _require_current(
         raise unavailable(ProblemCode.EXPORT_NO_HISTORY, detail)
     if collection.failed or collection.stale:
         raise unavailable(ProblemCode.EXPORT_SOURCE_NOT_CURRENT, detail, retry_after=source_retry_after_seconds(
-            state, EXPECTED_RUN_DURATION.get(collection.source, timedelta(minutes=10)), now=now_utc(),
+            state, EXPECTED_RUN_DURATION, now=now_utc(),
         ))
     return collection
 
@@ -360,13 +284,6 @@ def _decode_cursor(cursor: str | None) -> int:
 
 async def _state(session: AsyncSession, source: str) -> ForestCollectionState | None:
     return await session.scalar(select(ForestCollectionState).where(ForestCollectionState.source == source))
-
-
-def _current_set(query: Any, last_seen_column: Any, state: ForestCollectionState | None) -> Any:
-    """마지막 성공 수집 근처에 본 행만 현재 집합으로 낸다. 수집 이력이 없으면 빈 집합이다."""
-    if state is None or state.last_success_at is None:
-        return query.where(false())
-    return query.where(last_seen_column >= serialize_utc(state.last_success_at) - CURRENT_SET_WINDOW)
 
 
 def _reference_collection(source: str, state: ForestCollectionState | None) -> ExportCollectionState:
@@ -468,34 +385,6 @@ def _loads(value: str | None) -> Any:
 
 
 # 아래 구성 함수는 worker thread에서 돈다. 인자는 닫힌 snapshot에서 꺼낸 Core `Row`·평범한 값뿐이다.
-
-def _fuel_station_page(
-    collection: ExportCollectionState, page: Sequence[Any], has_more: bool, price_rows: Sequence[Any],
-    address_rows: Sequence[tuple[int, Any, Any]],
-) -> FuelStationExportPage:
-    prices: dict[int, list[ExportFuelPrice]] = {}
-    for row in price_rows:
-        prices.setdefault(row.fuel_station_id, []).append(ExportFuelPrice(
-            product_code=row.product_code,
-            price=float(row.price) if row.price is not None else None,
-            provider_updated_at=serialize_utc(row.provider_updated_at) if row.provider_updated_at else None,
-            observed_at=serialize_utc(row.observed_at),
-            collected_at=serialize_utc(row.collected_at),
-        ))
-    addresses = build_admin_addresses(address_rows)
-    items = [ExportFuelStation(
-        natural_key=row.source_station_id, source=row.source, name=row.name,
-        brand_code=row.brand_code, brand_name=row.brand_name, phone=row.phone, address=row.address,
-        longitude=row.longitude, latitude=row.latitude, is_self=row.is_self, is_24h=row.is_24h,
-        has_carwash=row.has_carwash, has_maintenance=row.has_maintenance, has_cvs=row.has_cvs,
-        first_seen_at=serialize_utc(row.first_seen_at), last_seen_at=serialize_utc(row.last_seen_at),
-        prices=prices.get(row.id, []), admin=addresses.get(row.id), raw=_loads(row.raw_item_json),
-    ) for row in page]
-    return FuelStationExportPage(
-        generated_at=now_utc(), collection=collection, items=items,
-        next_cursor=str(page[-1].id) if has_more else None, has_more=has_more,
-    )
-
 
 def _source_feature_page(
     spec: SourceDataset, collection: ExportCollectionState, page: Sequence[Any], has_more: bool,

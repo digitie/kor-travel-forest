@@ -64,7 +64,7 @@ from app.core.ops_reads import AUDIT, CALL_TARGET, CALLS, FAILURES, INBOUND, LEV
 from app.core.ops_resources import ResourceReader
 from app.core.ops_console import operation_for, raw_responses_for_call, scrub
 from app.core.ops_collection_diagnostics import event_diagnostics
-from app.services.forest_collection import FUEL_STALE_AFTER, OPINET_SOURCE, fuel_read_model_freshness
+from app.services.source_features import DATASETS
 
 CAPABILITIES = ("overview", "dagster", "failures", "datasets", "resources", "calls", "logs")
 RunStatuses = Literal["QUEUED", "NOT_STARTED", "STARTING", "STARTED", "CANCELING", "SUCCESS", "FAILURE", "CANCELED", "MANAGED"]
@@ -363,8 +363,6 @@ class OpsRest:
         return results
 
     async def datasets(self) -> OpsDatasets:
-        async with AsyncSession(self.engine) as session:
-            fuel_stale, _ = await fuel_read_model_freshness(session)
         states = await self.reads.rows(
             "SELECT source, last_started_at, last_success_at, next_due_at, last_error IS NOT NULL AS failed "
             "FROM forest_collection_states ORDER BY source")
@@ -374,18 +372,16 @@ class OpsRest:
             source = row["source"]
             # 공용 판정(common 1.8.1 `sync_freshness.freshness_state`): 마지막 시도 실패 → failing(SLA 없이 곧바로,
             # `failing_after_failures=1`), 성공 없음 → unknown, 다음 예정 시각이 지났으면 due, 그 밖 fresh.
-            # 유가만 읽기 모델 기준의 만료(`fuel_read_model_freshness`)를 stale로 덧씌운다 — 나이·SLA가 아니라 읽기 모델 판정이다.
             # disabled·never_run은 그 근거(`enabled`·`ever_attempted`)를 넘기지 않아 나오지 않는다 — 나오면 unknown.
             state: DatasetState = _DATASET_STATES.get(freshness_state(
                 FreshnessInputs(last_success_at=row["last_success_at"], failed=bool(row["failed"]),
                                 next_due_at=row["next_due_at"]),
                 now=now, failing_after_failures=1,
             ), "unknown")
-            if source == OPINET_SOURCE and fuel_stale and state in {"fresh", "due"}:
-                state = "stale"
+            dataset = DATASETS.get(source)
             datasets.append(OpsDataset(
-                dataset_key=source, label="전국 주유소 유가" if source == OPINET_SOURCE else source, state=state, flags={},
-                policy={"sla_ms": int(FUEL_STALE_AFTER.total_seconds() * 1000)} if source == OPINET_SOURCE else {},
+                dataset_key=source, label=dataset.title if dataset else source, state=state, flags={},
+                policy={},
                 actual={"last_success_at": iso(row["last_success_at"]), "last_attempt_at": iso(row["last_started_at"]),
                         "next_due_at": iso(row["next_due_at"])},
             ))

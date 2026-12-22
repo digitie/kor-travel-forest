@@ -32,7 +32,7 @@ from app.core.config import Settings
 from app.core.time_utils import now_utc
 from app.models import CollectionRun, RawApiResponse, SourceFeature, SourceFetchPage
 from app.services.field_completeness import CompletenessSpec, record_field_completeness
-from app.services.forest_collection import get_or_create_state
+from app.services.collection_state import get_or_create_state
 from app.services.mountain_courses import COURSE_SUBSETS, fetch_courses, select_courses
 from app.services.recreation_forests import fetch_recreation_forests, select_recreation_forests
 from app.services.schema_drift import provider_secrets, run_error_message

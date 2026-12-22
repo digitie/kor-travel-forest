@@ -15,7 +15,7 @@ backend 컨테이너 안에서만 실행한다.
 종료 코드(우선순위 순):
 3 = 설정 불일치 — 토큰이 설정됐는데 404, 또는 토큰이 32자보다 짧아 export가 닫혀 있다(토큰·허용 peer·라우터 확인).
 1 = 어느 경로든 시간 초과·연결 실패다(포트·기동 상태 확인).
-5 = 일부 경로가 2xx가 아니다 — 대개 원천이 최신이 아니거나 비활성(problem `code`로 구분), 배포 문제가 아니다.
+5 = 일부 경로가 2xx가 아니다 — 대개 원천이 아직 수집되지 않았거나 최신이 아니다(problem `code`로 구분), 배포 문제가 아니다.
 4 = 토큰이 없어 건너뜀 — export가 의도적으로 닫혀 있다(이 확인은 하지 않았다).
 0 = 모두 2xx.
 """
@@ -36,7 +36,9 @@ MIN_TOKEN_LENGTH = 32
 PREFIX = "/v1/service/exports"
 #: 현재 집합 경로(limit=1).
 ROUTES = (
-    "/fuel-stations?limit=1",
+    "/source-features/krforest_recreation_forests?limit=1",
+    "/source-features/krmount_courses?limit=1",
+    "/source-features/krmount_points?limit=1",
 )
 EXIT_OK, EXIT_UNREACHABLE, EXIT_CONFIG, EXIT_SKIPPED, EXIT_UNAVAILABLE = 0, 1, 3, 4, 5
 _PROBLEM_CODE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")

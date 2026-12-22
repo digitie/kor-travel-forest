@@ -7,7 +7,6 @@ import contextlib
 import functools
 import json
 import logging
-import re
 import sys
 import time
 import traceback
@@ -15,27 +14,19 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import quote, unquote
 
-from .address_refresh import address_refresh_job, address_refresh_sensor
-
-from dagster import (
-    Backoff, DagsterExecutionInterruptedError, DefaultScheduleStatus, Definitions, Failure, Jitter, RetryPolicy,
-    op,
-)
+from dagster import DagsterExecutionInterruptedError, DefaultScheduleStatus, Definitions, Failure, op
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import DBAPIError
 from kortravelcommon.dagster_deadline import remaining_run_seconds
 from kortravelcommon.dagster_schedules import schedule_factory
 from kortravelcommon.deadline import call_with_deadline
 from kortravelcommon.dagster import RecoveryPolicy, infrastructure_retry_sensor, reconciliation_sensor
 from kortravelcommon.dagster_jobs import JobFactory
-from kortravelcommon.dagster_runtime import escalate_run_tag
 
 from app.dagster import recovery
 from app.dagster.native_recovery import with_native_recovery
 from app.dagster.recovery import (
-    OWNER, OWNER_LEASE, RECOVERY_BUDGET_SECONDS, FuelFreshnessAlerts,
-    FuelFreshnessReport, ScanPosition, collection_owner, ensure_collection_owner_active, format_stall_alert,
-    owned_session_factory, run_recovery_tick,
+    OWNER, OWNER_LEASE, RECOVERY_BUDGET_SECONDS, ScanPosition, collection_owner,
+    ensure_collection_owner_active, format_stall_alert, owned_session_factory, reconcile_collection_runs,
 )
 
 from app.core.config import Settings, get_settings
@@ -49,45 +40,16 @@ from app.services.source_feature_types import SourceDataset
 from app.services.field_completeness import (
     BLOCKED_ERROR_CODE, DEGRADED_ERROR_CODE, DEGRADED_EVENT, FieldCompletenessDegradedError,
 )
-from app.services.forest_collection import (
-    OPINET_SOURCE, ForestCollectionService, _is_transient_database_error,
-)
 
 #: 실행 상한(초). 공용 Dagster instance의 전역 상한(6시간, Manager `config/dagster-shared/dagster.yaml`)은
 #: 다른 테넌트의 값이라, 옛 전용 instance의 상한(4시간)을 job마다 tag로 단다. run monitoring이 이 tag를 읽어
-#: 넘긴 run을 실패로 끝낸다. 유가 Playwright 수집의 상한(`FUEL_FETCH_TIMEOUT_SECONDS`, 3.5시간)과 저장 여유가
-#: 이 안(`- 60`초)에 들어야 한다.
+#: 넘긴 run을 실패로 끝낸다.
 MAX_RUNTIME_SECONDS = 14400
-#: `dagster/priority`(클수록 큐에서 먼저 시작). 공용 run 큐가 찰 때 하루 세 번뿐인 유가 수집을 먼저 띄운다. 이 태그는 공용 instance
-#: 전체의 큐 순서라 다른 테넌트(기본 0)와도 비교된다 — 음수는 두지 않고, 나머지는 기본 0이다.
-JOB_PRIORITIES = {"fuel_collection_job": 5}
 #: 인프라 재시도(프로세스·launcher 장애)를 허용하는 멱등 job. 숲·산 수집은 원천 식별자로 upsert하고 한 transaction에서 끝난다.
 IDEMPOTENT_JOBS = frozenset(dataset.job_name for dataset in DATASETS.values())
 
-#: 관리자 "재시도"(admin console `retry`)가 새 run에 다는 태그. 값은 재시도한 원래 run ID다.
-ADMIN_RETRY_TAG = "kortravel/admin-retry-of"
-#: 유가 op의 일시 오류 자동 재시도(같은 run 안의 step 재시도). provider 차단·쿼터·인증·파싱 오류는 재시도하지 않는다
-#: (`AUTO_RETRY_ERROR_CODES`만). 오피넷 브라우저 수집은 체크포인트에서 남은 지역만 이어 하고, 재시도는 정기 예약을
-#: 옮기지 않는다(`ForestCollectionService.collect(retry_failed_fuel=True)`).
-FUEL_RETRY_POLICY = RetryPolicy(max_retries=1, delay=300, backoff=Backoff.EXPONENTIAL, jitter=Jitter.PLUS_MINUS)
-#: 재시도는 같은 run 안에서 돈다. run 상한(`MAX_RUNTIME_SECONDS`)까지 남은 시간이 이보다 적으면 재시도하지 않는다
-#: (유가 브라우저 재개는 남은 지역만이라도 수십 분이 걸리고, 상한에 걸려 run monitoring이 끊으면 저장도 못 한다).
-MIN_RETRY_BUDGET_SECONDS = 2 * 60 * 60
-#: 자동 재시도 대상 오류 코드(`_collection_failure_metadata`). 결과 metadata의 `retryable`(사람이 나중에 다시 해도
-#: 되는가)과 다르다 — 쿼터(`PROVIDER_RATE_LIMIT`)·전체 시간 초과(`COLLECTION_TIMEOUT`)는 자동으로 반복하지 않는다.
-AUTO_RETRY_ERROR_CODES = frozenset({"OPINET_BROWSER_TIMEOUT", "OPINET_BROWSER_RESOURCE_POLICY", "DATABASE_RETRYABLE"})
-
-
-def _record_collection_outcome(context, outcome: str) -> None:
-    """자기 실행의 관측 태그만 상향한다(한 run의 여러 수집 op 중 가장 나쁜 결과). 부가 기록 장애로 수집을 실패시키지 않는다."""
-    if outcome not in {"partial", "deferred"}:
-        return
-    escalate_run_tag(context, "kortravel/collection-outcome", outcome, {"success": 0, "deferred": 1, "partial": 2},
-                     deferred_warning="COLLECTION_OUTCOME_TAG_DEFERRED")
-
-
-#: 필드 채움률 degraded 실행에 다는 태그(값 `degraded`). 수집 결과(SUCCESS)와 `kortravel/collection-outcome`은 바꾸지 않는다 —
-#: 자료는 다 저장했으므로 "부분 완료"가 아니라 "품질 확인"이다(관리 콘솔이 이 태그로 따로 보인다). 기본은 export를 막지 않는
+#: 필드 채움률 degraded 실행에 다는 태그(값 `degraded`). 수집 결과(SUCCESS)는 바꾸지 않는다 —
+#: 자료는 다 저장했으므로 "품질 확인"이다(관리 콘솔이 이 태그로 따로 보인다). 기본은 export를 막지 않는
 #: 경보다(`services/field_completeness.py`). 차단은 설정 `COLLECTION_FIELD_COMPLETENESS_BLOCKING=true`가 수집기 안에서 한다.
 FIELD_COMPLETENESS_TAG = "kortravel/field-completeness"
 #: 결과 metadata에 싣는 degraded 필드 수 상한.
@@ -96,10 +58,9 @@ _FIELD_COMPLETENESS_LOGGER = logging.getLogger("app.dagster.field_completeness")
 
 
 def _apply_field_completeness(context, result: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
-    """채움률 게이트 결과를 결과 metadata에 싣고, degraded면 경보 줄·run 태그·오류 코드를 남긴다(`collection_outcome`은 그대로).
+    """채움률 게이트 결과를 결과 metadata에 싣고, degraded면 경보 줄·run 태그·오류 코드를 남긴다.
 
     경보 줄은 고정 event 이름 한 줄(JSON)을 Dagster event log와 code-server stderr 두 곳에 남긴다(정체 경보와 같은 관례).
-    이미 다른 오류 코드가 있으면(예: 통계 발행 지연) 그 코드를 유지하고 `field_completeness_status`로 구분한다.
     부가 기록의 실패가 수집을 실패시키지 않는다.
     """
     status = result.get("field_completeness_status")
@@ -110,7 +71,7 @@ def _apply_field_completeness(context, result: dict[str, Any], metadata: dict[st
         return metadata
     fields = [str(item) for item in result.get("field_completeness_degraded") or []][:MAX_DEGRADED_FIELDS_METADATA]
     metadata["field_completeness_degraded"] = ",".join(fields)
-    metadata.setdefault("error_code", DEGRADED_ERROR_CODE)
+    metadata["error_code"] = DEGRADED_ERROR_CODE
     try:
         line = json.dumps({"event": DEGRADED_EVENT, "collection_run_id": result.get("run_id"), "fields": fields},
                           ensure_ascii=False, separators=(",", ":"))
@@ -156,14 +117,12 @@ _PASSTHROUGH_ERRORS = (KeyboardInterrupt, SystemExit, DagsterExecutionInterrupte
 def _secret_forms() -> list[str]:
     """가릴 비밀값의 원문·URL 디코딩형·인코딩형·이중 인코딩형(긴 것부터)."""
     try:
-        # 관리자 설정의 DB 키를 먼저 적용해 둔다 — log forwarder는 op 본문의 `_settings()`보다 먼저 만들어진다.
         try:
             settings = runtime_settings.refresh_sync(get_settings())
         except runtime_settings.ProviderKeysUnavailable:
             # 키를 못 읽어도 DB 비밀번호·토큰·env 원래 키(`secret_values`)는 계속 가린다.
             settings = get_settings()
-        secrets = [settings.data_go_kr_service_key, settings.vworld_api_key, settings.kakao_rest_api_key,
-                   settings.forest_admin_write_token, settings.forest_service_export_token]
+        secrets = [settings.data_go_kr_service_key,  settings.forest_admin_write_token, settings.forest_service_export_token]
         # 관리자 설정의 provider 키: env 원래 값과 DB 덮어쓰기 값 모두 가린다.
         secrets.extend(runtime_settings.secret_values(settings))
         try:
@@ -211,7 +170,7 @@ def _error_chain(error: BaseException) -> list[BaseException]:
     return chain
 
 
-def _redacted_failure(error: BaseException, *, allow_retries: bool = False) -> Failure:
+def _redacted_failure(error: BaseException) -> Failure:
     """예외 종류·가린 문장·안전한 코드 위치만 담은 Failure. 가린 전체 traceback은 stderr로 보낸다.
 
     stderr는 run 컨테이너의 compute log(로컬 파일)로 가고 공용 event log에는 들어가지 않는다.
@@ -249,49 +208,17 @@ def _redacted_failure(error: BaseException, *, allow_retries: bool = False) -> F
               file=sys.stderr, flush=True)
     except Exception:  # noqa: BLE001 — 진단 보강의 실패가 원문을 사슬에 매달면 안 된다.
         pass
-    if allow_retries:
-        metadata["auto_retry"] = True
-    return Failure(description=description, metadata=metadata, allow_retries=allow_retries)
+    return Failure(description=description, metadata=metadata, allow_retries=False)
 
 
-def _is_transient_failure(error: BaseException) -> bool:
-    """op 경계까지 올라온 예외가 같은 run 안에서 잠시 뒤 다시 해도 되는 DB 일시 오류인가.
-
-    운영(2026-11-21~23)의 유가 실패들이 상태 claim의 `lock_timeout`(SQLSTATE 55P03)이었다.
-    claim transaction은 provider 호출 전에 rollback되므로 재시도가 외부 요청을 반복하지 않는다.
-    """
-    # 내장 TimeoutError·ConnectionError는 run 전체 시간 초과(`_run_with_session`)나 provider 전송 오류일 수도 있어
-    # 여기서는 SQLAlchemy가 번역한 DB 오류(lock_timeout·statement_timeout·직렬화·교착·연결 무효화)만 본다.
-    return any(isinstance(item, DBAPIError) and _is_transient_database_error(item) for item in _error_chain(error))
-
-
-def _retry_budget_left(context: Any) -> bool:
-    """같은 run 안의 재시도가 run 상한 전에 끝날 시간이 남았는가. 확인할 수 없으면 재시도하지 않는다."""
-    try:
-        record = context.instance.get_run_record_by_id(context.run_id)
-        started = record.start_time if record is not None else None
-        if started is None:
-            return False
-        delay = FUEL_RETRY_POLICY.delay or 0
-        return MAX_RUNTIME_SECONDS - (time.time() - started) - 2 * delay >= MIN_RETRY_BUDGET_SECONDS
-    except Exception:  # noqa: BLE001 — 재시도 판단의 실패는 재시도하지 않는 쪽으로 닫는다.
-        return False
-
-
-def _redact_op_errors(fn: Callable[..., Any] | None = None, *, retry_transient: bool = False) -> Any:
+def _redact_op_errors(fn: Callable[..., Any]) -> Callable[..., Any]:
     """op에서 빠져나가는 예외를 가린 `Failure`로 바꾼다.
 
     공용 Dagster event log(`dagster_shared`)는 모든 테넌트 UI가 읽는다. Dagster는 step 실패의 `str(exc)`·
     traceback·`__cause__`/`__context__` 사슬을 그대로 직렬화하는데, code-server는 `app.main`의 logging
     filter를 import하지 않는다. 그래서 op 경계에서 예외 종류·가린 문장·코드 위치만 남기고 사슬은 끊는다.
     의도된 `Failure`(고정 문구·메타데이터)와 중단 신호(`_PASSTHROUGH_ERRORS`)는 그대로 둔다.
-    기본은 `allow_retries=False`다. `retry_transient=True`로 감싼 op(유가, op `RetryPolicy` 보유)만
-    DB 일시 오류(`_is_transient_failure`)이고 run 상한까지 시간이 남았을 때 step 재시도를 허용한다. 그 밖의
-    op에는 RetryPolicy가 없고 run 재시도는 `retry_on_asset_or_op_failure=false`라 의미가 바뀌지 않는다.
     """
-
-    if fn is None:
-        return functools.partial(_redact_op_errors, retry_transient=retry_transient)
 
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
@@ -300,14 +227,8 @@ def _redact_op_errors(fn: Callable[..., Any] | None = None, *, retry_transient: 
         except (Failure, *_PASSTHROUGH_ERRORS):
             raise
         except BaseException as exc:  # noqa: BLE001 — 경계에서 모든 원문을 가린다.
-            retry = False
-            if retry_transient:
-                try:
-                    retry = _is_transient_failure(exc) and bool(args) and _retry_budget_left(args[0])
-                except Exception:  # noqa: BLE001
-                    retry = False
             try:
-                failure = _redacted_failure(exc, allow_retries=retry)
+                failure = _redacted_failure(exc)
             except Exception:  # noqa: BLE001
                 failure = Failure(description=f"{_type_name(exc)}: <unavailable>",
                                   metadata={"error_type": _type_name(exc)}, allow_retries=False)
@@ -329,8 +250,7 @@ def _recovery_policy(job_name: str) -> RecoveryPolicy:
 _jobs = JobFactory(
     "forest",
     _recovery_policy,
-    extra_tags=lambda name: {
-        "dagster/priority": str(JOB_PRIORITIES.get(name, 0)),
+    extra_tags=lambda _name: {
         "dagster/code_location": "kor-travel-forest",
     },
 )
@@ -427,351 +347,29 @@ async def _run_with_session_body(
         await engine.dispose()
 
 
-def _base_settings() -> Settings:
-    """provider 키를 다시 읽지 않는 설정(DB URL·운영 판단용). provider를 부르는 op은 `_settings()`를 쓴다."""
-    settings = get_settings()
-    if settings.scheduler_mode != "dagster":
-        raise RuntimeError("Dagster code-server requires SCHEDULER_MODE=dagster")
-    return settings
-
-
 def _settings() -> Settings:
     # 관리자 설정에서 바꾼 provider 키(DB 값이 env보다 우선)를 op 시작 때 적용한다(`runtime_settings`). 한 번도 못 읽었으면
     # `ProviderKeysUnavailable`이다(env로 대신하지 않는다).
-    return runtime_settings.refresh_sync(_base_settings())
-
-
-async def _collect_forest_in_one_loop(
-    settings: Settings, *, retry_failed_fuel: bool = False,
-) -> dict[str, Any]:
-    """provider의 생성·수집을 하나의 event loop에서 끝낸다."""
-    service = ForestCollectionService(settings)
-    return await _run_with_session(settings, service.collect, trigger="dagster_fuel", retry_failed_fuel=retry_failed_fuel)
-
-
-#: Failure 설명에 담는 오류 하나의 상한. 차단 페이지 HTML 같은 긴 문장은 잘라 둔다.
-MAX_FAILURE_CAUSE_CHARS = 300
-_HTML_TAG = re.compile(r"<(?!redacted>)[^<>]{1,200}>")
-
-
-def _redacted_causes(errors: Any) -> str:
-    """수집 서비스가 남긴 오류 문장들을 공용 event log에 실어도 되는 한 줄로 만든다.
-
-    서비스의 `_safe_error`는 공공데이터포털 키만 가린다. 여기서 설정된 모든 비밀값의 모든 형태와 URL의 `serviceKey=` 값을
-    더 가리고, HTML 태그를 걷고, 중복을 합치고, 길이를 자른다. 진단에 DB 접근이 필요 없게 하려는 것이다.
-    """
-    if not isinstance(errors, (list, tuple)) or not errors:
-        return "원인 미기록"
-    forms = _secret_forms()
-    causes: list[str] = []
-    for error in errors:
-        try:
-            # 먼저 가린 뒤 태그를 걷는다(태그 제거가 비밀값을 쪼개 가림을 피해 가지 않게).
-            text = _HTML_TAG.sub(" ", _redact_text(sanitize_upstream_error(str(error), None), forms))
-        except Exception:  # noqa: BLE001 — 가림에 실패한 문장은 싣지 않는다.
-            text = "<unavailable>"
-        text = " ".join(text.split())
-        if len(text) > MAX_FAILURE_CAUSE_CHARS:
-            text = text[: MAX_FAILURE_CAUSE_CHARS - 3] + "..."
-        if text not in causes:
-            causes.append(text)
-    return " | ".join(causes)
-
-
-def _collection_failure_metadata(result: dict[str, Any], scope: str) -> dict[str, Any]:
-    """관리자가 원문·키 없이 실패 단계와 이미 저장한 성공분을 구분한다."""
-    errors = result.get("errors")
-    messages = " ".join(item for item in errors if isinstance(item, str)) if isinstance(errors, (list, tuple)) else ""
-    code, stage, hint, retryable = "COLLECTION_FAILED", "collection", "CHECK_RUN_DETAIL", False
-    if mentions_schema_drift(messages):
-        # 라이브러리 형식 변경(`_safe_error`가 `SourceSchemaDriftError[SCHEMA_DRIFT]: …`처럼 표지를 붙인다).
-        code, stage, hint = SOURCE_SCHEMA_DRIFT, "provider_parse", "CHECK_RESPONSE_CONTRACT"
-    elif "Opinet browser action failed" in messages and "TimeoutError" in messages:
-        code, stage, hint, retryable = "OPINET_BROWSER_TIMEOUT", "provider_fetch", "RETRY_AFTER_BACKOFF", True
-    elif "Opinet browser resource policy failed" in messages:
-        # 시각 자원 차단(CDP Fetch)의 일시 실패. 체크포인트에서 이어 하므로 재시도는 남은 지역만 요청한다.
-        code, stage, hint, retryable = "OPINET_BROWSER_RESOURCE_POLICY", "provider_fetch", "RETRY_AFTER_BACKOFF", True
-    elif any(marker in messages for marker in (
-        "due to lock timeout", "due to statement timeout", "deadlock detected",
-        "could not serialize access", "ConnectionDoesNotExistError", "connection was closed",
-    )):
-        code, stage, hint, retryable = "DATABASE_RETRYABLE", "storage", "RETRY_AFTER_BACKOFF", True
-    elif re.search(r"\bEXCEEDED_LIMIT\b", messages) or any(
-        word in messages.lower() for word in ("quota", "rate limit", "too many requests")
-    ):
-        code, stage, hint, retryable = "PROVIDER_RATE_LIMIT", "provider_fetch", "RETRY_AFTER_BACKOFF", True
-    elif re.search(r"\b(?:INVALID_KEY|EXPIRED_KEY|NO_REGISTERED_KEY)\b", messages):
-        code, stage = "PROVIDER_AUTH", "provider_fetch"
-    elif "TimeoutError" in messages:
-        code, stage, hint, retryable = "COLLECTION_TIMEOUT", "collection", "RETRY_AFTER_BACKOFF", True
-    metadata: dict[str, Any] = {
-        "error_code": code, "stage": stage, "scope": scope, "recovery_hint": hint,
-        "retryable": retryable, "status": result["status"], "run_id": result["collection_run_id"],
-        "error_count": len(errors) if isinstance(errors, (list, tuple)) else 0,
-        "successful_data_preserved": True,
-    }
-    for key in ("raw_response_count", "fuel_station_count", "fuel_price_count"):
-        value = result.get(key)
-        if type(value) is int and 0 <= value <= 10_000_000:
-            metadata[key] = value
-    if result.get("skip_reason") == "collector_busy":
-        metadata["skip_reason"] = "collector_busy"
-    return metadata
-
-
-def _has_collection_progress(result: dict[str, Any]) -> bool:
-    """원천의 정상 응답 또는 실제 저장이 있는 부분 완료만 후속 처리를 계속한다."""
-    return any(type(result.get(key)) is int and result[key] > 0 for key in (
-        "raw_response_count", "snapshot_count", "fuel_station_count", "fuel_price_count",
-    ))
-
-
-def _collection_output_metadata(result: dict[str, Any], scope: str) -> dict[str, Any]:
-    """Dagster 실행 완료와 원천 전체 갱신을 구분하는 안전한 결과 metadata."""
-    status = result.get("status", "unknown")
-    outcome = result.get("collection_outcome") or (
-        "deferred" if status in {"skipped", "disabled", "not_ready"}
-        else "partial" if status == "partial_success" else "success" if status == "success" else "unknown"
-    )
-    statistics_deferred = (
-        status in {"success", "partial_success"}
-        and result.get("fuel_statistics_published") is False
-    )
-    if statistics_deferred:
-        outcome = "partial"
-    metadata: dict[str, Any] = {
-        "status": status, "collection_outcome": outcome, "previous_data_preserved": True,
-    }
-    for key in ("collection_run_id", "raw_response_count", "snapshot_count", "fuel_station_count", "fuel_price_count"):
-        value = result.get(key)
-        if type(value) is int and 0 <= value <= 1_000_000_000:
-            metadata[key] = value
-    for key in ("fuel_ready", "fuel_statistics_published", "cache_refresh_failed"):
-        if type(result.get(key)) is bool:
-            metadata[key] = result[key]
-    # 이전 통계 세대 정리(원천 성공과 분리). 실패·예산 소진도 결과 종류와 행 수로 보이게 한다.
-    if result.get("fuel_statistics_cleanup") in {"done", "budget_exhausted", "failed"}:
-        metadata["fuel_statistics_cleanup"] = result["fuel_statistics_cleanup"]
-        pruned = result.get("fuel_statistics_pruned_rows")
-        if type(pruned) is int and 0 <= pruned <= 1_000_000_000:
-            metadata["fuel_statistics_pruned_rows"] = pruned
-    if outcome == "partial" and result.get("errors"):
-        detail = result
-        if "collection_run_id" not in result and "run_id" in result:
-            # 숲·산 수집도 실제 run 식별자를 같은 진단 경계로 전달한다.
-            detail = {**result, "collection_run_id": result["run_id"]}
-        metadata.update(_collection_failure_metadata(detail, scope))
-    if outcome == "deferred":
-        metadata["error_code"] = "COLLECTION_DEFERRED"
-        metadata["deferred_reason"] = (
-            "collector_busy" if result.get("skip_reason") == "collector_busy" else "cooldown_or_disabled"
-        )
-    elif (
-        result.get("cache_refresh_failed") is True or statistics_deferred
-    ) and not result.get("errors"):
-        metadata["error_code"] = "DERIVED_CACHE_DEFERRED"
-    return metadata
-
-
-def _collect_forest(
-    *, retry_failed_fuel: bool = False, retry_budget: Callable[[], bool] | None = None,
-) -> dict[str, Any]:
-    result = asyncio.run(_collect_forest_in_one_loop(_settings(), retry_failed_fuel=retry_failed_fuel))
-    # 성공분·실패 상태를 커밋하고 provider를 닫은 뒤 Dagster에도 실패를 전달한다.
-    # 원인은 가린 한 줄로 설명에 싣는다(다음 진단이 DB를 보지 않아도 되게). 기존 호출 유예를 자동 재시도로
-    # 우회하지 않는다.
-    if result.get("status") == "failed" or (
-        result.get("status") == "partial_success" and not _has_collection_progress(result)
-    ):
-        errors = result.get("errors")
-        reason = ", skip_reason=collector_busy" if result.get("skip_reason") == "collector_busy" else ""
-        description = (f"유가 수집에 실패했습니다(status={result['status']}{reason}): {_redacted_causes(errors)}. "
-                       "저장된 성공분과 호출 유예는 유지합니다.")
-        if len(description) > MAX_FAILURE_DESCRIPTION_CHARS:
-            description = description[: MAX_FAILURE_DESCRIPTION_CHARS - 3] + "..."
-        metadata = _collection_failure_metadata(result, "fuel")
-        # 쿼터·차단·인증·파싱 오류는 자동 반복하지 않는다. 일시 오류만 op RetryPolicy가 같은 run에서 다시 한다.
-        # 남은 run 시간은 실패한 시점(브라우저 수집 1~2시간 뒤)에 잰다.
-        auto_retry = (retry_budget is not None and metadata["error_code"] in AUTO_RETRY_ERROR_CODES
-                      and retry_budget())
-        metadata["auto_retry"] = auto_retry
-        raise Failure(
-            description=description,
-            metadata=metadata,
-            allow_retries=auto_retry,
-        )
-    if result.get("status") == "partial_success":
-        result["collection_outcome"] = "partial"
-    elif result.get("status") == "skipped":
-        result["collection_outcome"] = "deferred"
-    return result
-
-
-#: 유가 op 동안 Dagster event log로 넘기는 logger. 오피넷 수집기의 단계별 진행(지역 탐색, 탭별 시도 진행,
-#: 경과 시간)과 수집 서비스의 수집·저장 경과 시간, 유가 통계 발행 지연의 한 줄 원인이다. code-server는 logging을
-#: 설정하지 않아 INFO가 버려지고 경고도 event log에 닿지 않는다.
-FUEL_STATISTICS_LOGGERS = ("app.services.fuel_statistics",)
-FUEL_PROGRESS_LOGGERS = ("opinet.experimental.browser", "app.services.forest_collection", *FUEL_STATISTICS_LOGGERS)
-#: event log에 싣는 진행 로그 한 줄의 상한.
-MAX_FORWARDED_LOG_CHARS = 1000
-
-
-class _DagsterLogForwarder(logging.Handler):
-    """Python logging 레코드를 가린 뒤 op의 `context.log`로 넘긴다(공용 event log라 비밀값을 먼저 가린다)."""
-
-    def __init__(self, context: Any, forms: list[str]) -> None:
-        super().__init__(level=logging.INFO)
-        self._context = context
-        self._forms = forms
-
-    def emit(self, record: logging.LogRecord) -> None:
-        try:
-            text = _redact_text(sanitize_upstream_error(record.getMessage(), None), self._forms)
-            text = " ".join(text.split())
-            if len(text) > MAX_FORWARDED_LOG_CHARS:
-                text = text[: MAX_FORWARDED_LOG_CHARS - 3] + "..."
-            log = self._context.log.warning if record.levelno >= logging.WARNING else self._context.log.info
-            log(f"[{record.name}] {text}")
-        except Exception:  # noqa: BLE001 — 진행 로그 전달의 실패가 수집을 멈추면 안 된다.
-            pass
-
-
-@contextlib.contextmanager
-def _forward_progress_logs(context: Any, names: tuple[str, ...] = FUEL_PROGRESS_LOGGERS) -> Any:
-    """op 동안 `names` logger의 INFO 이상을 Dagster event log로 넘기고, 끝나면 원래 상태로 되돌린다."""
-    handler = _DagsterLogForwarder(context, _secret_forms())
-    loggers = [logging.getLogger(name) for name in names]
-    previous_levels = [item.level for item in loggers]
-    previous_propagation = [item.propagate for item in loggers]
-    previous_context_level = context.log.level
-    if context.log.getEffectiveLevel() > logging.INFO:
-        # 공용 instance의 python_log_level=WARNING도 이 op 안에서만 완화한다.
-        # provider logger만 낮추면 최종 context.log.info에서 진행 로그가 버려진다.
-        context.log.setLevel(logging.INFO)
-    for item in loggers:
-        item.addHandler(handler)
-        # 공용 root capture가 원문을 중복 기록하지 않도록 가린 전달 경로만 사용한다.
-        item.propagate = False
-        if item.getEffectiveLevel() > logging.INFO:
-            item.setLevel(logging.INFO)
-    try:
-        yield
-    finally:
-        for item, level, propagate in zip(loggers, previous_levels, previous_propagation):
-            item.removeHandler(handler)
-            item.setLevel(level)
-            item.propagate = propagate
-        context.log.setLevel(previous_context_level)
-
-
-def _fuel_retry_requested(context: Any) -> bool:
-    """이 시도가 실패한 유가 수집의 재시도인가(op 자동 재시도 또는 관리자 "재시도" run)."""
-    if int(getattr(context, "retry_number", 0) or 0) > 0:
-        return True
-    try:
-        return bool((context.run.tags or {}).get(ADMIN_RETRY_TAG))
-    except Exception:  # noqa: BLE001 — 태그를 못 읽으면 정기 실행으로 본다(예약을 앞당기지 않는 쪽).
-        return False
-
-
-@op(retry_policy=FUEL_RETRY_POLICY)
-@_redact_op_errors(retry_transient=True)
-def collect_fuel_forest(context) -> dict[str, Any]:
-    with collection_owner(context.run_id, context.instance), _forward_progress_logs(context):
-        retry = _fuel_retry_requested(context)
-        if retry:
-            context.log.warning("유가 수집 재시도: 직전 시도가 실패였을 때만 정기 예약을 앞당겨 체크포인트에서 이어 합니다.")
-        result = _collect_forest(retry_failed_fuel=retry,
-                                 retry_budget=functools.partial(_retry_budget_left, context))
-        context.add_output_metadata({key: value for key, value in result.items()
-                                     if key in {"status", "collection_run_id", "fuel_station_count", "fuel_price_count",
-                                                "fuel_ready", "next_fuel_due_at", "last_fuel_success_at", "skip_reason",
-                                                "fuel_statistics_published"}})
-        metadata = _collection_output_metadata(result, "fuel")
-        context.add_output_metadata(metadata)
-        _record_collection_outcome(context, metadata["collection_outcome"])
-        if result.get("status") == "skipped":
-            if result.get("skip_reason") == "collector_busy":
-                context.log.warning("유가 수집은 다른 수집기가 체크포인트를 사용 중이어서 실행하지 않았습니다(status=skipped).")
-            else:
-                context.log.warning("유가 수집은 호출 유예 중이어서 실행하지 않았습니다(status=skipped).")
-        return result
-
-
-# 재시도 대기(300초 지수)가 있어 multiprocess executor다(`kortravelcommon.dagster_runtime.RETRY_WAIT_EXECUTOR`). 하루 3회라 step 프로세스 비용은 작다.
-@_jobs.job(tags={"kortravelforest/run_group": "fuel"})
-def fuel_collection_job() -> None:
-    collect_fuel_forest()
+    return runtime_settings.refresh_sync(get_settings())
 
 
 #: 회수 keyset 위치. sensor cursor는 common 정체 시계가 소유하므로 code-server 프로세스에 둔다.
 _RECOVERY_POSITION = ScanPosition()
 
 
-_LOCATION_NAME = "kor-travel-forest"
-#: 유가 신선도 경보가 보는 원천의 정기 schedule. 켜져 있지 않으면(기본값이 정지다) 그 원천은 경보에서 뺀다(`paused`).
-_FUEL_SCHEDULES = {
-    OPINET_SOURCE: f"{fuel_collection_job.name}_schedule",
-}
-
-
-def _running_schedules(instance, names: set[str]) -> set[str]:
-    """이 location에서 사용자가 켠(RUNNING) schedule 이름. 상태 행이 없거나 STOPPED/DECLARED_IN_CODE면 코드 기본값(정지)이다.
-    같은 이름의 상태가 여럿이면(옛 repository origin) 하나라도 RUNNING일 때 켜진 것으로 본다(애매하면 경보 쪽)."""
-    from dagster._core.scheduler.instigation import InstigatorStatus, InstigatorType
-
-    if getattr(instance, "schedule_storage", None) is None:
-        return set()  # schedule 저장소가 없는 instance(ephemeral)는 저장된 상태가 없다 = 코드 기본값
-    running: set[str] = set()
-    for state in instance.all_instigator_state(instigator_type=InstigatorType.SCHEDULE):
-        try:
-            location = state.origin.repository_origin.code_location_origin.location_name
-        except AttributeError:
-            continue
-        if location == _LOCATION_NAME and state.instigator_name in names and state.status == InstigatorStatus.RUNNING:
-            running.add(state.instigator_name)
-    return running
-
-
-def _fuel_provider_enabled(settings: Settings) -> bool:
-    """유가 수집이 설정상 켜져 있는가(관리 화면 `provider_status`의 `enabled`와 같은 조건)."""
-    return bool(settings.forest_collection_enabled and settings.opinet_browser_enabled)
-
-
-async def _reconcile_workers(
-    instance, remaining, fuel_report: FuelFreshnessReport | None = None,
-) -> int:
+async def _reconcile_workers(instance, remaining) -> int:
     def work_remaining() -> float:
         return remaining() - recovery.CLEANUP_RESERVE_SECONDS
 
-    running_schedules: list[set[str]] = []
-
-    def fuel_monitored(source: str) -> bool:
-        # 경고 이상인 원천에만 불린다. 확인할 예산이 없거나 확인이 실패하면 경보 쪽(감시 중)으로 본다.
-        # 감시 여부 판단만 한다(provider를 부르지 않는다) — 실행 중인 loop 안이라 키를 다시 읽지 않는 설정을 쓴다.
-        if not _fuel_provider_enabled(_base_settings()):
-            return False
-        if not running_schedules:
-            if work_remaining() <= recovery.METADATA_TIMEOUT_SECONDS:
-                return True
-            try:
-                running_schedules.append(call_with_deadline(
-                    lambda: _running_schedules(instance, set(_FUEL_SCHEDULES.values())),
-                    timeout_seconds=recovery.METADATA_TIMEOUT_SECONDS))
-            except Exception:  # noqa: BLE001
-                running_schedules.append(set(_FUEL_SCHEDULES.values()))
-        return _FUEL_SCHEDULES[source] in running_schedules[0]
-
     engine, factory = create_engine_and_session_factory(
-        _base_settings().database_url, collector=True,
+        get_settings().database_url, collector=True,
         statement_timeout_seconds=recovery.RECOVERY_STATEMENT_TIMEOUT_SECONDS,
     )
     try:
         # 첫 접속의 dialect 초기화·빈 page 확인까지 포함한 작업 전체를 정리 시간 앞에서 끊는다.
         async with asyncio.timeout(max(0.0, work_remaining())):
-            return await run_recovery_tick(
+            return await reconcile_collection_runs(
                 factory, instance, position=_RECOVERY_POSITION, remaining=work_remaining,
-                fuel_report=fuel_report, fuel_monitored=fuel_monitored,
             )
     finally:
         # dispose도 정리 시간 안에서 끝낸다. 넘으면 연결 정리를 포기한다(프로세스가 GC로 닫는다).
@@ -782,19 +380,7 @@ async def _reconcile_workers(
 def _reconcile_tick(context, remaining) -> int:
     # 예산을 넘겨 끊긴 thread는 tick 뒤에도 돌 수 있다. context는 instance를 꺼낸 뒤에는 예산이 남아 있을
     # 때만 쓴다(common 계약).
-    instance = context.instance
-    fuel_report = FuelFreshnessReport()
-    try:
-        recovered = asyncio.run(_reconcile_workers(instance, remaining, fuel_report))
-    finally:
-        # 정체(예외)로 끝난 tick에서도 이미 판정한 유가 신선도는 남긴다.
-        if remaining() > 0:
-            _report_fuel_freshness(context, fuel_report)
-    if fuel_report.paused and remaining() > 0:
-        # 유가 일정은 기본 정지다. 켜지 않은 배포에서 tick마다 경고가 쌓이지 않게 INFO로 남긴다.
-        context.log.info("유가 수집이 설정에서 꺼졌거나 schedule이 켜져 있지 않아 유가 신선도 경보에서 제외합니다: "
-                            + ", ".join(sorted(fuel_report.paused)))
-    return recovered
+    return asyncio.run(_reconcile_workers(context.instance, remaining))
 
 
 _STALL_LOGGER = logging.getLogger("app.dagster.recovery")
@@ -808,26 +394,6 @@ def _alert_stall(context, clock) -> None:
     line = format_stall_alert(clock, now=time.time())
     context.log.error(line)
     _STALL_LOGGER.error(line)
-
-
-#: 유가 신선도 경보의 마지막 단계·시각. sensor cursor는 정체 시계가 소유하므로 code-server 프로세스에 둔다.
-_FUEL_FRESHNESS_ALERTS = FuelFreshnessAlerts()
-
-
-def _report_fuel_freshness(context, report: FuelFreshnessReport) -> None:
-    """유가 시도 소실·신선도 경보(G1-F5·G1-F6). `_alert_stall`과 같이 고정 event 이름 한 줄을 두 곳에 남긴다.
-
-    경고·위험·만료는 정체가 아니라 정체 시계를 건드리지 않는다. 경보를 남기는 일이 회수 tick을 실패시키지 않게 한다. 경보
-    기억은 줄을 두 곳에 다 남긴 뒤에만 반영한다 — 기록이 실패한 줄은 다음 tick에 다시 만든다(`report_failed` 한 줄).
-    """
-    try:
-        for line in _FUEL_FRESHNESS_ALERTS.lines(report, now=time.time()):
-            (context.log.error if line.level >= logging.ERROR else context.log.warning)(line.text)
-            _STALL_LOGGER.log(line.level, line.text)
-            _FUEL_FRESHNESS_ALERTS.commit(line)
-    except Exception:  # noqa: BLE001
-        with contextlib.suppress(Exception):
-            _STALL_LOGGER.warning("forest_fuel_freshness.report_failed")
 
 
 worker_recovery = reconciliation_sensor(
@@ -852,7 +418,8 @@ def _source_feature_job(dataset: SourceDataset):
             settings = _settings()
             service = SourceFeatureCollectionService(settings, dataset)
             result = _run_field_gated(lambda: asyncio.run(_run_with_session(settings, service.collect)))
-            metadata = _apply_field_completeness(context, result, _collection_output_metadata(result, "reference"))
+            metadata = _apply_field_completeness(context, result, {
+                "status": result["status"], "collection_run_id": result["run_id"]})
             metadata.update({key: result[key] for key in ("received", "stored", "added", "changed", "retired")})
             context.add_output_metadata(metadata)
             context.log.info("%s 수집: %s", dataset.title, result)
@@ -869,7 +436,7 @@ SOURCE_FEATURE_JOBS = {key: _source_feature_job(dataset) for key, dataset in DAT
 
 
 definitions = Definitions(
-    sensors=[address_refresh_sensor, worker_recovery, *[
+    sensors=[worker_recovery, *[
         infrastructure_retry_sensor(
             name=f"forest_infra_retry_{retry_job.name}",
             project="forest", location_name="kor-travel-forest", job=retry_job,
@@ -878,16 +445,8 @@ definitions = Definitions(
         )
         for retry_job in SOURCE_FEATURE_JOBS.values()
     ]],
-    jobs=[
-        *SOURCE_FEATURE_JOBS.values(),
-        address_refresh_job,
-        fuel_collection_job,
-    ],
-    schedules=[
-        *(_stopped_schedule(job=job, cron_schedule=DATASETS[key].cron) for key, job in SOURCE_FEATURE_JOBS.items()),
-        # 유가는 transport가 같은 제공자를 부르는 동안 켜지 않는다.
-        _stopped_schedule(job=fuel_collection_job, cron_schedule="0 */8 * * *"),
-    ],
+    jobs=list(SOURCE_FEATURE_JOBS.values()),
+    schedules=[_stopped_schedule(job=job, cron_schedule=DATASETS[key].cron) for key, job in SOURCE_FEATURE_JOBS.items()],
 )
 
 # 옛 컨테이너에 남은 native STARTED run 정산(opt-in, 기본 STOPPED) — `app.dagster.native_recovery`.

@@ -11,8 +11,6 @@ transport에서 물려받은 76단계(0001~0075)를 그 단계들이 만들던 �
 Revision ID: 0001_initial
 Revises: 없음
 """
-from uuid import uuid4
-
 import sqlalchemy as sa
 from alembic import op
 
@@ -109,225 +107,6 @@ FOREST_SOURCES: tuple[str, ...] = (
     body bytea NOT NULL,
     fetched_at timestamptz NOT NULL,
     PRIMARY KEY (source, subset, page_size, page)
-)""",
-)
-
-#: 역지오코딩 주소 저장소(common `reverse_addresses`의 표).
-ADDRESSES: tuple[str, ...] = (
-    """CREATE TABLE reverse_address_control (
-    provider_id varchar(64) PRIMARY KEY,
-    refresh_id varchar(64),
-    cursor varchar(240) NOT NULL,
-    force_refresh boolean DEFAULT false NOT NULL,
-    owner varchar(36),
-    lease_until timestamptz
-)""",
-    """CREATE TABLE reverse_address_entries (
-    provider_id varchar(64) NOT NULL,
-    target_key varchar(240) NOT NULL,
-    coordinate_key varchar(64) NOT NULL,
-    longitude double precision NOT NULL,
-    latitude double precision NOT NULL,
-    refresh_id varchar(64),
-    payload json,
-    result_hash varchar(64),
-    status varchar(20) NOT NULL,
-    checked_at timestamptz NOT NULL,
-    resolved_at timestamptz,
-    next_retry_at timestamptz,
-    next_refresh_at timestamptz,
-    failures integer NOT NULL,
-    error_code varchar(80),
-    PRIMARY KEY (provider_id, target_key)
-)""",
-    "CREATE INDEX ix_reverse_address_entries_coordinate_key ON reverse_address_entries (coordinate_key)",
-    "CREATE INDEX ix_reverse_address_entries_next_refresh_at ON reverse_address_entries (next_refresh_at)",
-    "CREATE INDEX ix_reverse_address_entries_next_retry_at ON reverse_address_entries (next_retry_at)",
-)
-
-#: 주유소·유가 이력·최신 가격·통계·수동 새로고침. 갱신이 잦은 표만 fillfactor·autovacuum을 따로 둔다.
-FUEL: tuple[str, ...] = (
-    """CREATE TABLE fuel_stations (
-    id serial PRIMARY KEY,
-    source varchar(40) NOT NULL,
-    identity_key varchar(300) NOT NULL,
-    source_station_id varchar(80),
-    name varchar(200) NOT NULL,
-    brand_code varchar(20),
-    brand_name varchar(120),
-    phone varchar(40),
-    address varchar(300),
-    business_number varchar(40),
-    cb_code varchar(40),
-    station_type varchar(20),
-    query_level varchar(20) NOT NULL,
-    sido_value varchar(40) NOT NULL,
-    sido_name varchar(80) NOT NULL,
-    sigungu_value varchar(80) NOT NULL,
-    sigungu_name varchar(120) NOT NULL,
-    dong_value varchar(80),
-    dong_name varchar(120),
-    katec_x double precision,
-    katec_y double precision,
-    longitude double precision,
-    latitude double precision,
-    source_kinds jsonb NOT NULL,
-    is_illegal boolean,
-    is_self boolean,
-    is_24h boolean,
-    is_kpetro boolean,
-    is_electronic boolean,
-    is_good boolean,
-    is_good_strong boolean,
-    is_region_franchise boolean,
-    has_carwash boolean,
-    has_maintenance boolean,
-    has_cvs boolean,
-    cs_yn boolean,
-    discount_info text,
-    save_event_info text,
-    representative_event_info text,
-    on_event_info text,
-    other_business_info text,
-    first_seen_at timestamptz NOT NULL,
-    last_seen_at timestamptz NOT NULL,
-    raw_item_json jsonb,
-    CONSTRAINT uq_fuel_station_identity UNIQUE (source, identity_key)
-)""",
-    "CREATE INDEX ix_fuel_stations_last_seen ON fuel_stations (last_seen_at)",
-    """CREATE INDEX ix_fuel_stations_map_coordinates
-    ON fuel_stations (longitude, latitude)
-    WHERE longitude BETWEEN -180 AND 180 AND latitude BETWEEN -90 AND 90""",
-    "CREATE INDEX ix_fuel_stations_region ON fuel_stations (sido_value, sigungu_value)",
-    "CREATE INDEX ix_fuel_stations_seen_id ON fuel_stations (last_seen_at DESC, id DESC)",
-    """CREATE TABLE fuel_price_snapshots (
-    id serial PRIMARY KEY,
-    collection_run_id integer,
-    fuel_station_id integer NOT NULL,
-    source varchar(40) NOT NULL,
-    product_code varchar(20) NOT NULL,
-    price numeric(10,2),
-    provider_updated_at timestamptz,
-    observed_at timestamptz NOT NULL,
-    collected_at timestamptz NOT NULL,
-    CONSTRAINT ck_fuel_price_nonnegative CHECK (price IS NULL OR price >= 0),
-    CONSTRAINT uq_fuel_price_snapshot UNIQUE (fuel_station_id, source, product_code, observed_at),
-    CONSTRAINT fuel_price_snapshots_fuel_station_id_fkey FOREIGN KEY (fuel_station_id) REFERENCES fuel_stations (id) ON DELETE CASCADE
-) WITH (autovacuum_vacuum_scale_factor=0.02, autovacuum_vacuum_insert_scale_factor=0.02, autovacuum_analyze_scale_factor=0.02)""",
-    "CREATE INDEX ix_fuel_prices_station_observed ON fuel_price_snapshots (fuel_station_id, observed_at)",
-    """CREATE INDEX ix_fuel_prices_statistics_priced
-    ON fuel_price_snapshots (collected_at, product_code, fuel_station_id)
-    INCLUDE (price, observed_at)
-    WHERE price IS NOT NULL""",
-    """CREATE TABLE fuel_latest_prices (
-    fuel_station_id integer NOT NULL,
-    product_code varchar(20) NOT NULL,
-    snapshot_id integer NOT NULL,
-    price numeric(10,2),
-    provider_updated_at timestamptz,
-    observed_at timestamptz NOT NULL,
-    collected_at timestamptz NOT NULL,
-    PRIMARY KEY (fuel_station_id, product_code),
-    CONSTRAINT fuel_latest_prices_fuel_station_id_fkey FOREIGN KEY (fuel_station_id) REFERENCES fuel_stations (id) ON DELETE CASCADE
-) WITH (fillfactor=50)""",
-    """CREATE TABLE fuel_refresh_prices (
-    fuel_station_id integer NOT NULL,
-    product_code varchar(20) NOT NULL,
-    price numeric(10,2) NOT NULL,
-    observed_at timestamptz NOT NULL,
-    checked_at timestamptz NOT NULL,
-    expires_at timestamptz NOT NULL,
-    PRIMARY KEY (fuel_station_id, product_code),
-    CONSTRAINT fuel_refresh_prices_fuel_station_id_fkey FOREIGN KEY (fuel_station_id) REFERENCES fuel_stations (id) ON DELETE CASCADE
-)""",
-    "CREATE INDEX ix_fuel_refresh_prices_expires_at ON fuel_refresh_prices (expires_at)",
-    """CREATE TABLE fuel_refresh_station_gates (
-    fuel_station_id integer PRIMARY KEY,
-    allowed_at timestamptz NOT NULL,
-    CONSTRAINT fuel_refresh_station_gates_fuel_station_id_fkey FOREIGN KEY (fuel_station_id) REFERENCES fuel_stations (id) ON DELETE CASCADE
-)""",
-    """CREATE TABLE fuel_refresh_budget (
-    id integer PRIMARY KEY,
-    day date NOT NULL,
-    used integer NOT NULL,
-    lease_id varchar(32),
-    lease_until timestamptz
-)""",
-    """CREATE TABLE fuel_statistics_states (
-    source varchar(40) PRIMARY KEY,
-    generated_at timestamptz NOT NULL,
-    day date NOT NULL
-)""",
-    """CREATE TABLE fuel_statistics_daily (
-    source varchar(40) NOT NULL,
-    scope varchar(24) NOT NULL,
-    scope_key varchar(512) NOT NULL,
-    product_code varchar(20) NOT NULL,
-    day date NOT NULL,
-    generated_at timestamptz NOT NULL,
-    label varchar(300) NOT NULL,
-    metrics_json jsonb NOT NULL,
-    PRIMARY KEY (source, scope, scope_key, product_code, day)
-)""",
-    "CREATE INDEX ix_fuel_statistics_daily_current ON fuel_statistics_daily (source, scope, day, product_code)",
-    """CREATE TABLE fuel_statistics_history (
-    source varchar(40) NOT NULL,
-    scope varchar(24) NOT NULL,
-    scope_key varchar(512) NOT NULL,
-    product_code varchar(20) NOT NULL,
-    day date NOT NULL,
-    generated_at timestamptz NOT NULL,
-    label varchar(300) NOT NULL,
-    average_price numeric(10,2) NOT NULL,
-    minimum_price numeric(10,2),
-    maximum_price numeric(10,2),
-    station_count integer NOT NULL,
-    PRIMARY KEY (source, scope, scope_key, product_code, day),
-    CONSTRAINT ck_fuel_statistics_history_values CHECK (station_count > 0 AND average_price > 0)
-)""",
-    "CREATE INDEX ix_fuel_statistics_history_day ON fuel_statistics_history (source, day)",
-    """CREATE TABLE fuel_statistics_points (
-    source varchar(40) NOT NULL,
-    station_key varchar(80) NOT NULL,
-    product_code varchar(20) NOT NULL,
-    generated_at timestamptz NOT NULL,
-    name varchar(200) NOT NULL,
-    address varchar(300),
-    brand_name varchar(120),
-    longitude double precision,
-    latitude double precision,
-    price numeric(10,2) NOT NULL,
-    fuel_station_id integer GENERATED ALWAYS AS (
-        CASE WHEN source = 'opinet_browser' AND length(station_key) BETWEEN 1 AND 9
-             AND trim(station_key, '0123456789') = '' THEN CAST(station_key AS INTEGER) END
-    ) STORED,
-    PRIMARY KEY (source, generated_at, product_code, station_key)
-)""",
-    "CREATE INDEX ix_fuel_statistics_points_bbox ON fuel_statistics_points (longitude, latitude)",
-    """CREATE TABLE fuel_region_summaries (
-    source text NOT NULL,
-    generated_at timestamptz NOT NULL,
-    scope text NOT NULL,
-    region_key text NOT NULL,
-    product_code text NOT NULL,
-    label text NOT NULL,
-    longitude double precision,
-    latitude double precision,
-    average_price numeric(12,4) NOT NULL,
-    station_count integer NOT NULL,
-    metrics_json jsonb NOT NULL,
-    PRIMARY KEY (source, generated_at, scope, region_key, product_code),
-    CONSTRAINT ck_fuel_region_scope CHECK (scope IN ('sido', 'sigungu')),
-    CONSTRAINT ck_fuel_region_values CHECK (station_count > 0 AND average_price > 0)
-)""",
-)
-
-#: 장소 지도 입력 revision.
-REVISIONS: tuple[str, ...] = (
-    """CREATE TABLE input_revisions (
-    component varchar(40) PRIMARY KEY,
-    epoch varchar(36) NOT NULL,
-    revision bigint DEFAULT '0'::bigint NOT NULL
 )""",
 )
 
@@ -775,46 +554,10 @@ OPS_BRIDGE: tuple[str, ...] = (
     "REVOKE ALL ON TABLE ops_console.ops_alert_delivery FROM PUBLIC",
 )
 
-#: 장소 지도 입력. 어떤 문장이든 그 표의 revision을 올린다(`app.services.place_map_cache.TABLES`와 같다). 수집 상태 표는 모든
-#: 수집기가 쓰므로 trigger 대신 내용 digest로 본다.
-_PLACES_TABLES = (
-    "fuel_stations", "fuel_latest_prices", "fuel_refresh_prices",
-)
-
-
-def _create_places_revision_triggers() -> None:
-    op.execute("""CREATE FUNCTION public.kt_places_revision() RETURNS trigger
-        LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
-        DECLARE affected integer;
-        BEGIN
-            UPDATE public.input_revisions
-                SET revision = revision + 1 WHERE component = 'places.' || TG_TABLE_NAME;
-            GET DIAGNOSTICS affected = ROW_COUNT;
-            IF affected <> 1 THEN
-                RAISE EXCEPTION 'places input revision missing';
-            END IF;
-            RETURN NULL;
-        END $$""")
-    for table in _PLACES_TABLES:
-        for action in ("INSERT", "UPDATE", "DELETE", "TRUNCATE"):
-            op.execute(f"CREATE TRIGGER kt_places_revision_{action.lower()} AFTER {action} "
-                       f"ON public.{table} FOR EACH STATEMENT EXECUTE FUNCTION public.kt_places_revision()")
-
-
-def _seed() -> None:
-    """코드가 있다고 보는 행. 장소 지도 입력 revision 카운터다(`ops_console`의 두 행은 위 문장이 넣는다)."""
-    components = ["places." + table for table in _PLACES_TABLES]
-    op.bulk_insert(
-        sa.table("input_revisions", sa.column("component", sa.String()), sa.column("epoch", sa.String())),
-        [{"component": component, "epoch": str(uuid4())} for component in components])
-
-
 def upgrade() -> None:
-    for group in (COLLECTION, FOREST_SOURCES, ADDRESSES, FUEL, REVISIONS, ADMIN):
+    for group in (COLLECTION, FOREST_SOURCES, ADMIN):
         for statement in group:
             op.execute(statement)
-    _seed()
-    _create_places_revision_triggers()
     op.execute("CREATE SCHEMA ops_console")
     op.execute("REVOKE ALL ON SCHEMA ops_console FROM PUBLIC")
     for statement in (*OPS_CONSOLE, *OPS_BRIDGE):
@@ -824,9 +567,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     """빈 DB로 되돌린다. 모든 자료가 지워진다."""
     op.execute("DROP SCHEMA ops_console CASCADE")
-    tables = [statement.split()[2] for group in (COLLECTION, FOREST_SOURCES, ADDRESSES, FUEL,
-                                                 REVISIONS, ADMIN)
+    tables = [statement.split()[2] for group in (COLLECTION, FOREST_SOURCES, ADMIN)
               for statement in group if statement.startswith("CREATE TABLE ")]
     for table in reversed(tables):
         op.drop_table(table)
-    op.execute("DROP FUNCTION public.kt_places_revision()")

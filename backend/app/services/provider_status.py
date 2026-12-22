@@ -7,19 +7,14 @@ from app.core.time_utils import now_utc, serialize_utc
 from app.models import CollectionRun, ForestCollectionState
 from app.schemas import ProviderCollectionStatus, ProviderStatusResponse
 from app.services.field_completeness import latest_reports
-from app.services.forest_collection import LOST_FUEL_ATTEMPT_ERROR
 from app.services.source_features import DATASETS
 
 
 async def provider_status(session: AsyncSession, settings: Settings) -> ProviderStatusResponse:
-    forest = settings.forest_collection_enabled
     keyed = bool(settings.data_go_kr_service_key)
-    catalog = [
-        ("opinet_browser", "오피넷 주유소·유가", "fuel_collection_job", "forest_dagster_fuel", forest and settings.opinet_browser_enabled, 28800),
-    ]
-    # 숲·산 원천. 켜고 끄는 일은 Dagster 일정이 맡는다(기본 정지).
-    catalog.extend((dataset.key, dataset.title, dataset.job_name, dataset.trigger, keyed or not dataset.needs_service_key, int(dataset.interval.total_seconds()))
-                   for dataset in DATASETS.values())
+    # 켜고 끄는 일은 Dagster 일정이 맡는다(기본 정지).
+    catalog = [(dataset.key, dataset.title, dataset.job_name, dataset.trigger, keyed or not dataset.needs_service_key,
+                int(dataset.interval.total_seconds())) for dataset in DATASETS.values()]
     triggers = {row[3] for row in catalog}
     ranked = select(CollectionRun.id, func.row_number().over(partition_by=CollectionRun.trigger, order_by=(CollectionRun.started_at.desc(), CollectionRun.id.desc())).label("rank")).where(CollectionRun.trigger.in_(triggers), CollectionRun.status != "skipped").subquery()
     runs = (await session.scalars(select(CollectionRun).join(ranked, CollectionRun.id == ranked.c.id).where(ranked.c.rank == 1))).all()
@@ -49,9 +44,7 @@ async def provider_status(session: AsyncSession, settings: Settings) -> Provider
             status=status, interval_seconds=interval, last_started_at=serialize_utc(last_started) if last_started else None,
             last_success_at=serialize_utc(last_success) if last_success else None,
             next_due_at=serialize_utc(next_due) if next_due else None,
-            # 실행 소실(작업자 재시작·강제 종료로 결과 없이 끝남)은 실패와 구분한다 — 관리자 재시도로 이어 할 수 있다.
-            error_code=("collection_lost" if state and state.last_error == LOST_FUEL_ATTEMPT_ERROR
-                        else "source_feature_shrink_refused" if failed and state and (state.last_error or "").startswith(
+            error_code=("source_feature_shrink_refused" if failed and state and (state.last_error or "").startswith(
                             "ShrunkSourceFeatureSetError")
                         else "collection_failed" if failed
                         else "field_completeness_degraded" if completeness_status == "degraded" else None),

@@ -10,11 +10,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    # 위치별 마지막 확인일 + 달력 6개월. 수동 실행은 기한 전에도 허용한다.
-    address_refresh_auto_enabled: bool = True
-    address_refresh_batch_size: int = Field(default=50, ge=1, le=500)
-    address_refresh_timeout_seconds: float = Field(default=5, gt=0, le=10)
-
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -27,11 +22,9 @@ class Settings(BaseSettings):
     app_name: str = "kor-travel-forest"
     database_url: str = "postgresql+asyncpg://kor_travel_forest:kor_travel_forest@postgres:5432/kor_travel_forest"
     app_timezone: str = "Asia/Seoul"
+    #: Dagster가 수집을 맡고 있는가. 켜져 있으면 관리 화면의 DB 복원을 거절한다(수집과 겹치지 않게).
     enable_scheduler: bool = False
-    scheduler_mode: Literal["in_process", "dagster"] = "in_process"
     data_go_kr_service_key: str | None = None
-    vworld_api_key: str | None = None
-    kakao_rest_api_key: str | None = None
     forest_admin_write_token: str | None = None
     #: 관리자 경로에서 관리 BFF의 역할 헤더(`x-forest-admin-roles`)를 반드시 요구한다(`app/core/admin_roles.py`).
     #: 운영 overlay가 true로 둔다. false면 헤더가 없을 때 예전 단일 관리자(admin)로 본다. 형식이 틀린 헤더는 늘 403이다.
@@ -47,8 +40,6 @@ class Settings(BaseSettings):
     # 경로 전체가 404다. 허용 Host는 loopback 이름만 — 외부 reverse proxy(pr-api)를 거친 요청은
     # 토큰이 맞아도 닫힌다.
     forest_service_export_token: str | None = None
-    forest_fuel_mcp_enabled: bool = False
-    forest_fuel_mcp_vworld_browser_key: str | None = None
     #: export에 접속할 수 있는 peer 주소 대역(CIDR). Host 헤더가 아니라 실제 접속 주소로 판정한다.
     service_export_allowed_clients_csv: str = "127.0.0.1/32,::1/128"
     #: 필드 채움률 게이트(`services/field_completeness.py`): 직전 성공 기준선보다 채움률이 이 값(절대 비율)보다 더 떨어진
@@ -63,33 +54,6 @@ class Settings(BaseSettings):
     collection_field_completeness_acknowledged_csv: str = ""
     #: 숲·산 원천의 전체 집합에서 이유를 모르는 부재가 이 비율을 넘으면 저장하지 않고 직전 집합을 유지한다.
     source_feature_max_absent_ratio: float = Field(default=0.1, ge=0, le=1)
-    forest_collection_enabled: bool = False
-    forest_collect_interval_seconds: int = Field(default=300, ge=300)
-    fuel_refresh_internal_token: str | None = None
-    fuel_refresh_daily_limit: int = Field(default=0, ge=0)
-    # 가격 이력(T4 export·지도 상세 native) transaction의 SET LOCAL statement_timeout(밀리초). 넘으면 연결을 바로
-    # 반환하고 export 503·native 504 + Retry-After로 끝낸다. Map T4 read timeout보다 짧아야 Map이 그 503을 본다.
-    fuel_price_history_statement_timeout_ms: int = Field(default=3_000, ge=100, le=30_000)
-    opinet_browser_enabled: bool = True
-    opinet_query_level: str = "sigungu"
-    opinet_browser_channel: str | None = None
-    opinet_browser_timeout_ms: int = Field(default=60_000, gt=0)
-    opinet_checkpoint_path: str | None = None
-    # 저장된 유가 통계는 수집 주기보다 훨씬 짧게만 메모리에 보관한다. 반복되는
-    # 대시보드/공개 API 조회가 넓은 집계를 다시 실행하지 않게 하되, 새 수집 결과도
-    # 빠르게 반영한다.
-    forest_statistics_cache_seconds: int = Field(default=60, ge=0, le=3600)
-    forest_statistics_max_concurrent_misses: int = Field(default=2, ge=1, le=8)
-    forest_statistics_timeout_seconds: float = Field(default=20, gt=0, le=25)
-    # 장소 지도(`/v1/forest/features/places`) 입장 제한(app/services/place_map_admission.py).
-    # 동시 계산은 API 풀(5+5)의 다른 경로 몫을 남기고, 시한은 BFF·공개 gateway의 30초보다 짧아야 한다.
-    places_max_running: int = Field(default=4, ge=1, le=8)
-    places_max_waiting: int = Field(default=8, ge=0, le=64)
-    places_deadline_seconds: float = Field(default=25, gt=0, le=25)
-    # 관리 화면(BFF → :12402, 관리자 토큰) 몫. 공개 listener(:12401·:12407)는 동시 계산
-    # `places_max_running - places_admin_reserved_running`건까지만 쓰고, 대기열은 줄마다 따로 센다.
-    places_admin_reserved_running: int = Field(default=1, ge=0, le=7)
-    places_admin_max_waiting: int = Field(default=4, ge=0, le=64)
     cors_origins_csv: str = "http://localhost:3000"
     trusted_hosts_csv: str = "localhost,127.0.0.1,testserver,backend"
     enable_api_docs: bool = True
@@ -110,8 +74,6 @@ class Settings(BaseSettings):
     ops_telemetry_enabled: bool = False
     # /v1/ops/metrics만 추가로 허용하는 수집 전용 Bearer. 관리자 권한과 분리한다.
     prometheus_metrics_enabled: bool = False
-    forest_valkey_url: SecretStr | None = Field(default=None, repr=False, exclude=True)
-    forest_valkey_password: SecretStr | None = Field(default=None, repr=False, exclude=True)
     forest_metrics_token: SecretStr | None = Field(default=None, repr=False, exclude=True)
     #: 기존 단일 관리자 역할은 미설정 시 유지한다. 설정 시 불투명한 세션 sub별로
     #: 열거한 동작만 허용한다. 빈 사전·누락된 주체는 읽기 전용이다.
@@ -162,12 +124,6 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_related_settings(self) -> "Settings":
-        if self.places_max_running > 1 and self.places_admin_reserved_running >= self.places_max_running:
-            # 공개 요청이 한 건도 못 도는 설정은 조용히 줄이지 않고 기동에서 거절한다.
-            raise ValueError(
-                "PLACES_ADMIN_RESERVED_RUNNING must be smaller than PLACES_MAX_RUNNING "
-                "(public places requests need at least one running slot)"
-            )
         try:
             self.service_export_allowed_client_networks  # noqa: B018 - 기동 때 CIDR을 검증한다.
         except ValueError as exc:

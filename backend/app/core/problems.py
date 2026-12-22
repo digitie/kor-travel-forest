@@ -13,8 +13,6 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
-from fastapi import Request
-from fastapi.responses import JSONResponse
 from kortravelcommon.web import db_errors as _db_errors
 from kortravelcommon.web.db_errors import transient_cause
 from kortravelcommon.web.problems import ProblemException, problem_body
@@ -25,23 +23,17 @@ _logger = logging.getLogger(__name__)
 
 
 class ProblemCode(StrEnum):
-    #: T1 참조 집합(주유소, 숲·산 원천)의 근거 수집 마지막 성공이 stale 기준을 넘었다.
+    #: T1 참조 집합(숲·산 원천)의 근거 수집 마지막 성공이 stale 기준을 넘었다.
     #: 다음 정기 수집이 성공하기 전에는 풀리지 않는다.
     EXPORT_SOURCE_NOT_CURRENT = "EXPORT_SOURCE_NOT_CURRENT"
     #: 근거 수집이 한 번도 성공하지 않았다.
     EXPORT_NO_HISTORY = "EXPORT_NO_HISTORY"
-    #: T4 가격 분포: 공개 유가 통계 세대(`fuel_statistics_states`)가 아직 없다. 수집 이력 없음(`EXPORT_NO_HISTORY`, T4 가격
-    #: 이력 503은 meta를 싣는다)과 달리 meta가 없다. 다음 수집 뒤 공개가 끝나면 풀린다.
-    EXPORT_NO_PUBLISHED_STATISTICS = "EXPORT_NO_PUBLISHED_STATISTICS"
     #: snapshot admission 경합(55P03·40P01 재시도 뒤, 반복 40001·SnapshotRace, 경합 뒤 재시도가 예산을 다 씀).
     #: 수 초 안에 풀린다.
     EXPORT_BUSY = "EXPORT_BUSY"
     #: 요청 경로 본문 구성 예산(15초) 초과, snapshot 작업 안의 statement timeout(57014), 또는 본문 구성 중
     #: export handler 전체 상한(25초) 초과.
     EXPORT_PREPARE_TIMEOUT = "EXPORT_PREPARE_TIMEOUT"
-    #: T4 가격 이력 transaction의 문장 상한(`fuel_price_history_statement_timeout_ms`, 기본 3초)에 걸린 57014.
-    #: 같은 조회를 곧바로 반복하지 않도록 짧게(5초) 기다린 뒤 다시 묻는다.
-    EXPORT_QUERY_TIMEOUT = "EXPORT_QUERY_TIMEOUT"
     #: `/v1/service/exports/*`에서 pool checkout timeout·DB 접속 실패·PG 기동 중(57P03)·접속 수 초과(53300)·끊긴
     #: 연결 같은 일시 DB 불가, 또는 본문 구성 밖에서 export handler 전체 상한(25초) 초과. 다른 경로는 예전처럼 500이다.
     TRANSIENT_DB = "TRANSIENT_DB"
@@ -53,15 +45,12 @@ class ProblemCode(StrEnum):
 RETRY_AFTER_SECONDS: dict[ProblemCode, int] = {
     ProblemCode.EXPORT_SOURCE_NOT_CURRENT: 1800,
     ProblemCode.EXPORT_NO_HISTORY: 3600,
-    ProblemCode.EXPORT_NO_PUBLISHED_STATISTICS: 3600,
     ProblemCode.EXPORT_BUSY: 10,
     ProblemCode.EXPORT_PREPARE_TIMEOUT: 60,
-    ProblemCode.EXPORT_QUERY_TIMEOUT: 5,
     ProblemCode.TRANSIENT_DB: 15,
 }
 #: TRANSIENT_DB 503과 snapshot 57014 503을 적용하는 경로 접두어. 공개·관리 경로는 일시 DB 오류도 예전처럼
-#: 500이다 — 관리 유가 화면은 가격 이력 경로의 어떤 503이든 "수집 이력 없음"으로 보여 준다
-#: (`packages/kor-travel-forest-admin/frontend/components/fuel-station-history.tsx`).
+#: 500이다.
 SERVICE_EXPORT_PATH_PREFIX = "/v1/service/exports/"
 #: EXPORT_SOURCE_NOT_CURRENT 계산값의 하한·상한(초). 상한은 1시간이다 — 다음 정기 수집이 7시간 뒤여도 그 사이
 #: 수동·복구 수집이 성공할 수 있고, 힌트를 넘겨 짚어 늦게 다시 묻는 쪽(최신 집합을 놓침)이 몇 번 더 묻는 쪽(싼 503)보다 나쁘다.
@@ -108,8 +97,7 @@ def source_retry_after_seconds(state: Any, expected_run: timedelta, *, now: date
     `state`는 `ForestCollectionState`(또는 같은 이름의 속성을 가진 객체)다.
 
     - **수집이 진행 중**(마지막 시작이 마지막 성공보다 뒤이고 그 뒤 실패 기록이 없으며, 시작한 지 예상 수행 시간의
-      3배가 지나지 않음): `시작 + 예상 수행 시간 − now`. 예상을 넘겼으면 300초. 유가는 claim이 `next_due_at`을
-      시작 + 7시간 45분으로 옮기므로, 진행 중에 예정 시각으로 계산하면 이미 도는 복구 run을 몇 시간 넘겨 짚는다.
+      3배가 지나지 않음): `시작 + 예상 수행 시간 − now`. 예상을 넘겼으면 300초.
     - **다음 예정이 미래**: `next_due_at − now + 예상 수행 시간`.
     - **예정이 없거나 지났음**(성공 때 `next_due_at`을 비우는 원천, 수집기가 멈춰 예정이 과거에 머묾): 1800.
 
@@ -130,18 +118,6 @@ def source_retry_after_seconds(state: Any, expected_run: timedelta, *, now: date
     if due is None or due <= now:
         return default
     return _clamp_source_seconds((due - now + expected_run).total_seconds())
-
-
-def coded_not_found(request: Request, code: str, detail: str) -> JSONResponse:
-    """service export의 "대상 없음·제공 불가" 404 problem(가산 `code`). 인증 실패 404(code 없음)와 구분된다.
-
-    detail 응답처럼 캐시하지 않게 `Cache-Control: private, no-cache`를 싣는다(가격 분포 export의 404와 같다).
-    """
-    _logger.info("problem response status=404 code=%s path=%s detail=%s", code, request.url.path, detail)
-    return JSONResponse(status_code=404, media_type="application/problem+json",
-                        headers={"Cache-Control": "private, no-cache"},
-                        content=problem_body(status=404, title="Not Found", detail=detail,
-                                             instance=request.url.path, code=code))
 
 
 class DatabaseConnectError(ConnectionError):
@@ -171,7 +147,7 @@ def is_transient_db_error(exc: BaseException) -> bool:
 
 __all__ = [
     "RETRY_AFTER_SECONDS", "SERVICE_EXPORT_PATH_PREFIX", "TRANSIENT_DB_DETAIL",
-    "CodedHTTPException", "DatabaseConnectError", "DatabaseConnectTimeout", "ProblemCode", "coded_not_found",
+    "CodedHTTPException", "DatabaseConnectError", "DatabaseConnectTimeout", "ProblemCode",
     "database_sqlstate", "is_transient_db_error", "problem_body", "source_retry_after_seconds", "transient_cause",
     "unavailable",
 ]
