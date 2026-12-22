@@ -16,9 +16,9 @@ jobs:
   common-policy:
     permissions:
       contents: read
-    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@b9239dac55388d343a9cc60bafeac1540fd4e40b
+    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@6604e3148d28987c6712d1e9cb601577635c1d5d
     with:
-      common-ref: b9239dac55388d343a9cc60bafeac1540fd4e40b
+      common-ref: 6604e3148d28987c6712d1e9cb601577635c1d5d
       frontends: >-
         [{"package":"packages/kor-travel-forest-admin/frontend/package.json","lock":"packages/kor-travel-forest-admin/frontend/package-lock.json","workspace":"","profile":"web"}]
       toolchain-manifests: '[]'
@@ -40,6 +40,9 @@ jobs:
           # pull_request의 HEAD는 base tip(HEAD^1)과 PR을 합친 merge commit이다. 그 차이가 PR의 실제 변경이다.
           fetch-depth: 2
           persist-credentials: false
+      # 첫 부모가 base다(PR은 합친 commit, push는 병합 전 main). 목록은 배포한 뒤 `record`가 채운다.
+      - name: Deployed migrations are unchanged
+        run: python3 scripts/ci/deployed_migrations.py check --base HEAD^1
       - id: classify
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -107,7 +110,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: digitie/kor-travel-common
-          ref: b9239dac55388d343a9cc60bafeac1540fd4e40b
+          ref: 6604e3148d28987c6712d1e9cb601577635c1d5d
           fetch-depth: 0
           path: .common-python-policy
           persist-credentials: false
@@ -115,7 +118,7 @@ jobs:
         if: matrix.shard == 1
         run: >-
           python ../.common-python-policy/tools/check_versions.py .
-          --repo kor-travel-transport --strict-python-application
+          --repo kor-travel-forest --strict-python-application
           --json common-python-application-report.json
       - uses: astral-sh/setup-uv@v6
         with:

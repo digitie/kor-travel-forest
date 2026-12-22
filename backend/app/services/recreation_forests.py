@@ -17,6 +17,7 @@ from typing import Any
 from datagokr import DataGoKrClient
 from datagokr.models import PublicRecreationForest
 
+from app.services.provider_transport import ProviderTransport
 from app.services.source_feature_identity import (
     current_sido_name,
     haversine_meters,
@@ -45,7 +46,8 @@ async def fetch_recreation_forests(context: FetchContext) -> Fetched:
 
 async def _download() -> list[PublicRecreationForest]:
     """공개 파일 하나를 끝까지 받는다. 라이브러리가 선언 건수·컬럼·앞뒤 메타데이터를 검사하고, 여기서 건수를 한 번 더 본다."""
-    client = DataGoKrClient()
+    transport = ProviderTransport()
+    client = DataGoKrClient(http_transport=transport)
     rows: list[PublicRecreationForest] = []
     declared: int | None = None
     try:
@@ -54,6 +56,7 @@ async def _download() -> list[PublicRecreationForest]:
             declared = page.total_count
     finally:
         await client.aclose()
+        await transport.aclose()
     if declared is None or declared != len(rows):
         raise ValueError(f"휴양림 공개 파일이 완전하지 않습니다: 선언 {declared}건, 받은 {len(rows)}건")
     return rows

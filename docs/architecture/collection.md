@@ -16,7 +16,7 @@
 | 표 | 내용 |
 |---|---|
 | `collection_runs` | 실행 하나. 상태는 `running`, `success`, `failed` |
-| `forest_collection_states` | 데이터셋마다 한 행. 마지막 시작, 마지막 성공, 마지막 오류와 그 종류(`last_error_code`) |
+| `forest_collection_states` | 데이터셋마다 한 행. 마지막 시작, 마지막 성공(앞 실행이 받아 둔 것을 다시 썼으면 그것을 받은 시각), 마지막 오류와 그 종류(`last_error_code`) |
 | `raw_api_responses` | 성공한 수집의 요약(받은 수, 저장한 수, 뺀 이유별 수, 받은 파일의 ID와 해시, 페이지 수) |
 
 - 코드 서버가 실행 도중 죽으면 센서 `forest_worker_recovery`가 `running` 행을 `failed`로 바꾸고 데이터셋 상태에도 `RUN_WORKER_LOST`를 적는다([복구](../runbooks/dagster-recovery.md)).
@@ -49,7 +49,7 @@
 
 | 대상 | 규칙 |
 |---|---|
-| 연결 오류, 일시 오류, 429 | 한 실행 안에서 간격을 늘리며 다시 받는다. 제공기관의 `Retry-After`를 지키고, 상한보다 길면 실행을 끝낸다 |
+| 연결 오류, 일시 오류, 429, HTTP 200으로 온 HTML 안내 화면 | 한 실행 안에서 간격을 늘리며 다시 받는다. 제공기관의 `Retry-After`를 지키고, 상한보다 길면 실행을 끝낸다 |
 | 위 표에서 자동 재실행이 "예"인 실패 | 6시간 뒤(`Retry-After`가 더 길면 그만큼, 최대 24시간) 센서 `forest_collection_rerun`이 다시 실행한다. 최대 4번이다. 센서와 정규 일정이 모두 켜져 있을 때만 한다 |
 | 한도 초과(본문 코드 22) | 한 실행 안에서는 다시 부르지 않는다 |
 | 원천 형식 변경, 0건, 이유 없는 대량 부재 | 다시 받지 않고 실패한다. 직전 집합을 유지한다 |

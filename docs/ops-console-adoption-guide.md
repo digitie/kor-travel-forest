@@ -163,7 +163,7 @@ API 두 경로는 404이며, `/admin/dagster` 북마크는 `/ops?view=dagster`�
 
 | 실행 역할 | 필요한 설정 |
 |---|---|
-| Forest `migrate` (일회성), `backend`, `dagster-code-server` 및 해당 run worker | 동일 릴리스 backend 이미지, 앱 DB `DATABASE_URL` (`kor_travel_forest_app`), 단일 Alembic head `0067_ops_console_store_patch`. production의 `RUN_DB_MIGRATIONS=false`에 맞춰 승인된 one-shot `migrate`를 사용한다. 배포 및 승인 순서는 incident 0066 runbook을 따른다. |
+| Forest `migrate` (일회성), `backend`, `dagster-code-server` 및 해당 run worker | 동일 릴리스 backend 이미지, 앱 DB `DATABASE_URL` (`kor_travel_forest_app`), 단일 Alembic head `0001_initial`. production의 `RUN_DB_MIGRATIONS=false`에 맞춰 승인된 one-shot `migrate`를 사용한다. 배포 순서는 [배포 런북](runbooks/deployment.md)을 따른다. |
 | `backend` / code-server·worker | `OPS_TELEMETRY_ENABLED=true`로 API 운영 조회와 worker 관측을 연다. `backend`의 `OPS_DAGSTER_GRAPHQL_URL`은 공용 loopback GraphQL(기본 `http://127.0.0.1:11002/graphql`)로 잡는다. Forest location은 `kor-travel-forest`다. `OPS_BRIDGE_ENABLED=true`는 API의 실패 서명 및 브리지 이벤트 수집을 켠다. Telegram은 Bot·Chat 설정이 있을 때만 사용한다. |
 | 관리 `forest-admin-web` | `FOREST_API_INTERNAL_URL`은 Forest API loopback(기본 `http://127.0.0.1:12402`). `FOREST_ADMIN_WRITE_TOKEN`은 backend와 일치시킨다. 관리 HTTPS origin(`FOREST_UI_PUBLIC_ORIGIN`), 관리 사용자·비밀번호, 32자 이상의 `FOREST_UI_SESSION_SECRET`을 둔다. `FOREST_DAGSTER_INTERNAL_URL`은 전용 주소 갱신 BFF에 여전히 필요하다. 외부 Dagster 링크는 빌드 인자 `NEXT_PUBLIC_FOREST_DAGSTER_URL`을 쓴다. |
 | Live를 제공하는 `backend`, `forest-admin-web`, `forest-api-gateway` | `KT_OPS_APP=forest`는 API에 둔다. API와 BFF는 동일한 `KT_OPS_LIVE_ALLOWED_ORIGINS` 및 32바이트 이상 전용 `KT_OPS_LIVE_TICKET_SECRET`을 쓴다. 서명 비밀과 관리자 토큰은 서로 다른 값이다. BFF의 `FOREST_OPS_LIVE_URL`은 API origin의 `wss://…/v1/ops/live`다. 이 URL만 비우고 API의 live 설정을 유지하면 브라우저는 HTTP polling을 사용한다. 공개 gateway에는 이 정확한 WS 경로만 열고 HAProxy tunnel timeout을 확인한다. |
@@ -171,7 +171,7 @@ API 두 경로는 404이며, `/admin/dagster` 북마크는 `/ops?view=dagster`�
 
 승인된 릴리스에는 관리 UI와 backend를 같은 전환 창에 배치한다. API가 준비된 뒤 관리 홈의 최근/진행 중 실행,
 수집 실패 펼치기, 주소 갱신 상태 조회, Ops 재접속·polling을 확인한다. 관리 API를 공개 gateway에서 읽을 수
-없어야 한다. 되돌릴 때는 관리 웹과 backend의 호환 릴리스 쌍을 사용하고 incident runbook의 DB 호환·복원 절차를
+없어야 한다. 되돌릴 때는 [배포 런북](runbooks/deployment.md#되돌리기)을
 따른다.
 
 격리 수용 재현은 Ubuntu-26.04 WSL ext4의 관리 frontend에서 `npm run build` 뒤
