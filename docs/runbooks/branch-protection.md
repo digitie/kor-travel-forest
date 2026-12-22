@@ -27,10 +27,12 @@
   결과를 스스로 확인한다.
 - **나눠 도는 작업은 집계만 필수로 둔다.** `backend-tests (1/4)`나 `isolated-e2e (1/2)`는 건너뛸 때가 있고 개수도 바뀐다. 집계는 판정이 실패하거나 하나라도
   성공하지 못하면 실패한다.
+- **실패를 삼키지 않는다.** 필수 검사의 workflow에는 `continue-on-error`, 명령의 `||`, `bash`가 아닌 `shell`을 쓰지 않는다. CI에서 로그인 암호가
+  없거나 `test.only`가 남아 있으면 관리 화면 시험은 실패한다.
 
-- **실패를 삼키지 않는다.** `continue-on-error`와 `|| true`는 쓰지 않는다. CI에서 로그인 암호가 없거나 `test.only`가 남아 있으면 관리 화면 시험은 실패한다.
-
-이름, 조건, 실행하는 단계는 `backend/tests/test_required_checks.py`가 확인한다. 필수 검사를 더하거나 빼면 ruleset, 이 표, 이 시험을 함께 고친다.
+`backend/tests/test_required_checks.py`가 이름, 작업과 단계의 조건, 집계의 판정, `ci.yml`과 관리 화면 시험의 주요 명령을 확인한다. `package.json`의 명령과
+Playwright 설정까지 보지는 않는다. common의 재사용 workflow 안은 common이 맡는다. common의 `gate`로 옮기면 `gate`가 모든 작업을 기다리는지와 경로 필터는
+common의 `policy`가 맡고, 단계의 명령과 조건은 이 시험이 계속 맡는다. 필수 검사를 더하거나 빼면 ruleset, 이 표, 이 시험을 함께 고친다.
 
 ## 병합 순서
 

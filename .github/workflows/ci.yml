@@ -98,7 +98,7 @@ jobs:
             -c "ALTER SYSTEM SET fsync = off" -c "ALTER SYSTEM SET synchronous_commit = off" \
             -c "ALTER SYSTEM SET full_page_writes = off" -c "SELECT pg_reload_conf()"
           actual="$(docker exec "$PG_CONTAINER" psql -U kor_travel_forest -d kor_travel_forest_test -Atc \
-            "SELECT string_agg(name || '=' || setting, ',' ORDER BY name) FROM pg_settings
+            "SELECT string_agg(concat(name, '=', setting), ',' ORDER BY name) FROM pg_settings
              WHERE name IN ('fsync', 'synchronous_commit', 'full_page_writes')")"
           echo "$actual"
           test "$actual" = "fsync=off,full_page_writes=off,synchronous_commit=off"

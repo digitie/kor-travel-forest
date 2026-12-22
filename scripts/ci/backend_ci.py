@@ -48,7 +48,7 @@ ADMIN_SKIP_SUFFIXES = frozenset({
     ".css", ".scss", ".md", ".mdx", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico", ".woff", ".woff2",
 })
 
-# 관리 화면 시험과 이미지 확인이 보는 경로(fnmatch, `*`는 `/`도 지난다). Ops 전환 시험이 백엔드를 실제로 띄우므로 기동에 쓰는 파일을 넣는다.
+# 관리 화면 시험과 이미지 확인이 보는 경로(fnmatch, `*`는 `/`도 지난다). Ops 전환 시험이 백엔드를 실제로 띄우므로 기동에 쓰는 파일의 일부를 넣는다.
 # forest-admin-isolated-e2e.yml의 push 경로와 같아야 한다.
 E2E_PATTERNS = (
     ADMIN_FRONTEND + "*",
