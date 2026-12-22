@@ -296,8 +296,8 @@ function Notice({ notice, onClose }: { notice: { id: number; text: string }; onC
   return <Toast.Root key={notice.id} className="toast" onOpenChange={open => { if (!open) onClose(); }}><Toast.Description>{notice.text}</Toast.Description></Toast.Root>;
 }
 
-/** 처음 보이는 자리. 온 나라가 들어온다. */
-const FIRST = { wide: { center: [127.9, 36.3], zoom: 7 }, low: { center: [127.8, 36], zoom: 5.5 }, narrow: { center: [127.75, 35.6], zoom: 6.1 } } satisfies Record<string, { center: [number, number]; zoom: number }>;
+/** 처음 보이는 자리. 높이가 740px쯤인 작은 휴대폰에서는 제주가 시트에 가린다. */
+const FIRST = { wide: { center: [127.9, 36.3], zoom: 7 }, low: { center: [127.8, 36], zoom: 5.5 }, narrow: { center: [127.75, 35.5], zoom: 5.95 } } satisfies Record<string, { center: [number, number]; zoom: number }>;
 
 export function ForestApp() {
   const wide = useWide();
