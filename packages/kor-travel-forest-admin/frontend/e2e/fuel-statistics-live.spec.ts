@@ -17,7 +17,7 @@ test("실제 로그인·통계 API·지도 범위·모바일/데스크톱 화면
   const region = page.getByRole("region", { name: "유가 통계", exact: true });
   await expect(region.getByRole("group", { name: /최근 30일 유종별 평균·최저·최고 유가/ })).toBeVisible({ timeout: 30_000 });
   const timings: Array<{ scope: string; milliseconds: number; groups: number; history: number }> = [];
-  for (const scope of ["nationwide", "sido", "sigungu", "highways", "highway", "highway_direction"]) {
+  for (const scope of ["nationwide", "sido", "sigungu"]) {
     const start = Date.now();
     const response = await page.request.get(`/api/forest/forest/fuel/statistics?scope=${scope}&product_code=B027`);
     expect(response.status()).toBe(200);
@@ -29,7 +29,7 @@ test("실제 로그인·통계 API·지도 범위·모바일/데스크톱 화면
   }
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
-    await page.getByLabel("범위", { exact: true }).selectOption("highway_direction");
+    await page.getByLabel("범위", { exact: true }).selectOption("sigungu");
     await expect(region).toHaveAttribute("aria-busy", "false");
     await expect(region.getByRole("group", { name: /최근 30일 유종별 평균·최저·최고 유가/ })).toBeVisible();
     await expect(region.getByRole("group", { name: /최근 30일 유종별 평균·최저·최고 유가/ })).toBeVisible();

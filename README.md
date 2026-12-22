@@ -1,21 +1,21 @@
 # kor-travel-forest
 
-국내 여행에 필요한 교통정보를 provider 라이브러리로 수집해 PostgreSQL에 저장하고, OpenAPI와 통계로 제공하는 서비스다.
-[`kor-travel-transport`](https://github.com/digitie/kor-travel-transport)를 `bc721730`에서 복사해 만들었고, 공항 주차,
-전기차 충전소, 항공편·공항 기능은 뺐다. 아직 배포된 적이 없다.
+숲·산 데이터(자연휴양림, 숲길 코스와 지점)를 provider 라이브러리로 수집해 PostgreSQL에 저장하고, OpenAPI와 Map·PinVi용
+내부 export로 제공하는 서비스다. 유가(오피넷)는 산림 공개 화면이 생길 때까지 함께 둔다. 아직 배포된 적이 없다.
+
+[`kor-travel-transport`](https://github.com/digitie/kor-travel-transport)를 `bc721730`에서 복사해 만들었다. 유가를 뺀 교통 기능과
+그 작업 이력은 지웠다. 옛 이력은 transport 저장소와 이 저장소의 가져오기 커밋에서 볼 수 있다.
 
 ## 제공하는 것
 
 | 영역 | 내용 |
 |---|---|
-| 고속도로 | 소통·돌발 수집, 5분 통계, 지도 |
-| 휴게소·졸음쉼터 | 기준정보, 유가, 음식, 추천 메뉴 |
-| 철도 | 일반철도·도시철도 역, 시간표, 역 코드 매핑 |
-| 버스 | 고속·시외버스 터미널과 시간표 |
-| 여객선 | 항구, 시간표, 운항 상태·예보, 선박 제원 |
+| 자연휴양림 | 산림청 표준데이터 수집, 목록·지도, export |
+| 숲길 코스 | GPX 경로 수집, 거리·고도 계산, 도형, export |
+| 숲길 지점 | 100대 명산·오감만족 숲길 지점 수집, export |
 | 유가 | 주유소·유가 수집, 통계·이력, 주변 검색, MCP |
 
-공휴일 조회(`/v1/holidays/summary`)와 Map·PinVi용 내부 export(`/v1/service/*`)도 제공한다.
+원천별 규칙은 [숲·산 원천 수집](docs/architecture/forest-sources.md)에 있다. Map·PinVi용 내부 export는 `/v1/service/*`다.
 
 ## 구성
 
@@ -38,7 +38,7 @@ docker compose up -d
 ```
 
 DB 스택을 먼저 올려야 외부 네트워크 `kor-travel-forest-net`이 생긴다. API 문서는
-[http://localhost:14001/docs](http://localhost:14001/docs)에서 연다. 기본값은 예시 데이터를 쓰며, 실제 수집에 필요한 값은
+[http://localhost:12402/docs](http://localhost:12402/docs)에서 연다. 기본값은 예시 데이터를 쓰며, 실제 수집에 필요한 값은
 [`.env.example`](.env.example)과 [`.env.prod.example`](.env.prod.example)에 있다.
 
 ## 검증
@@ -61,13 +61,12 @@ python3 scripts/gateway-probe.py
 
 ## 배포
 
-절차는 [배포 런북](docs/runbooks/deployment.md)에 있다. compose의 포트는 아직 원본 `kor-travel-transport`와 같다. 같은 호스트에
-올리려면 포트·도메인·DB·Manager 등록을 먼저 새로 정해야 한다.
+절차는 [배포 런북](docs/runbooks/deployment.md)에 있다. 포트는 `12401`~`12408`, 대상은 n150(amd64)이다([ADR-021](docs/adr/021-n150-amd64-host.md)).
 
 ## 문서
 
 - [현재 상태](docs/current-state.md)
-- [아키텍처](docs/architecture/architecture.md) · [데이터 모델](docs/architecture/data-model.md) · [데이터 소스](docs/architecture/data-sources.md) · [수집](docs/architecture/collection.md)
+- [아키텍처](docs/architecture/architecture.md) · [데이터 모델](docs/architecture/data-model.md) · [숲·산 원천](docs/architecture/forest-sources.md) · [수집](docs/architecture/collection.md)
 - [시험](docs/runbooks/testing.md) · [문제 해결](docs/runbooks/troubleshooting.md)
 - [결정 목록](docs/adr/README.md) · [작업 목록](docs/tasks.md)
 - [에이전트 규칙](AGENTS.md)

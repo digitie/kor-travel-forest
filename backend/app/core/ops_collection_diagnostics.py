@@ -31,15 +31,14 @@ _COUNTS = frozenset("""
 """.split())
 _CODES = frozenset("""
     KMA_ALL_GRIDS_FAILED COLLECTION_DEFERRED FIELD_COMPLETENESS_BLOCKED FIELD_COMPLETENESS_DEGRADED
-    DERIVED_CACHE_DEFERRED REFERENCE_EXPORT_DEFERRED REFERENCE_EXPORT_PARTIAL REFERENCE_EXPORT_FAILED
-    REFERENCE_EXPORT_BUSY ALERT_PAGE_METADATA ALERT_PAGE_ROWS ALERT_PAGE_TOTAL_CHANGED
+    DERIVED_CACHE_DEFERRED  ALERT_PAGE_METADATA ALERT_PAGE_ROWS ALERT_PAGE_TOTAL_CHANGED
     ALERT_PAGE_DUPLICATE ALERT_FIRST_PAGE_CHANGED ALERT_TOO_MANY_ROWS ALERT_RESPONSE_TOO_LARGE
     ALERT_RUN_OWNERSHIP_LOST ALERT_PROVIDER_AUTH ALERT_PROVIDER_RATE_LIMIT ALERT_PROVIDER_UNAVAILABLE
     ALERT_TIMEOUT ALERT_COLLECTION_CANCELLED ALERT_COLLECTION_FAILED TRAFFIC_FLOW_INVALID_RECORDS
     INVALID_ROWS_ISOLATED TRAFFIC_FLOW_COUNT PROVIDER_AUTH PROVIDER_RATE_LIMIT REQUEST_TIMEOUT
     DATABASE_RETRYABLE ALL_SOURCES_FAILED PARTIAL_SOURCE_FAILURE OPINET_BROWSER_TIMEOUT
-    OPINET_BROWSER_RESOURCE_POLICY COLLECTION_TIMEOUT COLLECTION_FAILED VADAHUB_SCHEMA_CHANGED
-    VADAHUB_SOURCE_FAILED RUN_WORKER_LOST UNKNOWN_FAILURE
+    OPINET_BROWSER_RESOURCE_POLICY COLLECTION_TIMEOUT COLLECTION_FAILED
+    RUN_WORKER_LOST UNKNOWN_FAILURE
 """.split())
 _STAGES = frozenset("""
     run_start page_request page_validation publication fetch normalize publish storage provider_parse
@@ -70,7 +69,6 @@ _CHOICES = {
     "deferred_reason": {"collector_busy", "cooldown_or_disabled"},
     "traffic_statistics_repair_status": {"repaired", "busy", "deferred", "failed"},
     "rate_limit_scope": {"daily", "per_second"},
-    "dataset": {"passenger_routes", "ferry_routes", "ferry_facilities", "official_terminals"},
     "scope": {"highway", "fuel"},
     "recovery_hint": {"CHECK_RUN_DETAIL", "CHECK_RESPONSE_CONTRACT", "RETRY_AFTER_BACKOFF", "WAIT_QUOTA_RESET"},
     "metadata_field": {"totalCount", "pageNo", "numOfRows"},
@@ -79,12 +77,10 @@ _CHOICES = {
                    "KeyError", "TypeError", "OperationalError", "IntegrityError", "DagsterExecutionStepExecutionError",
                    "SchemaError", "ValidationError"},
 }
-_REFERENCE_KINDS = {"rail-stations-v1", "ferry-ports-v1", "bus-terminals-v1"}
 _GRID_CODES = {"PROVIDER_NETWORK", "PROVIDER_SERVER", "PROVIDER_PARSE", "PROVIDER_NO_DATA", "DB_LOCK_CONTENTION"}
 _TRAFFIC_REASON_KEYS = {"traffic_statistics_deferred_reason", "traffic_store_failure_reason", "traffic_statistics_repair_reason"}
 _REPAIR_DEFER_REASONS = {"run_budget", "window_deferred", "failure_backoff"}
 _RANGE_KEYS = {"traffic_statistics_repair_range_start", "traffic_statistics_repair_range_end"}
-_REFERENCE_KEYS = {"failed_kinds", "deferred_kinds", "busy_kinds"}
 Scalar = str | int | float | bool
 
 
@@ -95,9 +91,6 @@ def _allowed_text(label: str, value: str) -> bool:
         )
     if label in _RANGE_KEYS:
         return bool(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", value))
-    if label in _REFERENCE_KEYS:
-        values = value.split(",")
-        return len(values) <= 8 and all(item in _REFERENCE_KINDS for item in values)
     return value in _CHOICES.get(label, ())
 
 

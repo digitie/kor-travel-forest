@@ -136,12 +136,12 @@ for (const [label, width, height] of VIEWPORTS) {
 test.describe("스크립트 실행 전 첫 화면", () => {
   test.use({ javaScriptEnabled: false });
   for (const [label, width, height] of VIEWPORTS) {
-    test(`${label} ${width}px 맨 위 한 줄 제목은 첫 서버 렌더부터 '교통 - 페이지'이고 앱 설명 문구가 없다`, async ({ page, baseURL }) => {
+    test(`${label} ${width}px 맨 위 한 줄 제목은 첫 서버 렌더부터 '숲·산 - 페이지'이고 앱 설명 문구가 없다`, async ({ page, baseURL }) => {
       await page.setViewportSize({ width, height });
-      for (const [path, name] of [["/", "운영 홈"], ["/fuel", "유가 지도"], ["/highways", "고속도로"], ["/rail/mapping", "지하철역 코드 매핑"]] as const) {
+      for (const [path, name] of [["/", "운영 홈"], ["/fuel", "유가 지도"], ["/forests/recreation", "자연휴양림"], ["/fuel/statistics", "유가 통계"]] as const) {
         await openIsolatedMenuPage(page, baseURL, path);
         const header = page.locator('[data-slot="admin-shell-header"]');
-        await expect(header.locator("h1")).toHaveText(`교통 - ${name}`);
+        await expect(header.locator("h1")).toHaveText(`숲·산 - ${name}`);
         await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
         await expectAdminShellHeader(header);
         await expect(header.locator('[data-slot="admin-shell-description"]')).toHaveCount(1);

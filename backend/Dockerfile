@@ -40,32 +40,22 @@ RUN python -m venv /opt/venv
 
 WORKDIR /app
 
-# git: git+ 의존 설치. libgdal-dev·g++: GDAL Python 바인딩(osgeo) 컴파일 — python-vadahub-api가 VadaHub 항로·터미널
-# SHP를 osgeo로 읽는다(`vadahub.parse._native`, 함수 안 지연 import라 정적 import 검색에 잡히지 않는다). runtime은 libgdal36만 둔다.
+# git: git+ 의존 설치. 컴파일러가 필요한 의존성은 없다.
 RUN apt-get update \
-    && apt-get install --no-install-recommends -y git libgdal-dev g++ \
+    && apt-get install --no-install-recommends -y git \
     && rm -rf /var/lib/apt/lists/*
 
-# GDAL binding은 시스템 ABI에 맞추되 소스 변경마다 native 재컴파일하지 않는다. PyPI GDAL은 sdist뿐이라 C++ 컴파일이
-# arm64(QEMU)에서 30분을 넘는다 — pip가 빌드한 wheel을 arch별 cache mount(SOABI·glibc·GDAL 판 하위 경로)에 남겨, 베이스나
-# apt 레이어가 바뀌어도 같은 조합이면 다시 컴파일하지 않는다(common 권장안 §7.2).
-RUN --mount=type=cache,id=forest-gdal-wheel-py312-${TARGETARCH},target=/root/.cache/pip,sharing=locked \
-    pip install --no-cache-dir --upgrade pip \
-    && GDAL_VERSION="$(gdal-config --version)" \
-    && WHEEL_CACHE_ABI="$(python -I -c 'import os, sysconfig; abi=sysconfig.get_config_var("SOABI"); libc=os.confstr("CS_GNU_LIBC_VERSION"); assert abi and libc; print(abi+"-"+libc.replace(" ", "-"))')" \
-    && env -u PIP_NO_CACHE_DIR \
-         PIP_CACHE_DIR="/root/.cache/pip/${WHEEL_CACHE_ABI}-gdal-${GDAL_VERSION}" \
-         python -m pip install "GDAL==${GDAL_VERSION}"
+RUN --mount=type=cache,id=forest-pip-py312-${TARGETARCH},target=/root/.cache/pip,sharing=locked \
+    pip install --no-cache-dir --upgrade pip
 
 COPY --chmod=0644 backend/pyproject.toml backend/uv.lock /app/
 
 RUN --mount=type=cache,id=forest-pip-py312-${TARGETARCH},target=/root/.cache/pip,sharing=locked \
     uv export --locked --extra dev --no-emit-project --no-hashes \
         --format requirements.txt --output-file /tmp/backend-requirements.txt \
-    && GDAL_VERSION="$(gdal-config --version)" \
     && WHEEL_CACHE_ABI="$(python -I -c 'import os, sysconfig; abi=sysconfig.get_config_var("SOABI"); libc=os.confstr("CS_GNU_LIBC_VERSION"); assert abi and libc; print(abi+"-"+libc.replace(" ", "-"))')" \
     && env -u PIP_NO_CACHE_DIR \
-         PIP_CACHE_DIR="/root/.cache/pip/${WHEEL_CACHE_ABI}-gdal-${GDAL_VERSION}" \
+         PIP_CACHE_DIR="/root/.cache/pip/${WHEEL_CACHE_ABI}" \
          python -m pip install --no-deps -r /tmp/backend-requirements.txt
 
 # ── runtime: 마지막 stage다(build-images.py의 backend recipe는 target 없이 마지막 stage를 쓴다). ──
@@ -82,7 +72,7 @@ WORKDIR /app
 
 # pg_dump/pg_restore(backup_restore.py)는 공용 PG 서버와 같은 major(18)여야 한다 — Debian 기본
 # postgresql-client는 배포판 major(trixie=17)라 18 서버를 덤프하지 못한다. PGDG에서 major를 명시한다.
-# curl은 compose healthcheck가 exec로 부르므로 남긴다. libgdal36은 builder에서 컴파일한 osgeo 바인딩의 공유 라이브러리다.
+# curl은 compose healthcheck가 exec로 부르므로 남긴다.
 RUN apt-get update \
     && apt-get install --no-install-recommends -y ca-certificates curl \
     && install -d /usr/share/postgresql-common/pgdg \
@@ -90,7 +80,7 @@ RUN apt-get update \
     && . /etc/os-release \
     && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
     && apt-get update \
-    && apt-get install --no-install-recommends -y postgresql-client-18 libgdal36 libatomic1 \
+    && apt-get install --no-install-recommends -y postgresql-client-18 libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 
 # runtime은 고정 uid의 시스템 사용자로 돈다(권장안 §6.2). uid·gid 10001은 Manager dagster-host·concierge dagster와 같다.
@@ -101,7 +91,7 @@ RUN groupadd --system --gid 10001 appuser \
 COPY --from=python-builder /opt/venv /opt/venv
 
 # Chromium은 운영 기능이라 runtime에 남긴다 — 오피넷 주유소·유가 수집(fuel_collection_job, OPINET_BROWSER_ENABLED)과
-# 수동 유가 갱신(fuel_manual_refresh), ITS·VadaHub 수집기가 Playwright로 띄운다. 브라우저는 root HOME이 아니라 모든
+# 수동 유가 갱신(fuel_manual_refresh), ITS 수집기가 Playwright로 띄운다. 브라우저는 root HOME이 아니라 모든
 # 사용자가 읽는 PLAYWRIGHT_BROWSERS_PATH(/opt/ms-playwright)에 둔다. --with-deps가 받은 apt 목록도 같은 RUN에서 지운다.
 RUN playwright install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/*
@@ -113,13 +103,11 @@ COPY scripts /app/scripts
 # This file contains no credentials; runtime secrets stay in the host-only env file.
 COPY docker-compose.shared.yml /app/compose-contract/docker-compose.shared.yml
 
-# 앱만 editable로 설치한다(의존은 builder의 /opt/venv). GDAL 판은 runtime의 osgeo에서 읽어 builder와 같은 cache 범위를 쓰고,
-# 그 import가 libgdal36 위에서 바인딩이 실제로 로드되는지도 확인한다(gdal-config는 builder의 libgdal-dev에만 있다).
+# 앱만 editable로 설치한다(의존은 builder의 /opt/venv).
 RUN --mount=type=cache,id=forest-pip-py312-${TARGETARCH},target=/root/.cache/pip,sharing=locked \
-    GDAL_VERSION="$(python -I -c 'from osgeo import gdal; print(gdal.__version__)')" \
-    && WHEEL_CACHE_ABI="$(python -I -c 'import os, sysconfig; abi=sysconfig.get_config_var("SOABI"); libc=os.confstr("CS_GNU_LIBC_VERSION"); assert abi and libc; print(abi+"-"+libc.replace(" ", "-"))')" \
+    WHEEL_CACHE_ABI="$(python -I -c 'import os, sysconfig; abi=sysconfig.get_config_var("SOABI"); libc=os.confstr("CS_GNU_LIBC_VERSION"); assert abi and libc; print(abi+"-"+libc.replace(" ", "-"))')" \
     && env -u PIP_NO_CACHE_DIR \
-         PIP_CACHE_DIR="/root/.cache/pip/${WHEEL_CACHE_ABI}-gdal-${GDAL_VERSION}" \
+         PIP_CACHE_DIR="/root/.cache/pip/${WHEEL_CACHE_ABI}" \
          python -m pip install -e ".[dev]" --no-deps && pip check
 
 # 최종 인터프리터의 stdlib과 앱 소스(/app/app)를 root 권한에서 미리 컴파일한다. 런타임에서 이 helper를 호출하지 않는다(무효 cache의
@@ -143,7 +131,7 @@ COPY deploy/forest-public /app/compose-contract/deploy/forest-public
 COPY packages/kor-travel-forest-admin/frontend /app/compose-contract/packages/kor-travel-forest-admin/frontend
 
 COPY backend/entrypoint.sh /entrypoint.sh
-# 쓰기 경로만 appuser 소유로 둔다 — 백업(BACKUP_DIR), Opinet 체크포인트·VadaHub 보관본(opinet-checkpoints 볼륨),
+# 쓰기 경로만 appuser 소유로 둔다 — 백업(BACKUP_DIR), Opinet 체크포인트(opinet-checkpoints 볼륨),
 # 공용 Dagster instance의 로컬 쓰기(공용 dagster.yaml의 /opt/dagster/state/artifacts·compute_logs), DAGSTER_HOME.
 # /opt/dagster/state 자체는 root 0755로 둔다 — 운영은 그 자리에 Manager가 검증하는 state volume(root 소유·group/other
 # 쓰기 없음, generation marker)을 nocopy로 붙인다. 빈 named volume은 처음 붙을 때 이 소유권을 받는다. 기존 운영 볼륨의

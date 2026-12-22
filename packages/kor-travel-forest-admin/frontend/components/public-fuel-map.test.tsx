@@ -33,7 +33,6 @@ it("loads map and history through the public reader without admin path prefixes"
   await load("forest/features/places?zoom=10", signal);
   await load("forest/fuel/stations/12/price-history?cursor=abc", signal);
   expect(state.get.mock.calls).toEqual([["features/places?zoom=10", signal], ["fuel/stations/12/price-history?cursor=abc", signal]]);
-  expect(state.props.mode).toBe("fuel");
 });
 it("disables locate and map tools in the server HTML and handles the first enabled click on each", async () => {
   const watch = vi.fn();

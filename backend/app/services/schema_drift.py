@@ -1,7 +1,7 @@
 """원천 형식 변경(schema drift) 감지와 기록.
 
 provider 라이브러리가 파싱하는 원천은 라이브러리가 같은 검사를 한다(`<Lib>SchemaDriftError`). 이 모듈은
-(1) forest가 원천 응답 dict를 직접 읽는 경로(VWorld 장소 검색·주소 좌표 변환 원문)의 키 검사와
+(1) forest가 원천 응답 dict를 직접 읽는 경로(숲·산 원천)의 키 검사와
 (2) 라이브러리 drift 예외를 수집 실행 기록·실패 분류에 남기는 공용 도구를 둔다.
 
 규칙(2026-12-02 휴게소 필드 개명 사고의 재발 방지): 행이 1개 이상인 응답에서, 선언한 필드의 alias가 **모든 행에서
@@ -56,7 +56,7 @@ OWN_MESSAGE_ERRORS = frozenset({
 def provider_secrets(settings: Any) -> tuple[str | None, ...]:
     """drift 메시지에서 가릴 제공기관 키들."""
     return tuple(getattr(settings, name, None) for name in (
-        "data_go_kr_service_key", "kric_service_key", "kex_ex_api_key",
+        "data_go_kr_service_key", "kex_ex_api_key",
         "vworld_api_key", "kakao_rest_api_key"))
 
 

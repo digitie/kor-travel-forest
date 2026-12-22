@@ -34,7 +34,7 @@ test("개요 권한만 있으면 세부 원천을 요청하지 않고 내 동작
 });
 
 test("상한 도달 시 전체 실행 수를 추정하지 않고 표본에서만 검색한다", async () => {
-  const run = { job_key: "forest:rail", run_id: "r1", status: "STARTED", started_at: at };
+  const run = { job_key: "forest:trail", run_id: "r1", status: "STARTED", started_at: at };
   setup(response({ provided: [] }), response({
     active_limit_reached: true, active_runs: [run, { ...run, run_id: "r2", status: "QUEUED" }], schedules: [],
   }));

@@ -30,8 +30,8 @@ map $arg_limit $forest_places_limit {
 
 # export 동시 처리 상한(아래 limit_conn). 주소별이 아니라 listener 전체를 한 key로 센다. 몫은 둘이다.
 # - forest_export: Map 일괄 페이지(T1·T2/T3)와 가격 이력(T4, Map 프록시) — Map 순차 paging용.
-# - forest_export_detail: 상세 시트 경로(역 시간표, 주유소 가격 분포). PinVi 서버가 시트마다 두 번
-#   부르고 출도착은 제공기관 대기로 최대 약 20초 slot을 잡으므로, Map paging 몫을 굶기지 않게 따로 센다.
+# - forest_export_detail: 상세 시트 경로(주유소 가격 분포). PinVi 서버가 시트를 열 때 부르므로 Map paging 몫을
+#   굶기지 않게 따로 센다.
 map $server_port $forest_export_slot {
     default export;
 }
@@ -108,9 +108,9 @@ server {
         proxy_read_timeout 30s;
     }
 
-    # 공개 forest API는 저장 장소 조회와 제한된 항구 실시간 시간표를 포함한 읽기 endpoint만 제공한다.
+    # 공개 forest API는 저장 장소 조회 등 읽기 endpoint만 제공한다.
     # 기본 backend의 관리·백업/복원 경로를 이 listener로 전달하지 않는다.
-    location ~ ^/v1/forest/(collector-status|providers|statistics|highways/traffic|highways/incidents|fuel/(stations|statistics|regions)|fuel/stations/[1-9][0-9]*/price-history|features/places|bus/(terminals|timetable)|rail/(timetables|departures|stations)|rail/stations/[1-9][0-9]*/timetable|ports/timetables|ports/[^/]+/timetable)$ {
+    location ~ ^/v1/forest/(collector-status|providers|statistics|highways/traffic|highways/incidents|fuel/(stations|statistics|regions)|fuel/stations/[1-9][0-9]*/price-history|features/places)$ {
         limit_except GET { deny all; }
         proxy_pass http://127.0.0.1:12402;
         proxy_http_version 1.1;
@@ -158,19 +158,6 @@ server {
         return 429 '{"type":"about:blank","title":"Too Many Requests","status":429,"detail":"유가 추이 조회가 혼잡합니다. 잠시 후 다시 시도하세요.","instance":"/v1/forest/fuel/statistics/history"}';
     }
 
-    # 일반철도 전체 역 안내의 최초 페이지 검산·저장만 충분히 기다린다. 쓰기는 허용하지 않는다.
-    location ~ ^/v1/forest/rail/general/(catalog|stations|timetable|guide)$ {
-        limit_except GET { deny all; }
-        proxy_pass http://127.0.0.1:12402;
-        proxy_http_version 1.1;
-        proxy_hide_header Server-Timing;
-        proxy_set_header Host 127.0.0.1;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_connect_timeout 5s;
-        proxy_read_timeout 60s;
-    }
-
     # 운영 소비자 전용 export. 검증된 IP/CIDR만 허용하고 빈 설정은 모두 거절한다.
     location ^~ /v1/service/exports/ {
         include /etc/nginx/forest-export-allow.conf;
@@ -197,9 +184,9 @@ server {
         limit_conn_status 503;
         error_page 503 = @forest_export_busy;
 
-        # 상세 시트 경로는 별도 몫(forest_export_detail)이다. 정규식은 디코드된 $uri에 맞춘다(역 키의 `|`·한글·`/`).
+        # 상세 시트 경로는 별도 몫(forest_export_detail)이다. 정규식은 디코드된 $uri에 맞춘다.
         # 중첩 location은 proxy 설정을 물려받지 않으므로 다시 적는다. 접근 허용(allow/deny)은 같은 파일을 다시 넣는다.
-        location ~ ^/v1/service/exports/(rail-stations/.+/timetable|fuel-stations/[^/]+/price-distribution)$ {
+        location ~ ^/v1/service/exports/fuel-stations/[^/]+/price-distribution$ {
             include /etc/nginx/forest-export-allow.conf;
             limit_except GET { deny all; }
             proxy_pass http://127.0.0.1:12402;
@@ -210,7 +197,7 @@ server {
             proxy_connect_timeout 5s;
             # backend handler 상한(25초)보다 길게 둬 code 있는 503이 소비자에게 닿게 한다.
             proxy_read_timeout 60s;
-            # 상세 본문은 작다(시간표 수십 KB, 인천 출도착 하루 gzip 수십~수백 KB). 요청당 512KiB로 묶는다.
+            # 상세 본문은 작다. 요청당 512KiB로 묶는다.
             proxy_buffers 32 16k;
             proxy_max_temp_file_size 0;
             limit_conn forest_export_detail 8;

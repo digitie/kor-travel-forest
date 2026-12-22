@@ -1,13 +1,11 @@
 """수집 작업 전체의 읽기 전용 운영 목록. 설정과 실행 성공을 구분한다."""
-from datetime import timedelta
-
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.core.time_utils import now_utc, serialize_utc, to_seoul
-from app.models import CollectionRun, FerryPort, FerryTimetableSnapshot, KricStationCode, KricTimetableSnapshot, ForestCollectionState
-from app.schemas import KricCoverage, ProviderCollectionStatus, ProviderStatusResponse
+from app.core.time_utils import now_utc, serialize_utc
+from app.models import CollectionRun, ForestCollectionState
+from app.schemas import ProviderCollectionStatus, ProviderStatusResponse
 from app.services.field_completeness import latest_reports
 from app.services.forest_collection import LOST_FUEL_ATTEMPT_ERROR, parse_isolated_rows
 from app.services.source_features import DATASETS
@@ -20,19 +18,10 @@ async def provider_status(session: AsyncSession, settings: Settings) -> Provider
         ("krex_traffic_flow", "고속도로 소통", "realtime_collection_job", "forest_dagster_highway", forest and bool(settings.kex_ex_api_key), settings.forest_collect_interval_seconds),
         ("krex_traffic_incident", "고속도로 돌발", "realtime_collection_job", "forest_dagster_highway", forest and bool(settings.kex_ex_api_key), settings.forest_collect_interval_seconds),
         ("opinet_browser", "오피넷 주유소·유가", "fuel_collection_job", "forest_dagster_fuel", forest and settings.opinet_browser_enabled, 28800),
-        ("kric_public_file", "KRIC 역·노선 파일", "rail_reference_collection_job", "dagster_rail", settings.rail_reference_collection_enabled, 172800),
-        ("kric_timetable", "KRIC 예정 시간표", "kric_timetable_collection_job", "dagster_kric_timetable", settings.kric_timetable_collection_enabled and bool(settings.kric_service_key), 86400),
-        ("general_rail_timetable", "일반철도 예정 시간표", "general_rail_timetable_collection_job", "dagster_general_rail_timetable", bool(settings.data_go_kr_service_key), 86400),
-        ("data_go_kr_maritime", "여객항구·선종", "maritime_reference_collection_job", "dagster_maritime", keyed and settings.maritime_reference_collection_enabled, 259200),
-        ("ferry_timetable", "여객선 10일 운항시간표", "ferry_timetable_collection_job", "dagster_ferry_timetable", keyed and settings.ferry_timetable_collection_enabled, 14400),
-        ("data_go_kr_tago", "TAGO 고속·시외버스 터미널", "bus_reference_collection_job", "dagster_bus_reference", keyed and settings.bus_reference_collection_enabled, 259200),
-        ("vworld_place", "VWorld 항구·버스 터미널 위치", "place_location_collection_job", "dagster_place_locations", settings.place_location_collection_enabled and bool(settings.vworld_api_key), 86400),
-        ("kakao_place", "카카오 항구·버스 터미널 위치", "kakao_place_location_collection_job", "dagster_kakao_place_locations", settings.kakao_place_collection_enabled and bool(settings.kakao_rest_api_key), 86400),
         ("krex_rest_area", "휴게소 기준정보", "rest_area_reference_collection_job", "dagster_rest_area_reference", keyed and settings.rest_area_collection_enabled, 86400),
         ("krex_rest_area_food", "휴게소 먹거리(코드·메뉴)", "rest_area_food_collection_job", "dagster_rest_area_food", settings.rest_area_collection_enabled and bool(settings.kex_ex_api_key), 86400),
         ("krex_rest_area_fuel", "휴게소 주유소 유가", "rest_area_fuel_price_collection_job", "dagster_rest_area_fuel", settings.rest_area_collection_enabled and bool(settings.kex_ex_api_key), 14400),
     ]
-    catalog.append(("vadahub", "배편 항로·시설 기준자료", "vadahub_reference_collection_job", "dagster_vadahub", settings.vadahub_collection_enabled, 604800))
     # 숲·산 원천. 켜고 끄는 일은 Dagster 일정이 맡는다(기본 정지).
     catalog.extend((dataset.key, dataset.title, dataset.job_name, dataset.trigger, keyed or not dataset.needs_service_key, int(dataset.interval.total_seconds()))
                    for dataset in DATASETS.values())
@@ -40,7 +29,6 @@ async def provider_status(session: AsyncSession, settings: Settings) -> Provider
     ranked = select(CollectionRun.id, func.row_number().over(partition_by=CollectionRun.trigger, order_by=(CollectionRun.started_at.desc(), CollectionRun.id.desc())).label("rank")).where(CollectionRun.trigger.in_(triggers), CollectionRun.status != "skipped").subquery()
     runs = (await session.scalars(select(CollectionRun).join(ranked, CollectionRun.id == ranked.c.id).where(ranked.c.rank == 1))).all()
     by_trigger = {row.trigger: row for row in runs}
-    kric_attempt = await session.scalar(select(func.max(CollectionRun.started_at)).where(CollectionRun.trigger == "dagster_kric_timetable"))
     successes = dict((await session.execute(select(CollectionRun.trigger, func.max(CollectionRun.finished_at)).where(CollectionRun.trigger.in_(triggers), CollectionRun.status == "success").group_by(CollectionRun.trigger))).all())
     states = {row.source: row for row in (await session.scalars(select(ForestCollectionState))).all()}
     # 채움률은 보고서가 있는 가장 최근 끝난 실행에서 읽는다(실행 중·실패 실행 동안 깜빡이지 않게).
@@ -67,16 +55,6 @@ async def provider_status(session: AsyncSession, settings: Settings) -> Provider
         elif enabled and not state and isolated_only:
             status = "success"  # 같은 job의 다른 원천만 행을 격리했다
         next_due = state.next_due_at if state else None
-        if source == "general_rail_timetable" and last_started:
-            next_due = serialize_utc(last_started) + timedelta(hours=24)
-        if source == "kric_timetable" and kric_attempt:
-            if kric_attempt.tzinfo is None:
-                kric_attempt = kric_attempt.replace(tzinfo=now_utc().tzinfo)
-            next_due = (kric_attempt + timedelta(hours=24) if run and run.error_message in {"KricAuthError", "KricRateLimitError"}
-                        else kric_attempt.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1))
-            # 진단 후 보호 기록은 성공으로 계산하지 않되, 언제까지 대기하는지는 보여준다.
-            if enabled and run is None:
-                status = "throttled" if next_due > now_utc() else "not_collected"
         # 최근 실행이 저장한 배치의 필드 채움률(성공 실행만 보고서가 있다). 수집은 성공이라 상태는 그대로 두고, 실패가 아닐
         # 때만 고정 오류 코드로 올려 운영 화면이 주의 항목으로 보이게 한다(기본은 export를 막지 않는 경보다).
         report = completeness_reports.get(trigger, {}).get(source) if enabled else None
@@ -104,20 +82,4 @@ async def provider_status(session: AsyncSession, settings: Settings) -> Provider
             degraded_fields=degraded_fields,
             isolated_rows=own_isolated if enabled and not failed and own_isolated else None,
             job_isolated_rows=sum(isolated.values()) if isolated_only else None))
-    for source, name, enabled in [("bus_timetable", "TAGO 버스 시간표", keyed), ("general_rail", "TAGO 일반철도 시간표", keyed)]:
-        items.append(ProviderCollectionStatus(source=source, name=name, mode="on_demand", enabled=enabled, status="on_demand" if enabled else "disabled"))
-    for source, name in [("seoulgokr", "서울 교통정보")]:
-        items.append(ProviderCollectionStatus(source=source, name=name, mode="unconnected", enabled=False, status="unconnected"))
-    today = to_seoul(now_utc()).date()
-    end = today + timedelta(days=settings.ferry_timetable_storage_days)
-    ports = int(await session.scalar(select(func.count()).select_from(FerryPort).where(FerryPort.source == "data_go_kr_maritime")) or 0)
-    stored = int(await session.scalar(select(func.count()).select_from(FerryTimetableSnapshot).join(FerryPort, (FerryPort.source == FerryTimetableSnapshot.source) & (FerryPort.port_id == FerryTimetableSnapshot.departure_port_id)).where(FerryTimetableSnapshot.service_date >= today, FerryTimetableSnapshot.service_date < end, FerryPort.source == "data_go_kr_maritime")) or 0)
-    stations, linked = (await session.execute(select(func.count(KricStationCode.id), func.count(KricStationCode.rail_station_id)).where(KricStationCode.active.is_(True)))).one()
-    count, fresh, oldest = (await session.execute(select(
-        func.count(KricTimetableSnapshot.id),
-        func.count(KricTimetableSnapshot.id).filter(KricTimetableSnapshot.collected_at >= now_utc() - timedelta(hours=48)),
-        func.min(KricTimetableSnapshot.collected_at),
-    ).join(KricStationCode, KricStationCode.id == KricTimetableSnapshot.station_id).where(KricStationCode.active.is_(True)))).one()
-    coverage = KricCoverage(station_count=stations, linked_station_count=linked, expected_snapshots=stations * 3,
-        stored_snapshots=count, fresh_snapshots=fresh, oldest_collected_at=serialize_utc(oldest) if oldest else None)
-    return ProviderStatusResponse(generated_at=now_utc(), items=items, ferry_window_start=today, ferry_window_end=end - timedelta(days=1), ferry_expected_snapshots=ports * settings.ferry_timetable_storage_days, ferry_stored_snapshots=stored, kric_coverage=coverage)
+    return ProviderStatusResponse(generated_at=now_utc(), items=items)

@@ -20,7 +20,6 @@
 - `backend/app/schemas.py`: API 계약
 - `backend/app/services/*_collection.py`: 원천별 수집
 - `backend/app/services/*_statistics.py`: 통계
-- `backend/app/services/holidays.py`: 공휴일 조회/파싱
 - `backend/app/services/backup_restore.py`: 백업/복원
 - `backend/app/dagster/definitions.py`: 수집 일정
 - `packages/kor-travel-forest-admin/frontend/lib/`: 화면의 API 호출과 데이터 변환

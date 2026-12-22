@@ -2,10 +2,10 @@
 // SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
 "use client";
 
-// 교통 지도가 `digitie/maplibre-vworld-react`(`vworld-map-web`, vendor tarball)의 지도 위에 얹는 부품.
+// 이 저장소의 지도가 `digitie/maplibre-vworld-react`(`vworld-map-web`, vendor tarball)의 지도 위에 얹는 부품.
 // 지도 엔진·VWorld 타일 protocol·타일 대체 이미지·초기화 실패 대체는 라이브러리가 맡는다
 // (`VWorldMapView`의 `unsupportedTileFallback`·`fallback`). 여기에는 라이브러리 API로 표현하지 못하는
-// 교통 지도 고유의 겉모양과 접근성만 둔다.
+// 이 저장소 고유의 겉모양과 접근성만 둔다.
 // - 마커 겉모양: Map 공용 `@kor-travel-map/map-marker-react`(vendored)의 maki 배지와 Common 규격의 묶음 원.
 //   라이브러리 `Marker`의 children으로 그린다.
 // - `aria-pressed`·포인터 통과: 라이브러리 `Marker`에 prop이 없어 마커 요소에 직접 단다.
@@ -55,7 +55,7 @@ function pinZIndex(host: HTMLElement, wanted: string): () => void {
 }
 
 /**
- * 라이브러리 `Marker`(role=button, Enter·Space, interactionId)에 교통 지도 접근성을 더한다.
+ * 라이브러리 `Marker`(role=button, Enter·Space, interactionId)에 지도 접근성을 더한다.
  * 라이브러리는 children을 `마커 요소 > div > children`으로 portal한다. 마커 요소는 MapLibre가 쓰기 전에
  * 이미 정해지므로(같은 div가 `new Marker({ element })`로 넘어간다) 두 단계 위가 마커 요소다.
  */
@@ -83,15 +83,14 @@ export function MapMarkerButton({ lngLat, ariaLabel, interactionId, className, t
 }
 
 /** Map 공용 마커 배지. `createMarkerElement`가 만든 요소를 그대로 붙인다. */
-export function MarkerBadge({ markerIcon, markerColor, incident, selected = false }: { markerIcon: string; markerColor: string | null; incident: boolean; selected?: boolean }) {
+export function MarkerBadge({ markerIcon, markerColor, selected = false }: { markerIcon: string; markerColor: string | null; selected?: boolean }) {
   const hostRef = useRef<HTMLSpanElement | null>(null);
   useLayoutEffect(() => {
     const host = hostRef.current;
     if (host === null) return;
-    const size = incident ? MAP_MARKERS.transportSize : MAP_MARKERS.placeSize;
-    const element = createMarkerElement({ markerIcon, markerColor, size });
+    const element = createMarkerElement({ markerIcon, markerColor, size: MAP_MARKERS.placeSize });
     // 원본 팩토리의 글리프는 텍스트이므로 지름과 별도로 크기를 맞춘다.
-    element.style.fontSize = `${incident ? MAP_MARKERS.transportIconSize : MAP_MARKERS.placeIconSize}px`;
+    element.style.fontSize = `${MAP_MARKERS.placeIconSize}px`;
     // 접근 이름은 바깥 마커 버튼이 갖는다. 배지는 장식이다.
     element.removeAttribute("role");
     element.setAttribute("aria-hidden", "true");
@@ -99,7 +98,7 @@ export function MarkerBadge({ markerIcon, markerColor, incident, selected = fals
     if (selected) { element.style.outline = SELECTED_OUTLINE; element.style.outlineOffset = "2px"; }
     host.replaceChildren(element);
     return () => element.remove();
-  }, [markerIcon, markerColor, incident, selected]);
+  }, [markerIcon, markerColor, selected]);
   return <span ref={hostRef} className="contents" />;
 }
 

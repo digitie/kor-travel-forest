@@ -22,31 +22,30 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
     await page.route("**/api/**", withAdminIdentity(async (route) => {
       const url = new URL(route.request().url());
       if (url.pathname.endsWith("/forest/providers")) return route.fulfill({ json: {
-        generated_at: "2026-11-24T09:30:00Z", ferry_window_start: "2026-11-24", ferry_window_end: "2026-12-03",
-        ferry_expected_snapshots: 0, ferry_stored_snapshots: 0, items: [
-          item("krex_rest_area", "고속도로 휴게소", "realtime_collection_job", "shared_job_partial_success", 1, 1),
-          item("krex_traffic_flow", "고속도로 소통", "realtime_collection_job", "partial_success", 3, 3),
-          item("krex_traffic_incident", "고속도로 돌발", "realtime_collection_job", "success", null, 3),
+        generated_at: "2026-11-24T09:30:00Z", items: [
+          item("krforest_recreation_forests", "자연휴양림", "recreation_forest_collection_job", "shared_job_partial_success", 1, 1),
+          item("krmount_courses", "숲길 코스", "mountain_course_collection_job", "partial_success", 3, 3),
+          item("krmount_points", "숲길 지점", "trail_point_collection_job", "success", null, 3),
         ] } });
       if (url.pathname === "/api/address-refresh") return route.fulfill({ status: 503, json: {} });
       if (url.pathname === "/api/ops/dagster/diagnostics") return route.fulfill({ json: { data: { recent_runs: [], active_runs: [], active_limit_reached: false, schedules: [] }, meta: {} } });
       return route.fulfill({ json: { items: [] } });
     }));
     await page.goto("/collections");
-    const restArea = providerRow(page, "고속도로 휴게소");
-    const highway = providerRow(page, "고속도로 소통");
-    const incident = providerRow(page, "고속도로 돌발");
-    await expect(restArea.locator("summary")).toContainText("공동 작업 부분 성공(격리 1건)");
-    await expect(highway.locator("summary")).toContainText("부분 성공(격리 3건)");
+    const shared = providerRow(page, "자연휴양림");
+    const partial = providerRow(page, "숲길 코스");
+    const succeeded = providerRow(page, "숲길 지점");
+    await expect(shared.locator("summary")).toContainText("공동 작업 부분 성공(격리 1건)");
+    await expect(partial.locator("summary")).toContainText("부분 성공(격리 3건)");
     // 격리 배지는 실패(destructive)가 아니라 경고 톤이다.
-    await expect(restArea.locator("summary [data-tone]").first()).toHaveAttribute("data-tone", "warning");
-    for (const row of [restArea, highway, incident]) {
+    await expect(shared.locator("summary [data-tone]").first()).toHaveAttribute("data-tone", "warning");
+    for (const row of [shared, partial, succeeded]) {
       await row.locator("summary").click();
       await expect(row).not.toContainText("수집 실패");
       await expect(row).not.toContainText("일부 실패");
     }
-    await expect(highway).toContainText("무효 행 3건을 격리하고 나머지는 저장했습니다");
-    await expect(incident).toContainText("부분 성공(격리 3건)");  // 공동 작업 상태
+    await expect(partial).toContainText("무효 행 3건을 격리하고 나머지는 저장했습니다");
+    await expect(succeeded).toContainText("부분 성공(격리 3건)");  // 공동 작업 상태
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 }

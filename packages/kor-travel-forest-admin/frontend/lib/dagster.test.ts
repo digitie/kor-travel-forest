@@ -44,7 +44,7 @@ function detailPage(items: object[] = [], next: string | null = null) {
 }
 
 test("홈 개요는 BFF의 별도 진행 중 목록·실행 예산을 쓴다", async () => {
-  const active = { run_id: runId, job_key: "forest:ferry_timetable_collection_job", status: "STARTED",
+  const active = { run_id: runId, job_key: "forest:trail_point_collection_job", status: "STARTED",
     started_at: new Date(Date.now() - 5 * 3600_000).toISOString(), ended_at: null, max_runtime_ms: 4 * 3600_000 };
   const fetch = vi.fn().mockResolvedValue(Response.json({
     data: { recent_runs: [], active_runs: [active], schedules: [] }, meta: {},
@@ -52,7 +52,7 @@ test("홈 개요는 BFF의 별도 진행 중 목록·실행 예산을 쓴다", a
   vi.stubGlobal("fetch", fetch);
   const result = await getDagsterOverview();
   expect(result.runs).toEqual([]);
-  expect(result.activeRuns?.[0]).toMatchObject({ runId, jobKey: active.job_key, jobName: "ferry_timetable_collection_job" });
+  expect(result.activeRuns?.[0]).toMatchObject({ runId, jobKey: active.job_key, jobName: "trail_point_collection_job" });
   expect(runStalled(result.activeRuns![0])).toBe(true);
   expect(fetch).toHaveBeenCalledExactlyOnceWith("/api/ops/dagster/diagnostics", { cache: "no-store", signal: undefined });
 });

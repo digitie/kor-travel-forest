@@ -194,7 +194,7 @@ for (const width of [375, 1280]) {
     if (width < 1024) await toggle.click();
     const nav = page.getByRole("navigation", { name: "주요 메뉴" });
     await nav.getByRole("link", { name: "자원·실시간 지표", exact: true }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "교통 - 자원·실시간 지표" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "숲·산 - 자원·실시간 지표" })).toBeVisible();
     await expect(page).toHaveURL(/\/ops\?view=resources$/);
     if (width < 1024) await toggle.click();
     await expect(nav.locator('[aria-current="page"]')).toHaveAttribute("href", "/ops?view=resources");
@@ -257,7 +257,7 @@ for (const width of [320, 390, 1440]) {
     const link = dashboard.getByRole("link", { name: "forest:fuel_collection_job · " + runId });
     await link.click();
     await expect(page).toHaveURL(/view=run&id=/);
-    await expect(page.getByRole("heading", { level: 1, name: "교통 - Dagster 카탈로그" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "숲·산 - Dagster 카탈로그" })).toBeVisible();
     if (width < 1024) await page.getByRole("button", { name: "메뉴 열기" }).click();
     const menu = page.getByRole("navigation", { name: "주요 메뉴" });
     await expect(menu.locator('[aria-current="page"]')).toHaveText("Dagster 카탈로그");
@@ -277,7 +277,7 @@ test("320px에서 쿼리 뒤로 가기는 열린 서랍을 닫고 본문 초점�
   await page.goto("/ops?view=dagster");
   const open = page.getByRole("button", { name: "메뉴 열기" });
   const menu = page.getByRole("navigation", { name: "주요 메뉴" });
-  const catalog = page.getByRole("heading", { level: 1, name: "교통 - Dagster 카탈로그" });
+  const catalog = page.getByRole("heading", { level: 1, name: "숲·산 - Dagster 카탈로그" });
   await expect(catalog).toBeVisible();
   await open.click();
   await menu.getByRole("link", { name: "로그·요청 타임라인" }).click();

@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 describe("LoginForm", () => {
-  it("공용 로그인 화면에 교통 테마와 내부 콘솔 안내를 한 번만 표시한다", () => {
+  it("공용 로그인 화면에 서비스 테마와 내부 콘솔 안내를 한 번만 표시한다", () => {
     render(<LoginForm nextPath="/" />);
     const main = screen.getByRole("main");
     expect(main.hasAttribute("data-kt-surface")).toBe(true);

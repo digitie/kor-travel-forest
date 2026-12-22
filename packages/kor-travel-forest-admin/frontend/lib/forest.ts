@@ -5,36 +5,16 @@ export const FOREST_ENDPOINTS = [
   "forest/providers",
   "forest/statistics",
   ...SOURCE_FEATURE_DATASETS.map((dataset) => `forest/source-features/${dataset}` as const),
-  "forest/highways/traffic",
-  "forest/highways/roads",
-  "forest/highways/road-traffic",
-  "forest/highways/incidents",
   "forest/fuel/stations",
   "forest/fuel/statistics",
   "forest/fuel/statistics/history",
   "forest/fuel/regions",
   "forest/features/places",
-  "forest/mobility/ferry",
-  "forest/mobility/forecast",
-  "forest/mobility/specs",
-  "forest/mobility/shelters",
-  "forest/bus/terminals",
-  "forest/bus/timetable",
-  "forest/bus/connections",
-  "forest/ports/timetables",
-  "forest/ferry/reference",
-  "forest/rail/timetables",
-  "forest/rail/stations",
-  "forest/rail/departures",
-  "forest/rail/general/catalog", "forest/rail/general/guide",
-  "forest/rail/general/stations",
-  "forest/rail/general/timetable",
 ] as const;
 
 export function isAllowedForestPath(path: string[]): boolean {
-  return FOREST_ENDPOINTS.includes(path.join("/") as (typeof FOREST_ENDPOINTS)[number]) || (path.length === 4 && path[0] === "forest" && path[1] === "ports" && path[3] === "timetable")
+  return FOREST_ENDPOINTS.includes(path.join("/") as (typeof FOREST_ENDPOINTS)[number])
     || (path.length === 5 && path[1] === "source-features" && isAllowedForestPath(path.slice(0, 3)) && /^[1-9][0-9]*$/.test(path[3]) && path[4] === "geometry")
-    || (path.length === 5 && path[0] === "forest" && path[1] === "rail" && path[2] === "stations" && /^[1-9][0-9]*$/.test(path[3]) && path[4] === "timetable")
     || (path.length === 5 && path[0] === "forest" && path[1] === "fuel" && path[2] === "stations" && /^[1-9][0-9]*$/.test(path[3]) && path[4] === "price-history");
 }
 

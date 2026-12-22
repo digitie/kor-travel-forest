@@ -27,7 +27,7 @@ function respond(overrides: Record<string, unknown> = {}) {
     const search = new URLSearchParams(path.split("?")[1]);
     if (path.startsWith("fuel/statistics/history")) return Promise.resolve(overrides.history ?? trend(30));
     const scope = search.get("scope")!;
-    const items = (overrides[scope] as unknown[] | undefined) ?? (scope === "sido" ? SIDO : scope === "sigungu" ? SIGUNGU : scope === "highway" ? [item('["0010"]', "경부선")] : [item("all", scope === "highways" ? "고속도로 전체" : "전국")]);
+    const items = (overrides[scope] as unknown[] | undefined) ?? (scope === "sido" ? SIDO : scope === "sigungu" ? SIGUNGU : [item("all", "전국")]);
     return Promise.resolve(statistics(scope, items));
   };
 }
@@ -107,57 +107,14 @@ describe("공개 유가 지역별 통계", () => {
     expect(host.textContent).not.toContain("가짜시");
   });
 
-  it("고속도로로 바꾸면 없는 유종(등유)을 휘발유로 바꾸고 알린다", async () => {
-    state.get.mockImplementation(respond());
-    await render("?product=C004");
-    await act(async () => radio("고속도로").click());
-    for (let index = 0; index < 4; index++) await act(async () => { await Promise.resolve(); });
-    expect(radio("휘발유").checked).toBe(true); expect(radio("등유").disabled).toBe(true);
-    expect(host.textContent).toContain("고속도로 휴게소에는 등유 가격이 없어 휘발유(으)로 바꿨습니다");
-    // 바꾼 휘발유는 고른 유종이 아니다: 주소에 남기지 않고, 지도는 저장한 선택 그대로 연다.
-    expect(new URLSearchParams(window.location.search).get("product")).toBeNull();
-    expect([...host.querySelectorAll("a")].find(node => node.textContent === "유가 지도")!.getAttribute("href")).toBe("/");
-    expect(paths().some(path => path.includes("product_code=C004") && path.includes("highway"))).toBe(false);
-  });
-
-  it("고속도로에 없는 유종 링크(?scope=highway&product=C004)는 바꾼 휘발유를 고른 유종으로 지도에 넘기지 않는다", async () => {
-    state.get.mockImplementation(respond());
-    await render("?scope=highway&product=C004");
-    expect(host.textContent).toContain("고속도로 휴게소에는 등유 가격이 없어 휘발유(으)로 바꿨습니다");
-    expect([...host.querySelectorAll("a")].find(node => node.textContent === "유가 지도")!.getAttribute("href")).toBe("/");
-    await act(async () => radio("LPG").click());
-    expect([...host.querySelectorAll("a")].find(node => node.textContent === "유가 지도")!.getAttribute("href")).toBe("/?product=K015");
-  });
-
-  it("고속도로: 전체 노선은 전체 범주를 먼저, 끝난 뒤 노선 목록을 읽는다", async () => {
-    state.get.mockImplementation(respond());
-    await render("?scope=highway");
-    const statisticsPaths = paths().filter(path => !path.startsWith("fuel/statistics/history"));
-    expect(statisticsPaths).toEqual(["fuel/statistics?scope=highways&product_code=B027&include_history=false", "fuel/statistics?scope=highway&product_code=B027&include_history=false"]);
-    expect(host.querySelector("h2")?.textContent).toBe("고속도로 전체 · 휘발유 현재 가격");
-    // 고급유·등유는 고속도로에서 고를 수 없다.
-    expect(radio("고급유").disabled).toBe(true); expect(radio("등유").disabled).toBe(true); expect(radio("LPG").disabled).toBe(false);
-  });
-
-  it("고속도로: 고른 노선에 그 유종이 없으면 전체 노선 값을 읽어 보인다(빈 상태로 막히지 않는다)", async () => {
-    state.get.mockImplementation(respond({ highway: [item('["0010"]', "경부선")] }));
-    state.labels.set('["0140"]', "밀양울산선");
-    await render(`?scope=highway&region=${encodeURIComponent('["0140"]')}&product=K015`);
-    expect(paths()).toContain("fuel/statistics?scope=highways&product_code=K015&include_history=false");
-    expect(host.querySelector("h2")?.textContent).toBe("고속도로 전체 · LPG 현재 가격");
-    expect(host.textContent).toContain("밀양울산선에는 LPG 통계가 없어 고속도로 전체 값을 보여 드립니다");
-    expect(select("노선 선택").value).toBe("all");
-    expect(new URLSearchParams(window.location.search).has("region")).toBe(false);
-  });
-
-  it("고속도로 좌표 없는 최저가 휴게소와 같은 최저가 목록·이상값을 안내한다", async () => {
+  it("좌표 없는 최저가 주유소와 같은 최저가 목록·이상값을 안내한다", async () => {
     const tie = (key: string, name: string) => ({ station_key: key, name, address: null, longitude: null, latitude: null, price: 184 });
     state.get.mockImplementation(respond({
-      highways: [item("all", "고속도로 전체", { minimum_price: 184, average_price: 1830, cheapest_station: { name: "시험휴게소", address: null, longitude: null, latitude: null }, cheapest_station_count: 2, cheapest_stations: [tie("1", "시험휴게소"), tie("2", "둘째휴게소")] })],
+      nationwide: [item("all", "전국", { minimum_price: 184, average_price: 1830, cheapest_station: { name: "시험주유소", address: null, longitude: null, latitude: null }, cheapest_station_count: 2, cheapest_stations: [tie("1", "시험주유소"), tie("2", "둘째주유소")] })],
       history: trend(30, index => index === 0 ? { minimum_price: 184 } : {}),
     }));
-    await render("?scope=highway");
-    expect(host.textContent).toContain("휴게소 위치 좌표가 없어 지도 링크는 없습니다");
+    await render();
+    expect(host.textContent).toContain("위치 좌표가 없어 지도 링크는 없습니다");
     expect(host.textContent).toContain("같은 최저가 2곳 보기");
     expect(host.textContent).toContain("원천 입력 오류일 수 있습니다");
     expect(host.textContent).toContain("평균보다 30% 넘게 낮음 · 입력 오류일 수 있음");

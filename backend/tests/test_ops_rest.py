@@ -301,7 +301,7 @@ def test_ops_receipts_logs_timeline_and_cursor_binding() -> None:
                 await conn.execute(text(
                     "INSERT INTO ops_console.ops_call_log "
                     "(call_id,direction,target,method,url,status,duration_ms,started_at,ended_at,request_id) "
-                    "VALUES (:id,'outbound','ops-test','GET','https://kric.go.kr/file?x=123',NULL,3,now(),now(),:rid)"),
+                    "VALUES (:id,'outbound','ops-test','GET','https://apis.data.go.kr/file?x=123',NULL,3,now(),now(),:rid)"),
                     {"id": f"c_{marker}", "rid": marker})
         finally:
             await engine.dispose()

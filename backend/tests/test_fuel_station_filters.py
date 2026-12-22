@@ -92,8 +92,7 @@ def test_near_min_uses_visible_minimum_of_other_filters(published):
         assert published.get("/v1/forest/features/places", params={"kind": "fuel_station", "zoom": 12, **BOX, **bad}).status_code == 422
 
 
-def test_filters_reject_mixed_kinds_and_keep_low_zoom_consistent(published):
-    assert published.get("/v1/forest/features/places", params={"kinds": "fuel_station,rail_station", "self_only": True}).status_code == 422
+def test_filters_keep_low_zoom_consistent(published):
     low = published.get("/v1/forest/features/places", params={"kind": "fuel_station", "zoom": 9, "self_only": True, **BOX}).json()
     assert low["kind_totals"] == {"fuel_station": 4}
     regions = {row["label"]: row["station_count"] for row in low["fuel_regions"]}

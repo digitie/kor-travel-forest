@@ -25,12 +25,11 @@ from app.main import create_app
 from app.models import RuntimeSettingAudit
 from app.services.runtime_settings import REDACTED
 from app.services import runtime_settings
-from app.services.holidays import KasiHolidayClient
 
 TOKEN = "a" * 40
 HEADERS = {"x-forest-admin-token": TOKEN, "x-forest-admin-actor": "ops-admin"}
 ENV_PUBLIC_KEY = "env-public-key-0001"
-DB_HIGHWAY_KEY = "db-highway-key-9876"
+DB_VWORLD_KEY = "db-vworld-key-9876"
 #: 시험용 암호화 key(프로세스마다 새로). 운영 key는 env `FOREST_CREDENTIAL_ENCRYPTION_KEY`다.
 CIPHER_KEY = SecretCipher.generate_key()
 OTHER_CIPHER_KEY = SecretCipher.generate_key()
@@ -59,40 +58,41 @@ def _statuses(response) -> dict[str, dict]:
 
 
 def test_db_value_overrides_env_and_falls_back_when_removed() -> None:
-    settings = Settings(database_url="sqlite+aiosqlite://", kex_ex_api_key="env-highway-key",
+    settings = Settings(database_url="sqlite+aiosqlite://", vworld_api_key="env-vworld-key",
                         openai_api_key=None)
 
-    changed = runtime_settings.apply_overrides(settings, {"kex_ex_api_key": DB_HIGHWAY_KEY,
+    changed = runtime_settings.apply_overrides(settings, {"vworld_api_key": DB_VWORLD_KEY,
                                                           "openai_api_key": "sk-db-openai-key",
                                                           "not_allowed": "ignored-value"})
-    assert changed == {"kex_ex_api_key", "openai_api_key"}
-    assert settings.kex_ex_api_key == DB_HIGHWAY_KEY
+    assert changed == {"vworld_api_key", "openai_api_key"}
+    assert settings.vworld_api_key == DB_VWORLD_KEY
     assert isinstance(settings.openai_api_key, SecretStr)
     assert settings.openai_api_key.get_secret_value() == "sk-db-openai-key"
     assert not hasattr(settings, "not_allowed")
 
     # 같은 값이면 바뀐 것이 없다. DB 값이 지워지면 env 원래 값으로 돌아간다.
-    assert runtime_settings.apply_overrides(settings, {"kex_ex_api_key": DB_HIGHWAY_KEY,
+    assert runtime_settings.apply_overrides(settings, {"vworld_api_key": DB_VWORLD_KEY,
                                                        "openai_api_key": "sk-db-openai-key"}) == set()
-    assert runtime_settings.apply_overrides(settings, {}) == {"kex_ex_api_key", "openai_api_key"}
-    assert settings.kex_ex_api_key == "env-highway-key"
+    assert runtime_settings.apply_overrides(settings, {}) == {"vworld_api_key", "openai_api_key"}
+    assert settings.vworld_api_key == "env-vworld-key"
     assert settings.openai_api_key is None
     # 가림 목록에는 env 원래 값이 남는다.
-    assert "env-highway-key" in runtime_settings.secret_values(settings)
+    assert "env-vworld-key" in runtime_settings.secret_values(settings)
 
 
 def test_normalize_update_blank_keeps_and_rejects_unknown_or_malformed() -> None:
     writes, clear = runtime_settings.normalize_update(
-        {"kex_ex_api_key": "  ", "kric_service_key": None, "vworld_api_key": " vworld-key-1234 "}, ["kakao_rest_api_key"],
+        {"vworld_api_key": "  ", "kakao_rest_api_key": " kakao-key-1234 "}, ["data_go_kr_service_key"],
     )
-    assert writes == {"vworld_api_key": "vworld-key-1234"}
-    assert clear == ["kakao_rest_api_key"]
+    assert writes == {"kakao_rest_api_key": "kakao-key-1234"}
+    assert clear == ["data_go_kr_service_key"]
+    assert runtime_settings.normalize_update({"vworld_api_key": None}, []) == ({}, [])
     for values, clear_keys in (
         ({"forest_admin_write_token": "x" * 40}, []),
         ({}, ["database_url"]),
-        ({"kex_ex_api_key": "has space inside"}, []),
-        ({"kex_ex_api_key": "short"}, []),
-        ({"kex_ex_api_key": "valid-key-12345"}, ["kex_ex_api_key"]),
+        ({"vworld_api_key": "has space inside"}, []),
+        ({"vworld_api_key": "short"}, []),
+        ({"vworld_api_key": "valid-key-12345"}, ["vworld_api_key"]),
     ):
         with pytest.raises(runtime_settings.InvalidSettingsUpdate):
             runtime_settings.normalize_update(values, clear_keys)
@@ -108,7 +108,7 @@ def test_secret_hint_masks() -> None:
 
 def test_refresh_sync_first_load_failure_does_not_fall_back_to_env() -> None:
     """한 번도 DB 값을 읽지 못했으면 env 키로 수집하지 않는다(AC-16): 키를 비우고 op을 실패시킨다."""
-    settings = Settings(database_url="postgresql+asyncpg://unused@127.0.0.1:1/unused", kric_service_key="env-kric-key")
+    settings = Settings(database_url="postgresql+asyncpg://unused@127.0.0.1:1/unused", kakao_rest_api_key="env-kakao-key")
 
     async def failing(_target: Settings) -> set[str]:
         raise ConnectionError("db down secret-ish detail")
@@ -116,7 +116,7 @@ def test_refresh_sync_first_load_failure_does_not_fall_back_to_env() -> None:
     with pytest.raises(runtime_settings.ProviderKeysUnavailable) as raised:
         runtime_settings.refresh_sync(settings, loader=failing)
     assert "secret-ish" not in str(raised.value)
-    assert settings.kric_service_key is None
+    assert settings.kakao_rest_api_key is None
     assert not runtime_settings.loaded(settings)
 
     async def loader(target: Settings) -> set[str]:
@@ -124,49 +124,49 @@ def test_refresh_sync_first_load_failure_does_not_fall_back_to_env() -> None:
         return runtime_settings.apply_overrides(target, {})
 
     runtime_settings.refresh_sync(settings, loader=loader)  # 실패 뒤 바로 다시 읽는다(TTL 없음)
-    assert settings.kric_service_key == "env-kric-key"  # 읽은 뒤에는 DB 값이 없으면 env다
+    assert settings.kakao_rest_api_key == "env-kakao-key"  # 읽은 뒤에는 DB 값이 없으면 env다
 
 
 def test_refresh_sync_inside_running_loop_before_first_load_fails_closed() -> None:
-    settings = Settings(database_url="postgresql+asyncpg://unused@127.0.0.1:1/unused", kric_service_key="env-kric-key")
+    settings = Settings(database_url="postgresql+asyncpg://unused@127.0.0.1:1/unused", kakao_rest_api_key="env-kakao-key")
 
     async def inside_loop() -> None:
         runtime_settings.refresh_sync(settings, loader=lambda _s: asyncio.sleep(0, set()))
 
     with pytest.raises(runtime_settings.ProviderKeysUnavailable):
         asyncio.run(inside_loop())
-    assert settings.kric_service_key is None
+    assert settings.kakao_rest_api_key is None
 
 
 def test_fail_closed_keeps_values_after_a_successful_load() -> None:
-    settings = Settings(database_url="sqlite+aiosqlite:///unused.db", kric_service_key="env-kric-key")
+    settings = Settings(database_url="sqlite+aiosqlite:///unused.db", kakao_rest_api_key="env-kakao-key")
     runtime_settings.fail_closed(settings)
-    assert settings.kric_service_key is None
+    assert settings.kakao_rest_api_key is None
     settings._provider_key_state.loaded = True
-    runtime_settings.apply_overrides(settings, {"kric_service_key": "db-kric-key-0001"})
+    runtime_settings.apply_overrides(settings, {"kakao_rest_api_key": "db-kakao-key-0001"})
     runtime_settings.fail_closed(settings)
-    assert settings.kric_service_key == "db-kric-key-0001"
+    assert settings.kakao_rest_api_key == "db-kakao-key-0001"
 
 
 def test_state_repr_does_not_include_plaintext_keys() -> None:
-    settings = Settings(database_url="sqlite+aiosqlite:///unused.db", kric_service_key="env-kric-key-plain")
-    runtime_settings.apply_overrides(settings, {"kex_ex_api_key": "db-kex-key-plain-01"})
+    settings = Settings(database_url="sqlite+aiosqlite:///unused.db", kakao_rest_api_key="env-kakao-key-plain")
+    runtime_settings.apply_overrides(settings, {"vworld_api_key": "db-vworld-key-plain-01"})
     text = repr(settings._provider_key_state)
-    assert "env-kric-key-plain" not in text and "db-kex-key-plain-01" not in text
+    assert "env-kakao-key-plain" not in text and "db-vworld-key-plain-01" not in text
 
 
 def test_refresh_sync_uses_ttl_and_keeps_last_value_on_failure(monkeypatch: pytest.MonkeyPatch) -> None:
-    settings = Settings(database_url="postgresql+asyncpg://unused@127.0.0.1:1/unused", kric_service_key="env-kric-key")
+    settings = Settings(database_url="postgresql+asyncpg://unused@127.0.0.1:1/unused", kakao_rest_api_key="env-kakao-key")
     calls: list[str] = []
 
     async def loader(target: Settings) -> set[str]:
         calls.append("load")
         target._provider_key_state.checked_at = runtime_settings.time.monotonic()
         target._provider_key_state.loaded = True
-        return runtime_settings.apply_overrides(target, {"kric_service_key": "db-kric-key-0001"})
+        return runtime_settings.apply_overrides(target, {"kakao_rest_api_key": "db-kakao-key-0001"})
 
     assert runtime_settings.refresh_sync(settings, loader=loader) is settings
-    assert settings.kric_service_key == "db-kric-key-0001"
+    assert settings.kakao_rest_api_key == "db-kakao-key-0001"
     runtime_settings.refresh_sync(settings, loader=loader)  # TTL 안 — 다시 읽지 않는다
     assert calls == ["load"]
 
@@ -175,7 +175,7 @@ def test_refresh_sync_uses_ttl_and_keeps_last_value_on_failure(monkeypatch: pyte
 
     settings._provider_key_state.checked_at = None
     runtime_settings.refresh_sync(settings, loader=failing)
-    assert settings.kric_service_key == "db-kric-key-0001"  # 실패하면 마지막 값을 유지한다
+    assert settings.kakao_rest_api_key == "db-kakao-key-0001"  # 실패하면 마지막 값을 유지한다
 
     # 실행 중인 event loop 안에서는 막지 않고 그대로 돌려준다.
     settings._provider_key_state.checked_at = None
@@ -188,9 +188,9 @@ def test_refresh_sync_uses_ttl_and_keeps_last_value_on_failure(monkeypatch: pyte
 
 
 def test_refresh_sync_skips_non_postgres_without_loader(tmp_path: Path) -> None:
-    settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'never.sqlite3'}", kex_ex_api_key="env-key-1")
+    settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'never.sqlite3'}", vworld_api_key="env-key-1")
     runtime_settings.refresh_sync(settings)
-    assert settings.kex_ex_api_key == "env-key-1"
+    assert settings.vworld_api_key == "env-key-1"
     assert not (tmp_path / "never.sqlite3").exists()
 
 
@@ -207,14 +207,14 @@ def test_settings_routes_fail_closed(tmp_path: Path, token: str | None, headers:
     with TestClient(create_app(_settings(tmp_path, forest_admin_write_token=token))) as client:
         for method, path, body in (
             ("GET", "/v1/admin/settings", None),
-            ("PATCH", "/v1/admin/settings", {"provider_keys": {"kex_ex_api_key": DB_HIGHWAY_KEY}}),
+            ("PATCH", "/v1/admin/settings", {"provider_keys": {"vworld_api_key": DB_VWORLD_KEY}}),
             ("GET", "/v1/admin/auth-events", None),
             ("POST", "/v1/admin/auth-events", {"type": "login", "outcome": "success"}),
         ):
             response = client.request(method, path, headers=headers, json=body)
             assert response.status_code == 404, (method, path, response.text)
         app_settings = client.app.state.settings
-        assert app_settings.kex_ex_api_key is None
+        assert app_settings.vworld_api_key is None
 
 
 def _seed_overrides(client: TestClient, values: dict[str, str], headers: dict[str, str] = HEADERS) -> None:
@@ -250,25 +250,25 @@ def test_key_writes_return_503_without_cipher_key_and_status_still_works(tmp_pat
         status = {item["key"]: item for item in body["provider_keys"]}["data_go_kr_service_key"]
         assert status["source"] == "env" and status["status"] == {"configured": True, "hint": "0001", "error": None}
         response = client.patch("/v1/admin/settings", headers=HEADERS, json={
-            "provider_keys": {"kex_ex_api_key": DB_HIGHWAY_KEY, "data_go_kr_service_key": "db-public-key-5555"},
+            "provider_keys": {"vworld_api_key": DB_VWORLD_KEY, "data_go_kr_service_key": "db-public-key-5555"},
         })
         assert response.status_code == 503
         assert response.json()["code"] == "SECRET_KEY_MISSING"
         assert "FOREST_CREDENTIAL_ENCRYPTION_KEY" in response.json()["detail"]
-        assert DB_HIGHWAY_KEY not in response.text and "db-public-key-5555" not in response.text
+        assert DB_VWORLD_KEY not in response.text and "db-public-key-5555" not in response.text
         # 표·감사 어디에도 남지 않고 실효 키도 바뀌지 않는다.
         assert _setting_rows(client) == []
         assert _audits(client) == []
-        assert settings.kex_ex_api_key is None and settings.data_go_kr_service_key == ENV_PUBLIC_KEY
+        assert settings.vworld_api_key is None and settings.data_go_kr_service_key == ENV_PUBLIC_KEY
         # 지우기(env로 되돌리기)는 key 없이도 된다.
         assert client.patch("/v1/admin/settings", headers=HEADERS,
-                            json={"clear_provider_keys": ["kex_ex_api_key"]}).status_code == 200
+                            json={"clear_provider_keys": ["vworld_api_key"]}).status_code == 200
 
         # 서비스 함수 수준에서도 막힌다(다른 호출자가 평문을 쓸 수 없다).
         async def direct() -> None:
             async with client.app.state.session_factory() as session:
                 await runtime_settings.update_provider_keys(
-                    session, secret_cipher=None, writes={"kex_ex_api_key": DB_HIGHWAY_KEY}, clear=[], actor="pytest")
+                    session, secret_cipher=None, writes={"vworld_api_key": DB_VWORLD_KEY}, clear=[], actor="pytest")
 
         with pytest.raises(SecretKeyMissing):
             client.portal.call(direct)
@@ -292,19 +292,19 @@ def test_write_stores_only_ciphertext_and_read_decrypts(tmp_path: Path, caplog: 
     settings = _settings(tmp_path)
     with TestClient(create_app(settings)) as client:
         assert client.get("/v1/admin/settings", headers=HEADERS).json()["writable"] is True
-        _seed_overrides(client, {"kex_ex_api_key": DB_HIGHWAY_KEY})
+        _seed_overrides(client, {"vworld_api_key": DB_VWORLD_KEY})
         [row] = _setting_rows(client)
-        assert row.key == "kex_ex_api_key"
-        assert row.ciphertext.startswith("gAAAAA") and DB_HIGHWAY_KEY not in row.ciphertext
+        assert row.key == "vworld_api_key"
+        assert row.ciphertext.startswith("gAAAAA") and DB_VWORLD_KEY not in row.ciphertext
         assert row.hint == "9876"
-        status = _statuses(client.get("/v1/admin/settings", headers=HEADERS))["kex_ex_api_key"]
+        status = _statuses(client.get("/v1/admin/settings", headers=HEADERS))["vworld_api_key"]
         assert status["source"] == "db"
         assert status["status"] == {"configured": True, "hint": "9876", "error": None}
-        assert SecretCipher([CIPHER_KEY]).decrypt(row.ciphertext) == DB_HIGHWAY_KEY
-        assert settings.kex_ex_api_key == DB_HIGHWAY_KEY
+        assert SecretCipher([CIPHER_KEY]).decrypt(row.ciphertext) == DB_VWORLD_KEY
+        assert settings.vworld_api_key == DB_VWORLD_KEY
         # 감사·로그에도 평문·암호문이 없다.
-        assert DB_HIGHWAY_KEY not in json.dumps([audit.payload for audit in _audits(client)])
-        assert DB_HIGHWAY_KEY not in caplog.text and row.ciphertext not in caplog.text
+        assert DB_VWORLD_KEY not in json.dumps([audit.payload for audit in _audits(client)])
+        assert DB_VWORLD_KEY not in caplog.text and row.ciphertext not in caplog.text
 
         # DB CHECK: 암호문이 아닌 값은 저장소 아래에서도 들어가지 않는다.
         from sqlalchemy.exc import IntegrityError
@@ -314,7 +314,7 @@ def test_write_stores_only_ciphertext_and_read_decrypts(tmp_path: Path, caplog: 
 
         async def plaintext_insert() -> None:
             async with client.app.state.session_factory() as session:
-                session.add(RuntimeSetting(key="kric_service_key", ciphertext="plain-kric-key-1234",
+                session.add(RuntimeSetting(key="kakao_rest_api_key", ciphertext="plain-kakao-key-1234",
                                            updated_at=now_utc(), updated_by="pytest"))
                 await session.commit()
 
@@ -324,47 +324,47 @@ def test_write_stores_only_ciphertext_and_read_decrypts(tmp_path: Path, caplog: 
     # 새 프로세스(같은 key)는 기동 때 복호화해 적용한다.
     restarted = _settings(tmp_path)
     with TestClient(create_app(restarted)):
-        assert restarted.kex_ex_api_key == DB_HIGHWAY_KEY
+        assert restarted.vworld_api_key == DB_VWORLD_KEY
 
     # 다른 key로 뜬 프로세스는 DB 값을 읽지 못한다 — env로 넘어가지 않고 비우며(AC-16) 상태가 사유를 알린다(500 아님).
-    wrong = _settings(tmp_path, kex_ex_api_key="env-highway-key-1", forest_credential_encryption_key=OTHER_CIPHER_KEY)
+    wrong = _settings(tmp_path, vworld_api_key="env-vworld-key-1", forest_credential_encryption_key=OTHER_CIPHER_KEY)
     caplog.clear()
     with TestClient(create_app(wrong)) as client:
-        assert wrong.kex_ex_api_key is None
+        assert wrong.vworld_api_key is None
         response = client.get("/v1/admin/settings", headers=HEADERS)
-        status = _statuses(response)["kex_ex_api_key"]
+        status = _statuses(response)["vworld_api_key"]
         # 공용 `SecretStatus.unreadable`(common AC-16): 저장 때 남긴 힌트와 사유 code.
         assert status["source"] == "db"
         assert status["status"] == {"configured": True, "hint": "9876", "error": "SECRET_DECRYPT_FAILED"}
         assert response.json()["writable"] is True
-        assert DB_HIGHWAY_KEY not in response.text and row.ciphertext not in response.text
+        assert DB_VWORLD_KEY not in response.text and row.ciphertext not in response.text
         # 새 key로 다시 저장하면 풀린다.
-        _seed_overrides(client, {"kex_ex_api_key": "db-highway-key-2468"})
-        assert wrong.kex_ex_api_key == "db-highway-key-2468"
-        assert _statuses(client.get("/v1/admin/settings", headers=HEADERS))["kex_ex_api_key"]["status"]["error"] is None
-    assert "provider_key_unreadable kex_ex_api_key=SECRET_DECRYPT_FAILED" in caplog.text
-    assert DB_HIGHWAY_KEY not in caplog.text and row.ciphertext not in caplog.text
+        _seed_overrides(client, {"vworld_api_key": "db-vworld-key-2468"})
+        assert wrong.vworld_api_key == "db-vworld-key-2468"
+        assert _statuses(client.get("/v1/admin/settings", headers=HEADERS))["vworld_api_key"]["status"]["error"] is None
+    assert "provider_key_unreadable vworld_api_key=SECRET_DECRYPT_FAILED" in caplog.text
+    assert DB_VWORLD_KEY not in caplog.text and row.ciphertext not in caplog.text
 
     # key가 없는 프로세스: 저장값을 읽지 못하므로 env로 넘어가지 않고 비운다. 상태는 힌트로 답하고 사유를 알린다.
-    keyless = _settings(tmp_path, kex_ex_api_key="env-highway-key-1", forest_credential_encryption_key=None)
+    keyless = _settings(tmp_path, vworld_api_key="env-vworld-key-1", forest_credential_encryption_key=None)
     with TestClient(create_app(keyless)) as client:
         body = client.get("/v1/admin/settings", headers=HEADERS).json()
-        status = {item["key"]: item for item in body["provider_keys"]}["kex_ex_api_key"]
+        status = {item["key"]: item for item in body["provider_keys"]}["vworld_api_key"]
         assert body["writable"] is False
         assert status["source"] == "db"
         assert status["status"] == {"configured": True, "hint": "2468", "error": "SECRET_KEY_MISSING"}
-        assert keyless.kex_ex_api_key is None
+        assert keyless.vworld_api_key is None
         # 지우기는 key 없이도 된다 — env로 돌아간다.
-        cleared = client.patch("/v1/admin/settings", headers=HEADERS, json={"clear_provider_keys": ["kex_ex_api_key"]})
+        cleared = client.patch("/v1/admin/settings", headers=HEADERS, json={"clear_provider_keys": ["vworld_api_key"]})
         assert cleared.status_code == 200
-        assert _statuses(cleared)["kex_ex_api_key"]["source"] == "env"
-        assert keyless.kex_ex_api_key == "env-highway-key-1"
+        assert _statuses(cleared)["vworld_api_key"]["source"] == "env"
+        assert keyless.vworld_api_key == "env-vworld-key-1"
 
 
 def test_key_rotation_reencrypts_with_first_key(tmp_path: Path) -> None:
     settings = _settings(tmp_path)
     with TestClient(create_app(settings)) as client:
-        _seed_overrides(client, {"kex_ex_api_key": DB_HIGHWAY_KEY, "kric_service_key": "db-kric-key-4321"})
+        _seed_overrides(client, {"vworld_api_key": DB_VWORLD_KEY, "kakao_rest_api_key": "db-kakao-key-4321"})
         old_tokens = {row.key: row.ciphertext for row in _setting_rows(client)}
         rotating = SecretCipher([OTHER_CIPHER_KEY, CIPHER_KEY])  # 새 key를 맨 앞에(`NEW,OLD`)
 
@@ -376,11 +376,11 @@ def test_key_rotation_reencrypts_with_first_key(tmp_path: Path) -> None:
         rows = {row.key: row for row in _setting_rows(client)}
         assert all(rows[key].ciphertext != token for key, token in old_tokens.items())
         new_only = SecretCipher([OTHER_CIPHER_KEY])
-        assert new_only.decrypt(rows["kex_ex_api_key"].ciphertext) == DB_HIGHWAY_KEY
-        assert new_only.decrypt(rows["kric_service_key"].ciphertext) == "db-kric-key-4321"
+        assert new_only.decrypt(rows["vworld_api_key"].ciphertext) == DB_VWORLD_KEY
+        assert new_only.decrypt(rows["kakao_rest_api_key"].ciphertext) == "db-kakao-key-4321"
         with pytest.raises(SecretDecryptError):
-            SecretCipher([CIPHER_KEY]).decrypt(rows["kex_ex_api_key"].ciphertext)
-        assert rows["kex_ex_api_key"].hint == "9876"  # 힌트는 그대로
+            SecretCipher([CIPHER_KEY]).decrypt(rows["vworld_api_key"].ciphertext)
+        assert rows["vworld_api_key"].hint == "9876"  # 힌트는 그대로
 
         # 어느 key로도 풀리지 않으면 아무것도 바꾸지 않는다.
         async def rotate_wrong() -> int:
@@ -395,7 +395,7 @@ def test_key_rotation_reencrypts_with_first_key(tmp_path: Path) -> None:
     # 옛 key를 뺀 새 key만으로 뜬 프로세스가 값을 읽는다.
     rotated = _settings(tmp_path, forest_credential_encryption_key=OTHER_CIPHER_KEY)
     with TestClient(create_app(rotated)):
-        assert rotated.kex_ex_api_key == DB_HIGHWAY_KEY
+        assert rotated.vworld_api_key == DB_VWORLD_KEY
 
 
 def test_db_override_applies_immediately_and_clear_is_audited(tmp_path: Path) -> None:
@@ -405,27 +405,27 @@ def test_db_override_applies_immediately_and_clear_is_audited(tmp_path: Path) ->
         assert [key.name for key in runtime_settings.PROVIDER_KEYS] == list(initial)
         assert initial["data_go_kr_service_key"]["source"] == "env"
         assert initial["data_go_kr_service_key"]["status"] == {"configured": True, "hint": "0001", "error": None}
-        assert initial["kex_ex_api_key"]["source"] == "none"
-        assert initial["kex_ex_api_key"]["status"] == {"configured": False, "hint": None, "error": None}
-        assert initial["kex_ex_api_key"]["env_var"] == "KEX_EX_API_KEY"
+        assert initial["vworld_api_key"]["source"] == "none"
+        assert initial["vworld_api_key"]["status"] == {"configured": False, "hint": None, "error": None}
+        assert initial["vworld_api_key"]["env_var"] == "VWORLD_API_KEY"
 
-        _seed_overrides(client, {"kex_ex_api_key": DB_HIGHWAY_KEY, "data_go_kr_service_key": "db-public-key-5555"})
+        _seed_overrides(client, {"vworld_api_key": DB_VWORLD_KEY, "data_go_kr_service_key": "db-public-key-5555"})
         # 저장 없는 PATCH(빈 값 = 유지)도 즉시 다시 읽는다.
-        response = client.patch("/v1/admin/settings", headers=HEADERS, json={"provider_keys": {"kex_ex_api_key": ""}})
+        response = client.patch("/v1/admin/settings", headers=HEADERS, json={"provider_keys": {"vworld_api_key": ""}})
         updated = _statuses(response)
-        assert DB_HIGHWAY_KEY not in response.text and "db-public-key-5555" not in response.text
-        assert updated["kex_ex_api_key"]["source"] == "db"
-        assert updated["kex_ex_api_key"]["status"] == {"configured": True, "hint": "9876", "error": None}
-        assert updated["kex_ex_api_key"]["updated_by"] == "ops-admin"
-        assert updated["kex_ex_api_key"]["updated_at"].endswith("Z")
+        assert DB_VWORLD_KEY not in response.text and "db-public-key-5555" not in response.text
+        assert updated["vworld_api_key"]["source"] == "db"
+        assert updated["vworld_api_key"]["status"] == {"configured": True, "hint": "9876", "error": None}
+        assert updated["vworld_api_key"]["updated_by"] == "ops-admin"
+        assert updated["vworld_api_key"]["updated_at"].endswith("Z")
         # 재시작 없이 같은 Settings 객체를 읽는 소비자가 새 값을 본다.
-        assert settings.kex_ex_api_key == DB_HIGHWAY_KEY
+        assert settings.vworld_api_key == DB_VWORLD_KEY
         assert settings.data_go_kr_service_key == "db-public-key-5555"
 
         # clear는 env로 되돌린다.
         kept = _statuses(client.patch("/v1/admin/settings", headers=HEADERS,
                                       json={"clear_provider_keys": ["data_go_kr_service_key"]}))
-        assert kept["kex_ex_api_key"]["source"] == "db"
+        assert kept["vworld_api_key"]["source"] == "db"
         assert kept["data_go_kr_service_key"]["source"] == "env"
         assert kept["data_go_kr_service_key"]["updated_at"] is None
         assert settings.data_go_kr_service_key == ENV_PUBLIC_KEY
@@ -438,21 +438,17 @@ def test_db_override_applies_immediately_and_clear_is_audited(tmp_path: Path) ->
 
         rows = _audits(client)
         assert [row.payload for row in rows] == [
-            {"provider_keys": {"data_go_kr_service_key": REDACTED, "kex_ex_api_key": REDACTED}, "cleared": []},
+            {"provider_keys": {"data_go_kr_service_key": REDACTED, "vworld_api_key": REDACTED}, "cleared": []},
             {"provider_keys": {}, "cleared": ["data_go_kr_service_key"]},
         ]
         assert all(row.actor == "ops-admin" for row in rows)
 
 
-def test_db_value_is_loaded_at_startup_and_public_key_transition_rebuilds_clients(tmp_path: Path) -> None:
+def test_db_value_is_loaded_at_startup(tmp_path: Path) -> None:
     settings = _settings(tmp_path)
     with TestClient(create_app(settings)) as client:
-        before = client.app.state.holiday_service
         _seed_overrides(client, {"data_go_kr_service_key": "db-public-key-7777"})
         assert client.patch("/v1/admin/settings", headers=HEADERS, json={}).status_code == 200
-        # 키가 없다가 생기면 sample/실제 client를 생성 때 고르는 서비스를 다시 만든다.
-        assert client.app.state.holiday_service is not before
-        assert isinstance(client.app.state.holiday_service.client, KasiHolidayClient)
 
     # 새 프로세스(같은 DB, env에는 키 없음)는 기동 때 DB 값을 적용한다.
     restarted = _settings(tmp_path)
@@ -510,43 +506,43 @@ def test_refresh_sync_reads_postgres_override(test_settings: Settings) -> None:
                 from app.core.time_utils import now_utc
                 from app.models import RuntimeSetting
 
-                session.add(RuntimeSetting(key="kric_service_key",
-                                           ciphertext=SecretCipher([CIPHER_KEY]).encrypt("db-kric-key-4321"),
+                session.add(RuntimeSetting(key="kakao_rest_api_key",
+                                           ciphertext=SecretCipher([CIPHER_KEY]).encrypt("db-kakao-key-4321"),
                                            hint="4321", updated_at=now_utc(), updated_by="pytest"))
                 await session.commit()
         finally:
             await engine.dispose()
 
     asyncio.run(seed())
-    collector = Settings(database_url=test_settings.database_url, kric_service_key="env-kric-key",
+    collector = Settings(database_url=test_settings.database_url, kakao_rest_api_key="env-kakao-key",
                          forest_credential_encryption_key=CIPHER_KEY)
     runtime_settings.refresh_sync(collector)
-    assert collector.kric_service_key == "db-kric-key-4321"
+    assert collector.kakao_rest_api_key == "db-kakao-key-4321"
     # key 없는 Dagster 프로세스는 DB 값을 읽지 못하고, env로 넘어가지 않는다(AC-16).
-    keyless = Settings(database_url=test_settings.database_url, kric_service_key="env-kric-key")
+    keyless = Settings(database_url=test_settings.database_url, kakao_rest_api_key="env-kakao-key")
     runtime_settings.refresh_sync(keyless)
-    assert keyless.kric_service_key is None
+    assert keyless.kakao_rest_api_key is None
 
 
 def test_secret_values_remember_rotated_keys() -> None:
-    settings = Settings(database_url="sqlite+aiosqlite://", kex_ex_api_key="env-highway-key")
-    runtime_settings.apply_overrides(settings, {"kex_ex_api_key": "db-highway-key-old"})
-    runtime_settings.apply_overrides(settings, {"kex_ex_api_key": "db-highway-key-new"})
+    settings = Settings(database_url="sqlite+aiosqlite://", vworld_api_key="env-vworld-key")
+    runtime_settings.apply_overrides(settings, {"vworld_api_key": "db-vworld-key-old"})
+    runtime_settings.apply_overrides(settings, {"vworld_api_key": "db-vworld-key-new"})
     runtime_settings.apply_overrides(settings, {})
     # 교체로 물러난 키를 쥔 client가 남아 있을 수 있으므로 계속 가린다.
-    assert {"env-highway-key", "db-highway-key-old", "db-highway-key-new"} <= set(runtime_settings.secret_values(settings))
+    assert {"env-vworld-key", "db-vworld-key-old", "db-vworld-key-new"} <= set(runtime_settings.secret_values(settings))
 
 
 def test_key_rotation_rebuilds_forest_service_and_decodes_actor(tmp_path: Path) -> None:
-    settings = _settings(tmp_path, kex_ex_api_key="env-highway-key-1")
+    settings = _settings(tmp_path, data_go_kr_service_key="env-public-data-key-1")
     with TestClient(create_app(settings)) as client:
         before = client.app.state.forest_collection_service
         headers = {**HEADERS, "x-forest-admin-actor": "%EA%B4%80%EB%A6%AC%EC%9E%90"}
         # 관리 BFF는 한글 행위자 이름을 퍼센트 인코딩해 싣는다.
         assert client.get("/v1/admin/me", headers=headers).json()["actor"] == "관리자"
-        _seed_overrides(client, {"kex_ex_api_key": DB_HIGHWAY_KEY})
+        _seed_overrides(client, {"data_go_kr_service_key": DB_VWORLD_KEY})
         assert client.patch("/v1/admin/settings", headers=headers, json={}).status_code == 200
-        assert settings.kex_ex_api_key == DB_HIGHWAY_KEY
+        assert settings.data_go_kr_service_key == DB_VWORLD_KEY
         # 고속도로·유가 provider는 생성 때 키를 잡으므로 새 키로 다시 만든다(옛 것은 유예 뒤 닫는다).
         assert client.app.state.forest_collection_service is not before
         assert [close.__self__ for close in client.app.state.retired_services.values()] == [before]
@@ -576,38 +572,27 @@ def test_settings_serialization_and_dagster_secret_forms_cover_db_values(monkeyp
     from app.dagster import definitions as dagster_definitions
 
     settings = Settings(database_url="sqlite+aiosqlite://", scheduler_mode="dagster", openai_api_key="sk-openai-secret-123")
-    runtime_settings.apply_overrides(settings, {"kex_ex_api_key": "db-decrypted-kex-key-7777"})
+    runtime_settings.apply_overrides(settings, {"vworld_api_key": "db-decrypted-vworld-key-7777"})
     assert "sk-openai-secret-123" not in repr(settings)
     monkeypatch.setattr(dagster_definitions, "get_settings", lambda: settings)
-    assert "db-decrypted-kex-key-7777" in dagster_definitions._secret_forms()
+    assert "db-decrypted-vworld-key-7777" in dagster_definitions._secret_forms()
 
 
 @pytest.mark.parametrize("make_withheld", ["unreadable", "never_loaded"])
 def test_withheld_keys_do_not_fall_back_to_sample_clients(make_withheld: str) -> None:
     """읽을 수 없어 빈 키는 '설정 없음'이 아니다 — 표본(fixture) client로도 대신하지 않는다(가짜 자료 방지)."""
-    from app.services import holidays, forest_collection
+    from app.services import forest_collection
 
     settings = Settings(database_url="sqlite+aiosqlite:///unused.db", data_go_kr_service_key="env-public-key-0001",
-                        kex_ex_api_key="env-kex-key-00001", use_sample_client_when_no_key=True,
+                        vworld_api_key="env-vworld-key-00001", use_sample_client_when_no_key=True,
                         forest_collection_enabled=True)
     if make_withheld == "unreadable":
         runtime_settings.apply_overrides(settings, {}, {"data_go_kr_service_key": "SECRET_DECRYPT_FAILED",
-                                                        "kex_ex_api_key": "SECRET_KEY_MISSING"})
+                                                        "vworld_api_key": "SECRET_KEY_MISSING"})
     else:
         runtime_settings.fail_closed(settings)
     assert settings.data_go_kr_service_key is None
     assert runtime_settings.withheld(settings)
     assert not runtime_settings.sample_clients_allowed(settings)
-    assert holidays._build_client(settings) is None
     assert not isinstance(forest_collection.build_forest_provider(settings),
                           forest_collection.FixtureForestProvider)
-
-
-def test_missing_keys_still_use_sample_clients_when_allowed() -> None:
-    from app.services import holidays
-
-    settings = Settings(database_url="sqlite+aiosqlite:///unused.db", data_go_kr_service_key=None,
-                        use_sample_client_when_no_key=True)
-    runtime_settings.apply_overrides(settings, {})
-    assert not runtime_settings.withheld(settings)
-    assert isinstance(holidays._build_client(settings), holidays.FixtureHolidayClient)

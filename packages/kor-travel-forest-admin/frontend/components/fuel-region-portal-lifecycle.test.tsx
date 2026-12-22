@@ -21,7 +21,7 @@ let root: Root, container: HTMLDivElement;
 let nextFrame: number, frames: Map<number, FrameRequestCallback>;
 const flushFrames = () => { const batch = [...frames.values()]; frames.clear(); batch.forEach(callback => callback(0)); };
 const host = (id: string) => container.querySelector<HTMLElement>(`[data-marker-id="region:${id}"]`)!;
-const render = async () => { await act(async () => root.render(<ForestMap mode="fuel" mapOnly />)); };
+const render = async () => { await act(async () => root.render(<ForestMap mapOnly />)); };
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

@@ -183,14 +183,11 @@ def test_export_location_never_buffers_large_pages_to_temp_files_and_bounds_tota
 
 
 DETAIL_EXPORTS = (
-    "/v1/service/exports/rail-stations/서울교통공사|2호선|222|강남/timetable",
-    "/v1/service/exports/rail-stations/a/b|c/timetable",
     "/v1/service/exports/fuel-stations/A0000001/price-distribution",
 )
 BULK_EXPORTS = (
-    "/v1/service/exports/fuel-stations", "/v1/service/exports/rail-stations",
+    "/v1/service/exports/fuel-stations", "/v1/service/exports/source-features/krforest_recreation_forests",
     "/v1/service/exports/fuel-stations/A0000001/price-history", 
-    "/v1/service/exports/rail-stations/timetable",
 )
 
 
@@ -227,7 +224,7 @@ def test_detail_exports_have_their_own_connection_share():
 
 @pytest.mark.parametrize("location", [
     "location = /health", "location = /v1/forest/features/places", "location ~ ^/v1/forest/(",
-    "location ~ ^/v1/forest/rail/general/", "location = /mcp", "location = /v1/forest/fuel/statistics/history",
+    "location = /mcp", "location = /v1/forest/fuel/statistics/history",
 ])
 def test_public_forest_locations_hide_server_timing(location):
     text = _text(ADMIN)

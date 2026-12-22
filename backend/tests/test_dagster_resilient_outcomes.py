@@ -29,7 +29,7 @@ def test_saved_partial_source_completes_with_visible_warning(monkeypatch, scope)
             job = definitions.fuel_collection_job.execute_in_process(raise_on_error=False, instance=instance)
         else:
             job = definitions.realtime_collection_job.execute_in_process(
-                op_selection=list(definitions.REALTIME_HIGHWAY_OPS), raise_on_error=False, instance=instance,
+                raise_on_error=False, instance=instance,
             )
         assert instance.get_run_by_id(job.run_id).tags["kortravel/collection-outcome"] == "partial"
     assert job.success

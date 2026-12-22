@@ -60,18 +60,6 @@ def test_fuel_detail_limit_preserves_total_prices_and_viewport(published_fuel, z
     assert empty["total"] == 0 and empty["items"] == [] and not empty["truncated"]
 
 
-@pytest.mark.parametrize("kinds", ["rail_station", "fuel_station,rail_station"])
-@pytest.mark.parametrize("zoom", [10, 11, 12])
-def test_other_or_mixed_kinds_keep_original_twelve_boundary(published_fuel, kinds, zoom):
-    params = {
-        "kinds": kinds, "zoom": zoom, "include_sources": "false",
-        "min_longitude": 126, "max_longitude": 129, "min_latitude": 37, "max_latitude": 38,
-    }
-    response = published_fuel.get("/v1/forest/features/places", params=params)
-    assert response.status_code == 200, response.text
-    assert response.json()["clustered"] is (zoom < 12)
-
-
 def test_fuel_viewport_get_never_writes_or_collects(published_fuel, monkeypatch):
     async def forbidden(*args, **kwargs):
         raise AssertionError("공개 지도 읽기는 수집하지 않는다")

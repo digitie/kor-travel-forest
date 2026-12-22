@@ -164,17 +164,16 @@ journal·resume가 220 KiB에 근접하면 `docs/archive/` 분리 규약(kor-tra
 > AI agent entry로 둔다 (Copilot/Cursor 등 IDE-side 룰 파일은 두지 않음 — drift 회피).
 
 이 문서는 `kor-travel-forest` 저장소에서
-작업하는 사람과 에이전트가 공통으로 따라야 할 기준을 정리한다. 이 저장소의 목적은 국내
-여행 교통정보를 주기적으로 수집해 PostgreSQL에 저장하고, 외부 OpenAPI와 내부 통계로
-제공하는 통합 라이브러리/API를 운영하는 것이다.
+작업하는 사람과 에이전트가 공통으로 따라야 할 기준을 정리한다. 이 저장소의 목적은 숲·산
+데이터를 주기적으로 수집해 PostgreSQL에 저장하고, 외부 OpenAPI와 Map·PinVi용 내부 export로
+제공하는 것이다.
 
 ## 프로젝트 목표
 
-- 숲·산 데이터와 고속도로·휴게소·철도·버스·여객선·유가를 수집해 저장하고, 저장 데이터로 조회와 통계를 제공해야 한다.
-- 공휴일은 정기 수집과 분리해 조회한다.
+- 숲·산 데이터(자연휴양림, 숲길 코스·지점 등)를 수집해 저장하고, 저장한 데이터로 조회를 제공한다. 유가(오피넷)도 산림 공개 화면이 생길 때까지 수집한다.
 - Map과 PinVi에 내부 export 계약을 안정적으로 제공해야 한다.
 - 관리 화면과 공개 유가 웹의 핵심 기능이 모바일과 PC에서 동일하게 동작해야 한다.
-- 항공편·공항과 전기차 충전소는 이 저장소의 범위가 아니다.
+- 유가를 뺀 교통 데이터(항공편·공항, 주차, 전기차 충전소, 철도, 버스, 여객선·항만, 고속도로, 휴게소)와 공휴일은 이 저장소의 범위가 아니다.
 
 ## AI 작업 문서와 진입 순서
 
@@ -244,7 +243,6 @@ GitHub 운영은 `docs/runbooks/branch-protection.md`, `docs/runbooks/cross-repo
 - API 스키마는 `backend/app/schemas.py`에 명시적으로 정의한다.
 - 통계 로직은 `backend/app/services/*_statistics.py`에 둔다.
 - 수집/파싱/통계 책임을 한 파일에 섞지 않는다.
-- 공휴일 API 조회/파싱 책임은 `backend/app/services/holidays.py`에 둔다.
 - 새로운 분석 기능을 추가할 때는 최소 1개 이상의 단위 테스트와 API 테스트를 추가한다.
 
 ## 프론트엔드 작업 원칙
@@ -279,7 +277,7 @@ GitHub 운영은 `docs/runbooks/branch-protection.md`, `docs/runbooks/cross-repo
 ## 빌드 캐시 보존
 
 - 반복 빌드는 기존 캐시가 있는 동일 builder를 재사용한다. `scripts/build-images.py`의 `--builder`, `--cache-from`, `--cache-to`는 [빌드 문서](docs/design/2026-11-13-normal-image-build.md)를 따른다.
-- GDAL·Python·npm 의존성 캐시는 나이만으로 삭제하거나 전역 prune에 포함하지 않는다. builder 상태와 외부 캐시를 보존한다.
+- Python·npm 의존성 캐시는 나이만으로 삭제하거나 전역 prune에 포함하지 않는다. builder 상태와 외부 캐시를 보존한다.
 - 공간 정리는 정확한 소유·미사용 여부를 확인한 자기 앱 산출물부터 한다. 다른 작업의 이미지·빌드·캐시는 정리하지 않는다.
 - 캐시 재사용은 실제 빌드 로그의 `CACHED`로 확인한다. 같은 버전이라는 이유만으로 cache hit를 가정하지 않는다.
 

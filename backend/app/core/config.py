@@ -33,19 +33,9 @@ class Settings(BaseSettings):
     api_timeout_seconds: int = Field(default=15, gt=0)
     # ITS 공개 지도는 SDK의 기본 Chromium을 사용한다. 개발/테스트에서만 명시 경로를 지정할 수 있다.
     its_chromium_executable_path: str | None = None
-    vadahub_collection_enabled: bool = False
-    vadahub_archive_directory: str = "/app/collector-state/vadahub"
-    vadahub_chromium_executable_path: str | None = None
     data_go_kr_service_key: str | None = None
     vworld_api_key: str | None = None
-    place_location_collection_enabled: bool = False
-    place_location_max_calls_per_day: int = Field(default=10000, ge=1, le=10000)
-    place_location_request_interval_seconds: float = Field(default=0.01, ge=0.01, le=60)
     kakao_rest_api_key: str | None = None
-    kakao_place_collection_enabled: bool = False
-    kakao_place_max_calls_per_day: int = Field(default=5000, ge=1, le=100000)
-    kakao_place_max_calls_per_month: int = Field(default=50000, ge=1, le=3000000)
-    kakao_place_request_interval_seconds: float = Field(default=0.2, ge=0.1, le=60)
     forest_admin_write_token: str | None = None
     #: 관리자 경로에서 관리 BFF의 역할 헤더(`x-forest-admin-roles`)를 반드시 요구한다(`app/core/admin_roles.py`).
     #: 운영 overlay가 true로 둔다. false면 헤더가 없을 때 예전 단일 관리자(admin)로 본다. 형식이 틀린 헤더는 늘 403이다.
@@ -81,11 +71,6 @@ class Settings(BaseSettings):
     kex_ex_api_key: str | None = None
     # 월간 추천 작업에서만 사용한다. 설정 덤프와 문자열 표현에는 포함하지 않는다.
     openai_api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
-    # KRIC 인증 OpenAPI는 48시간 batch 전용이다. 공개 조회는 DB만 읽는다.
-    kric_service_key: str | None = None
-    kric_timetable_collection_enabled: bool = False
-    kric_timetable_max_calls: int = Field(default=500, ge=1, le=4000)
-    kric_timetable_request_interval_seconds: int = Field(default=5, ge=5, le=60)
     forest_collection_enabled: bool = False
     # Map current read model은 비용/완결 수용 전 명시 opt-in만 허용한다.
     forest_map_current_enabled: bool = False
@@ -112,29 +97,6 @@ class Settings(BaseSettings):
     opinet_browser_channel: str | None = None
     opinet_browser_timeout_ms: int = Field(default=60_000, gt=0)
     opinet_checkpoint_path: str | None = None
-    rail_reference_collection_enabled: bool = False
-    maritime_reference_collection_enabled: bool = False
-    bus_reference_collection_enabled: bool = False
-    port_guideline_collection_enabled: bool = True
-    ferry_timetable_collection_enabled: bool = False
-    # 오늘을 포함해 DB에 유지할 운항일 수다. 예: 10이면 오늘부터 9일 뒤까지다.
-    ferry_timetable_storage_days: int = Field(default=10, ge=1, le=31)
-    # 호출 속도와 총량은 별개다. 간격을 줄여도 기존 실행당 예산은 늘리지 않는다.
-    ferry_timetable_collection_max_provider_calls: int = Field(default=280, ge=1, le=280)
-    # 배치는 순차 호출 완료 후 2초를 쉰다. 공식 초당 한도가 아닌 운영 기본값이며,
-    # quota 응답 시 즉시 중단한다. 사용자 실시간 조회의 보호 간격과 분리한다.
-    ferry_timetable_collection_interval_seconds: int = Field(default=2, ge=1, le=3600)
-    ferry_timetable_cache_seconds: int = Field(default=300, ge=30, le=3600)
-    ferry_timetable_cache_max_entries: int = Field(default=500, ge=1, le=10_000)
-    # 실시간 항구 시간표는 사용자 명시 요청만 허용하며, 서로 다른 항구 요청으로 provider
-    # quota를 소진하지 않도록 cache miss 사이에도 전역 간격을 둔다.
-    ferry_timetable_min_interval_seconds: int = Field(default=30, ge=1, le=3600)
-    ferry_timetable_max_days_ahead: int = Field(default=9, ge=0, le=31)
-    bus_timetable_cache_seconds: int = Field(default=900, ge=30, le=3600)
-    bus_timetable_cache_max_entries: int = Field(default=500, ge=1, le=10_000)
-    # 공개 TAGO 시간표는 인증되지 않은 호출도 받으므로 provider quota를 보호할 수 있게
-    # cache miss를 전역적으로 15분마다 한 번으로 제한한다(기본 최대 96회/일).
-    bus_timetable_min_interval_seconds: int = Field(default=900, ge=1, le=3600)
     # 저장된 교통 통계는 수집 주기보다 훨씬 짧게만 메모리에 보관한다. 반복되는
     # 대시보드/공개 API 조회가 넓은 집계를 다시 실행하지 않게 하되, 새 수집 결과도
     # 빠르게 반영한다.
@@ -150,14 +112,6 @@ class Settings(BaseSettings):
     # `places_max_running - places_admin_reserved_running`건까지만 쓰고, 대기열은 줄마다 따로 센다.
     places_admin_reserved_running: int = Field(default=1, ge=0, le=7)
     places_admin_max_waiting: int = Field(default=4, ge=0, le=64)
-    rustfs_endpoint_url: str | None = None
-    rustfs_bucket: str = "kor-travel-forest-raw"
-    rustfs_access_key_id: str | None = None
-    rustfs_secret_access_key: str | None = None
-    rustfs_region_name: str = "us-east-1"
-    rustfs_raw_prefix: str = "provider-raw"
-    rustfs_allow_insecure_http: bool = False
-    holiday_cache_seconds: int = 86400
     cors_origins_csv: str = "http://localhost:3000"
     trusted_hosts_csv: str = "localhost,127.0.0.1,testserver,backend"
     enable_api_docs: bool = True
@@ -236,23 +190,7 @@ class Settings(BaseSettings):
         return SecretStr(key) if key else None
 
     @model_validator(mode="after")
-    def validate_bus_timetable_cache_interval(self) -> "Settings":
-        """정상 요청도 provider 보호 간격 안에서는 cache hit로 처리한다."""
-        if self.bus_timetable_cache_seconds < self.bus_timetable_min_interval_seconds:
-            raise ValueError(
-                "BUS_TIMETABLE_CACHE_SECONDS must be greater than or equal to "
-                "BUS_TIMETABLE_MIN_INTERVAL_SECONDS"
-            )
-        ferry_collection_runtime_budget_seconds = (
-            self.ferry_timetable_collection_max_provider_calls
-            * (self.ferry_timetable_collection_interval_seconds + self.api_timeout_seconds)
-        )
-        if ferry_collection_runtime_budget_seconds > 12_600:
-            raise ValueError(
-                "FERRY_TIMETABLE_COLLECTION_MAX_PROVIDER_CALLS must fit within the "
-                "3.5-hour ferry collection runtime budget including API_TIMEOUT_SECONDS "
-                "and FERRY_TIMETABLE_COLLECTION_INTERVAL_SECONDS"
-            )
+    def validate_related_settings(self) -> "Settings":
         if self.places_max_running > 1 and self.places_admin_reserved_running >= self.places_max_running:
             # 공개 요청이 한 건도 못 도는 설정은 조용히 줄이지 않고 기동에서 거절한다.
             raise ValueError(
@@ -288,16 +226,6 @@ class Settings(BaseSettings):
     @property
     def forest_conzone_ids(self) -> list[str]:
         return [value.strip() for value in self.forest_conzone_ids_csv.split(",") if value.strip()]
-
-    @property
-    def rustfs_is_configured(self) -> bool:
-        return bool(
-            self.rustfs_endpoint_url
-            and self.rustfs_bucket
-            and self.rustfs_access_key_id
-            and self.rustfs_secret_access_key
-        )
-
 
 @lru_cache
 def get_settings() -> Settings:

@@ -2,22 +2,17 @@
 from datetime import datetime
 from types import SimpleNamespace
 
-from sqlalchemy import JSON, DateTime, cast, func, literal, or_, select, union_all
+from sqlalchemy import JSON, DateTime, cast, func, literal, select, union_all
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 
 from app.models import (
-    BusTerminalReference,
-    FerryPort,
     FuelStation,
     HighwayIncidentSnapshot,
-    RailStationReference,
     RestAreaReference,
     ForestCollectionState,
 )
 from app.services.highway_incidents import MAP_INCIDENT_WINDOW, current_incidents
 from app.services.rest_area_collection import REST_AREA_SOURCE, REST_AREA_HOUR_KEYS
-
-RAIL_FACILITY_KEYS = ("환승역 여부", "유실물 취급여부", "안전발판 유무", "스크린도어 설치유무", "승강장 연결여부")
 
 
 def current_rest_area_conditions() -> list:
@@ -35,12 +30,9 @@ def current_rest_area_conditions() -> list:
     return [RestAreaReference.source == REST_AREA_SOURCE, RestAreaReference.last_seen_at == generation]
 
 
-def place_queries(requested, coordinate_conditions, include_unlocated, has_bounds, now, limit):
+def place_queries(requested, coordinate_conditions, now, limit):
     specs = {
         "fuel_station": (FuelStation, "id source name longitude latitude address brand_name brand_code phone is_self is_24h has_carwash has_maintenance has_cvs is_kpetro is_electronic last_seen_at", (FuelStation.last_seen_at.desc(), FuelStation.id.desc())),
-        "rail_station": (RailStationReference, "id source station_name longitude latitude rail_operator_name operating_line_name station_phone_number station_type road_address lot_address last_seen_at", (RailStationReference.last_seen_at.desc(), RailStationReference.id.desc())),
-        "ferry_port": (FerryPort, "id source port_id port_name longitude latitude location_source location_point_count last_seen_at", (FerryPort.last_seen_at.desc(), FerryPort.id.desc())),
-        "bus_terminal": (BusTerminalReference, "id source terminal_id terminal_name city_name longitude latitude service_type location_source last_seen_at", (BusTerminalReference.last_seen_at.desc(), BusTerminalReference.id.desc())),
         "rest_area": (RestAreaReference, "id source name longitude latitude direction route_name phone_number has_gas_station has_lpg_station has_ev_charger last_seen_at", (RestAreaReference.name, RestAreaReference.id)),
         "highway_incident": (HighwayIncidentSnapshot, "id source identity_key point_name incident_type longitude latitude route_no route_name process_status direction message collected_at observed_at", (HighwayIncidentSnapshot.observed_at.desc(), HighwayIncidentSnapshot.id.desc())),
     }
@@ -54,16 +46,8 @@ def place_queries(requested, coordinate_conditions, include_unlocated, has_bound
             # 여러 종류를 한 번에 읽을 때에도 승인된 두 키만 조회한다. 숫자를 문자열로 바꾸지 않는다.
             columns.append(func.json_build_object(*[part for key in REST_AREA_HOUR_KEYS
                 for part in (key, model.raw_item_json[key])]).label("raw_item_json"))
-        elif kind == "rail_station":
-            columns.append(func.json_build_object(*[part for key in RAIL_FACILITY_KEYS
-                for part in (key, model.raw_item_json[key].as_string())]).label("raw_item_json"))
-        elif kind in {"ferry_port", "bus_terminal"}:
-            columns.append(func.json_build_object("_manual_location", func.json_build_object(
-                "revision", model.raw_item_json["_manual_location"]["revision"])).label("raw_item_json"))
         conditions = coordinate_conditions(model)
         statement = select(*columns)
-        if kind == "ferry_port" and (not include_unlocated or has_bounds):
-            conditions.append(or_(model.location_source.is_(None), model.location_source != "data_go_kr_port_guideline"))
         if kind == "highway_incident":
             # 마지막 확인이 24시간 안인 사건마다 최신 상태 행 하나(사건 행 `last_seen_at` 인덱스로 고른다, ADR-020).
             statement = current_incidents(names.split(), since=now - MAP_INCIDENT_WINDOW, until=now)

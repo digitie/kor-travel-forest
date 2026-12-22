@@ -28,19 +28,18 @@ PROTECTED_REQUESTS = [
     ("GET", "/v1/admin/back%75ps/kor-travel-forest-20261002T000000Z.dump"),
     ("GET", "/v1/admin%2Fbackups"),
     ("GET", "/v1/admin/./backups"),
-    ("GET", "/v1/holidays/../admin/backups"),
+    ("GET", "/v1/forest/../admin/backups"),
     ("GET", "/v1/ADMIN/BACKUPS"),
     ("POST", "/v1/admin/backups/restore"),
     ("GET", "/v1/admin/unknown"),
     ("GET", "/v1/ops/capabilities"),
     ("GET", "/v1/ops/live/events"),
     ("GET", "/v1/OPS/capabilities"),
-    # 관리자 BFF 전용 좌표 보정 경로도 같은 미들웨어 뒤에 있다. 본문 검증(422)·DB 세션보다 먼저
+    # 관리자 BFF 전용 숲 관리 경로도 같은 미들웨어 뒤에 있다. DB 세션보다 먼저
     # 404로 닫혀야 경로·스키마가 드러나지 않는다.
-    ("GET", "/v1/forest/admin/place-locations/capability"),
-    ("POST", "/v1/forest/admin/place-locations"),
-    ("POST", "/v1/forest/admin/place-locations/"),
-    ("GET", "/v1/FOREST/ADMIN/place-locations/capability"),
+    ("GET", "/v1/forest/admin/address-refresh"),
+    ("GET", "/v1/forest/admin/address-refresh/"),
+    ("GET", "/v1/FOREST/ADMIN/address-refresh"),
     ("GET", "/v1/forest/admin/unknown"),
 ]
 
@@ -133,26 +132,19 @@ def test_admin_backups_work_with_valid_token(tmp_path: Path) -> None:
 def test_forest_admin_routes_work_with_valid_token(tmp_path: Path) -> None:
     headers = {"x-forest-admin-token": TOKEN}
     with _client(tmp_path, TOKEN) as client:
-        capability = client.get("/v1/forest/admin/place-locations/capability", headers=headers)
-        invalid_body = client.post("/v1/forest/admin/place-locations", headers=headers, json={})
+        summary = client.get("/v1/forest/admin/address-refresh", headers=headers)
 
-    assert capability.status_code == 200
-    assert capability.json() == {"contract": "coordinate-write-v1"}
-    # 인증을 통과한 뒤에야 본문 검증이 돈다.
-    assert invalid_body.status_code == 422
+    assert summary.status_code == 200
+    assert summary.json()["refresh_months"] == 6
 
 
-def test_forest_admin_post_never_opens_a_db_session(guarded_client: TestClient) -> None:
+def test_forest_admin_request_never_opens_a_db_session(guarded_client: TestClient) -> None:
     """미들웨어가 라우트 의존성(get_db)보다 먼저 닫는다 — 무인증 요청은 DB 세션을 열지 않는다."""
     real_factory = guarded_client.app.state.session_factory
     opened = MagicMock(side_effect=AssertionError("get_db entered without a valid admin token"))
     guarded_client.app.state.session_factory = opened
-    payload = {
-        "kind": "ferry_port", "id": 1, "source": "data_go_kr_maritime", "provider_id": "P1",
-        "expected_name": "x", "expected_city_name": None, "latitude": 34.1, "longitude": 127.2,
-    }
     try:
-        response = guarded_client.post("/v1/forest/admin/place-locations", json=payload)
+        response = guarded_client.get("/v1/forest/admin/address-refresh")
     finally:
         guarded_client.app.state.session_factory = real_factory
 

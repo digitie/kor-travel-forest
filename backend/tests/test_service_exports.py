@@ -70,7 +70,6 @@ async def _set_state(session, source: str, **values) -> None:
 
 @pytest.mark.parametrize("path", [
     "/v1/service/forest/fuel-stations",
-    "/v1/service/exports/mobility/shelters",
     "/v1/service/exports/fuel-stations",
     "/v1/service/exports/rest-areas",
     "/v1/service/exports/rest-area-fuel-prices",
@@ -141,9 +140,8 @@ def test_gateway_requires_consumer_allowlist_for_service_exports() -> None:
     assert locations[2].endswith("$")
     # 장기 유가 추이는 동시 상한이 있는 정확 일치 location과 그 거절 전용 named location이다.
     assert locations[3:5] == ["= /v1/forest/fuel/statistics/history", "@forest_fuel_history_busy"]
-    assert locations[5] == "~ ^/v1/forest/rail/general/(catalog|stations|timetable|guide)$"
     # @forest_export_busy는 export limit_conn 거절 전용 named location(외부 URI로 선택되지 않는다).
-    assert locations[6:] == [
+    assert locations[5:] == [
         "^~ /v1/service/exports/", "@forest_export_busy", "^~ /v1/service/forest/", "= /mcp", "= /v1/ops/live", "/",
     ]
     export = gateway.split("    location ^~ /v1/service/exports/ {", 1)[1].split("\n    }", 1)[0]
@@ -683,7 +681,7 @@ def test_empty_incident_set_never_closes_106_incidents_even_with_complete_eviden
 @pytest.mark.parametrize("variant", [
     "valid", "moved", "missing", "invalid_code", "wrong_provider", "retained_error", "retained_not_found",
 ])
-def test_reference_export_admin_uses_only_the_current_coordinate(
+def test_export_admin_uses_only_the_current_coordinate(
     export_client, kind, path, variant,
 ):
     from kortravelcommon.address_providers import VworldKakaoAddressResolver

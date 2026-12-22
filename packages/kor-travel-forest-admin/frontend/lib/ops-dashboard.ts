@@ -39,7 +39,7 @@ export function pipelineSnapshot(data: ConsoleDiagnostics | null, meta: OpsMeta 
   const query = search.toLowerCase();
   const rows = active?.filter(row => [row.job_key, row.run_id].some(value => value.toLowerCase().includes(query)));
   const app = data ? {
-    name: "교통", status: { label: "Dagster 진단 응답", tone: "info" as const }, href, schedules,
+    name: "숲·산", status: { label: "Dagster 진단 응답", tone: "info" as const }, href, schedules,
     location: data.schedules.find(item => item.code_location)?.code_location ?? undefined,
   } : null;
   return {

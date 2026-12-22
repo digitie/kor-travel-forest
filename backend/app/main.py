@@ -13,22 +13,20 @@ import asyncio
 import hashlib
 import json
 import logging
-import secrets
 import traceback
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 from contextlib import suppress
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import wraps
 from http import HTTPStatus
-from math import isfinite
 from types import SimpleNamespace
-from typing import Any, Literal
+from typing import Any
 
 from anyio import CapacityLimiter, WouldBlock
 
-from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Path as ApiPath, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
@@ -39,11 +37,7 @@ from kortravelcommon.web.security_headers import apply_security_headers
 from pydantic_core import to_json
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from sqlalchemy import exists, func, or_, select, union_all
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from datagokr import DataGoKrClient
-from datagokr.exceptions import ApiErrorResponse
-from kric import DataGoKrMaritimeClient, KricRateLimitError, parse_station_file_facilities
 
 from app.core import admin_roles, ops_console, ops_live, ops_rest
 from app.admin_settings_routes import build_admin_settings_router
@@ -57,16 +51,13 @@ from app.services.highway_incidents import MAP_INCIDENT_WINDOW, current_incident
 from app.services.rest_area_collection import rest_area_hours
 from app.services.place_map_reads import current_rest_area_conditions, place_queries, read_place_plans, place_sources
 from app.services import runtime_settings
-from app.services.schema_drift import provider_secrets, run_error_message
-from app.core.time_utils import now_utc, serialize_utc, to_seoul
+from app.core.time_utils import now_utc, serialize_utc
 from app.db.ops_console_restore import reset_restored_ledger
 from app.services.current_projection import active, effective_rows, fuel_rows, price_version
 from app.services.forest_valkey import open_store
 from app.db.session import ALEMBIC_HEAD, create_engine_and_session_factory, init_database
 from app.service_exports import build_service_export_router
 from app.service_forest import build_forest_router
-from app.general_rail_routes import build_general_rail_router
-from app.ferry_reference_routes import build_ferry_reference_router
 from app.services.source_feature_routes import build_source_feature_router
 from app.highway_map_routes import build_highway_map_router
 from app.services.fuel_price_history import build_fuel_price_history_router
@@ -80,32 +71,16 @@ from app.services.fuel_station_filters import FuelStationFilters, fuel_station_f
 from app.services.fuel_manual_refresh import build_fuel_manual_refresh_router
 from app.services.fuel_refresh_prices import effective_fuel_prices, fuel_viewport_conditions, has_visible_fuel_product
 from app.models import (
-    BusTerminalReference,
-    BusTimetableSnapshot,
     ForestCollectionState,
     FuelStation,
-    FerryPort,
-    FerryTimetableSnapshot,
     HighwayIncidentSnapshot,
     HighwayTrafficSnapshot,
-    KricStationCode,
-    KricStationMappingRegistry,
-    RailStationReference,
     RestAreaReference,
 )
-from app.mobility import mobility_router
 from app.schemas import (
     BackupFile,
     BackupListResponse,
     BackupRestoreResponse,
-    BusTerminalItem,
-    BusTerminalResponse,
-    BusConnectionsResponse,
-    BusTimetableItem,
-    BusTimetableResponse,
-    FerryOperationItem,
-    FerryOperationResponse,
-    FerryStoredTimetableResponse,
     FuelPriceStatistics,
     FuelRankedSearchResponse,
     FuelSearchResponse,
@@ -123,17 +98,6 @@ from app.schemas import (
     HighwayTrafficItem,
     HighwayTrafficResponse,
     HighwayTrafficStatistics,
-    HolidayItemSummary,
-    HolidaySummaryResponse,
-    ManualPlaceLocationRequest,
-    KricStationMappingCode,
-    KricStationManualMapping,
-    KricStationPlaceOption,
-    KricStationMappingResponse,
-    KricStationMappingSaveRequest,
-    KricAutomaticMappingPreview,
-    KricAutomaticMappingApplyRequest,
-    KricAutomaticMappingApplyResponse,
     ProviderStatusResponse,
     ForestCollectorStatus,
     ForestPlaceMapItem,
@@ -142,36 +106,14 @@ from app.schemas import (
     FuelStatisticsResponse,
     FuelStatisticsTrendResponse,
     ForestStatisticsResponse,
-    RailTimetableResponse,
-    MetroStationCatalog,
-    RailDepartureSummaryResponse,
 )
 from app.services.fuel_map import FUEL_FACILITY_LABELS, fuel_map_items_statement
-from app.services import export_references, place_map_cache
+from app.services import place_map_cache
 from app.core.read_timing import observe_page_build
 from app.services.fuel_map_validation import validated_fuel_map_items, validated_place_map_items
 from app.services.place_map_admission import PlaceMapGate, place_map_admission, run_in_thread_holding
-from app.services.rail_catalog import metro_station_catalog
-from app.services.reference_export_preparation import warm_reference_revisions
 from app.services.startup_warmup import run_startup_warmup
 from app.services.provider_status import provider_status
-from app.services.rail_station_mapping import (
-    AutomaticMappingConflict,
-    AutomaticMappingInputError,
-    apply_automatic_station_mappings,
-    preview_automatic_station_mappings,
-    catalog_digest,
-    effective_station_mappings,
-    lock_rail_station_reference_catalog,
-    mapping_revision,
-    load_kric_station_mapping,
-    provider_key,
-    reference_catalog_digest,
-    station_catalog,
-    validate_manual_mappings,
-)
-from app.services.bus_timetable_storage import save_bus_timetable, stored_bus_timetable
-from app.services.rail_timetable import HOLIDAY_FALLBACK_DESCRIPTION, stored_rail_timetables
 from app.services.forest_map_clusters import (
     coordinate_cluster_select,
     viewport_cluster_grid_size,
@@ -185,12 +127,6 @@ from app.services.backup_restore import (
     save_uploaded_backup,
 )
 from app.services.upstream_errors import sanitize_upstream_error
-from app.services.holidays import (
-    HolidayService,
-    WEEKDAY_LABELS as HOLIDAY_WEEKDAY_LABELS,
-    collapse_holidays_by_date,
-    format_holiday_sentence,
-)
 from app.services.forest_statistics import (
     ForestStatisticsPartials,
     fuel_price_statistics_rows,
@@ -265,7 +201,7 @@ def _redact_access_target(record: logging.LogRecord) -> bool:
 def _install_exception_log_redaction(settings: Settings) -> None:
     secrets_to_hide = tuple(
         secret
-        for secret in (settings.data_go_kr_service_key, settings.kric_service_key, settings.kex_ex_api_key,
+        for secret in (settings.data_go_kr_service_key, settings.kex_ex_api_key,
                        settings.fuel_refresh_internal_token,
                        *(v.get_secret_value() for v in (settings.forest_valkey_url,
                                                         settings.forest_valkey_password) if v),
@@ -397,7 +333,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         모든 서비스가 같은 `Settings` 객체를 호출 때 읽으므로 키 교체는 재시작 없이 반영된다. 공공데이터 키가 없다가
         생기거나(또는 그 반대) 하면 sample/실제 client를 생성 때 고르는 서비스만 다시 만든다.
         """
-        had_public_key = bool(resolved_settings.data_go_kr_service_key)
         was_withheld = runtime_settings.withheld(resolved_settings)
         changed = await runtime_settings.refresh(resolved_settings, session_factory, force=force)
         withheld_flipped = was_withheld != runtime_settings.withheld(resolved_settings)
@@ -405,11 +340,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return
         _install_exception_log_redaction(resolved_settings)
         ops_console.remember_secrets(runtime_settings.secret_values(resolved_settings))
-        # 키가 생기거나 없어졌을 때, 그리고 "읽을 수 없음"이 풀리거나 생겼을 때(표본·실 client 선택이 바뀐다) 다시 만든다.
-        if ((had_public_key != bool(resolved_settings.data_go_kr_service_key) or withheld_flipped)
-                and hasattr(app.state, "holiday_service")):
-            # 진행 중인 요청은 옛 서비스로 끝낸다.
-            app.state.holiday_service = HolidayService(resolved_settings)
         if ((changed & {"kex_ex_api_key", "data_go_kr_service_key"} or withheld_flipped)
                 and hasattr(app.state, "forest_collection_service")):
             # 고속도로·유가 provider는 생성 때 키를 잡는다 — 새 키로 다시 만들고 옛 것은 유예 뒤 닫는다.
@@ -455,19 +385,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # 백업·복원은 한 번에 하나만 돈다.
         app.state.maintenance_lock = asyncio.Lock()
         app.state.forest_collection_service = ForestCollectionService(resolved_settings)
-        app.state.holiday_service = HolidayService(resolved_settings)
-        app.state.ferry_timetable_cache: OrderedDict[
-            tuple[str, date], tuple[datetime, FerryOperationResponse]
-        ] = OrderedDict()
-        app.state.ferry_timetable_lock = asyncio.Lock()
-        app.state.ferry_timetable_rate_limited_until: datetime | None = None
-        app.state.ferry_timetable_last_provider_call_at: datetime | None = None
-        app.state.bus_timetable_cache: OrderedDict[
-            tuple[str, str, str, date, str | None], tuple[datetime, BusTimetableResponse]
-        ] = OrderedDict()
-        app.state.bus_timetable_lock = asyncio.Lock()
-        app.state.bus_timetable_rate_limited_until: datetime | None = None
-        app.state.bus_timetable_last_provider_call_at: datetime | None = None
         app.state.forest_statistics_cache: OrderedDict[
             tuple[str | None, int], tuple[datetime, ForestStatisticsResponse]
         ] = OrderedDict()
@@ -517,19 +434,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     stack.push_async_callback(app.state.forest_store.aclose)
                 if fuel_mcp_http is not None:
                     await stack.enter_async_context(fuel_mcp_http.router.lifespan_context(fuel_mcp_http))
-                # yield 전에는 기다리지 않는다(task만 만든다 — 포트 개방을 늦추지 않는다). 풀 채우기 → 철도·여객선 지문
-                # 순서다. 입력 revision은 RELEASE_SHA가 아니라 본문 코드 지문을 쓰므로(ADR-016) RELEASE_SHA
-                # 없이 띄운 컨테이너도 데운다. 지문을 만들 수 없는 배포(소스 없음)만 건너뛴다.
+                # yield 전에는 기다리지 않는다(task만 만든다 — 포트 개방을 늦추지 않는다).
                 if engine.dialect.name == "postgresql":
-                    reference_identity = (resolved_settings.forest_map_current_enabled
-                                          and export_references.REFERENCE_PAYLOAD_FINGERPRINT is not None)
-                    startup_warmup_task = asyncio.create_task(run_startup_warmup(
-                        engine,
-                        warm_references=(
-                            (lambda: warm_reference_revisions(session_factory, settings=resolved_settings))
-                            if reference_identity else None
-                        ),
-                    ))
+                    startup_warmup_task = asyncio.create_task(run_startup_warmup(engine))
                 yield
         finally:
             app.state.provider_key_task.cancel()
@@ -777,7 +684,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
         documented_errors = {
             ("/v1/forest/fuel/nearby", "post"): (400, 429),
-            ("/v1/holidays/summary", "get"): (400,),
             ("/v1/admin/backups", "get"): (404,),
             ("/v1/admin/backups", "post"): (404, 503),
             ("/v1/admin/backups/{filename}", "get"): (400, 404),
@@ -789,13 +695,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ("/v1/admin/auth-events", "post"): (404,),
             # 장소 지도는 혼잡(입장 거절)을 429, 25초 시한 초과를 504로 알린다(둘 다 Retry-After).
             ("/v1/forest/features/places", "get"): (429, 504),
-            # 실시간 TAGO 시간표는 설정·참조 데이터·상류 provider 상태를 함께 반영한다.
-            ("/v1/forest/bus/timetable", "get"): (404, 429, 502, 503),
-            ("/v1/forest/rail/timetables", "get"): (404,),
-            ("/v1/forest/rail/stations/{code_id}/timetable", "get"): (404,),
-            ("/v1/forest/rail/departures", "get"): (404,),
-            ("/v1/forest/admin/rail-station-mappings/automatic", "get"): (404, 409, 503),
-            ("/v1/forest/admin/rail-station-mappings/automatic", "post"): (404, 409, 503),
             # 내부 서비스 export는 토큰·접속 주소가 맞지 않으면 경로를 숨기고(404), 근거 수집이
             # 이력 없음·실패·stale이면 503이다(ADR-013).
             ("/v1/service/exports/fuel-stations", "get"): (404, 503),
@@ -804,7 +703,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ("/v1/service/exports/rest-area-food", "get"): (404, 503),
             ("/v1/service/exports/highway-incidents/active", "get"): (404, 503),
             # 일시 DB 불가(pool·접속·PG 기동 중)는 export 경로에서 503 TRANSIENT_DB다(ADR-013 개정 2026-11-24).
-            ("/v1/service/exports/mobility/{dataset}", "get"): (404, 503),
             ("/v1/service/exports/source-features/{dataset}", "get"): (404, 503),
         }
         components["ServiceExportProblemDetails"] = {
@@ -898,9 +796,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 session.info["forest_store"] = app.state.forest_store
             yield session
 
-    def get_holiday_service(request: Request) -> HolidayService:
-        return request.app.state.holiday_service
-
     def get_forest_collection_service(request: Request) -> ForestCollectionService:
         return request.app.state.forest_collection_service
 
@@ -928,248 +823,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             database="ready",
             seeded=bool(probe.value),
             release_sha=resolved_settings.release_sha,
-            reference_payload_fingerprint=export_references.REFERENCE_PAYLOAD_FINGERPRINT,
-            reference_artifacts="enabled" if export_references.REFERENCE_PAYLOAD_FINGERPRINT else "disabled",
         )
 
     router = APIRouter()
 
     from app.services.address_refresh import address_summary
 
-    @router.get(
-        "/forest/admin/rail-station-mappings",
-        response_model=KricStationMappingResponse,
-        dependencies=[Depends(require_admin_token)],
-    )
-    async def get_rail_station_mappings(session: AsyncSession = Depends(get_db)) -> KricStationMappingResponse:
-        registry, codes, places, catalog_sha256, automatic, manual_raw, effective = await load_kric_station_mapping(session)
-        catalog_keys = {provider_key(row) for row in codes}
-        place_groups: dict[str, list[RailStationReference]] = {}
-        for place in places:
-            place_groups.setdefault(place.identity_key, []).append(place)
-        visible_manual: list[dict[str, str]] = []
-        for item in manual_raw:
-            try:
-                valid = validate_manual_mappings([item], catalog_keys)
-            except (TypeError, ValueError):
-                continue
-            if valid and len(place_groups.get(valid[0]["rail_station_identity_key"], [])) == 1:
-                visible_manual.extend(valid)
-        auto_by_key = {
-            (item["operator_code"], item["line_code"], item["station_code"]): item
-            for item in automatic
-        }
-        place_by_identity = {place.identity_key: place for place in places}
-        stations = []
-        for row in codes:
-            key = provider_key(row)
-            linked = effective.get(key)
-            method = "unmatched"
-            target = linked[0] if linked else None
-            if linked and linked[1] == "manual":
-                method = "manual"
-            elif linked:
-                method = auto_by_key.get(key, {}).get("match_method", "exact_identity")
-            linked_place = place_by_identity.get(target) if target else None
-            stations.append(KricStationMappingCode(
-                operator_code=row.operator_code,
-                operator_name=row.operator_name,
-                line_code=row.line_code,
-                line_name=row.line_name,
-                station_code=row.station_code,
-                station_name=row.station_name,
-                rail_station_id=linked_place.id if linked_place else None,
-                rail_station_identity_key=target,
-                match_method=method,
-            ))
-        response_manual = [
-            KricStationManualMapping(**item) for item in sorted(
-                visible_manual,
-                key=lambda item: (item["operator_code"], item["line_code"], item["station_code"]),
-            )
-        ]
-        return KricStationMappingResponse(
-            revision=mapping_revision(
-                catalog_sha256, automatic, manual_raw, reference_catalog_digest(places),
-            ),
-            catalog_sha256=catalog_sha256,
-            catalog_updated_at=registry.catalog_updated_at if registry else None,
-            mappings_updated_at=registry.mappings_updated_at if registry else None,
-            station_count=len(codes),
-            mapped_count=len(effective),
-            automatic_mapped_count=sum(1 for value in effective.values() if value[1] == "automatic"),
-            manual_mapped_count=sum(1 for value in effective.values() if value[1] == "manual"),
-            unmatched_count=len(codes) - len(effective),
-            stations=stations,
-            places=[KricStationPlaceOption(
-                id=place.id, identity_key=place.identity_key,
-                operator_name=place.rail_operator_name, line_name=place.operating_line_name,
-                station_number=place.station_number, station_name=place.station_name,
-            ) for place in places],
-            mappings=response_manual,
-        )
-
-    @router.post(
-        "/forest/admin/rail-station-mappings",
-        response_model=KricStationMappingResponse,
-        dependencies=[Depends(require_admin_token)],
-    )
-    async def save_rail_station_mappings(
-        payload: KricStationMappingSaveRequest,
-        session: AsyncSession = Depends(get_db),
-    ) -> KricStationMappingResponse:
-        await lock_rail_station_reference_catalog(session)
-        registry = await session.scalar(
-            select(KricStationMappingRegistry)
-            .where(KricStationMappingRegistry.id == 1)
-            .with_for_update()
-        )
-        if registry is None:
-            registry = KricStationMappingRegistry(
-                id=1, catalog_json=[], automatic_mappings_json=[], manual_mappings_json=[], updated_at=now_utc(),
-            )
-            session.add(registry)
-            await session.flush()
-        registry, codes, places, catalog_sha256, automatic, manual_raw, _ = await load_kric_station_mapping(session)
-        current_revision = mapping_revision(
-            catalog_sha256, automatic, manual_raw, reference_catalog_digest(places),
-        )
-        if payload.expected_revision != current_revision:
-            raise HTTPException(status_code=409, detail="역 코드나 매핑이 변경됐습니다. 새로고침 후 다시 저장해 주세요.")
-        catalog_keys = {provider_key(row) for row in codes}
-        try:
-            mappings = validate_manual_mappings(
-                [item.model_dump() for item in payload.mappings], catalog_keys,
-            )
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        place_groups: dict[str, list[RailStationReference]] = {}
-        for place in places:
-            place_groups.setdefault(place.identity_key, []).append(place)
-        if any(len(place_groups.get(item["rail_station_identity_key"], [])) != 1 for item in mappings):
-            raise HTTPException(status_code=422, detail="현재 KRIC 기준정보에 없는 역입니다.")
-
-        for row in codes:
-            row.rail_station_id = None
-        await session.flush()  # unique rail_station_id를 안전하게 재배치한다.
-        effective = effective_station_mappings(codes, places, automatic, mappings)
-        place_ids = {place.identity_key: place.id for place in places}
-        for row in codes:
-            key = provider_key(row)
-            linked = effective.get(key)
-            row.rail_station_id = place_ids.get(linked[0]) if linked else None
-        registry.manual_mappings_json = mappings
-        changed_at = now_utc()
-        if not registry.catalog_json:
-            registry.catalog_json = station_catalog(codes)
-            registry.catalog_sha256 = catalog_digest(registry.catalog_json)
-            registry.catalog_updated_at = changed_at
-        if not registry.automatic_mappings_json:
-            registry.automatic_mappings_json = automatic
-        registry.mappings_updated_at = changed_at
-        registry.updated_at = changed_at
-        await session.commit()
-        return await get_rail_station_mappings(session)
-
-    @router.get(
-        "/forest/admin/rail-station-mappings/automatic",
-        response_model=KricAutomaticMappingPreview,
-        dependencies=[Depends(require_admin_token)],
-    )
-    async def preview_automatic_rail_station_mappings(
-        response: Response, session: AsyncSession = Depends(get_db),
-    ) -> KricAutomaticMappingPreview:
-        response.headers["Cache-Control"] = "no-store, private"
-        try:
-            return await preview_automatic_station_mappings(session)
-        except (AutomaticMappingConflict, AutomaticMappingInputError) as exc:
-            raise HTTPException(status_code=409 if isinstance(exc, AutomaticMappingConflict) else 503,
-                detail=str(exc), headers={"Cache-Control": "no-store, private"}) from None
-
-    @router.post(
-        "/forest/admin/rail-station-mappings/automatic",
-        response_model=KricAutomaticMappingApplyResponse,
-        dependencies=[Depends(require_admin_token)],
-    )
-    async def apply_automatic_rail_station_mappings(
-        payload: KricAutomaticMappingApplyRequest,
-        response: Response, session: AsyncSession = Depends(get_db),
-    ) -> KricAutomaticMappingApplyResponse:
-        response.headers["Cache-Control"] = "no-store, private"
-        try:
-            return await apply_automatic_station_mappings(session, payload)
-        except (AutomaticMappingConflict, AutomaticMappingInputError) as exc:
-            raise HTTPException(status_code=409 if isinstance(exc, AutomaticMappingConflict) else 503,
-                detail=str(exc), headers={"Cache-Control": "no-store, private"}) from None
-
     @router.get("/forest/admin/address-refresh", response_model=AddressRefreshSummary,
                 dependencies=[Depends(require_admin_token)])
     def address_refresh_summary() -> AddressRefreshSummary:
         # sync endpoint는 FastAPI threadpool에서 실행된다.
         return AddressRefreshSummary(**address_summary(resolved_settings))
-
-    @router.get("/forest/admin/place-locations/capability")
-    async def manual_place_location_capability(request: Request) -> dict[str, str]:
-        require_admin_token(request)
-        return {"contract": "coordinate-write-v1"}
-
-    @router.post("/forest/admin/place-locations", response_model=ForestPlaceMapItem)
-    async def save_manual_place_location(
-        payload: ManualPlaceLocationRequest,
-        request: Request,
-        session: AsyncSession = Depends(get_db),
-    ) -> ForestPlaceMapItem:
-        """공개 gateway에서 닫힌, 관리자 BFF 전용 좌표 보정 경로."""
-        require_admin_token(request)
-        model = FerryPort if payload.kind == "ferry_port" else BusTerminalReference
-        row = await session.scalar(select(model).where(model.id == payload.id).with_for_update())
-        official_source = "data_go_kr_maritime" if payload.kind == "ferry_port" else "data_go_kr_tago"
-        if row is None or row.source != official_source:
-            raise HTTPException(status_code=404, detail="공식 기준정보에서 해당 장소를 찾지 못했습니다.")
-        provider_id = row.port_id if payload.kind == "ferry_port" else row.terminal_id
-        if row.source != payload.source or provider_id != payload.provider_id:
-            raise HTTPException(status_code=409, detail="기준정보가 변경됐습니다. 새로 조회한 뒤 다시 시도해 주세요.")
-        current_name = (row.port_name if payload.kind == "ferry_port" else row.terminal_name) or provider_id
-        current_city = None if payload.kind == "ferry_port" else row.city_name
-        if (current_name, current_city) != (payload.expected_name, payload.expected_city_name):
-            raise HTTPException(status_code=409, detail="장소 이름·지역이 변경됐습니다. 새로 조회한 뒤 다시 시도해 주세요.")
-        visible_latitude, visible_longitude = row.latitude, row.longitude
-        if (row.location_source == "data_go_kr_port_guideline" or
-                visible_latitude is None or visible_longitude is None or
-                not isfinite(visible_latitude) or not isfinite(visible_longitude) or
-                not -90 <= visible_latitude <= 90 or not -180 <= visible_longitude <= 180):
-            visible_latitude = visible_longitude = None
-        if (visible_latitude, visible_longitude, row.location_source) != (
-            payload.expected_latitude, payload.expected_longitude, payload.expected_location_source,
-        ):
-            raise HTTPException(status_code=409, detail="다른 좌표가 먼저 저장됐습니다. 새로 조회한 뒤 다시 시도해 주세요.")
-        current_revision = ((row.raw_item_json or {}).get("_manual_location") or {}).get("revision") if row.location_source == "admin_manual" else None
-        if current_revision != payload.expected_manual_revision:
-            raise HTTPException(status_code=409, detail="보정 근거가 먼저 변경됐습니다. 새로 조회한 뒤 다시 시도해 주세요.")
-        note = payload.note.strip()
-        if len(note) < 5:
-            raise HTTPException(status_code=422, detail="좌표 확인 근거를 5자 이상 적어 주세요.")
-        previous = {"latitude": row.latitude, "longitude": row.longitude,
-                    "location_source": row.location_source}
-        changed_at = now_utc()
-        revision = secrets.token_hex(16)
-        row.latitude, row.longitude = payload.latitude, payload.longitude
-        row.location_source = "admin_manual"
-        if payload.kind == "ferry_port":
-            row.location_point_count = 1
-        row.raw_item_json = {**(row.raw_item_json or {}), "_manual_location": {
-            "note": note, "updated_at": changed_at.isoformat(), "previous": previous,
-            "revision": revision,
-        }}
-        await session.commit()
-        return ForestPlaceMapItem(
-            id=row.id, kind=payload.kind, source=row.source, provider_id=provider_id,
-            name=current_name, city_name=current_city,
-            longitude=row.longitude, latitude=row.latitude, location_source=row.location_source,
-            manual_location_revision=revision,
-            location_point_count=row.location_point_count if payload.kind == "ferry_port" else None,
-            updated_at=serialize_utc(row.last_seen_at),
-        )
 
     @router.get("/forest/highways/traffic", response_model=HighwayTrafficResponse)
     async def forest_highway_traffic(
@@ -1458,7 +1122,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @place_map_admission
     async def forest_place_features(
         request: Request,
-        kind: str | None = Query(default=None, description="fuel_station, rail_station, ferry_port, bus_terminal, rest_area, highway_incident 중 하나. 돌발은 최근 24시간 최신 저장 관측"),
+        kind: str | None = Query(default=None, description="fuel_station, rest_area, highway_incident 중 하나. 돌발은 최근 24시간 최신 저장 관측"),
         kinds: str | None = Query(default=None, max_length=280, description="지도 종류를 쉼표로 구분해 한 요청으로 조회"),
         limit: int = Query(default=1000, ge=1, le=5000, description=(
             "반환할 최대 개수(backend 기본 1000, 최대 5000). 공개 gateway(forest-api 12401, fuel-api 12407)는 "
@@ -1490,7 +1154,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # 붙이므로 backend가 받은 값이 곧 적용 값이다. 클라이언트는 요청한 값과 비교해 상한에 묶였는지 안다.
         # 낮은 축척 요약(clustered=true)은 limit을 쓰지 않으므로 붙이지 않는다.
         applied_limit_headers = {PLACES_LIMIT_APPLIED_HEADER: str(limit)}
-        supported = {"fuel_station", "rail_station", "ferry_port", "bus_terminal", "rest_area", "highway_incident"}
+        supported = {"fuel_station", "rest_area", "highway_incident"}
         def filter_values(single: str | None, multiple: str | None, maximum: int, length: int) -> list[str]:
             if multiple is None:
                 return [single] if single else []
@@ -1582,9 +1246,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if query and query.strip():
                 fields = {
                     FuelStation: [FuelStation.name, FuelStation.brand_name, FuelStation.address],
-                    RailStationReference: [RailStationReference.station_name, RailStationReference.operating_line_name, RailStationReference.road_address],
-                    FerryPort: [FerryPort.port_name, FerryPort.port_id],
-                    BusTerminalReference: [BusTerminalReference.terminal_name, BusTerminalReference.terminal_id, BusTerminalReference.city_name],
                     RestAreaReference: [RestAreaReference.name, RestAreaReference.route_name],
                     HighwayIncidentSnapshot: [HighwayIncidentSnapshot.point_name, HighwayIncidentSnapshot.route_no, HighwayIncidentSnapshot.route_name, HighwayIncidentSnapshot.message],
                 }[model]
@@ -1639,9 +1300,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
             cluster_models = {
                 "fuel_station": FuelStation,
-                "rail_station": RailStationReference,
-                "ferry_port": FerryPort,
-                "bus_terminal": BusTerminalReference,
                 "rest_area": RestAreaReference,
             }
             cluster_queries = []
@@ -1655,8 +1313,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if model is None:
                     continue
                 conditions = coordinate_conditions(model)
-                if model is FerryPort:
-                    conditions.append(or_(FerryPort.location_source.is_(None), FerryPort.location_source != "data_go_kr_port_guideline"))
                 cluster_queries.append(coordinate_cluster_select(
                     kind=requested_kind,
                     longitude=model.longitude,
@@ -1720,8 +1376,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             available_sources: set[str] = set()
             if include_sources:
                 source_models = {
-                    "fuel_station": FuelStation, "rail_station": RailStationReference,
-                    "ferry_port": FerryPort, "bus_terminal": BusTerminalReference,
+                    "fuel_station": FuelStation,
                     "rest_area": RestAreaReference,
                     "highway_incident": HighwayIncidentSnapshot,
                 }
@@ -1744,8 +1399,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         prefetched = None
         if len(requested_kinds) > 1 and session.get_bind().dialect.name == "postgresql":
             prefetched = await read_place_plans(session, place_queries(
-                requested_kinds, coordinate_conditions, include_unlocated,
-                min_longitude is not None, read_at, per_kind_limit,
+                requested_kinds, coordinate_conditions, read_at, per_kind_limit,
             ))
 
         async def count_places(kind_name, statement):
@@ -1817,43 +1471,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     fuel_items_raw, validated_items_count = to_json(items).decode(), len(items)
                     items.clear()
 
-        if "rail_station" in requested_kinds:
-            conditions = coordinate_conditions(RailStationReference)
-            kind_totals["rail_station"] = await count_places("rail_station", select(func.count()).select_from(RailStationReference).where(*conditions))
-            total += kind_totals["rail_station"]
-            rows = await rows_places("rail_station", select(RailStationReference).where(*conditions)
-                .order_by(RailStationReference.last_seen_at.desc(), RailStationReference.id.desc()).limit(per_kind_limit), entities=True)
-            for station in rows:
-                items.append(dict(
-                    id=station.id, kind="rail_station", source=station.source, name=station.station_name or "이름 없는 역",
-                    longitude=station.longitude, latitude=station.latitude, subtitle=station.rail_operator_name,
-                    line_names=[station.operating_line_name] if station.operating_line_name else [],
-                    phone=station.station_phone_number, station_type=station.station_type,
-                    facilities=list(parse_station_file_facilities(station.raw_item_json or {})),
-                    address=station.road_address or station.lot_address, updated_at=serialize_utc(station.last_seen_at),
-                ))
-        if "ferry_port" in requested_kinds:
-            conditions = coordinate_conditions(FerryPort)
-            if not include_unlocated or min_longitude is not None:
-                conditions.append(or_(FerryPort.location_source.is_(None), FerryPort.location_source != "data_go_kr_port_guideline"))
-            kind_totals["ferry_port"] = await count_places("ferry_port", select(func.count()).select_from(FerryPort).where(*conditions))
-            total += kind_totals["ferry_port"]
-            rows = await rows_places("ferry_port", select(FerryPort).where(*conditions)
-                .order_by(FerryPort.last_seen_at.desc(), FerryPort.id.desc()).limit(per_kind_limit), entities=True)
-            for port in rows:
-                items.append(dict(
-                    id=port.id, kind="ferry_port", source=port.source, name=port.port_name or port.port_id,
-                    provider_id=port.port_id,
-                    longitude=None if port.location_source == "data_go_kr_port_guideline" else port.longitude,
-                    latitude=None if port.location_source == "data_go_kr_port_guideline" else port.latitude,
-                    subtitle=("관리자가 검증한 위치" if port.location_source == "admin_manual"
-                              else "공식 기항지 위치" if port.location_source == "komsa_port_call"
-                              else "지도 시설 위치 · 승선 장소 확인 필요" if port.location_source in ("vworld_place", "kakao_place")
-                              else "위치 확인 필요"),
-                    updated_at=serialize_utc(port.last_seen_at), location_source=port.location_source,
-                    manual_location_revision=((port.raw_item_json or {}).get("_manual_location") or {}).get("revision") if port.location_source == "admin_manual" else None,
-                    location_point_count=port.location_point_count,
-                ))
         if "rest_area" in requested_kinds:
             conditions = coordinate_conditions(RestAreaReference)
             kind_totals["rest_area"] = await count_places("rest_area", select(func.count()).select_from(RestAreaReference).where(*conditions))
@@ -1885,26 +1502,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     subtitle=" · ".join(value for value in [row.incident_type, row.process_status, row.direction] if value),
                     address=row.message, updated_at=serialize_utc(row.collected_at),
                 ))
-        if "bus_terminal" in requested_kinds:
-            conditions = coordinate_conditions(BusTerminalReference)
-            kind_totals["bus_terminal"] = await count_places("bus_terminal", select(func.count()).select_from(BusTerminalReference).where(*conditions))
-            total += kind_totals["bus_terminal"]
-            rows = await rows_places("bus_terminal", select(BusTerminalReference).where(*conditions)
-                .order_by(BusTerminalReference.last_seen_at.desc(), BusTerminalReference.id.desc())
-                .limit(per_kind_limit), entities=True)
-            for terminal in rows:
-                items.append(dict(
-                    id=terminal.id, kind="bus_terminal", source=terminal.source,
-                    provider_id=terminal.terminal_id, name=terminal.terminal_name or terminal.terminal_id,
-                    city_name=terminal.city_name,
-                    longitude=terminal.longitude, latitude=terminal.latitude,
-                    subtitle=("고속버스" if terminal.service_type == "express" else "시외버스") +
-                        (f" · {terminal.city_name}" if terminal.city_name else ""),
-                    location_source=terminal.location_source, updated_at=serialize_utc(terminal.last_seen_at),
-                    manual_location_revision=((terminal.raw_item_json or {}).get("_manual_location") or {}).get("revision") if terminal.location_source == "admin_manual" else None,
-                ))
         visible_items = items[:limit]
-        source_models = {"fuel_station": FuelStation, "rail_station": RailStationReference, "ferry_port": FerryPort, "bus_terminal": BusTerminalReference, "rest_area": RestAreaReference, "highway_incident": HighwayIncidentSnapshot}
+        source_models = {"fuel_station": FuelStation, "rest_area": RestAreaReference, "highway_incident": HighwayIncidentSnapshot}
         available_sources: set[str] = set()
         if include_sources:
             available_sources = await place_sources(session, requested_kinds, source_models)
@@ -1955,468 +1554,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                                 fuel_prices_last_refreshed_at, fuel_prices_stale)
         return Response(content=place_map_cache.response_bytes(body, result.generated_at),
                         media_type="application/json", headers=applied_limit_headers)
-
-    @router.get("/forest/rail/departures", response_model=RailDepartureSummaryResponse)
-    async def forest_rail_departures(
-        place_ids: str = Query(min_length=1, max_length=3300),
-        allow_holiday_fallback: bool = Query(default=False, description=HOLIDAY_FALLBACK_DESCRIPTION),
-        session: AsyncSession = Depends(get_db),
-    ) -> RailDepartureSummaryResponse:
-        """지도 표시 역의 다음 예정만 한 번에 읽는다. 전체 시간표·외부 요청은 없다."""
-        parts = place_ids.split(",")
-        if not 1 <= len(parts) <= 300 or any(not value.isascii() or not value.isdecimal() or len(value) > 10 for value in parts):
-            raise HTTPException(status_code=422, detail="지도 역은 1~300곳을 선택해 주세요.")
-        ids = list(dict.fromkeys(int(value) for value in parts))
-        if any(not 1 <= value <= 2147483647 for value in ids):
-            raise HTTPException(status_code=422, detail="유효한 역 식별자를 선택해 주세요.")
-        places = (await session.scalars(select(RailStationReference).where(RailStationReference.id.in_(ids)))).all()
-        if len(places) != len(ids):
-            raise HTTPException(status_code=404, detail="저장되지 않은 역이 포함되어 있습니다.")
-        result = await stored_rail_timetables(
-            session, list(places), None, summary_only=True, allow_holiday_fallback=allow_holiday_fallback,
-        )
-        return RailDepartureSummaryResponse.model_validate(result.model_dump())
-
-    @router.get("/forest/rail/stations", response_model=MetroStationCatalog)
-    async def forest_metro_stations(session: AsyncSession = Depends(get_db)) -> MetroStationCatalog:
-        """공식 코드·역명을 그대로 읽는다. 위치 파일 연결은 지도 좌표의 보조 정보일 뿐이다."""
-        return await metro_station_catalog(session)
-
-    @router.get("/forest/rail/stations/{code_id}/timetable", response_model=RailTimetableResponse)
-    async def forest_coded_rail_timetable(
-        code_id: int = ApiPath(ge=1, le=2147483647),
-        day_code: Literal["7", "8", "9"] | None = None,
-        allow_holiday_fallback: bool = Query(default=False, description=HOLIDAY_FALLBACK_DESCRIPTION),
-        session: AsyncSession = Depends(get_db),
-    ) -> RailTimetableResponse:
-        code = await session.scalar(select(KricStationCode).where(
-            KricStationCode.id == code_id, KricStationCode.active.is_(True),
-        ))
-        if code is None:
-            raise HTTPException(status_code=404, detail="저장된 공식 역 코드가 없습니다.")
-        return await stored_rail_timetables(
-            session, [], day_code, station_codes=[code], allow_holiday_fallback=allow_holiday_fallback,
-        )
-
-    @router.get("/forest/rail/timetables", response_model=RailTimetableResponse)
-    async def forest_rail_timetables(
-        place_ids: str = Query(min_length=1, max_length=100),
-        day_code: Literal["7", "8", "9"] | None = None,
-        allow_holiday_fallback: bool = Query(default=False, description=HOLIDAY_FALLBACK_DESCRIPTION),
-        session: AsyncSession = Depends(get_db),
-    ) -> RailTimetableResponse:
-        parts = place_ids.split(",")
-        if not 1 <= len(parts) <= 5 or any(not value.isascii() or not value.isdecimal() or len(value) > 10 for value in parts):
-            raise HTTPException(status_code=422, detail="역은 1~5곳을 선택해 주세요.")
-        ids = list(dict.fromkeys(int(value) for value in parts))
-        if any(not 1 <= value <= 2147483647 for value in ids):
-            raise HTTPException(status_code=422, detail="유효한 역 식별자를 선택해 주세요.")
-        places = (await session.scalars(select(RailStationReference).where(RailStationReference.id.in_(ids)))).all()
-        if len(places) != len(ids):
-            raise HTTPException(status_code=404, detail="저장되지 않은 역이 포함되어 있습니다.")
-        return await stored_rail_timetables(
-            session, list(places), day_code, allow_holiday_fallback=allow_holiday_fallback,
-        )
-
-    @router.get("/forest/ports/timetables", response_model=FerryStoredTimetableResponse)
-    async def forest_stored_port_timetables(
-        request: Request,
-        port_ids: str = Query(min_length=1, max_length=700),
-        service_date: date = Query(default_factory=lambda: to_seoul(now_utc()).date(), alias="date"),
-        session: AsyncSession = Depends(get_db),
-    ) -> FerryStoredTimetableResponse:
-        """비교 검색은 저장 데이터만 읽는다. 미수집과 제공기관의 빈 시간표를 구분한다."""
-        ids = list(dict.fromkeys(value.strip() for value in port_ids.split(",") if value.strip()))
-        if not ids or len(ids) > 5 or any(len(value) > 120 for value in ids):
-            raise HTTPException(status_code=422, detail="출발 항구는 1~5곳을 선택해 주세요.")
-        today = to_seoul(now_utc()).date()
-        if not today <= service_date < today + timedelta(days=request.app.state.settings.ferry_timetable_storage_days):
-            raise HTTPException(status_code=422, detail="오늘부터 10일 보관 범위의 운항일을 선택해 주세요.")
-        ports = (await session.scalars(select(FerryPort).where(FerryPort.port_id.in_(ids)))).all()
-        if set(ids) - {port.port_id for port in ports}:
-            raise HTTPException(status_code=404, detail="저장되지 않은 항구가 포함되어 있습니다.")
-        port_names = {(port.source, port.port_id): port.port_name for port in ports}
-        rows = (await session.scalars(select(FerryTimetableSnapshot).join(FerryPort,
-            (FerryPort.port_id == FerryTimetableSnapshot.departure_port_id) & (FerryPort.source == FerryTimetableSnapshot.source))
-            .where(FerryPort.port_id.in_(ids), FerryTimetableSnapshot.service_date == service_date))).all()
-        return FerryStoredTimetableResponse(service_date=service_date,
-            items=[FerryOperationResponse(port_id=row.departure_port_id, service_date=row.service_date,
-                port_name=port_names[(row.source, row.departure_port_id)],
-                fetched_at=serialize_utc(row.collected_at), items=[FerryOperationItem.model_validate(item) for item in row.items_json]) for row in rows],
-            missing_port_ids=[port_id for port_id in ids if port_id not in {row.departure_port_id for row in rows}])
-
-    @router.get("/forest/ports/{port_id}/timetable", response_model=FerryOperationResponse)
-    async def forest_port_timetable(
-        request: Request,
-        port_id: str,
-        service_date: date = Query(default_factory=lambda: to_seoul(now_utc()).date(), alias="date"),
-        session: AsyncSession = Depends(get_db),
-    ) -> FerryOperationResponse:
-        """저장된 운항일 스냅샷을 반환하고, 누락된 경우만 provider에서 채운다."""
-        settings: Settings = request.app.state.settings
-        today = to_seoul(now_utc()).date()
-        last_stored_date = today + timedelta(days=settings.ferry_timetable_storage_days - 1)
-        if service_date < today or service_date > last_stored_date:
-            raise HTTPException(
-                status_code=422,
-                detail=f"운항일은 오늘부터 {settings.ferry_timetable_storage_days}일 보관 범위 안에서만 조회할 수 있습니다.",
-            )
-        port = await session.scalar(select(FerryPort).where(FerryPort.port_id == port_id))
-        if port is None:
-            raise HTTPException(status_code=404, detail="저장된 항구를 찾을 수 없습니다.")
-        snapshot = await session.scalar(
-            select(FerryTimetableSnapshot).where(
-                FerryTimetableSnapshot.source == port.source,
-                FerryTimetableSnapshot.departure_port_id == port_id,
-                FerryTimetableSnapshot.service_date == service_date,
-            )
-        )
-        def snapshot_response(row: FerryTimetableSnapshot) -> FerryOperationResponse:
-            collected_at = (
-                row.collected_at.replace(tzinfo=UTC)
-                if row.collected_at.tzinfo is None
-                else row.collected_at
-            )
-            return FerryOperationResponse(
-                port_id=port_id,
-                port_name=port.port_name,
-                service_date=service_date,
-                fetched_at=collected_at,
-                items=[FerryOperationItem.model_validate(item) for item in row.items_json],
-            )
-        if snapshot is not None:
-            return snapshot_response(snapshot)
-        if not settings.data_go_kr_service_key:
-            raise HTTPException(status_code=503, detail="저장된 운항시간표가 없고 여객선 provider도 설정되지 않았습니다.")
-        cache_key = (port_id, service_date)
-        timetable_cache = request.app.state.ferry_timetable_cache
-
-        def cached_response() -> FerryOperationResponse | None:
-            checked_at = now_utc()
-            expires_after = timedelta(seconds=settings.ferry_timetable_cache_seconds)
-            for stale_key, (cached_at, _response) in list(timetable_cache.items()):
-                if checked_at - cached_at >= expires_after:
-                    timetable_cache.pop(stale_key, None)
-            cached = timetable_cache.get(cache_key)
-            if cached is None:
-                return None
-            timetable_cache.move_to_end(cache_key)
-            return cached[1]
-
-        cached = cached_response()
-        if cached is not None:
-            return cached
-        rate_limited_until: datetime | None = request.app.state.ferry_timetable_rate_limited_until
-        if rate_limited_until is not None and now_utc() < rate_limited_until:
-            retry_after_seconds = max(1, int((rate_limited_until - now_utc()).total_seconds()))
-            raise HTTPException(
-                status_code=429,
-                detail="여객선 실시간 provider의 호출 제한이 아직 해제되지 않았습니다.",
-                headers={"Retry-After": str(retry_after_seconds)},
-            )
-        async with request.app.state.ferry_timetable_lock:
-            cached = cached_response()
-            if cached is not None:
-                return cached
-            rate_limited_until = request.app.state.ferry_timetable_rate_limited_until
-            if rate_limited_until is not None and now_utc() < rate_limited_until:
-                retry_after_seconds = max(1, int((rate_limited_until - now_utc()).total_seconds()))
-                raise HTTPException(
-                    status_code=429,
-                    detail="여객선 실시간 provider의 호출 제한이 아직 해제되지 않았습니다.",
-                    headers={"Retry-After": str(retry_after_seconds)},
-                )
-            last_provider_call_at: datetime | None = request.app.state.ferry_timetable_last_provider_call_at
-            if last_provider_call_at is not None:
-                next_allowed_at = last_provider_call_at + timedelta(seconds=settings.ferry_timetable_min_interval_seconds)
-                if now_utc() < next_allowed_at:
-                    retry_after_seconds = max(1, int((next_allowed_at - now_utc()).total_seconds()))
-                    raise HTTPException(
-                        status_code=429,
-                        detail="여객선 실시간 provider 보호 간격이 적용 중입니다.",
-                        headers={"Retry-After": str(retry_after_seconds)},
-                    )
-            request.app.state.ferry_timetable_last_provider_call_at = now_utc()
-            try:
-                async with DataGoKrMaritimeClient(settings.data_go_kr_service_key, timeout=settings.api_timeout_seconds) as maritime:
-                    operations = await maritime.get_domestic_ship_operations(departure_port_id=port_id, departure_date=service_date)
-            except KricRateLimitError as exc:
-                blocked_until = now_utc() + timedelta(seconds=settings.upstream_rate_limit_backoff_seconds)
-                request.app.state.ferry_timetable_rate_limited_until = blocked_until
-                retry_after_seconds = max(1, int((blocked_until - now_utc()).total_seconds()))
-                raise HTTPException(
-                    status_code=429,
-                    detail="여객선 실시간 provider의 호출 제한에 도달했습니다.",
-                    headers={"Retry-After": str(retry_after_seconds)},
-                ) from exc
-            response = FerryOperationResponse(
-                port_id=port_id, service_date=service_date, fetched_at=now_utc(),
-                port_name=port.port_name,
-                items=[FerryOperationItem(vessel_name=item.vessel_name, departure_port_name=item.departure_port_name, arrival_port_name=item.arrival_port_name, departure_planned_time=item.departure_planned_time, arrival_planned_time=item.arrival_planned_time, fare=item.fare) for item in operations],
-            )
-            try:
-                session.add(
-                    FerryTimetableSnapshot(
-                        source=port.source,
-                        departure_port_id=port_id,
-                        service_date=service_date,
-                        collected_at=response.fetched_at,
-                        items_json=[item.model_dump(mode="json") for item in response.items],
-                    )
-                )
-                await session.commit()
-            except IntegrityError:
-                await session.rollback()
-                persisted = await session.scalar(
-                    select(FerryTimetableSnapshot).where(
-                        FerryTimetableSnapshot.source == port.source,
-                        FerryTimetableSnapshot.departure_port_id == port_id,
-                        FerryTimetableSnapshot.service_date == service_date,
-                    )
-                )
-                if persisted is None:
-                    raise
-                return snapshot_response(persisted)
-            timetable_cache[cache_key] = (now_utc(), response)
-            timetable_cache.move_to_end(cache_key)
-            while len(timetable_cache) > settings.ferry_timetable_cache_max_entries:
-                timetable_cache.popitem(last=False)
-            return response
-
-    @router.get("/forest/bus/terminals", response_model=BusTerminalResponse)
-    async def forest_bus_terminals(
-        service_type: Literal["express", "intercity"] = Query(alias="service_type"),
-        query: str | None = Query(default=None, max_length=100),
-        offset: int = Query(default=0, ge=0),
-        limit: int = Query(default=50, ge=1, le=1000),
-        session: AsyncSession = Depends(get_db),
-    ) -> BusTerminalResponse:
-        """저장된 TAGO 터미널을 조회한다. 시간표 provider를 호출하지 않는다."""
-        conditions = [
-            BusTerminalReference.source == "data_go_kr_tago",
-            BusTerminalReference.service_type == service_type,
-        ]
-        normalized_query = query.strip() if query else None
-        if normalized_query:
-            pattern = f"%{normalized_query}%"
-            conditions.append(
-                or_(
-                    BusTerminalReference.terminal_name.ilike(pattern),
-                    BusTerminalReference.city_name.ilike(pattern),
-                    BusTerminalReference.terminal_id.ilike(pattern),
-                )
-            )
-        total = int(
-            await session.scalar(select(func.count()).select_from(BusTerminalReference).where(*conditions))
-            or 0
-        )
-        rows = (
-            await session.execute(
-                select(BusTerminalReference)
-                .where(*conditions)
-                .order_by(BusTerminalReference.terminal_name.asc(), BusTerminalReference.id.asc())
-                .offset(offset)
-                .limit(limit)
-            )
-        ).scalars().all()
-        next_offset = offset + len(rows) if total > offset + len(rows) else None
-        return BusTerminalResponse(
-            generated_at=now_utc(), service_type=service_type, query=normalized_query,
-            offset=offset, limit=limit, total=total, next_offset=next_offset,
-            items=[
-                BusTerminalItem(
-                    id=row.id, service_type=row.service_type, terminal_id=row.terminal_id,
-                    terminal_name=row.terminal_name, city_name=row.city_name,
-                    longitude=row.longitude, latitude=row.latitude, location_source=row.location_source,
-                    updated_at=row.last_seen_at,
-                )
-                for row in rows
-            ],
-        )
-
-    @router.get("/forest/bus/connections", response_model=BusConnectionsResponse)
-    async def forest_bus_connections(
-        service_type: Literal["express", "intercity"], terminal_id: str = Query(min_length=1, max_length=120),
-        direction: Literal["departure", "arrival"] = "departure",
-        service_date: date = Query(default_factory=lambda: to_seoul(now_utc()).date(), alias="date"),
-        session: AsyncSession = Depends(get_db),
-    ) -> BusConnectionsResponse:
-        # TAGO 시간표의 양 끝이 확인된 정상 저장본만 연결 근거로 사용한다. 미조회 노선을
-        # 미운행으로 판정하지 않으며 전국 완전한 노선 카탈로그라고 표시하지 않는다.
-        anchor = BusTimetableSnapshot.departure_terminal_id if direction == "departure" else BusTimetableSnapshot.arrival_terminal_id
-        rows = (await session.scalars(select(BusTimetableSnapshot).where(
-            BusTimetableSnapshot.service_type == service_type, BusTimetableSnapshot.service_date == service_date,
-            anchor == terminal_id,
-        ).order_by(BusTimetableSnapshot.fetched_at.desc()).limit(2001))).all()
-        connected = {row.arrival_terminal_id if direction == "departure" else row.departure_terminal_id
-            for row in rows[:2000] if BusTimetableResponse.model_validate(row.response_json).items}
-        terminals = (await session.scalars(select(BusTerminalReference).where(
-            BusTerminalReference.source == "data_go_kr_tago", BusTerminalReference.service_type == service_type,
-            BusTerminalReference.terminal_id.in_(connected),
-        ).order_by(BusTerminalReference.terminal_name, BusTerminalReference.terminal_id))).all()
-        return BusConnectionsResponse(service_type=service_type, terminal_id=terminal_id, direction=direction,
-            service_date=service_date, truncated=len(rows) > 2000, items=[BusTerminalItem(
-                id=row.id, service_type=row.service_type, terminal_id=row.terminal_id, terminal_name=row.terminal_name,
-                city_name=row.city_name, longitude=row.longitude, latitude=row.latitude, location_source=row.location_source,
-                updated_at=row.last_seen_at,
-            ) for row in terminals])
-
-    @router.get("/forest/bus/timetable", response_model=BusTimetableResponse)
-    async def forest_bus_timetable(
-        request: Request,
-        service_type: Literal["express", "intercity"] = Query(alias="service_type"),
-        departure_terminal_id: str = Query(min_length=1, max_length=120),
-        arrival_terminal_id: str = Query(min_length=1, max_length=120),
-        service_date: date = Query(default_factory=lambda: to_seoul(now_utc()).date(), alias="date"),
-        bus_grade_id: str | None = Query(default=None, max_length=40),
-        stored_only: bool = Query(default=False, description="저장본만 조회하고 제공기관을 호출하지 않음"),
-        session: AsyncSession = Depends(get_db),
-    ) -> BusTimetableResponse:
-        """정상 응답을 DB에 저장하고 호출 보호 중에도 저장본을 제공한다."""
-        settings: Settings = request.app.state.settings
-        if departure_terminal_id == arrival_terminal_id:
-            raise HTTPException(status_code=422, detail="출발과 도착 터미널은 달라야 합니다.")
-        today = to_seoul(now_utc()).date()
-        if service_type == "intercity" and service_date != today:
-            raise HTTPException(status_code=422, detail="시외버스 시간표는 오늘(Asia/Seoul)만 제공합니다.")
-        if bus_grade_id is not None and not bus_grade_id.strip():
-            raise HTTPException(status_code=422, detail="버스 등급을 비워서 전달하지 마세요. 전체 등급은 조건을 생략해 주세요.")
-        terminals = (
-            await session.execute(
-                select(BusTerminalReference.terminal_id).where(
-                    BusTerminalReference.source == "data_go_kr_tago",
-                    BusTerminalReference.service_type == service_type,
-                    BusTerminalReference.terminal_id.in_([departure_terminal_id, arrival_terminal_id]),
-                )
-            )
-        ).scalars().all()
-        if {departure_terminal_id, arrival_terminal_id} - set(terminals):
-            raise HTTPException(status_code=404, detail="저장된 해당 유형의 버스 터미널을 찾을 수 없습니다.")
-        if service_type == "intercity" and bus_grade_id is not None:
-            raise HTTPException(status_code=422, detail="시외버스 시간표는 등급 필터를 지원하지 않습니다.")
-        cache_key = (service_type, departure_terminal_id, arrival_terminal_id, service_date, bus_grade_id)
-        saved = await stored_bus_timetable(session, cache_key)
-        await session.rollback()  # provider/lock 대기 동안 DB 연결을 붙잡지 않는다.
-        if saved is not None:
-            saved = saved.model_copy(update={"stored": True, "stale": now_utc() - saved.fetched_at >= timedelta(seconds=settings.bus_timetable_cache_seconds)})
-            if stored_only or not saved.stale:
-                return saved.model_copy(update={"refresh_status": "stored_only" if stored_only else None})
-        if stored_only:
-            raise HTTPException(status_code=404, detail="이 노선·운행일의 시간표가 아직 저장되지 않았습니다. 운행편이 없다는 뜻은 아닙니다.")
-        if not settings.data_go_kr_service_key:
-            if saved is not None:
-                return saved.model_copy(update={"refresh_status": "not_configured"})
-            raise HTTPException(status_code=503, detail="TAGO 버스 provider가 설정되지 않았습니다.")
-        timetable_cache = request.app.state.bus_timetable_cache
-
-        def cached_response() -> BusTimetableResponse | None:
-            checked_at = now_utc()
-            expires_after = timedelta(seconds=settings.bus_timetable_cache_seconds)
-            for stale_key, (cached_at, _response) in list(timetable_cache.items()):
-                if checked_at - cached_at >= expires_after:
-                    timetable_cache.pop(stale_key, None)
-            cached = timetable_cache.get(cache_key)
-            if cached is None:
-                return None
-            timetable_cache.move_to_end(cache_key)
-            return cached[1]
-
-        cached = cached_response()
-        if cached is not None:
-            return cached
-        rate_limited_until: datetime | None = request.app.state.bus_timetable_rate_limited_until
-        if rate_limited_until is not None and now_utc() < rate_limited_until:
-            if saved is not None:
-                return saved.model_copy(update={"refresh_status": "rate_limited"})
-            retry_after_seconds = max(1, int((rate_limited_until - now_utc()).total_seconds()))
-            raise HTTPException(
-                status_code=429,
-                detail="TAGO 시간표 provider의 호출 제한이 아직 해제되지 않았습니다.",
-                headers={"Retry-After": str(retry_after_seconds)},
-            )
-        async with request.app.state.bus_timetable_lock:
-            cached = cached_response()
-            if cached is not None:
-                return cached
-            rate_limited_until = request.app.state.bus_timetable_rate_limited_until
-            if rate_limited_until is not None and now_utc() < rate_limited_until:
-                if saved is not None:
-                    return saved.model_copy(update={"refresh_status": "rate_limited"})
-                retry_after_seconds = max(1, int((rate_limited_until - now_utc()).total_seconds()))
-                raise HTTPException(
-                    status_code=429,
-                    detail="TAGO 시간표 provider의 호출 제한이 아직 해제되지 않았습니다.",
-                    headers={"Retry-After": str(retry_after_seconds)},
-                )
-            last_call: datetime | None = request.app.state.bus_timetable_last_provider_call_at
-            if last_call is not None:
-                remaining = settings.bus_timetable_min_interval_seconds - (now_utc() - last_call).total_seconds()
-                if remaining > 0:
-                    if saved is not None:
-                        return saved.model_copy(update={"refresh_status": "rate_limited"})
-                    raise HTTPException(
-                        status_code=429,
-                        detail="TAGO 시간표 provider 보호 간격이 적용 중입니다.",
-                        headers={"Retry-After": str(max(1, int(remaining)))},
-                    )
-            request.app.state.bus_timetable_last_provider_call_at = now_utc()
-            try:
-                async with DataGoKrClient(api_key=settings.data_go_kr_service_key, timeout=settings.api_timeout_seconds) as client:
-                    provider = client.express_bus if service_type == "express" else client.intercity_bus
-                    page = await provider.timetable_list(
-                        departure_terminal_id=departure_terminal_id,
-                        arrival_terminal_id=arrival_terminal_id,
-                        departure_date=service_date,
-                        bus_grade_id=bus_grade_id,
-                        num_of_rows=100,
-                    )
-            except ApiErrorResponse as exc:
-                if exc.code == "22":
-                    blocked_until = now_utc() + timedelta(seconds=settings.upstream_rate_limit_backoff_seconds)
-                    request.app.state.bus_timetable_rate_limited_until = blocked_until
-                    if saved is not None:
-                        return saved.model_copy(update={"refresh_status": "rate_limited"})
-                    retry_after_seconds = max(1, int((blocked_until - now_utc()).total_seconds()))
-                    raise HTTPException(
-                        status_code=429,
-                        detail="TAGO 시간표 provider의 호출 제한에 도달했습니다.",
-                        headers={"Retry-After": str(retry_after_seconds)},
-                    ) from exc
-                logger.warning("TAGO timetable provider returned API error: %s", exc.code)
-                if saved is not None:
-                    return saved.model_copy(update={"refresh_status": "upstream_error"})
-                raise HTTPException(status_code=502, detail="TAGO 시간표 provider 조회에 실패했습니다.") from exc
-            except Exception as exc:
-                # 요청 검증은 provider 호출 전에 끝난다. JSON/인코딩/모델 오류를
-                # ValueError라는 이유로 사용자 오류(422)로 오인하지 않는다.
-                # 형식 변경(`*SchemaDriftError`)만 사라진 필드를 알 수 있게 메시지까지, 그 밖은 이름만. 실패는 캐시하지 않는다.
-                logger.warning("TAGO timetable provider failed: %s", run_error_message(exc, secrets=provider_secrets(settings)))
-                if saved is not None:
-                    return saved.model_copy(update={"refresh_status": "upstream_error"})
-                raise HTTPException(status_code=502, detail="TAGO 시간표 provider 조회에 실패했습니다.") from None
-            response = BusTimetableResponse(
-                service_type=service_type, departure_terminal_id=departure_terminal_id,
-                arrival_terminal_id=arrival_terminal_id, service_date=service_date, fetched_at=now_utc(),
-                stored=True,
-                total=getattr(page, "total_count", None),
-                truncated=(getattr(page, "total_count", None) or 0) > len(page.items) or (getattr(page, "total_count", None) is None and len(page.items) >= 100),
-                items=[
-                    BusTimetableItem(
-                        route_id=item.route_id, departure_terminal_name=item.dep_place_name,
-                        arrival_terminal_name=item.arr_place_name,
-                        departure_planned_time=item.dep_planned_time,
-                        arrival_planned_time=item.arr_planned_time, grade_name=item.grade_name,
-                        adult_fare=item.adult_charge,
-                    )
-                    for item in page.items
-                ],
-            )
-            await save_bus_timetable(session, response, bus_grade_id)
-            timetable_cache[cache_key] = (now_utc(), response)
-            timetable_cache.move_to_end(cache_key)
-            while len(timetable_cache) > settings.bus_timetable_cache_max_entries:
-                timetable_cache.popitem(last=False)
-            return response
 
     @router.get("/forest/providers", response_model=ProviderStatusResponse)
     async def forest_providers(request: Request, session: AsyncSession = Depends(get_db)) -> ProviderStatusResponse:
@@ -2517,33 +1654,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ],
         )
         return response
-
-    @router.get("/holidays/summary", response_model=HolidaySummaryResponse)
-    async def holiday_summary(
-        start_date: str | None = Query(default=None),
-        end_date: str | None = Query(default=None),
-        service: HolidayService = Depends(get_holiday_service),
-    ) -> HolidaySummaryResponse:
-        today = to_seoul(now_utc()).date()
-        week_start = today - timedelta(days=today.weekday())
-        resolved_start = _parse_local_date_query(start_date, "start_date") if start_date else week_start - timedelta(days=7)
-        resolved_end = _parse_local_date_query(end_date, "end_date") if end_date else week_start + timedelta(days=20)
-        if resolved_end < resolved_start:
-            raise HTTPException(status_code=400, detail="end_date는 start_date보다 빠를 수 없습니다.")
-
-        result = await service.get_holidays(resolved_start, resolved_end)
-        collapsed_items = collapse_holidays_by_date(result.items)
-        summary_items = [_build_holiday_summary_item(item.local_date, item.name) for item in collapsed_items]
-        return HolidaySummaryResponse(
-            generated_at=now_utc(),
-            start_date=resolved_start.isoformat(),
-            end_date=resolved_end.isoformat(),
-            source=result.source,
-            status=result.status,
-            error_message=result.error_message,
-            sentence=format_holiday_sentence(collapsed_items),
-            items=summary_items,
-        )
 
     @router.get("/admin/backups", response_model=BackupListResponse, dependencies=[Depends(require_admin_token)])
     async def admin_backups() -> BackupListResponse:
@@ -2646,9 +1756,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         resolved_settings, get_db, require_admin_token,
         lambda: refresh_provider_keys_safely(app, force=True),
     ), prefix="/v1")
-    app.include_router(mobility_router(get_db), prefix="/v1/forest")
-    app.include_router(build_general_rail_router(get_db), prefix="/v1")
-    app.include_router(build_ferry_reference_router(get_db), prefix="/v1")
     app.include_router(build_source_feature_router(get_db), prefix="/v1")
     app.include_router(build_highway_map_router(), prefix="/v1")
     app.include_router(build_fuel_price_history_router(resolved_settings, get_db), prefix="/v1")
@@ -2672,23 +1779,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.mount("/", fuel_mcp_gate)
 
     return app
-
-
-def _parse_local_date_query(value: str, field_name: str) -> date:
-    try:
-        return date.fromisoformat(value)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=f"{field_name}는 YYYY-MM-DD 형식이어야 합니다.") from exc
-
-
-def _build_holiday_summary_item(local_date: date, name: str) -> HolidayItemSummary:
-    weekday = local_date.weekday()
-    return HolidayItemSummary(
-        local_date=local_date.isoformat(),
-        name=name,
-        weekday=weekday,
-        weekday_name=HOLIDAY_WEEKDAY_LABELS[weekday],
-    )
 
 
 async def _run_forest_scheduler(app: FastAPI, scope: CollectionScope = "highway") -> None:

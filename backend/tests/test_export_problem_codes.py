@@ -36,13 +36,10 @@ from app.db import session as db_session
 from app.db.session import create_engine_and_session_factory
 from app.main import create_app
 from app.models import (
-    BusTerminalReference,
     HighwayTrafficCurrentState,
-    ReferenceExportState,
     ServiceExportSnapshot,
 )
-from app.services import export_current, export_references
-from app.services.bus_collection import TAGO_BUS_SOURCE
+from app.services import export_current
 from app.services.forest_collection import OPINET_SOURCE, TRAFFIC_SOURCE, highway_scope_key
 from test_export_current import PATH as TRAFFIC_PATH
 from test_export_current import _enable, _seed
@@ -56,7 +53,6 @@ from test_service_exports import (  # noqa: F401
     export_client,
 )
 
-BUS_PATH = "/v1/service/exports/bus-terminals"
 FUEL_PATH = "/v1/service/exports/fuel-stations"
 
 
@@ -666,7 +662,7 @@ def test_handler_deadline_covers_t2_t3_t4_but_not_t1(export_client) -> None:
     async def get_db():  # pragma: no cover - 라우트 구성만 본다
         yield None
     walk(build_service_export_router(export_client.app.state.settings, get_db).routes)
-    assert t1 <= set(routes) and "/highway-traffic/current" in routes and "/bus-terminals" in routes
+    assert t1 <= set(routes) and "/highway-traffic/current" in routes
     assert "/fuel-stations/{station_key}/price-history" in routes
     for path, route in routes.items():
         assert isinstance(route, ExportDeadlineRoute) is (path not in t1), path
@@ -855,89 +851,6 @@ def test_postgres_admission_lock_timeout_retries_in_fresh_rr_then_busy(export_cl
 
 
 # ---------------------------------------------------------------------------
-# T3 기준정보(버스터미널 대표)
-
-
-async def _bus_heads(session, *, scopes=("express", "intercity"), complete=True):
-    now = now_utc()
-    for scope in scopes:
-        row = BusTerminalReference(source=TAGO_BUS_SOURCE, service_type=scope, terminal_id="001",
-                                   terminal_name=scope, city_name="서울", first_seen_at=now, last_seen_at=now)
-        session.add(row)
-        await session.flush()
-        session.add(ReferenceExportState(kind="bus-terminal", scope_key=scope, generation=str(uuid4()),
-                                         attempt_order=1, confirmed_at=now, member_ids=[row.id],
-                                         proof={"complete": complete, "item_count": 1}, last_attempt_at=now))
-
-
-def test_reference_disabled_missing_and_inconsistent_head_codes(export_client) -> None:
-    c = export_client
-    disabled = c.get(BUS_PATH, headers=HEADERS)
-    assert disabled.status_code == 503 and _problem(disabled) == ("EXPORT_DISABLED", "3600")
-    assert disabled.json()["detail"] == "터미널 export가 활성화되지 않았습니다."
-    c.app.state.settings.forest_map_current_enabled = True
-    never = c.get(BUS_PATH, headers=HEADERS)
-    assert never.status_code == 503 and _problem(never) == ("EXPORT_NO_HISTORY", "3600")
-    assert never.json()["detail"] == "기준정보 source의 완결 성공 집합이 없습니다."
-    # 설정에 활성인 scope(intercity)의 승인 head가 아직 없다 → 첫 성공 전.
-    _run(c, lambda s: _bus_heads(s, scopes=("express",)))
-    partial = c.get(BUS_PATH, headers=HEADERS)
-    assert partial.status_code == 503 and partial.json()["code"] == "EXPORT_NO_HISTORY"
-    # head는 다 있는데 완결 증거가 없다 → 정합 문제.
-    _run(c, lambda s: _bus_heads(s, scopes=("intercity",), complete=False))
-    broken = c.get(BUS_PATH, headers=HEADERS)
-    assert broken.status_code == 503 and _problem(broken) == ("EXPORT_SOURCE_INCONSISTENT", "300")
-
-
-def test_reference_lock_timeout_retries_once_then_serves(export_client, monkeypatch) -> None:
-    c = export_client
-    c.app.state.settings.forest_map_current_enabled = True
-    _run(c, _bus_heads)
-    slept = _sleeps(monkeypatch)
-    original = export_references._freeze_reference
-    calls = []
-
-    async def freeze(*args, **kwargs):
-        calls.append(export_current.build_started())
-        if len(calls) == 1:
-            raise _db_error("55P03")
-        return await original(*args, **kwargs)
-
-    monkeypatch.setattr(export_references, "_freeze_reference", freeze)
-    response = c.get(BUS_PATH, headers=HEADERS)
-    assert response.status_code == 200, response.text
-    assert len(calls) == 2 and calls[0] == calls[1] and len(slept) == 1
-
-
-def test_reference_too_large_code(export_client, monkeypatch) -> None:
-    c = export_client
-    c.app.state.settings.forest_map_current_enabled = True
-    _run(c, _bus_heads)
-    monkeypatch.setattr(export_references, "MAX_SNAPSHOT_ITEMS", 1)
-    monkeypatch.setattr("app.services.reference_artifacts.MAX_SNAPSHOT_ITEMS", 1)
-    response = c.get(BUS_PATH, headers=HEADERS)
-    assert response.status_code == 503 and _problem(response) == ("EXPORT_TOO_LARGE", "3600")
-
-
-@pytest.mark.parametrize(("members", "code", "retry_after"), [
-    ([], "EXPORT_EMPTY_SET", "3600"),
-    (list(range(1, export_references.MAX_HEAD_MEMBERS + 2)), "EXPORT_TOO_LARGE", "3600"),
-    ([1, 1], "EXPORT_SOURCE_INCONSISTENT", "300"),
-])
-def test_reference_head_membership_codes(export_client, members, code, retry_after) -> None:
-    c = export_client
-    c.app.state.settings.forest_map_current_enabled = True
-    _run(c, _bus_heads)
-
-    async def set_members(session):
-        await session.execute(update(ReferenceExportState).where(ReferenceExportState.scope_key == "intercity")
-                              .values(member_ids=members))
-    _run(c, set_members)
-    response = c.get(BUS_PATH, headers=HEADERS)
-    assert response.status_code == 503 and _problem(response) == (code, retry_after)
-
-
-# ---------------------------------------------------------------------------
 # T4 가격 이력: export 경로만 code를 더하고 meta는 그대로, native 경로는 바뀌지 않는다
 
 
@@ -1009,7 +922,7 @@ def test_every_export_503_carries_a_code_at_runtime(export_client, refused_datab
 
     def call(path):
         target = path.format(
-            station_key="A0000001", iata="GMP", dataset="krforest_recreation_forests" if "source-features" in path else "shelters", identity_key="서울교통공사|2호선|222|강남"
+            station_key="A0000001", iata="GMP", dataset="krforest_recreation_forests"
         )
         response = lenient.get(target, headers=HEADERS)
         if response.status_code == 503:
@@ -1025,7 +938,7 @@ def test_every_export_503_carries_a_code_at_runtime(export_client, refused_datab
         c.app.state.settings.forest_map_current_enabled = enabled
         for path in routes:
             call(path)
-    assert "EXPORT_NO_HISTORY" in seen["/v1/service/exports/mobility/{dataset}"]
+    assert "EXPORT_NO_HISTORY" in seen["/v1/service/exports/source-features/{dataset}"]
     # 2) T4 이력 없음 503은 meta(source_status=failed)를 유지하면서 code도 싣는다.
     _run(c, lambda s: _seed_fuel_station(s, seen_at=now_utc()))
     t4 = call("/v1/service/exports/fuel-stations/{station_key}/price-history")

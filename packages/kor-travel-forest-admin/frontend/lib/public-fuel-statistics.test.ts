@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  currentScope, historyPath, kstDay, listScope, regionSubstitution, fitProductToArea, parseStatisticsView, plausiblePoints, mapProductFromSearch, publicMapHomeHref, publicMapHref, regionOptions, resolveRegion, sigunguGroups, statisticsPath,
+  historyPath, kstDay, regionSubstitution, parseStatisticsView, plausiblePoints, mapProductFromSearch, publicMapHomeHref, publicMapHref, regionOptions, resolveRegion, sigunguGroups, statisticsPath,
   statisticsAgeHours, statisticsViewQuery, trendSummary, type PublicFuelMetrics, type PublicFuelTrendPoint,
 } from "./public-fuel-statistics";
 
@@ -21,13 +21,6 @@ describe("화면 상태 URL", () => {
 });
 
 describe("요청 경로", () => {
-  it("고속도로 전체 노선은 highways, 노선은 highway로 읽는다", () => {
-    expect(listScope("highway")).toBe("highway");
-    expect(currentScope({ area: "highway", region: "" })).toBe("highways");
-    expect(currentScope({ area: "highway", region: "all" })).toBe("highways");
-    expect(currentScope({ area: "highway", region: '["0010"]' })).toBe("highway");
-    expect(currentScope({ area: "sido", region: "" })).toBe("sido");
-  });
   it("공개 세대 KST 날짜까지 기간만큼 일 단위로, 전체는 auto로 묻는다", () => {
     expect(kstDay("2026-11-26T15:30:00Z")).toBe("2026-11-27");
     expect(kstDay(null)).toBeNull();
@@ -54,8 +47,6 @@ describe("지역 선택지", () => {
     expect(resolveRegion({ area: "sigungu", region: '["부산광역시","없는구"]' }, sigungu)).toBe('["부산광역시","중구"]');
     expect(resolveRegion({ area: "sigungu", region: '["서울특별시","중구"]' }, sigungu)).toBe('["서울특별시","중구"]');
     expect(resolveRegion({ area: "sido", region: "" }, [metric('["경기도"]', "경기"), metric('["서울특별시"]', "서울")])).toBe('["서울특별시"]');
-    expect(resolveRegion({ area: "highway", region: '["9999"]' }, [metric('["0010"]', "경부선")])).toBe("all");
-    expect(resolveRegion({ area: "highway", region: '["0010"]' }, [metric('["0010"]', "경부선")])).toBe('["0010"]');
     expect(resolveRegion({ area: "nationwide", region: "x" }, [metric("all", "전국")])).toBe("all");
   });
 });
@@ -89,18 +80,12 @@ describe("이상값·안내", () => {
   it("요청한 지역이 응답에 없으면 앞서 받은 이름만 쓰고, 모르면 이름 없이 알린다", () => {
     expect(regionSubstitution({ area: "sigungu", region: '["서울특별시","마포구"]' }, '["서울특별시","강남구"]', "서울 마포구")).toEqual({ name: "서울 마포구" });
     expect(regionSubstitution({ area: "sido", region: "<b>가짜</b>" }, '["서울특별시"]', null)).toEqual({ name: null });
-    expect(regionSubstitution({ area: "highway", region: '["7001"]' }, "all", "노선 미제공")).toEqual({ name: "노선 정보가 없는 휴게소" });
     expect(regionSubstitution({ area: "sigungu", region: "" }, '["서울특별시","강남구"]')).toBeNull();
     expect(regionSubstitution({ area: "sido", region: '["서울특별시"]' }, '["서울특별시"]')).toBeNull();
   });
-  it("고속도로에 없는 유종은 휘발유로 바꾸고 바꾼 유종을 돌려준다", () => {
-    expect(fitProductToArea({ area: "highway", region: "", product: "C004", period: "30" })).toEqual({ view: { area: "highway", region: "", product: "B027", period: "30" }, replaced: "C004" });
-    expect(fitProductToArea({ area: "highway", region: "", product: "K015", period: "30" }).replaced).toBeNull();
-    expect(fitProductToArea({ area: "sido", region: "", product: "C004", period: "30" }).replaced).toBeNull();
-  });
-  it("현재 값은 30일 이력 없이 읽고, 노선 미제공 묶음은 풀어 쓴 이름으로 맨 뒤에 둔다", () => {
+  it("현재 값은 30일 이력 없이 읽고, 시도 선택지는 이름순으로 둔다", () => {
     expect(statisticsPath("sigungu", "B027")).toBe("fuel/statistics?scope=sigungu&product_code=B027&include_history=false");
-    expect(regionOptions([metric('["7001"]', "노선 미제공"), metric('["0010"]', "경부선")]).map(row => row.label)).toEqual(["경부선", "노선 정보가 없는 휴게소"]);
+    expect(regionOptions([metric('["서울특별시"]', "서울"), metric('["경기도"]', "경기")]).map(row => row.label)).toEqual(["경기", "서울"]);
   });
 });
 

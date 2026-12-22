@@ -155,17 +155,6 @@
   :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) [data-slot="combobox-chips"]:has([aria-invalid="true"]) {
     border-color: var(--destructive);
   }
-  .ktt-admin main .train-station-search {
-    display: grid;
-    gap: 0.25rem;
-    min-width: 0;
-  }
-  .ktt-admin main .train-station-search > label {
-    color: var(--text-secondary);
-    font-size: var(--text-2xs);
-    font-weight: 500;
-    line-height: 1.2;
-  }
 
   /* 지도 작업면의 필터 패널은 공용 map-controls처럼 30px 압축 줄로 맞춘다(버튼·날짜 입력이 36px로 튀지 않게). */
   .ktt-admin main .kt-map-filter-panel :is([data-slot="button"]:is([data-size="default"], [data-size="sm"]), [data-slot="input"], [data-slot="select-trigger"]) {
@@ -307,20 +296,6 @@
 /* 탭·보기 전환 묶음(segmented). 공용 지도 보기 탭(kt-map-view-tabs)과 같은 틀이다(공용 탭 자체는 덮지 않아 형제 앱과 같다):
    옅은 면 위에 항목을 두고, 현재 항목(aria-current/aria-pressed/aria-expanded)은 카드 면 + 컨트롤 경계 + brand 글자로 띄운다.
    현재 상태가 없는 바로가기 묶음에는 쓰지 않는다(그건 버튼·링크 줄이다). */
-.ktt-admin .ktt-segmented, .ktt-admin .metro-timetable-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .125rem; width: fit-content; max-width: 100%; margin: 0; padding: .125rem; border: 0; border-radius: var(--radius-control); background: var(--surface-subtle); }
-.ktt-admin .ktt-segmented > :is(a, button), .ktt-admin .metro-timetable-actions > button { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: .375rem; height: calc(var(--control-h) - .25rem); min-height: 0; padding: 0 .75rem; border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; box-shadow: none; color: var(--text-secondary); font-size: var(--text-sm); font-weight: 500; line-height: 1.5; text-decoration: none; white-space: nowrap; cursor: pointer; }
-.ktt-admin .ktt-segmented > :is(a, button):not([aria-current="page"], [aria-pressed="true"], [aria-expanded="true"]):hover,
-.ktt-admin .metro-timetable-actions > button:not([aria-current="page"], [aria-pressed="true"], [aria-expanded="true"]):hover { background: transparent; color: var(--text-primary); }
-.ktt-admin .ktt-segmented > :is([aria-current="page"], [aria-pressed="true"], [aria-expanded="true"]),
-.ktt-admin .metro-timetable-actions > :is([aria-pressed="true"], [aria-expanded="true"]) { border-color: var(--control-line); background: var(--card); color: var(--brand); font-weight: 600; }
-.ktt-admin .ktt-segmented > :is(a, button):focus-visible, .ktt-admin .metro-timetable-actions > button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.ktt-admin .ktt-segmented svg, .ktt-admin .metro-timetable-actions svg { width: 1rem; height: 1rem; flex-shrink: 0; }
-.ktt-admin .metro-station-sheet .metro-timetable-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; margin-top: .75rem; }
-.ktt-admin .metro-station-sheet .metro-timetable-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin-top: .75rem; }
-.ktt-admin .rail-timetable-nav { align-items: center; gap: .5rem .75rem; }
-@media (pointer: coarse) {
-  .ktt-admin .ktt-segmented > :is(a, button), .ktt-admin .metro-timetable-actions > button { height: auto; min-height: 2.75rem; }
-}
 
 /* 수집 영역·스케줄 목록: 펼침 표시 | 이름 | 상태 배지 | 수집 방식 열을 맞춰 훑어 읽게 한다. 긴 이름은 줄바꿈한다. */
 .ktt-admin .provider-row { padding: 0; }

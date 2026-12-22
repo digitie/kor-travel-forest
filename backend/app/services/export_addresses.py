@@ -20,12 +20,6 @@ def _text(value: Any) -> str | None:
     return value.strip() or None if isinstance(value, str) else None
 
 
-async def export_admin_addresses(
-    session: AsyncSession, kind: str, rows: Sequence[Any],
-) -> dict[int, ExportAdminAddress]:
-    return build_admin_addresses(await fetch_admin_address_rows(session, kind, rows))
-
-
 async def fetch_admin_address_rows(
     session: AsyncSession, kind: str, rows: Sequence[Any],
 ) -> list[tuple[int, Any, Any]]:

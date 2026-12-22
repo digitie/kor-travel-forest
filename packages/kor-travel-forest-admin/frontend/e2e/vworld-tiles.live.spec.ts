@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 // 실제 타일을 받아 Firefox와 Chromium에서 같은 배경지도를 검증한다.
 // URL에는 공개 브라우저 키가 들어 있으므로 원문을 assertion/로그에 남기지 않는다.
 test.describe("VWorld 실제 타일", () => {
-    test("교통·유가 지도에서 이미지 타일을 받고 오류 안내 없이 확대한다", async ({ page, browserName }) => {
+    test("숲·유가 지도에서 이미지 타일을 받고 오류 안내 없이 확대한다", async ({ page, browserName }) => {
       test.setTimeout(120_000);
       test.skip(!process.env.E2E_FOREST_UI_PASSWORD, "운영 로그인 암호 필요");
       // GitHub 호스트 러너(국외 IP)에서는 2026-12-03 run 47010150206에서 타일을 하나도 받지 못했다(Chromium 0장, Firefox 지도 미생성).
@@ -18,7 +18,7 @@ test.describe("VWorld 실제 타일", () => {
       await page.getByLabel("비밀번호").fill(process.env.E2E_FOREST_UI_PASSWORD!);
       await page.getByRole("button", { name: "로그인", exact: true }).click();
       await expect(page).toHaveURL(/\/$/, { timeout: 30_000 });
-      for (const path of ["/map", "/fuel"]) {
+      for (const path of ["/forests/recreation", "/fuel"]) {
         const previous = images.length;
         await page.goto(path);
         await expect(page.getByRole("button", { name: "Zoom in", exact: true })).toBeVisible();

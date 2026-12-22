@@ -8,18 +8,14 @@ import { TransportError } from "./journey";
 import { FUEL_CHART_ORDER, type FuelChartStation } from "./fuel-chart-model";
 import { FUEL_PRODUCT_LABELS } from "./forest-presentation";
 
-/** 화면의 범위. 고속도로는 노선 선택이 "전체"면 API scope `highways`, 노선이면 `highway`다. */
-export type PublicFuelArea = "nationwide" | "sido" | "sigungu" | "highway";
+/** 화면의 범위이자 공개 통계 API의 scope. */
+export type PublicFuelArea = "nationwide" | "sido" | "sigungu";
 export type PublicFuelPeriod = "30" | "90" | "365" | "all";
 export type PublicFuelStatisticsView = { area: PublicFuelArea; region: string; product: string; period: PublicFuelPeriod };
 
-export const PUBLIC_FUEL_AREAS: [PublicFuelArea, string][] = [["nationwide", "전국"], ["sido", "시도"], ["sigungu", "시군구"], ["highway", "고속도로"]];
+export const PUBLIC_FUEL_AREAS: [PublicFuelArea, string][] = [["nationwide", "전국"], ["sido", "시도"], ["sigungu", "시군구"]];
 export const PUBLIC_FUEL_PERIODS: [PublicFuelPeriod, string][] = [["30", "30일"], ["90", "90일"], ["365", "1년"], ["all", "전체"]];
 export const PUBLIC_FUEL_PRODUCTS = FUEL_CHART_ORDER.filter(code => Object.hasOwn(FUEL_PRODUCT_LABELS, code));
-/** 한국도로공사 휴게소 유가가 주는 유종(휘발유·경유·LPG). 고급유·등유는 고속도로 범위에서 고를 수 없다. */
-export const HIGHWAY_PRODUCTS = ["B027", "D047", "K015"];
-/** 고속도로 노선 선택의 "전체 노선". */
-export const ALL_ROUTES = "all";
 const MAX_REGION_LENGTH = 512;
 
 export const formatPrice = (value: number) => value.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
@@ -51,21 +47,13 @@ export function parseStatisticsView(search: SearchInput, fallbackProduct?: strin
 }
 
 /**
- * 범위에 없는 유종을 맞춘다. 고속도로 휴게소에는 고급유·등유가 없어 휘발유로 바꾸고, 바꾼 유종을 돌려준다(화면이 알린다).
- */
-export function fitProductToArea(view: PublicFuelStatisticsView): { view: PublicFuelStatisticsView; replaced: string | null } {
-  if (view.area !== "highway" || HIGHWAY_PRODUCTS.includes(view.product)) return { view, replaced: null };
-  return { view: { ...view, product: "B027" }, replaced: view.product };
-}
-
-/**
  * 화면 상태 → URL query(기본값은 생략해 짧게 둔다). keepProduct면 기본 유종(휘발유)도 남긴다 — 사용자가 고른 휘발유가 새로고침·
  * 앞으로 가기 뒤에도 "고른 유종"으로 남아 지도 링크에 실린다.
  */
 export function statisticsViewQuery(view: PublicFuelStatisticsView, { keepProduct = false }: { keepProduct?: boolean } = {}) {
   const search = new URLSearchParams();
   if (view.area !== DEFAULT_VIEW.area) search.set("scope", view.area);
-  if (view.region && view.region !== ALL_ROUTES && view.area !== "nationwide") search.set("region", view.region);
+  if (view.region && view.area !== "nationwide") search.set("region", view.region);
   if (keepProduct || view.product !== DEFAULT_VIEW.product) search.set("product", view.product);
   if (view.period !== DEFAULT_VIEW.period) search.set("period", view.period);
   return search.toString();
@@ -88,16 +76,6 @@ export type PublicFuelTrend = {
   scope?: string; scope_key?: string; label: string | null; bucket: PublicFuelTrendBucket; from_day: string | null; to_day: string | null;
   generated_at: string | null; update_pending?: boolean; points: PublicFuelTrendPoint[];
 };
-
-/** 목록(선택지)을 읽는 API scope. 고속도로는 노선별 목록을 읽는다. */
-export function listScope(area: PublicFuelArea) {
-  return area === "highway" ? "highway" : area;
-}
-/** 현재 값(카드)을 읽는 API scope. `region`은 응답에 맞춘 지역(resolveRegion)이다. */
-export function currentScope(view: Pick<PublicFuelStatisticsView, "area" | "region">) {
-  if (view.area === "highway") return !view.region || view.region === ALL_ROUTES ? "highways" : "highway";
-  return view.area;
-}
 
 /** 현재 지표·선택지. 30일 이력은 장기 추이 API로 따로 읽으므로 받지 않는다(옛 backend는 이 query를 무시한다). */
 export function statisticsPath(scope: string, product: string) {
@@ -134,17 +112,11 @@ function parseKey(key: string): string[] {
 export type RegionOption = { key: string; label: string };
 export type SidoGroup = { sido: string; label: string; sigungu: RegionOption[] };
 
-/** 원천이 노선을 주지 않은 휴게소 묶음의 이름. 화면에는 풀어 쓴 이름으로 보이고 목록 맨 뒤에 둔다. */
-const UNKNOWN_ROUTE_LABEL = "노선 미제공";
-const UNKNOWN_ROUTE_DISPLAY = "노선 정보가 없는 휴게소";
-export function displayRegionLabel(label: string) {
-  return label === UNKNOWN_ROUTE_LABEL ? UNKNOWN_ROUTE_DISPLAY : label;
-}
-/** 시도·고속도로 노선 선택지(이름순, "노선 미제공"은 맨 뒤). */
+/** 시도 선택지(이름순). */
 export function regionOptions(items: PublicFuelMetrics[]): RegionOption[] {
   return [...new Map(items.map(item => [item.scope_key, {
-    key: item.scope_key, label: displayRegionLabel(item.label),
-  }])).values()].sort((a, b) => Number(a.label === UNKNOWN_ROUTE_DISPLAY) - Number(b.label === UNKNOWN_ROUTE_DISPLAY) || collator.compare(a.label, b.label));
+    key: item.scope_key, label: item.label,
+  }])).values()].sort((a, b) => collator.compare(a.label, b.label));
 }
 
 /**
@@ -175,14 +147,10 @@ function preferSeoul<T extends { label: string }>(options: T[]) {
 
 /**
  * 고른 지역 key를 응답에 맞춘다. URL의 key가 이번 응답에 없으면(오래된 링크·유종 변경) 기본 지역으로 바꾼다.
- * 전국·고속도로 전체는 응답의 유일한 범주(`all`)다.
+ * 전국은 응답의 유일한 범주(`all`)다.
  */
 export function resolveRegion(view: Pick<PublicFuelStatisticsView, "area" | "region">, items: PublicFuelMetrics[]): string {
   if (view.area === "nationwide") return items[0]?.scope_key ?? "all";
-  if (view.area === "highway") {
-    if (!view.region || view.region === ALL_ROUTES) return ALL_ROUTES;
-    return items.some(item => item.scope_key === view.region) ? view.region : ALL_ROUTES;
-  }
   if (items.some(item => item.scope_key === view.region)) return view.region;
   if (view.area === "sido") return preferSeoul(regionOptions(items))?.key ?? "";
   const groups = sigunguGroups(items);
@@ -242,11 +210,11 @@ export function trendSummary(points: PublicFuelTrendPoint[]): TrendSummary | nul
  * URL의 글자를 그대로 안내에 넣지 않는다. 이름을 모르면(잘못된·오래된 링크) `name: null`이다. 그대로 보이면 null.
  */
 export function regionSubstitution(view: Pick<PublicFuelStatisticsView, "area" | "region">, resolved: string | null, knownLabel?: string | null) {
-  if (!resolved || !view.region || view.region === ALL_ROUTES || view.area === "nationwide" || view.region === resolved) return null;
-  return { name: knownLabel ? displayRegionLabel(knownLabel) : null };
+  if (!resolved || !view.region || view.area === "nationwide" || view.region === resolved) return null;
+  return { name: knownLabel ?? null };
 }
 
-/** 통계 세대가 이만큼 오래되면 "갱신 지연"을 알린다(오피넷 하루 3회·도로공사 매시 공개보다 넉넉히). */
+/** 통계 세대가 이만큼 오래되면 "갱신 지연"을 알린다(오피넷 하루 3회 공개보다 넉넉히). */
 export const STALE_STATISTICS_HOURS = 36;
 export function statisticsAgeHours(generatedAt: string | null | undefined, now = Date.now()) {
   const instant = generatedAt ? Date.parse(generatedAt) : Number.NaN;

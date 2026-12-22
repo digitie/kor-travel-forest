@@ -55,7 +55,7 @@ export function SourceFeatureMap({ dataset, items, selected, geometry, onSelect 
     <MapMarkerButton lngLat={lngLat} ariaLabel={`${feature.name}${feature.operating_status ? `, ${feature.operating_status}` : ""}`}
       interactionId={`source-feature:${feature.id}`} className="forest-map-marker" title={feature.name} zIndex={active ? 4 : undefined}
       pressed={active} onClick={() => select(feature)}>
-      <MarkerBadge {...icon} incident={false} selected={active} />
+      <MarkerBadge {...icon} selected={active} />
     </MapMarkerButton>;
 
   return <div ref={container} className="map-primary relative h-[60dvh] min-h-80 lg:h-[70dvh]" role="region" aria-label={`${noun} 지도`} tabIndex={-1}>

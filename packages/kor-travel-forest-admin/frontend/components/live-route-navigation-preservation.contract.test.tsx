@@ -4,7 +4,7 @@ import { AdminShell } from "./admin-shell";
 const location = vi.hoisted(() => ({ pathname: "/" }));
 vi.mock("next/navigation", () => ({ usePathname: () => location.pathname }));
 beforeEach(() => { location.pathname = "/"; });
-test.each([["/ferry", "배편"], ["/rail/timetable", "시간표 조회"]])("운영 목적지 %s는 탐색할 수 있고 현재 메뉴가 하나다", (path, label) => {
+test.each([["/forests/recreation", "자연휴양림"], ["/fuel/statistics", "유가 통계"]])("운영 목적지 %s는 탐색할 수 있고 현재 메뉴가 하나다", (path, label) => {
  location.pathname = path;
  const doc = renderToStaticMarkup(<AdminShell><main><h1>{label}</h1></main></AdminShell>);
  const links = doc.match(/<a\b[^>]*>[\s\S]*?<\/a>/g) ?? [];

@@ -5,7 +5,7 @@ import { isolatePublicFuel, openFuelMapTools } from "./public-fuel-isolation";
 const generated = "2026-11-27T00:31:44Z";
 const item = (scope_key: string, label: string, product_code = "B027") => ({ scope_key, label, product_code, generated_at: generated,
   station_count: 10200, average_price: 1853.72, minimum_price: 1736, maximum_price: 2549, price_spread: 813, standard_deviation: 40, saving_50l: 5000,
-  cheapest_station_count: 1, cheapest_station: { name: "최저가 시험주유소(아주 긴 이름의 고속도로 휴게소 주유소)", address: "서울특별시 중구 세종대로 110 시험빌딩 1층", longitude: 126.978, latitude: 37.5665 } });
+  cheapest_station_count: 1, cheapest_station: { name: "최저가 시험주유소(아주 긴 이름의 국도변 셀프 주유소)", address: "서울특별시 중구 세종대로 110 시험빌딩 1층", longitude: 126.978, latitude: 37.5665 } });
 const statistics = (items: unknown[]) => ({ generated_at: generated, update_pending: false, items, history: [] });
 const SIGUNGU = [item('["서울특별시","강남구"]', "서울 강남구"), item('["서울특별시","중구"]', "서울 중구"), item('["부산광역시","해운대구"]', "부산 해운대구")];
 
@@ -30,7 +30,7 @@ async function routeFuel(page: Page, history: (route: Route, search: URLSearchPa
     const scope = search.get("scope");
     const product = search.get("product_code") ?? "B027";
     const items = scope === "sigungu" ? SIGUNGU : scope === "sido" ? [item('["서울특별시"]', "서울"), item('["경기도"]', "경기")]
-      : scope === "highway" ? [item('["0010"]', "경부선")] : scope === "highways" ? (product === "B034" ? [] : [item("all", "고속도로 전체")]) : [item("all", "전국")];
+      : [item("all", "전국")];
     return route.fulfill({ json: statistics(items.map(row => ({ ...row, product_code: product }))) });
   });
   await page.route("**/api/public/forest/statistics/history?*", (route) => {
@@ -124,17 +124,6 @@ for (const width of [390, 1440]) {
     await expect(page.getByRole("group", { name: /최근 30일 평균·최저·최고 가격/ })).toBeVisible();
   });
 }
-
-test("고속도로에 없는 유종(고급유)은 휘발유로 바꾸고 알린다", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await routeFuel(page);
-  await page.goto("/statistics?scope=highway&product=B034");
-  await expect(page.getByText("고속도로 휴게소에는 고급유 가격이 없어 휘발유(으)로 바꿨습니다")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "고속도로 전체 · 휘발유 현재 가격" })).toBeVisible();
-  await expect(page.getByRole("radio", { name: "휘발유" })).toBeChecked();
-  await expect(page.getByLabel("노선 선택")).toHaveValue("all");
-  await expect(page).not.toHaveURL(/product=/);
-});
 
 test("공개 지도에서 지역별 통계로 가고 다시 지도로 돌아온다", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -247,15 +236,6 @@ test("통계에서 고른 유종으로 지도를 연다 — 저장한 유종 선
   // 기본 휘발유만 본 통계 화면의 "유가 지도"는 유종을 싣지 않는다(저장한 선택 그대로).
   await page.goto("/statistics");
   await expect(page.getByRole("link", { name: "유가 지도" })).toHaveAttribute("href", "/");
-});
-
-test("고속도로에서 고른 노선에 그 유종이 없으면 전체 노선 값을 보이고 알린다", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await routeFuel(page);
-  await page.goto(`/statistics?scope=highway&region=${encodeURIComponent('["0140"]')}&product=K015`);
-  await expect(page.getByRole("heading", { name: "고속도로 전체 · LPG 현재 가격" })).toBeVisible();
-  await expect(page.getByText("링크의 지역을 찾지 못해 고속도로 전체 값을 보여 드립니다")).toBeVisible();
-  await expect(page.getByRole("radio", { name: "고급유" })).toBeDisabled();
 });
 
 test("320px 통계에서 연 유종 표시는 조건 수 표시와 함께 유종·필터 한 줄 안에 들어간다", async ({ page }) => {

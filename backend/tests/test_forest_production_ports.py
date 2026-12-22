@@ -52,7 +52,6 @@ def test_gateway_and_admin_capability_use_current_api_port():
     locations = dict(re.findall(r"^    location ([^\n]+) \{\n(.*?)^    }", gateway, re.MULTILINE | re.DOTALL))
     assert {
         "= /health", "^~ /v1/service/exports/", "= /mcp",
-        "~ ^/v1/forest/rail/general/(catalog|stations|timetable|guide)$",
     } <= locations.keys()
     assert any(location.startswith("~ ^/v1/forest/(") for location in locations)
     # export 동시 상한 거절만 내는 내부 named location은 upstream을 부르지 않는다.
@@ -74,7 +73,7 @@ def test_gateway_and_admin_capability_use_current_api_port():
         expected = ("http://127.0.0.1:12402/v1/forest/features/places?$args&limit=$forest_places_limit"
                     if location == "= /v1/forest/features/places" else "http://127.0.0.1:12402")
         assert re.findall(r"^\s*proxy_pass (\S+);", block, re.MULTILINE) == [expected], location
-    assert "http://127.0.0.1:12402/v1/forest/admin/place-locations/capability" in admin
+    assert "http://127.0.0.1:12402/v1/forest/admin/address-refresh" in admin
     assert "127.0.0.1:14001" not in gateway + admin
 
 

@@ -82,12 +82,9 @@ from app.schemas import (
 )
 from app.services.current_projection import fuel_rows, projected_rows
 from app.services.export_addresses import build_admin_addresses, fetch_admin_address_rows
-from app.mobility import mobility_router
 from app.services.export_current import build_current_export_router
-from app.services.export_references import build_reference_export_router
 from app.services.export_price_distribution import build_price_distribution_router
 from app.services.export_price_history import build_price_history_router
-from app.services.export_rail_timetable import build_rail_timetable_router
 from app.core.conditional import accepts_gzip
 from app.services.highway_incidents import current_incidents
 from app.services.rest_area_collection import REST_AREA_FOOD_SOURCE, REST_AREA_FUEL_SOURCE, REST_AREA_SOURCE, rest_area_hours
@@ -239,7 +236,6 @@ def build_service_export_router(
 
     router = APIRouter(prefix="/service/exports", dependencies=[Depends(require_service_token)],
                        tags=["service-exports"])
-    router.include_router(mobility_router(get_db, export=True))
     # app마다 하나. 기동 전(event loop 밖)에 만들어도 anyio가 첫 사용 때 backend에 묶는다(`fuel_map_limiter`와 같다).
     render_limiter = CapacityLimiter(RENDER_CONCURRENCY)
 
@@ -457,10 +453,8 @@ def build_service_export_router(
         ))
 
     router.include_router(build_current_export_router(settings, get_db))
-    router.include_router(build_reference_export_router(settings, get_db))
     router.include_router(build_price_history_router(settings, get_db))
     router.include_router(build_price_distribution_router(get_db))
-    router.include_router(build_rail_timetable_router(get_db))
     return router
 
 

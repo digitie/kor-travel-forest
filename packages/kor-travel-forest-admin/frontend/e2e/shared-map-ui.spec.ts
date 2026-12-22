@@ -8,15 +8,13 @@ for (const width of [375, 1440]) test(`공통 지도 필터·좌표·상세 오�
   await page.getByLabel("비밀번호").fill(process.env.E2E_FOREST_UI_PASSWORD!);
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   await expect(page).toHaveURL(/\/$/, { timeout: 30_000 });
-  // 상세 안내 popover 크기도 보려고, "장소 위치의 근거" 안내 단추가 있는 항구를 쓴다(휴게소 상세에는 안내 단추가 없다).
-  const place = { id: 9401, kind: "ferry_port", source: "data_go_kr_maritime", provider_id: "PORT9401", name: "공통 UI 시험항", latitude: 36.2, longitude: 127.8, line_names: [], facilities: [], prices: [], updated_at: new Date().toISOString() };
+  const place = { id: 9401, kind: "fuel_station", source: "opinet_browser", provider_id: "ST9401", name: "공통 UI 시험주유소", brand_code: "SOL", brand_name: "S-OIL", latitude: 36.2, longitude: 127.8, line_names: [], facilities: [], prices: [{ product_code: "B027", price: 1700, observed_at: new Date().toISOString() }], updated_at: new Date().toISOString() };
   await page.route("**/forest/features/places?**", (route) => {
     const query = new URL(route.request().url()).searchParams;
-    const items = query.has("kinds") || query.get("kind") === "ferry_port" ? [place] : [];
+    const items = query.get("kind") === "fuel_station" ? [place] : [];
     return route.fulfill({ json: { items, total: items.length, truncated: false, available_sources: [place.source] } });
   });
-  await page.route("**/forest/ports/timetables?**", (route) => route.fulfill({ json: { items: [], missing_port_ids: [place.provider_id] } }));
-  await page.goto("/map");
+  await page.goto("/fuel");
   // 640px 이하에서는 공통 지도 필터가 접혀 있어 "지도 필터" 단추로 연다.
   const filterTrigger = page.locator('[data-slot="map-filter-trigger"]');
   await expect(filterTrigger).toBeAttached();
@@ -28,8 +26,8 @@ for (const width of [375, 1440]) test(`공통 지도 필터·좌표·상세 오�
   const sizes = await filter.evaluate((element) => {
     const field = element.querySelector<HTMLInputElement>('input[type="search"]')!;
     const combo = element.querySelector<HTMLElement>(".kt-map-combobox")!;
-    const kind = element.querySelector<HTMLElement>(".kt-map-kinds > button")!;
-    return [field, combo, kind].map((node) => ({ height: node.getBoundingClientRect().height, top: node.getBoundingClientRect().top, width: node.getBoundingClientRect().width }));
+    const product = [...element.querySelectorAll<HTMLElement>(".kt-map-combobox")].at(-1)!;
+    return [field, combo, product].map((node) => ({ height: node.getBoundingClientRect().height, top: node.getBoundingClientRect().top, width: node.getBoundingClientRect().width }));
   });
   expect(sizes.map((item) => item.height)).toEqual([30, 30, 30]);
   if (width === 1440) {
@@ -39,12 +37,12 @@ for (const width of [375, 1440]) test(`공통 지도 필터·좌표·상세 오�
   }
   await expect(page.locator(".kt-map-coordinates")).toHaveText(/center -?\d+\.\d{4}, -?\d+\.\d{4} · z \d+\.\d/, { timeout: 30_000 });
   await expect(page.locator(".kt-map-count")).toHaveText(/\d+건 표시/);
-  await source.fill("항구");
-  await page.getByRole("option", { name: "항구·여객선 기초정보", exact: true }).click();
+  await source.fill("주유소");
+  await page.getByRole("option", { name: "전국 주유소·유가 정보", exact: true }).click();
   await page.keyboard.press("Escape");
-  await expect(page.locator(".kt-map-combobox")).toHaveCSS("height", "30px");
+  await expect(page.locator(".kt-map-combobox").first()).toHaveCSS("height", "30px");
   await page.getByRole("tab", { name: "목록", exact: true }).click();
-  const detailOpener = page.locator(".map-place-list").getByRole("button", { name: /공통 UI 시험항/ });
+  const detailOpener = page.locator(".map-place-list").getByRole("button", { name: /공통 UI 시험주유소/ });
   await detailOpener.click();
   const detail = page.getByRole("complementary", { name: "선택 장소 상세" });
   await expect(detail).toBeVisible();
@@ -80,12 +78,6 @@ for (const width of [375, 1440]) test(`공통 지도 필터·좌표·상세 오�
     await expect(button.locator("svg")).toHaveCSS("width", "16px");
     await expect(button.locator("svg")).toHaveCSS("height", "16px");
   }
-  const collapse = detail.getByRole("button", { name: "상세 접기", exact: true });
-  await collapse.focus();
-  await page.keyboard.press("Enter");
-  await expect(detail.locator(".kt-map-detail-body")).toBeHidden();
-  await page.keyboard.press("Space");
-  await expect(detail.locator(".kt-map-detail-body")).toBeVisible();
   const info = detail.locator(".info-button").first();
   await info.click();
   const infoClose = page.getByRole("button", { name: "안내 닫기", exact: true });

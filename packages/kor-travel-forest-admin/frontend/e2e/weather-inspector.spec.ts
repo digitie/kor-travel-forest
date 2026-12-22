@@ -4,15 +4,12 @@ import { expect, test, type Page } from "@playwright/test";
 import { MAP_FALLBACK_IMAGE } from "../lib/map-fallback";
 
 const stamp = "2026-09-28T03:00:00Z";
-const base = { source: "data_go_kr_maritime", prices: [], facilities: [], line_names: [], latitude: 37.5, longitude: 127, updated_at: stamp };
-const port = { ...base, id: 1, kind: "ferry_port", provider_id: "SEA1", name: "시험항" };
-const rest = { ...base, id: 2, kind: "rest_area", provider_id: "REST1", name: "시험휴게소" };
-const rail = { ...base, id: 3, kind: "rail_station", provider_id: "KRIC3", name: "서울역", line_names: ["1호선"] };
+const base = { source: "opinet_browser", prices: [], facilities: [], line_names: [], latitude: 37.5, longitude: 127, updated_at: stamp };
 const fuel = { ...base, id: 4, kind: "fuel_station", name: "시험주유소", brand_name: "시험 브랜드", prices: ["B027", "B034", "D047", "K015", "C004"].map((product_code) => ({ product_code, price: 1700, observed_at: stamp })) };
+const others = [2, 3].map((id) => ({ ...fuel, id, name: `이웃주유소${id}` }));
 
-async function selectPlace(page: Page, id: string) {
-  const item = [port, rest, rail, fuel].find((place) => `${place.kind}:${place.id}` === id)!;
-  if (item.kind === "fuel_station" && !page.url().endsWith("/fuel")) await page.goto("/fuel");
+async function selectPlace(page: Page, item: { name: string }) {
+  if (!page.url().endsWith("/fuel")) await page.goto("/fuel");
   await page.getByRole("tab", { name: "목록", exact: true }).click();
   await page.locator(".map-place-list").getByRole("button", { name: new RegExp(item.name) }).click();
   await page.getByRole("tab", { name: "지도", exact: true }).click();
@@ -21,8 +18,7 @@ async function selectPlace(page: Page, id: string) {
 async function places(page: Page) {
   await page.route("**://*.vworld.kr/**", (route) => route.abort());
   await page.route("**/forest/features/places?**", (route) => {
-    const kind = new URL(route.request().url()).searchParams.get("kind");
-    return route.fulfill({ json: { items: [port, rest, rail, fuel].filter((place) => place.kind === kind), total: 1, truncated: false } });
+    return route.fulfill({ json: { items: [fuel], total: 1, truncated: false } });
   });
 }
 test.beforeEach(async ({ page }) => {
@@ -35,57 +31,8 @@ test.beforeEach(async ({ page }) => {
   await places(page);
 });
 
-for (const width of [320, 375, 414, 768, 1440]) test(`Weather 우측 상세 · 항구 저장 시간표 ${width}px`, async ({ page }) => {
-  await page.setViewportSize({ width, height: 1000 });
-  const provider: string[] = [];
-  page.on("request", (request) => { if (/ports\/[^/?]+\/timetable\?/.test(request.url())) provider.push(request.url()); });
-  const dates: string[] = [];
-  await page.route("**/forest/ports/timetables?**", (route) => {
-    const date = new URL(route.request().url()).searchParams.get("date")!; dates.push(date);
-    return route.fulfill({ json: { service_date: date, missing_port_ids: [], items: [{ port_id: "SEA1", service_date: date, fetched_at: stamp, items: [{ vessel_name: "시험호", departure_port_name: "시험항", arrival_port_name: "제주항", departure_planned_time: "0900", arrival_planned_time: "1100", fare: "12000" }] }] } });
-  });
-  await page.goto("/map");
-  await selectPlace(page, "ferry_port:1");
-  const panel = page.getByRole("complementary", { name: "선택 장소 상세" });
-  await expect(panel.getByRole("heading", { name: "시험항", exact: true })).toBeVisible();
-  await expect(panel.getByText("시험호", { exact: true })).toBeVisible();
-  await expect(panel.getByText("12,000원", { exact: true })).toBeVisible();
-  await panel.getByLabel("운항일").selectOption("9");
-  // 상세가 첫 운항일을 한 번 넘게 읽을 수 있어 요청 수 대신 "9일 뒤" 날짜 요청이 생겼는지 본다.
-  await expect.poll(() => dates.some((date) => (Date.parse(date) - Date.parse(dates[0])) / 86400000 === 9)).toBe(true);
-  // 같은 날짜를 다시 읽을 수는 있어도 묻는 날짜는 첫 운항일과 9일 뒤 두 가지뿐이다.
-  expect(new Set(dates).size).toBe(2);
-  await expect(panel.getByText("시험호", { exact: true })).toBeVisible();
-  expect(provider).toEqual([]);
-  if (width === 1440) {
-    // 지도·목록 보기가 각자 작업면을 그린다. 보이는 지도 작업면만 잰다.
-    const map = await page.locator(".map-primary:visible").first().boundingBox(); const detail = await panel.boundingBox();
-    expect(detail!.x).toBeGreaterThanOrEqual(map!.x);
-    expect(detail!.x + detail!.width).toBeLessThanOrEqual(map!.x + map!.width + 1);
-  }
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.screenshot({ path: `test-results/weather-inspector-${width}.png`, fullPage: true });
-  await panel.getByRole("button", { name: "상세 닫기", exact: true }).click();
-  // 상세를 닫으면 마지막으로 상세 초점을 옮긴 보이는 컨트롤("지도" 보기 탭)로 돌아간다.
-  await expect(page.getByRole("tab", { name: "지도", exact: true })).toBeFocused();
-  await expect(panel.getByRole("heading", { name: "시험항", exact: true })).toHaveCount(0);
-});
-
-for (const mode of ["missing", "empty", "error"] as const) test(`항구 상세 ${mode} 상태를 구분한다`, async ({ page }) => {
-  await page.route("**/forest/ports/timetables?**", (route) => route.fulfill({ status: mode === "error" ? 503 : 200, json: { items: mode === "empty" ? [{ port_id: "SEA1", service_date: "2026-09-28", fetched_at: stamp, items: [] }] : [], missing_port_ids: ["SEA1"] } }));
-  await page.goto("/map"); await selectPlace(page, "ferry_port:1");
-  await expect(page.getByRole("complementary", { name: "선택 장소 상세" })).toContainText(mode === "missing" ? "아직 저장되지 않았습니다" : mode === "empty" ? "결항을 의미하지는 않습니다" : "시간표를 불러오지 못했습니다");
-});
-
-test("도시철도 상세 시간표와 간결한 주유소·항구 마커", async ({ page }) => {
-  let departures = 0;
-  await page.route("**/forest/rail/departures?**", (route) => { departures++; return route.fulfill({ json: {} }); });
-  await page.route("**/forest/rail/timetables?**", (route) => route.fulfill({ json: { generated_at: stamp, basis: "calendar", day_code: "8", items: [{ place_id: 3, station_name: "서울역", line_name: "1호선", status: "not_collected", items: [] }] } }));
-  await page.goto("/map"); await selectPlace(page, "rail_station:3");
-  await expect(page.getByRole("complementary", { name: "선택 장소 상세" })).toContainText("저장 시간표가 아직 없습니다");
-  await expect(page.locator(".forest-map-marker.rail_station")).toHaveAccessibleName("철도역 서울역 1호선 상세 보기"); expect(departures).toBe(0);
-  await expect(page.locator(".forest-map-marker.rail_station")).toHaveAttribute("aria-pressed", "true");
-  await selectPlace(page, "fuel_station:4");
+test("간결한 주유소 마커와 상세", async ({ page }) => {
+  await selectPlace(page, fuel);
   const marker = page.locator(".forest-map-marker.fuel_station");
   await expect(marker).toBeVisible();
   // Map 가격 마커와 같은 라벨: 짧은 유종 표기 + 가격을 한 줄에 하나씩.
@@ -96,11 +43,11 @@ test("도시철도 상세 시간표와 간결한 주유소·항구 마커", asyn
 });
 
 const recentRun = {
-  run_id: "01a26a53-e1d0-47a2-8619-fc86cfbdfb64", job_key: "kor-travel-forest:ferry_timetable_collection_job",
+  run_id: "01a26a53-e1d0-47a2-8619-fc86cfbdfb64", job_key: "kor-travel-forest:trail_point_collection_job",
   status: "SUCCESS", started_at: stamp, ended_at: stamp,
 };
 const snapshot = { data: { active_runs: [], recent_runs: [recentRun], active_limit_reached: false,
-  schedules: [{ name: "ferry_schedule", job_key: recentRun.job_key, cron: "45 */4 * * *", status: "RUNNING" }],
+  schedules: [{ name: "trail_point_schedule", job_key: recentRun.job_key, cron: "45 */4 * * *", status: "RUNNING" }],
 }, meta: {} };
 for (const width of [320, 375, 414, 768, 1440]) test(`수집 실행과 스케줄 · 갱신 실패 ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1000 });
@@ -113,7 +60,7 @@ for (const width of [320, 375, 414, 768, 1440]) test(`수집 실행과 스케줄
   const recent = page.getByRole("region", { name: "최근 실행", exact: true });
   await expect(recent).toContainText("성공");
   await expect(recent.getByRole("link", { name: "실행 상세" })).toHaveAttribute("href", `/ops?view=run&id=${recentRun.run_id}`);
-  await page.getByRole("region", { name: "스케줄", exact: true }).getByText("여객선 10일 시간표", { exact: true }).click();
+  await page.getByRole("region", { name: "스케줄", exact: true }).getByText("숲길 지점", { exact: true }).click();
   await expect(page.getByText("4시간마다 45분 · 한국 시각")).toBeVisible();
   failRefresh = true;
   await page.getByRole("button", { name: "새로고침", exact: true }).click();
@@ -130,19 +77,6 @@ test("수집 최초 실패를 빈 실행 목록으로 표시하지 않는다", a
   await expect(page.getByText("최근 실행 기록이 없습니다.")).toHaveCount(0);
 });
 
-test("늦게 도착한 항구 시간표가 새로 선택한 휴게소에 섞이지 않는다", async ({ page }) => {
-  await page.route("**/forest/ports/timetables?**", async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    await route.fulfill({ json: { items: [{ port_id: "SEA1", service_date: "2026-09-28", fetched_at: stamp, items: [{ vessel_name: "늦은 응답호" }] }] } });
-  });
-  await page.goto("/map"); await selectPlace(page, "ferry_port:1");
-  await expect(page.getByText("저장 시간표 확인 중…")).toBeVisible();
-  await selectPlace(page, "rest_area:2");
-  await expect(page.getByRole("heading", { name: "시험휴게소", exact: true })).toBeVisible();
-  await page.waitForTimeout(900);
-  await expect(page.getByText("늦은 응답호")).toHaveCount(0);
-});
-
 for (const tiles of ["즉시 실패", "지연 실패", "지연 성공"]) test(`리뷰 회귀: 동일 좌표 묶음은 확대 한계 대신 장소 선택을 제공한다 (${tiles})`, async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   let tileRequests = 0;
@@ -157,18 +91,14 @@ for (const tiles of ["즉시 실패", "지연 실패", "지연 성공"]) test(`�
   let placeRequests = 0;
   await page.route("**/forest/features/places?**", (route) => {
     placeRequests++;
-    // 지도 보기는 여러 종류를 `kinds` 한 번으로, 목록 보기는 종류별 `kind`로 묻는다.
-    const params = new URL(route.request().url()).searchParams;
-    const kinds = (params.get("kinds") ?? params.get("kind") ?? "").split(",");
-    return route.fulfill({ json: { items: [port, rest, rail, fuel].filter((place) => kinds.includes(place.kind)).map((place) => ({ ...place, latitude: 36.2, longitude: 127.8 })), total: 1, truncated: false } });
+    return route.fulfill({ json: { items: [fuel, ...others].map((place) => ({ ...place, latitude: 36.2, longitude: 127.8 })), total: 3, truncated: false } });
   });
-  await page.goto("/map");
+  await page.goto("/fuel");
   await page.locator("canvas.maplibregl-canvas").scrollIntoViewIfNeeded();
   // 카메라 이동으로 초기화 결함을 가리지 않는다. 최초 지도에서도 묶음이 보여야 한다.
-  // 교통 지도(/map)는 주유소를 그리지 않는다(유가 지도 /fuel 전용). 같은 좌표의 항구·휴게소·철도역 3곳이 묶인다.
   await expect(page.getByRole("button", { name: "3곳 묶음 — 겹친 장소 선택", exact: true })).toBeVisible({ timeout: 15_000 });
   // 실제 타일 호출 없이도 카메라 이동으로 지도 viewport 계산을 완료한다.
-  await selectPlace(page, "rail_station:3");
+  await selectPlace(page, others[1]);
   const clusterButton = page.getByRole("button", { name: /^\d+곳 묶음 — 겹친 장소 선택$/ });
   await clusterButton.click();
   expect(tileRequests).toBeGreaterThan(0);
@@ -192,8 +122,8 @@ for (const tiles of ["즉시 실패", "지연 실패", "지연 성공"]) test(`�
   await page.getByRole("button", { name: "Zoom in", exact: true }).click();
   await expect.poll(() => placeRequests).toBeGreaterThan(previousRequests);
   await expect(choices).toBeVisible();
-  await choices.getByRole("button", { name: "시험휴게소", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "시험휴게소", exact: true })).toBeVisible();
+  await choices.getByRole("button", { name: others[0].name, exact: true }).click();
+  await expect(page.getByRole("heading", { name: others[0].name, exact: true })).toBeVisible();
   await expect(choices).toHaveCount(0);
 });
 

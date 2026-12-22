@@ -126,7 +126,7 @@ async def _read(c, pg, case):
             conditions += [model.longitude.between(bounds[0], bounds[2]),
                            model.latitude.between(bounds[1], bounds[3])]
         return conditions
-    plans = place_queries(("fuel_station", "highway_incident"), coordinates, include, bool(bounds), NOW, limit)
+    plans = place_queries(("fuel_station", "highway_incident"), coordinates, NOW, limit)
     rows = await read_place_plans(c, plans)
     result = {kind: (total, [vars(row) for row in items]) for kind, (total, items) in rows.items()}
     latest = {}

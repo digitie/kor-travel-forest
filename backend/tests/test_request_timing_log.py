@@ -52,8 +52,6 @@ async def test_threshold_is_configurable_and_line_carries_build_counts_and_start
     async def endpoint(scope, receive, send):
         scope["route"] = _route("/v1/forest/features/places")
         read_timing.observe_page_build()
-        read_timing.observe_fingerprint()
-        read_timing.observe_fingerprint()
         await Response("ok", status_code=203)(scope, receive, send)
 
     with caplog.at_level(logging.INFO, logger=read_timing.LOGGER_NAME):
@@ -63,7 +61,7 @@ async def test_threshold_is_configurable_and_line_carries_build_counts_and_start
     assert kind == "slow_request"
     assert fields["route"] == "/v1/forest/features/places" and fields["method"] == "GET"
     assert fields["status"] == "203"
-    assert fields["page_builds"] == "1" and fields["fingerprint_calculations"] == "2"
+    assert fields["page_builds"] == "1"
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", fields["start"])
     for name in ("duration_ms", "sql_ms", "cpu_ms", "loop_cpu_ms", "pool_ms"):
         assert float(fields[name]) >= 0, name
@@ -153,7 +151,7 @@ async def test_server_timing_puts_app_counters_after_common_fields():
     timing = dict(messages[0]["headers"])[b"server-timing"].decode()
     names = [entry.split(";", 1)[0].strip() for entry in timing.split(",")]
     # 공용 ServerTimingMiddleware 순서: 공통 필드 뒤에 등록한 앱 계수(0이어도 싣는다).
-    assert names == ["app", "sql", "sql_count", "cpu", "pool", "loop_cpu", "page_builds", "fingerprint_calculations"]
+    assert names == ["app", "sql", "sql_count", "cpu", "pool", "loop_cpu", "page_builds"]
 
 
 async def test_loop_cpu_excludes_worker_thread_cpu_but_process_cpu_includes_it(caplog):

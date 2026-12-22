@@ -124,16 +124,14 @@ def test_fuel_mcp_ui_copies_only_the_locked_vendor_archives_before_npm_ci() -> N
 def test_compilers_headers_and_git_stay_in_the_builder() -> None:
     stages = _stages(BACKEND)
     builder, runtime = stages["python-builder"], stages["runtime"]
-    assert "apt-get install --no-install-recommends -y git libgdal-dev g++" in builder
+    assert "apt-get install --no-install-recommends -y git \\\n" in builder
     code = "\n".join(line for line in runtime.splitlines() if not line.lstrip().startswith("#"))
-    for forbidden in ("libgdal-dev", "g++", "build-essential", "gdal-config", " git ", "gnupg", "COPY --from=uv"):
+    for forbidden in ("g++", "build-essential", " git ", "gnupg", "COPY --from=uv"):
         assert forbidden not in code, forbidden
-    # osgeo 바인딩(python-vadahub-api의 SHP 파서)이 runtime에서 로드할 공유 라이브러리만 둔다.
-    assert "apt-get install --no-install-recommends -y postgresql-client-18 libgdal36" in runtime
+    assert "apt-get install --no-install-recommends -y postgresql-client-18" in runtime
     assert "COPY --from=python-builder /opt/venv /opt/venv" in runtime
-    # QEMU arm64에서 30분 넘는 GDAL 바인딩 컴파일은 arch별 wheel cache로 한 번만 한다.
-    assert "--mount=type=cache,id=forest-gdal-wheel-py312-${TARGETARCH}," in builder
-    assert "--no-cache-dir \"GDAL==" not in builder
+    # 의존성은 모두 wheel이거나 순수 Python이라 컴파일러가 필요 없다.
+    assert "g++" not in builder and "libgdal" not in builder
 
 
 def test_runtime_runs_as_fixed_non_root_uid_after_the_last_root_step() -> None:

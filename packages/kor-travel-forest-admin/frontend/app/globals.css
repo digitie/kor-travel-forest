@@ -383,42 +383,18 @@
 
 .forest-map-detail { border-left: 1px solid var(--surface-muted); padding: 22px; }
 .forest-map-detail h2 { margin: 4px 0 12px; }
-
-.rail-map-metrics { display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.rail-map-metrics > div { background: var(--card); border: 1px solid var(--surface-muted); border-radius: var(--radius-panel); display: grid; gap: 7px; padding: 15px 18px; }
-.rail-map-metrics span { color: var(--text-secondary); font-size: 12px; }
-.rail-map-metrics strong { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
-
-.rail-map-badge { background: var(--success-tint); border-radius: 999px; color: var(--success); font-size: 12px; font-weight: 650; padding: 5px 9px; }
-
-@media (max-width: 560px) {
-.rail-map-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-
-}
 @media (max-width: 760px) {
 
 .forest-map-detail { border-left: 0; border-top: 1px solid var(--surface-muted); }
 }
 .secondary { white-space: nowrap; }
 .secondary:active { transform: translateY(1px); }
-.journey-workbench,
 .map-workbench { display: grid; gap: var(--space-lg); min-width: 0; }
-
-.multi-search > label { display: grid; gap: var(--space-sm); font-size: var(--text-sm); font-weight: 700; min-width: 0; }
-.multi-search input[type=search] { background: var(--card); color: var(--text-primary); border: 1px solid var(--text-secondary); border-radius: var(--radius-control); min-height: 44px; padding: var(--space-sm) var(--space-md); max-width: 100%; font-size: var(--text-sm); }
 .secondary { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-sm); background: var(--card); color: var(--text-primary); border: 1px solid var(--surface-muted); border-radius: var(--radius-control); cursor: pointer; padding: var(--space-sm) var(--space-md); min-height: 44px; font-size: var(--text-sm); }
-
-.multi-search { display: grid; gap: var(--space-sm); }
-.multi-search > label input { width: 100%; }
 
 .empty-state { padding: var(--space-xl); color: var(--text-secondary); background: var(--card); border-block: 1px solid var(--surface-muted); line-height: 1.6; }
 .empty-state h2,
 .empty-state h3 { color: var(--text-primary); margin-top: 0; }
-.departures { min-width: 0; border-top: 1px solid var(--surface-muted); }
-.departures h3 { margin-block: var(--space-lg) var(--space-sm); }
-.departure-row { display: grid; grid-template-columns: minmax(90px, .7fr) minmax(0, 1.3fr) minmax(0, 1fr); align-items: center; gap: var(--space-lg); padding: var(--space-lg) 0; border-bottom: 1px solid var(--surface-muted); font-variant-numeric: tabular-nums; }
-
-.departure-row small { color: var(--text-secondary); }
 .place-details { display: grid; gap: var(--space-md); }
 .place-details h2,
 .place-details p { margin: 0; }
@@ -434,7 +410,7 @@
 
 .forest-map-marker { display: flex; align-items: center; justify-content: center; width: max-content; height: max-content; cursor: pointer; user-select: none; border-radius: 9999px; }
 /* 원형 배지는 공용 지름에 맞추고 가격표와 역 이름의 기준점은 유지한다. */
-.forest-map-marker:is(.fuel_station, .rail_station) { width: 24px; height: 24px; }
+.forest-map-marker.fuel_station { width: 24px; height: 24px; }
 .forest-map-marker:focus-visible,
 .map-cluster:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
 
@@ -470,13 +446,10 @@
 }
 @media (max-width: 40rem) {
 
-.departure-row { grid-template-columns: minmax(70px, .6fr) minmax(0, 1fr); gap: var(--space-md); }
-
 .ops-grid .panel { padding: var(--space-md); }
 }
 @media (prefers-reduced-motion: reduce) {
-.map-workbench *,
-.journey-workbench * { animation: none !important; transition: none !important; }
+.map-workbench * { animation: none !important; transition: none !important; }
 }
 .forest-map-detail,
 .forest-map-detail > *,
@@ -497,31 +470,6 @@
 }
 
 .operations-home { font-family: var(--kt-font-sans); }
-
-.station-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); max-height: 13rem; overflow-y: auto; gap: .25rem; }
-.station-results button { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; gap: .25rem; padding: .5rem .75rem; border-radius: var(--kt-radius-control); text-align: left; }
-.station-results button:hover,
-.station-results button[aria-pressed="true"] { background: var(--kt-surface-subtle); }
-.station-results small { color: var(--kt-text-secondary); font-size: var(--text-kt-2xs); font-weight: 400; }
-
-.bus-journey .kt-map-detail { bottom: auto; max-height: calc(100% - 7rem); }
-
-.highway-journey .embedded-map .map-primary,
-.bus-journey .embedded-map .map-primary { height: 64dvh; min-height: 28rem; }
-
-@media (max-width: 760px) {
-.journey-workbench { gap: .75rem; }
-.bus-journey .station-results { max-height: 6rem; }
-
-.terminal-search .kt-map-filter-field { width: 100%; }
-.terminal-search .station-results { grid-template-columns: minmax(0, 1fr); }
-.bus-journey .embedded-map .map-primary,
-.highway-journey .embedded-map .map-primary { height: 64dvh; min-height: 22rem; }
-}
-@media (max-width: 760px) {
-
-.bus-journey .multi-search [data-slot="field-group"].max-h-64 { max-height: 8rem; }
-}
 }
 
 /* ───────── main 기능 화면 규칙(유가 요약·역 시간표·마커 등). map 셸 정렬과 함께 main에서 가져왔다.
@@ -546,16 +494,12 @@
 .place-metadata-actions { display: flex; gap: var(--space-xs); align-items: center; }
 .place-metadata-actions .info-button { width: 44px; height: 44px; }
 .info-button:focus-visible { outline: 2px solid var(--kt-focus); outline-offset: 2px; }
-.map-route { display: flex; flex-direction: column; gap: 0; min-block-size: 0; }
-.map-route > .map-route-primary { flex: 0 0 100%; block-size: 100%; min-block-size: 0; }
-.map-route-followup { flex: 0 0 auto; padding-block: 1rem; }
 .map-workbench { display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; }
 .map-workbench > .kt-map-workspace { flex: 1; min-block-size: 0; }
 .map-workbench .map-primary { position: absolute; inset: 0; min-height: 0; }
 .map-workbench .forest-map-canvas { width: 100%; height: 100%; min-height: 0; }
 .forest-map-canvas :is(.maplibregl-ctrl-top-left, .maplibregl-ctrl-top-right, .maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right) { z-index: 6; }
 .map-workbench .map-place-list { block-size: 100%; min-block-size: 0; max-height: none; overflow: auto; }
-.map-place-list .station-results { max-height: none; overflow: visible; }
 .map-feedback:empty { display: none; }
 /* 조회 실패: 알림 문구(role=alert)와 다시 조회 버튼을 한 줄에 둔다(버튼은 알림 밖). */
 .map-failure { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
@@ -597,42 +541,6 @@
 .fuel-trend-table [data-slot="table-container"] { max-height: 10rem; overflow: auto; }
 .fuel-trend-table :is(th, td) { padding: 4px 6px; font-size: var(--text-xs); }
 .map-route-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.metro-station-sheet { min-width:0; }
-.metro-station-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.5rem; padding:0.5rem 0.75rem; border:1px solid var(--color-rule); border-radius:var(--radius-control); }
-.metro-station-heading > strong { font-size:1rem; }
-.metro-station-heading > :is(span,small) { font-size:0.6875rem; color:var(--text-secondary); }
-.metro-station-toolbar { display:flex; align-items:center; gap:0.5rem; margin-block:0.75rem 0.5rem; }
-.metro-station-toolbar > small { font-size:0.625rem; color:var(--text-secondary); }
-.metro-station-toolbar > button { margin-left:auto; min-width:2.75rem; min-height:2.75rem; border:1px solid var(--color-rule); border-radius:var(--radius-control); background:var(--card); }
-.metro-mode { font-size:0.75rem; font-weight:600; }
-.metro-day-select { display:flex; align-items:center; gap:0.5rem; font-size:0.6875rem; margin-bottom:0.5rem; }
-.metro-day-select select { width:auto; min-height:2.75rem; padding:0.125rem 0.5rem; font-size:0.6875rem; }
-.metro-destination-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0.5rem; }
-.metro-destination { min-width:0; padding:0.75rem; border:1px solid var(--color-rule); border-radius:var(--radius-control); }
-.metro-destination h4 { margin:0 0 0.5rem; font-size:0.875rem; overflow-wrap:anywhere; }
-.metro-destination > div { display:flex; justify-content:space-between; flex-wrap:wrap; gap:0.25rem; font-size:0.75rem; margin-top:0.375rem; }
-.metro-destination > div strong { color:var(--brand); font-weight:600; }
-.metro-station-sheet .quiet { font-size:0.6875rem; line-height:1.5; color:var(--text-secondary); }
-.metro-timetable-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); border:1px solid var(--color-rule); margin-top:0.75rem; }
-.metro-timetable-actions button { border:0; border-radius:0; background:transparent; min-height:2.75rem; font-size:0.75rem; }
-.metro-timetable-actions button + button { border-left:1px solid var(--color-rule); }
-.metro-timetable-actions button[aria-expanded="true"] { background:var(--surface-subtle); font-weight:600; }
-.metro-information { border-top:1px solid var(--color-rule); margin-top:1rem; padding-top:0.75rem; }
-.metro-information h3, .metro-expanded h4 { font-size:0.875rem; margin:0 0 0.5rem; }
-.metro-expanded { margin-top:0.75rem; }
-.metro-all-timetable { max-height:20rem; overflow-y:auto; }
-.metro-all-timetable h5 { font-size:0.75rem; margin-block:0.75rem 0.25rem; }
-.metro-schedule-row { display:flex; justify-content:space-between; gap:0.5rem; padding-block:0.375rem; border-bottom:1px solid var(--color-rule); font-size:0.75rem; }
-.metro-source { margin-top:1rem; font-size:0.625rem; color:var(--text-secondary); }
-.metro-source summary { cursor:pointer; }
-.metro-amenities ul { list-style:none; margin:0; padding:0; }
-.metro-amenities li { display:grid; grid-template-columns:5.5rem minmax(0,1fr); gap:0.5rem; padding:0.5rem 0; border-bottom:1px solid var(--color-rule); }
-.metro-amenities li strong { font-size:0.75rem; font-weight:600; }
-.metro-amenities li span { font-size:0.6875rem; line-height:1.5; color:var(--text-secondary); }
-.metro-station-contact { margin:0.75rem 0; font-size:0.6875rem; }
-.metro-station-contact > div { display:grid; grid-template-columns:5.5rem minmax(0,1fr); gap:0.5rem; margin-block:0.375rem; }
-.metro-station-contact dt { color:var(--text-secondary); }
-.metro-station-contact dd { margin:0; overflow-wrap:anywhere; }
 .fuel-region-label { display:flex; flex-direction:column; padding:var(--space-sm); border:1px solid var(--border); border-radius:var(--radius-panel); background:var(--card); color:var(--text-primary); white-space:nowrap; font-size:12px; }
 .fuel-region-label > strong, .fuel-region-price { display:flex; align-items:baseline; justify-content:space-between; gap:var(--space-md); }
 .fuel-region-label small { color:var(--text-secondary); font-weight:400; }
@@ -660,22 +568,6 @@
   content:""; position:absolute; left:50%; top:50%; width:44px; height:44px;
   translate:-50% -50%; pointer-events:auto;
 }
-
-.rail-map-label { display: flex; align-items: center; gap: var(--space-xs); white-space: nowrap; }
-.rail-map-lines { display: flex; gap: var(--space-xs); }
-.rail-line-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 1.75rem; height: 1.75rem; padding-inline: var(--space-xs); border-radius: var(--radius-control); background: var(--rail-line-color); color: var(--brand-foreground); font-size: var(--text-xs); font-weight: 800; border: 1px solid var(--card); }
-.rail-map-name { padding: var(--space-xs); background: var(--card); color: var(--text-primary); border: 1px solid var(--control-line); border-radius: var(--radius-control); font-size: var(--text-xs); }
-.metro-station-toolbar svg { width: 1rem; height: 1rem; }
-.metro-amenities ul { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
-.metro-amenities li { display: inline-flex; gap: var(--space-sm); padding: var(--space-xs) var(--space-sm); font-size: var(--text-xs); }
-.rail-timetable-page { display: grid; gap: var(--space-lg); min-width: 0; }
-.rail-timetable-nav { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
-.rail-timetable-nav a.button:not([aria-current="page"]) { background: var(--card); color: var(--brand); border-color: var(--control-line); }
-.metro-timetable-actions button[aria-expanded="true"], .metro-timetable-actions button[aria-pressed="true"] { background: var(--brand-tint); color: var(--brand); border-color: var(--brand); }
-.rail-timetable-page .metro-station-sheet { max-width: 60rem; width: 100%; }
-.rail-timetable-page .journey-data-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.rail-timetable-page .train-station-search { min-width: 0; }
-.rail-timetable-page .departure-row { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; }
 .mobile-topbar { display: none; }
 .forest-menu-backdrop { position: fixed; inset: 0; z-index: var(--kt-z-overlay); background: var(--kt-overlay); }
 .fuel-stat-section { container-type: inline-size; min-width: 0; }
@@ -744,9 +636,6 @@
 .kt-map-workspace .kt-map-combobox [data-slot="combobox-chip"] { height: auto; }
 .kt-map-workspace .kt-map-combobox [data-slot="combobox-chip-remove"] { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
 }
-@media (max-width: 42rem) {
-.rail-timetable-page .journey-data-grid { grid-template-columns: minmax(0, 1fr); }
-}
 @media (max-width: 1023px) {
 .mobile-topbar { display: flex; align-items: center; gap: .625rem; min-height: 3.5rem; padding: .5rem .75rem; position: sticky; top: 0; z-index: var(--kt-z-nav); border-bottom: 1px solid var(--line); background: var(--card); }
 .mobile-topbar-title { font-size: .9375rem; }
@@ -762,39 +651,6 @@
 
 /* main 화면이 계속 쓰는 기존 규칙(역 매핑·출도착 행·유가 통계 표 등). 정렬 때 미사용으로 지웠던 것을 되살렸다. */
 @layer legacy {
-.rail-map-workbench { display: grid; gap: var(--space-lg); min-width: 0; }
-.rail-map-toolbar, .rail-map-toolbar-actions, .rail-map-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; }
-.rail-map-toolbar p { margin: 4px 0 0; }
-.rail-map-metrics span, .rail-map-current span { color: var(--text-secondary); font-size: 12px; }
-.rail-map-layout { align-items: start; display: grid; gap: var(--space-lg); grid-template-columns: minmax(260px, .85fr) minmax(0, 1.5fr); }
-.rail-map-list, .rail-map-editor { background: var(--card); border: 1px solid var(--surface-muted); border-radius: var(--radius-panel); min-width: 0; padding: var(--panel-padding); }
-.rail-map-list-tools { display: grid; gap: 9px; }
-.rail-map-list-tools label, .rail-map-search-label { font-size: 13px; font-weight: 650; }
-.rail-map-list-tools input[type=search], .rail-map-editor input:not([type=checkbox]) { background: var(--card); border: 1px solid var(--control-line); border-radius: var(--radius-control); color: var(--text-primary); min-height: 42px; padding: 9px 11px; width: 100%; }
-.rail-map-checkbox { align-items: center; display: flex; gap: 8px; }
-.rail-map-checkbox input { accent-color: var(--brand); height: 18px; width: 18px; }
-.rail-map-list-tools .quiet { margin: 0; }
-.rail-map-station-list { display: grid; gap: 4px; margin-top: 12px; max-height: min(68vh, 760px); overflow: auto; }
-.rail-map-station-list > button { align-items: center; background: transparent; border: 1px solid transparent; border-radius: var(--radius-control); color: var(--text-primary); cursor: pointer; display: flex; gap: 12px; justify-content: space-between; min-height: 52px; padding: 8px 10px; text-align: left; }
-.rail-map-station-list > button:hover, .rail-map-station-list > button.is-selected { background: var(--surface-subtle); border-color: var(--control-line); }
-.rail-map-station-list > button > span:first-child { display: grid; gap: 3px; min-width: 0; }
-.rail-map-station-list strong, .rail-map-station-list small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rail-map-station-list small { color: var(--text-secondary); font-size: 12px; }
-.rail-map-editor { display: grid; gap: 15px; }
-.rail-map-current { border-left: 3px solid var(--brand); display: grid; gap: 5px; padding-left: 12px; }
-.rail-map-candidates { border: 1px solid var(--control-line); border-radius: var(--radius-control); display: grid; max-height: 300px; overflow: auto; }
-.rail-map-candidates button { background: var(--card); border: 0; border-bottom: 1px solid var(--surface-muted); color: var(--text-primary); cursor: pointer; display: grid; gap: 4px; padding: 11px; text-align: left; }
-.rail-map-candidates button:last-child { border-bottom: 0; }
-.rail-map-candidates button:hover, .rail-map-candidates button.is-selected { background: var(--surface-subtle); }
-.rail-map-candidates span { color: var(--text-secondary); font-size: 12px; }
-.rail-map-candidates p { margin: 0; padding: 12px; }
-.rail-map-note { display: grid; gap: 7px; font-size: 13px; font-weight: 650; }
-.rail-map-actions { justify-content: flex-start; }
-.rail-map-notice { background: var(--success-tint); border-radius: var(--radius-control); color: var(--success); margin: 0; padding: 11px 14px; }
-.departure-time, .departure-route, .departure-meta { display: grid; gap: var(--space-sm); min-width: 0; overflow-wrap: anywhere; }
-.departure-time > strong { font-size: var(--text-lg); color: var(--brand); }
-.departure-meta { text-align: right; }
-.place-title { display: flex; align-items: center; gap: var(--space-sm); color: var(--brand); font-size: var(--text-sm); }
 .price-grid { display: grid; gap: var(--space-md); margin: 0; }
 .price-grid > div { padding-block: var(--space-md); border-block-end: 1px solid var(--color-rule); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-sm); }
 .price-grid dd { font-size: var(--text-lg); margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -805,26 +661,8 @@
 .weather-inspector { min-width: 0; background: var(--color-panel); border: 1px solid var(--color-rule); border-radius: var(--radius-panel); padding: 0; gap: 0; }
 .weather-inspector:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .weather-inspector .forest-map-picker { padding: var(--space-lg); border-bottom: 1px solid var(--color-rule); }
-.inspector-section .departure-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; text-align: left; }
 .inspector-heading, .inspector-section, .weather-inspector .forest-map-picker { padding: var(--panel-padding); }
 .weather-inspector > [data-slot="field-group"] { padding: var(--panel-padding); margin-bottom: 0; border-bottom: 1px solid var(--surface-muted); }
-}
-@layer legacy {
-@media (max-width: 900px) {
-.rail-map-layout { grid-template-columns: minmax(0, 1fr); }
-.rail-map-station-list { max-height: 340px; }
-}
-}
-@layer legacy {
-@media (max-width: 560px) {
-.rail-map-toolbar { align-items: stretch; }
-.rail-map-toolbar-actions { justify-content: flex-start; width: 100%; }
-}
-}
-@layer legacy {
-@media (max-width: 40rem) {
-.departure-meta { grid-column: 1 / -1; display: flex; justify-content: space-between; text-align: left; }
-}
 }
 @layer legacy {
 @media (max-width: 62rem) {
@@ -846,21 +684,7 @@
 .fuel-stat-table caption { text-align: left; padding-block: .6rem; }
 .fuel-stat-table button { text-decoration: underline; text-underline-offset: .2rem; }
 .fuel-long-trend-table-pager { padding-block: .25rem; }
-.operations-table { width: 100%; border-collapse: collapse; text-align: left; font-size: var(--text-kt-xs); }
-.operations-table th { color: var(--kt-text-secondary); font-weight: 500; }
-.operations-table th, .operations-table td { border-bottom: 1px solid var(--kt-border); padding: .625rem .5rem; white-space: nowrap; }
-.operations-table td:first-child, .operations-table th:first-child { padding-left: 0; }
-.operations-table a { display: inline-flex; align-items: center; gap: .25rem; }
-.station-address { font-size: var(--text-kt-2xs); text-align: left; white-space: normal; }
-.inline-checkbox { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .375rem; font-size: var(--text-kt-2xs); }
-.inline-checkbox input { width: 1rem; height: 1rem; min-height: 0; margin: 0; }
 .section-title-row { display: flex; align-items: center; gap: .375rem; min-width: 0; }
-.journey-map-target, #station-timetable, #bus-departures { min-width: 0; scroll-margin-top: 1rem; }
-.highway-map-summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-md); font-size: var(--text-sm); }
-.highway-speed-key { white-space: nowrap; }
-@media (max-width: 760px) {
-.rail-journey .station-results, .bus-journey .station-results { max-height: 6rem; }
-}
 
 /* map 셸의 지도 작업면 크기. map 공용 작업면(kt-map-workspace)은 부모 높이를 채우므로 화면 높이 기준으로 준다.
    main 셸은 본문 영역 높이를 고정해 이 값을 대신했다. */
@@ -872,12 +696,7 @@
 /* 명시 확장: 작업면이 화면 전체를 쓰고 페이지 헤더를 숨긴다. Escape·원래 화면으로 버튼은 공용 작업면이 처리한다. */
 .map-workbench:has([data-slot="map-workspace"][data-expanded="true"]) { block-size: 100dvh; flex-shrink: 0; padding: .25rem; background: var(--surface-page); }
 /* 문서 흐름으로 돌아온 확장 작업면(아래 anchor 규칙)이 여정 화면의 고정 높이 칸에 눌려 줄지 않게 칸이 작업면 높이를 따른다. */
-.map-route > .map-route-primary:has([data-slot="map-workspace"][data-expanded="true"]) { flex: 0 0 auto; block-size: auto; }
 html:has([data-slot="map-workspace"][data-expanded="true"]) [data-slot="admin-shell-header"] { display: none; }
-/* 고정 레이어·스크롤 잠금은 작업면 밖 구획(시간표·비교 등)을 가리키는 anchor를 따라가지 않았을 때만 건다. 필터 패널의
-   "시간표 보기"·"비교" 링크를 누르면 :target이 작업면 밖이 되어 작업면이 같은 높이로 문서 흐름에 돌아오고, 브라우저가
-   대상까지 스크롤한다. 대상의 "지도 작업면으로"(#…-map, .map-route-primary)를 누르면 다시 고정된다. 확장 상태는 유지한다. */
-html:not(:has(:target:not(.map-route-primary, .map-route-primary *, #main-content))) .map-workbench:has([data-slot="map-workspace"][data-expanded="true"]) { position: fixed; inset: 0; z-index: 40; }
 /* 확장 작업면이 글자 크기 기준으로 낮으면(320×568 + 글자 200% 등) 좌표·건수 줄이 지도 높이를 먹어 유가 요약·상세의 갱신 상태가
    지도 아래 경계에서 잘린다. 컨테이너 질의의 rem은 루트 글자 크기를 따르므로 글자를 키울수록 일찍 접힌다.
    읽기 줄은 화면에서만 숨기고(role=status 건수 안내는 낭독기에 남긴다) 지도에 높이를 돌려준다. */
@@ -885,10 +704,6 @@ html:not(:has(:target:not(.map-route-primary, .map-route-primary *, #main-conten
 @container kt-expanded-workspace (max-height: 20rem) {
   .kt-map-readout { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
-/* 문서 흐름에서도 고정 레이어와 같은 폭을 쓰도록 공용 셸 본문(main px-6)의 좌우 여백을 넘어선다 — 폭이 줄면 필터가 더 접혀
-   지도 높이가 달라진다. */
-html:has(:target:not(.map-route-primary, .map-route-primary *, #main-content)) .map-workbench:has([data-slot="map-workspace"][data-expanded="true"]) { margin-inline: -1.5rem; }
-html:has([data-slot="map-workspace"][data-expanded="true"]):not(:has(:target:not(.map-route-primary, .map-route-primary *, #main-content))) { overflow: hidden; }
 
 /* Dedicated public fuel instance: map controls only, no admin shell or page chrome. */
 .public-fuel-surface { position: relative; height: 100dvh; min-height: 0; overflow: hidden; }

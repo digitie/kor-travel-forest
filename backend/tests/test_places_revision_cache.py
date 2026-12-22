@@ -8,22 +8,16 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import delete, event, insert, select, text, update
 
-from incident_fixtures import seed_incident_history
-
 from app import main
 from app.core.time_utils import now_utc
 from app.models import (
-    BusTerminalReference, FerryPort, FuelLatestPrice, FuelStation,
-    HighwayIncident, HighwayIncidentSnapshot, RailStationReference,
-    ReferenceExportInputRevision, RestAreaReference, ForestCollectionState,
+    ForestCollectionState, FuelLatestPrice, FuelRefreshPrice, FuelStation, InputRevision,
 )
 from app.services import fuel_map_validation as validation, place_map_cache
 from app.services.forest_collection import OPINET_SOURCE, FUEL_STALE_AFTER
 from test_place_map_validation import _seed_places_and_prices
 
-MODELS = (FuelStation, FuelLatestPrice, RailStationReference, FerryPort,
-          BusTerminalReference, RestAreaReference,
-          HighwayIncidentSnapshot, HighwayIncident, ForestCollectionState)
+MODELS = (FuelStation, FuelLatestPrice, FuelRefreshPrice, ForestCollectionState)
 PATH = "/v1/forest/features/places?limit=5000"
 
 
@@ -107,19 +101,18 @@ def test_all_input_tables_mutations_rebuild_before_reusing(cached, monkeypatch, 
     c, clock = cached
     table = model.__table__
     async def prepare(s):
-        if model in (HighwayIncident, HighwayIncidentSnapshot):
-            seen = clock[0] - timedelta(minutes=1)
-            await seed_incident_history(s, [dict(
-                source="cache-fixture", identity_key="incident", point_name="돌발",
-                longitude=127, latitude=37, observed_at=seen, collected_at=seen,
-            )])
+        if model is FuelRefreshPrice:
+            station_id = await s.scalar(select(FuelLatestPrice.fuel_station_id).limit(1))
+            await s.execute(insert(FuelRefreshPrice).values(
+                fuel_station_id=station_id, product_code="B027", price=Decimal("1810.5"), observed_at=clock[0],
+                checked_at=clock[0], expires_at=clock[0] + timedelta(hours=1)))
         row = (await s.execute(select(table).limit(1))).mappings().one()
         saved = dict(row)
         if action == "insert":
             await s.execute(text(f"TRUNCATE public.{table.name} CASCADE"))
         return saved
     saved = run(c, prepare)
-    before = body(c.get(PATH))
+    body(c.get(PATH))
     assert builds(c.get(PATH)) == 0
 
     async def mutate(s):
@@ -134,12 +127,7 @@ def test_all_input_tables_mutations_rebuild_before_reusing(cached, monkeypatch, 
             field, value = {
                 "fuel_stations": ("name", "수정 주유소"),
                 "fuel_latest_prices": ("price", Decimal("1900.25")),
-                "rail_station_references": ("raw_item_json", {"스크린도어 설치유무": "없음"}),
-                "ferry_ports": ("raw_item_json", {"_manual_location": {"revision": "changed"}}),
-                "bus_terminal_references": ("city_name", "수정 도시"),
-                "rest_area_references": ("has_gas_station", False),
-                "highway_incidents": ("last_seen_at", clock[0]),
-                "highway_incident_snapshots": ("message", "수정 돌발"),
+                "fuel_refresh_prices": ("price", Decimal("1820.5")),
                 "forest_collection_states": ("last_error", "실패"),
             }[table.name]
             await s.execute(update(table).where(*clause).values(**{field: value}))
@@ -150,27 +138,13 @@ def test_all_input_tables_mutations_rebuild_before_reusing(cached, monkeypatch, 
     assert body(c.get(PATH)) == body(changed)
     assert builds(c.get(PATH)) == 0
 
-@pytest.mark.parametrize("boundary", ["incident_future", "incident_24h", "fuel_stale"])
-def test_clock_alone_expires_at_exact_business_boundaries(cached, monkeypatch, boundary):
+def test_clock_alone_expires_at_exact_business_boundaries(cached, monkeypatch):
     c, clock = cached
     start = clock[0]
     async def seed(s):
-        if boundary == "fuel_stale":
-            await s.execute(update(ForestCollectionState).where(
-                ForestCollectionState.source == OPINET_SOURCE,
-            ).values(last_success_at=start - FUEL_STALE_AFTER + timedelta(seconds=1), last_error=None))
-        else:
-            last_seen = start + timedelta(seconds=1)
-            if boundary == "incident_24h":
-                last_seen -= timedelta(days=1)
-            observed = last_seen - timedelta(days=2)
-            await seed_incident_history(s, [dict(
-                source="clock-fixture", identity_key=boundary, point_name=boundary,
-                longitude=127, latitude=37, observed_at=observed, collected_at=observed,
-            )])
-            await s.execute(update(HighwayIncident).where(
-                HighwayIncident.source == "clock-fixture",
-            ).values(last_seen_at=last_seen))
+        await s.execute(update(ForestCollectionState).where(
+            ForestCollectionState.source == OPINET_SOURCE,
+        ).values(last_success_at=start - FUEL_STALE_AFTER + timedelta(seconds=1), last_error=None))
     run(c, seed)
     first = body(c.get(PATH))
     assert builds(c.get(PATH)) == 0
@@ -181,46 +155,22 @@ def test_clock_alone_expires_at_exact_business_boundaries(cached, monkeypatch, b
     clock[0] += timedelta(microseconds=1)
     after = c.get(PATH)
     assert body(after) == canonical(c, monkeypatch)
-    if boundary == "fuel_stale":
-        assert not first["fuel_prices_stale"] and after.json()["fuel_prices_stale"]
-        assert first["items"] == after.json()["items"]
-    elif boundary == "incident_future":
-        assert first["kind_totals"]["highway_incident"] + 1 == after.json()["kind_totals"]["highway_incident"]
-    else:
-        assert first["kind_totals"]["highway_incident"] - 1 == after.json()["kind_totals"]["highway_incident"]
+    assert not first["fuel_prices_stale"] and after.json()["fuel_prices_stale"]
+    assert first["items"] == after.json()["items"]
     assert body(c.get(PATH)) == body(after) and builds(c.get(PATH)) == 0
 
 
 def test_clock_rollback_cannot_reuse_a_future_selection(cached, monkeypatch):
     c, clock = cached
-    first = body(c.get(PATH))
+    body(c.get(PATH))
     clock[0] -= timedelta(seconds=1)
     result = c.get(PATH)
     assert builds(result) == 1 and body(result) == canonical(c, monkeypatch)
 
 
-def test_success_cohort_and_failure_recovery_are_fresh(cached, monkeypatch):
-    from app.services.rest_area_collection import REST_AREA_SOURCE as SOURCE
+def test_failure_and_recovery_are_fresh(cached, monkeypatch):
     c, clock = cached
-    first = body(c.get(PATH))
-    stamp = clock[0] + timedelta(minutes=1)
-    async def new_generation(s):
-        row = (await s.execute(select(RestAreaReference.__table__).limit(1))).mappings().one()
-        values = dict(row)
-        values.pop("id")
-        values.update(identity_key="new-cohort", name="새 완결 집합", last_seen_at=stamp)
-        await s.execute(insert(RestAreaReference).values(**values))
-    run(c, new_generation)
-    assert body(c.get(PATH)) == first  # 성공 pointer 교체 전에는 이전 집합.
-    async def publish(s):
-        await s.execute(update(ForestCollectionState).where(
-            ForestCollectionState.source == SOURCE,
-        ).values(last_success_at=stamp))
-    run(c, publish)
-    selected = c.get(PATH)
-    assert builds(selected) == 1 and body(selected) == canonical(c, monkeypatch)
-    current = [v for v in selected.json()["items"] if v["kind"] == "rest_area"]
-    assert len(current) == 1 and current[0]["name"] == "새 완결 집합"
+    body(c.get(PATH))
     async def failure(s):
         await s.execute(update(ForestCollectionState).where(
             ForestCollectionState.source == OPINET_SOURCE,
@@ -238,30 +188,14 @@ def test_success_cohort_and_failure_recovery_are_fresh(cached, monkeypatch):
     assert body(recovered) == canonical(c, monkeypatch)
 
 
-@pytest.mark.parametrize("key", [
-    "환승역 여부", "유실물 취급여부", "안전발판 유무", "스크린도어 설치유무", "승강장 연결여부",
-])
-def test_all_five_rail_raw_facilities_invalidate(cached, monkeypatch, key):
-    c, _ = cached
-    first = body(c.get(PATH))
-    async def mutate(s):
-        rows = (await s.scalars(select(RailStationReference))).all()
-        for row in rows:
-            row.raw_item_json = {**row.raw_item_json, key: "있음" if key in {"안전발판 유무", "승강장 연결여부"} else "없음"}
-    run(c, mutate)
-    result = c.get(PATH)
-    assert builds(result) == 1 and body(result) == canonical(c, monkeypatch)
-    assert body(result)["items"] != first["items"]
-
-
 @pytest.mark.parametrize("bad", ["columns", "when", "event", "disabled"])
 def test_untrusted_trigger_bypasses_and_restored_definition_invalidates(cached, monkeypatch, bad):
     c, _ = cached
     first = body(c.get(PATH))
     async def untrust(s):
-        await s.execute(text("DROP TRIGGER kt_places_revision_update ON public.rail_station_references"))
+        await s.execute(text("DROP TRIGGER kt_places_revision_update ON public.fuel_stations"))
         clause = {
-            "columns": "AFTER UPDATE OF station_name",
+            "columns": "AFTER UPDATE OF brand_code",
             "when": "AFTER UPDATE",
             "event": "AFTER INSERT",
             "disabled": "AFTER UPDATE",
@@ -269,24 +203,24 @@ def test_untrusted_trigger_bypasses_and_restored_definition_invalidates(cached, 
         # WHEN은 statement trigger에서 허용되지 않으므로 실제 row trigger의 제한을 검증한다.
         per = "FOR EACH ROW WHEN (false)" if bad == "when" else "FOR EACH STATEMENT"
         await s.execute(text(f"CREATE TRIGGER kt_places_revision_update {clause} "
-            f"ON public.rail_station_references {per} EXECUTE FUNCTION public.kt_places_revision()"))
+            f"ON public.fuel_stations {per} EXECUTE FUNCTION public.kt_places_revision()"))
         if bad == "disabled":
-            await s.execute(text("ALTER TABLE public.rail_station_references DISABLE TRIGGER kt_places_revision_update"))
+            await s.execute(text("ALTER TABLE public.fuel_stations DISABLE TRIGGER kt_places_revision_update"))
     run(c, untrust)
     try:
         bypass = c.get(PATH)
         assert builds(bypass) == 1 and body(bypass) == first
         async def mutate(s):
-            await s.execute(update(RailStationReference).values(raw_item_json={"스크린도어 설치유무": "없음"}))
+            await s.execute(update(FuelStation).values(name="수정 주유소"))
         run(c, mutate)
         changed = c.get(PATH)
         assert builds(changed) == 1 and body(changed) == canonical(c, monkeypatch)
         assert body(changed)["items"] != first["items"]
     finally:
         async def restore(s):
-            await s.execute(text("DROP TRIGGER kt_places_revision_update ON public.rail_station_references"))
+            await s.execute(text("DROP TRIGGER kt_places_revision_update ON public.fuel_stations"))
             await s.execute(text("CREATE TRIGGER kt_places_revision_update AFTER UPDATE ON "
-                "public.rail_station_references FOR EACH STATEMENT EXECUTE FUNCTION public.kt_places_revision()"))
+                "public.fuel_stations FOR EACH STATEMENT EXECUTE FUNCTION public.kt_places_revision()"))
         run(c, restore)
     assert builds(c.get(PATH)) == 1  # 元 revision이 같아도 DDL 복원 anchor가 다르다.
     assert builds(c.get(PATH)) == 0
@@ -300,12 +234,12 @@ def test_read_committed_and_own_write_do_not_authorize_reuse(cached):
     run(c, verify, commit=False)
     async def own_write(s):
         await s.connection(execution_options={"isolation_level": "REPEATABLE READ"})
-        await s.execute(update(RestAreaReference).values(direction="own pending"))
+        await s.execute(update(FuelStation).values(name="own pending"))
         assert await place_map_cache.snapshot(s, clock[0], "test-release", True) is None
     run(c, own_write, commit=False)
     async def orm_pending(s):
-        s.add(RestAreaReference(source="pending", identity_key="pending", name="pending",
-              first_seen_at=clock[0], last_seen_at=clock[0], raw_item_json={}))
+        s.add(FuelStation(source="pending", identity_key="pending", name="pending", query_level="sigungu", source_kinds=[],
+              first_seen_at=clock[0], last_seen_at=clock[0]))
         assert await place_map_cache.snapshot(s, clock[0], "test-release", True) is None
     run(c, orm_pending, commit=False)
 
@@ -320,7 +254,7 @@ def test_same_rr_racing_writer_cannot_publish_new_rows_under_old_vector(cached, 
         if not wrote:
             wrote = True
             async def writer(s):
-                await s.execute(update(RestAreaReference).values(name="동시 writer"))
+                await s.execute(update(FuelStation).values(name="동시 writer"))
             # 별도 엔진 connection의 실제 commit. 첫 RR snapshot은 이미 확정됐다.
             async with c.app.state.session_factory() as writer_session:
                 await writer(writer_session)
@@ -340,9 +274,9 @@ def test_missing_vector_member_fails_closed_and_epoch_reset_invalidates(cached, 
     from uuid import uuid4
     c, _ = cached
     first = body(c.get(PATH))
-    component = "places.rest_area_references"
+    component = "places.fuel_stations"
     async def remove(s):
-        row = await s.get(ReferenceExportInputRevision, component)
+        row = await s.get(InputRevision, component)
         value = (row.epoch, row.revision)
         await s.delete(row)
         return value
@@ -351,13 +285,13 @@ def test_missing_vector_member_fails_closed_and_epoch_reset_invalidates(cached, 
         assert c.get(PATH).status_code == 503
     finally:
         async def restore(s):
-            s.add(ReferenceExportInputRevision(component=component, epoch=str(uuid4()), revision=revision))
+            s.add(InputRevision(component=component, epoch=str(uuid4()), revision=revision))
         run(c, restore)
     assert builds(c.get(PATH)) == 1
     async def reset(s):
-        await s.execute(update(RestAreaReference).values(name="epoch 교체"))
-        await s.execute(update(ReferenceExportInputRevision).where(
-            ReferenceExportInputRevision.component == component,
+        await s.execute(update(FuelStation).values(name="epoch 교체"))
+        await s.execute(update(InputRevision).where(
+            InputRevision.component == component,
         ).values(epoch=str(uuid4()), revision=revision))
     run(c, reset)
     changed = c.get(PATH)
@@ -368,12 +302,12 @@ def test_missing_vector_member_fails_closed_and_epoch_reset_invalidates(cached, 
 def test_query_namespace_does_not_alias(cached, monkeypatch):
     c, _ = cached
     for path in (
-        "/v1/forest/features/places?kind=rail_station&limit=1",
-        "/v1/forest/features/places?kinds=rail_station&limit=1",
-        "/v1/forest/features/places?kinds=fuel_station,rail_station&limit=1&include_sources=false",
-        "/v1/forest/features/places?kinds=rail_station,fuel_station&limit=2&include_unlocated=true",
-        "/v1/forest/features/places?kinds=fuel_station,rail_station&product_codes=D047,B027",
-        "/v1/forest/features/places?kinds=rail_station,ferry_port&query=%25",
+        "/v1/forest/features/places?kind=fuel_station&limit=1",
+        "/v1/forest/features/places?kinds=fuel_station&limit=1",
+        "/v1/forest/features/places?kinds=fuel_station&limit=1&include_sources=false",
+        "/v1/forest/features/places?kinds=fuel_station&limit=2&include_unlocated=true",
+        "/v1/forest/features/places?kinds=fuel_station&product_codes=D047,B027",
+        "/v1/forest/features/places?kinds=fuel_station&query=%25",
     ):
         assert body(c.get(path)) == canonical(c, monkeypatch, path)
 
@@ -419,7 +353,7 @@ def test_page_and_input_caches_keep_separate_bounded_capacity_and_copy_safe_byte
     cache = validation.ValidatedFuelMapItems()
     now = datetime(2026, 11, 19, tzinfo=UTC)
     def worker(i):
-        raw = json.dumps([{"id": i, "kind": "rail_station", "source": "s", "name": str(i),
+        raw = json.dumps([{"id": i, "kind": "fuel_station", "source": "s", "name": str(i),
                           "longitude": 127, "latitude": 37, "updated_at": now.isoformat()}])
         cache.read(raw)
         payload = b'{"items":[],"name":"' + str(i).encode() + b'"}'
@@ -448,7 +382,7 @@ def test_independent_writer_finishes_while_fuel_transaction_is_open(cached, reco
                 await a.execute(text("UPDATE fuel_stations SET name=name WHERE id=(SELECT min(id) FROM fuel_stations)"))
                 await b.execute(text("SET LOCAL lock_timeout='200ms'"))
                 started = time.perf_counter()
-                await b.execute(text("UPDATE ferry_ports SET port_name=port_name WHERE id=(SELECT min(id) FROM ferry_ports)"))
+                await b.execute(text("UPDATE fuel_latest_prices SET price=price WHERE fuel_station_id=(SELECT max(fuel_station_id) FROM fuel_latest_prices)"))
                 record_property("independent_writer_ms", (time.perf_counter() - started) * 1000)
                 assert first.is_active
             finally:
@@ -464,19 +398,17 @@ def test_warm_limit5000_keeps_full_body_with_one_statement_and_no_assembly(
     import time
     from app.models import FuelPriceSnapshot
     from app.services.forest_collection import upsert_latest_fuel_prices
-    from test_read_performance import seed_places
 
     if client.app.state.engine.dialect.name != "postgresql":
         pytest.skip("대형 PostgreSQL 투영")
     stamp = now_utc()
     async def seed(s):
-        await seed_places(s, count=625, raw={"환승역 여부": "가능", "스크린도어 설치유무": "있음"})
         await s.execute(insert(FuelStation), [
             dict(source="large-fixture", identity_key=f"large-{i}", name=f"주유소 {i}",
                  longitude=127.1, latitude=37.5, query_level="sigungu",
                  sido_value="11", sido_name="서울", sigungu_value="110", sigungu_name="검산구",
                  source_kinds=[], first_seen_at=stamp, last_seen_at=stamp)
-            for i in range(625)
+            for i in range(1500)
         ])
         ids = (await s.scalars(select(FuelStation.id))).all()
         values = [dict(fuel_station_id=identity, source="large-fixture", product_code=code,
@@ -492,7 +424,7 @@ def test_warm_limit5000_keeps_full_body_with_one_statement_and_no_assembly(
     expected = body(first)
     work = {"first": first.headers["server-timing"], "warm": []}
     assert builds(first) == 1
-    assert len(first.content) > 2_000_000 and len(expected["items"]) > 3500
+    assert len(first.content) > 1_000_000 and len(expected["items"]) == 1500
     engine = client.app.state.engine.sync_engine
     statements = []
     def seen(conn, cursor, sql, parameters, context, many):

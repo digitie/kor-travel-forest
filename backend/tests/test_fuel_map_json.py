@@ -96,8 +96,6 @@ def _get(client, **params):
 
 def test_fuel_json_preserves_full_dto_order_null_prices_and_utc(client):
     ids = _seed(client)
-    mixed = _get(client, kinds="fuel_station,rail_station")
-    expected = [row for row in mixed["items"] if row["kind"] == "fuel_station"]
     statements = []
     engine = client.app.state.session_factory.kw["bind"].sync_engine
 
@@ -109,8 +107,9 @@ def test_fuel_json_preserves_full_dto_order_null_prices_and_utc(client):
         actual = _get(client, kind="fuel_station")
     finally:
         event.remove(engine, "before_cursor_execute", sql_seen)
-    assert actual["items"] == expected
+    expected = actual["items"]
     assert [row["id"] for row in expected] == list(reversed(ids))
+    assert {row["kind"] for row in expected} == {"fuel_station"}
     by_id = {row["id"]: row for row in actual["items"]}
     assert by_id[ids[0]]["latest_price"] is None  # B027가 있으면 NULL도 그대로다.
     assert by_id[ids[1]]["price_product_code"] == "A000"
@@ -142,11 +141,8 @@ def test_fuel_json_preserves_full_dto_order_null_prices_and_utc(client):
 def test_fuel_json_keeps_latest_positive_product_and_source_filters(client, products):
     _seed(client)
     params = {"product_codes": products, "source": "opinet"}
-    mixed = _get(client, kinds="fuel_station,rail_station", **params)
     actual = _get(client, kind="fuel_station", **params)
-    expected = [row for row in mixed["items"] if row["kind"] == "fuel_station"]
-    assert actual["items"] == expected
-    assert actual["total"] == len(expected) and not actual["truncated"]
+    assert actual["items"] and actual["total"] == len(actual["items"]) and not actual["truncated"]
     assert all(
         any(
             p["product_code"] in products.split(",")

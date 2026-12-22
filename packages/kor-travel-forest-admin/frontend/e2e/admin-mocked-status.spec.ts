@@ -17,12 +17,10 @@ test.beforeEach(() => { test.skip(!password, "E2E_FOREST_UI_PASSWORD가 필요�
 test("유가 읽기 모델 갱신 실패를 수집 화면 상단에 별도 경고한다", async ({ page }) => {
   await page.route("**/api/forest/forest/providers", (route) => route.fulfill({ json: {
     generated_at: "2026-09-30T09:00:00Z", items: [{ source: "fuel_latest_prices", name: "오피넷 최신 유가 읽기 모델",
-      job_name: "realtime_collection_job", job_status: null, enabled: true, mode: "scheduled",
+      job_name: "fuel_collection_job", job_status: null, enabled: true, mode: "scheduled",
       status: "failed", interval_seconds: 300, last_started_at: "2026-09-30T08:55:00Z",
       last_success_at: "2026-09-30T08:00:00Z", next_due_at: "2026-09-30T09:05:00Z",
-      error_code: "read_model_refresh_failed" }], ferry_window_start: "2026-09-30",
-    ferry_window_end: "2026-10-09", ferry_expected_snapshots: 0, ferry_stored_snapshots: 0,
-  } }));
+      error_code: "read_model_refresh_failed" }] } }));
   await login(page);
   await page.goto("/collections");
   const alert = page.getByRole("alert").filter({ hasText: "최신 유가 표시 지연" });
@@ -44,14 +42,13 @@ test("느린 수집 상태 조회가 운영 홈을 가로막지 않는다", asyn
   await page.route("**/api/forest/forest/providers", async (route) => {
     started?.();
     await gate;
-    await route.fulfill({ json: { generated_at: "2026-09-30T09:00:00Z", items: [], ferry_window_start: "2026-09-30",
-      ferry_window_end: "2026-10-09", ferry_expected_snapshots: 0, ferry_stored_snapshots: 0 } });
+    await route.fulfill({ json: { generated_at: "2026-09-30T09:00:00Z", items: [] } });
   });
   await login(page);
   await providersStarted;
   try {
-    await expect(page.getByRole("heading", { level: 1, name: "교통 - 운영 홈", exact: true })).toBeVisible({ timeout: 5_000 });
-    await expect(page.getByRole("navigation", { name: "교통 정보 바로가기" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "숲·산 - 운영 홈", exact: true })).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByRole("navigation", { name: "숲·산 정보 바로가기" })).toBeVisible();
     await expect(page.getByText("수집 상태를 확인하는 중입니다…")).toBeVisible();
   } finally {
     release?.();
@@ -63,7 +60,7 @@ test("느린 수집 상태 조회가 운영 홈을 가로막지 않는다", asyn
 function fuelPlaces(page: Page, body: Record<string, unknown>) {
   return page.route("**/api/forest/forest/features/places?**", (route) => {
     const params = new URL(route.request().url()).searchParams;
-    if (!params.get("kinds")?.split(",").includes("fuel_station") && params.get("kind") !== "fuel_station") return route.fallback();
+    if (params.get("kind") !== "fuel_station") return route.fallback();
     return route.fulfill({ json: { generated_at: "2026-09-30T09:00:00Z", kind: "fuel_station", items: [], available_sources: [], ...body } });
   });
 }
@@ -96,7 +93,7 @@ test("지도 조회 중 상태는 보기 탭의 개수 자리에 표시하고 �
     return route.fulfill({ json: { generated_at: "2026-09-30T09:00:00Z", total: 0, kind_totals: {}, items: [], available_sources: [] } });
   });
   await login(page);
-  await page.goto("/map");
+  await page.goto("/fuel");
   const loading = page.locator(".kt-map-count").filter({ hasText: "조회 중…" });
   try {
     await expect(loading).toBeVisible();
@@ -104,38 +101,4 @@ test("지도 조회 중 상태는 보기 탭의 개수 자리에 표시하고 �
     finishRequest?.();
   }
   await expect(loading).toHaveCount(0);
-});
-
-test("배편은 다중 선택·운항일 변경 시 저장본만 읽고 늦은 응답을 버린다", async ({ page }) => {
-  const requestedDates: string[] = [];
-  const providerRequests: string[] = [];
-  page.on("request", (request) => { if (/ports\/[^/?]+\/timetable\?/.test(request.url())) providerRequests.push(request.url()); });
-  await page.route("**/forest/features/places?kind=ferry_port**", (route) => route.fulfill({ json: { items: [
-    ...["alpha", "bravo", "missing"].map((provider_id, index) => ({ id: index + 1, kind: "ferry_port", provider_id, source: "data_go_kr_maritime", name: ["알파 항구", "브라보 항구", "누락 항구"][index], line_names: [], prices: [], facilities: [], latitude: null, longitude: null, updated_at: "2026-09-22T00:00:00Z" })),
-  ] } }));
-  await page.route("**/forest/ports/timetables?**", async (route) => {
-    const params = new URL(route.request().url()).searchParams;
-    const date = params.get("date")!; requestedDates.push(date);
-    const ids = params.get("port_ids")!.split(",");
-    if (ids.length === 1 && ids[0] === "alpha") await new Promise((resolve) => setTimeout(resolve, 500));
-    await route.fulfill({ json: { service_date: date, missing_port_ids: ids.filter((id) => id === "missing"), items: ids.filter((id) => id !== "missing").map((id) => ({ port_id: id, service_date: date, fetched_at: "2026-09-27T00:00:00Z", items: [{ vessel_name: id === "alpha" ? "알파호" : "브라보호", departure_port_name: id, arrival_port_name: "제주", departure_planned_time: "0900", arrival_planned_time: "1100", fare: "12000" }] })) } });
-  });
-  await login(page);
-  await page.goto("/ferry");
-  // 항구 선택 목록은 "목록" 보기에, 운항일은 좁은 화면이면 필터 패널에 있다(ferry-state.spec.ts와 같은 경로).
-  await page.getByRole("tab", { name: "목록", exact: true }).click();
-  await page.getByRole("checkbox", { name: /알파 항구/ }).check();
-  await page.getByRole("checkbox", { name: /브라보 항구/ }).check();
-  await expect(page.getByText("브라보호", { exact: true })).toBeVisible();
-  await page.waitForTimeout(600);
-  await expect(page.getByText("브라보호", { exact: true })).toBeVisible();
-  await page.getByRole("checkbox", { name: /누락 항구/ }).check();
-  await expect(page.getByText("이 날짜는 아직 수집 중입니다.", { exact: false })).toBeVisible();
-  const filters = page.locator('[data-slot="map-filter-trigger"]');
-  if (await filters.isVisible()) await filters.click();
-  const futureDate = await page.getByLabel("운항일").getAttribute("max");
-  await page.getByLabel("운항일").fill(futureDate!);
-  await expect(page.getByRole("heading", { name: `브라보 항구 · ${futureDate}` })).toBeVisible();
-  expect(requestedDates).toContain(futureDate);
-  expect(providerRequests).toEqual([]);
 });

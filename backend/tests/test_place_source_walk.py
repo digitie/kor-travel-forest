@@ -4,9 +4,9 @@ from datetime import timedelta
 
 import pytest
 from app.core.time_utils import now_utc
-from app.models import FerryPort, HighwayIncidentSnapshot
+from app.models import HighwayIncidentSnapshot
 from app.services.place_map_reads import _distinct_index_sources, place_sources
-from sqlalchemy import Column, MetaData, String, Table, insert, select, union_all
+from sqlalchemy import Column, MetaData, String, Table, insert, select
 
 
 @pytest.mark.parametrize("sources", [[], ["old-only"],
@@ -26,12 +26,9 @@ def test_incident_sources_match_all_history_and_new_source_immediately(client, s
                     for i, source in enumerate(sources)
                 ])
                 await session.commit()
-            models = {"highway_incident": HighwayIncidentSnapshot, "ferry_port": FerryPort}
+            models = {"highway_incident": HighwayIncidentSnapshot}
             expected = set((await session.scalars(select(HighwayIncidentSnapshot.source).distinct())).all())
             assert await place_sources(session, ["highway_incident"], models) == expected == set(sources)
-            previous = union_all(select(HighwayIncidentSnapshot.source), select(FerryPort.source)).subquery()
-            combined = set((await session.scalars(select(previous.c.source).distinct())).all())
-            assert await place_sources(session, list(models), models) == combined
             # A committed new source is visible on the next call; no time filter or cache.
             session.add(HighwayIncidentSnapshot(source="새 출처", identity_key="new-source",
                         observed_at=now_utc(), collected_at=now_utc()))

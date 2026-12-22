@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -104,8 +103,7 @@ def test_forest_failure_is_visible_after_commit_without_retry(monkeypatch, scope
     if scope == "fuel":
         result = dagster_definitions.fuel_collection_job.execute_in_process(raise_on_error=False)
     else:
-        result = dagster_definitions.realtime_collection_job.execute_in_process(
-            op_selection=list(dagster_definitions.REALTIME_HIGHWAY_OPS), raise_on_error=False)
+        result = dagster_definitions.realtime_collection_job.execute_in_process(raise_on_error=False)
     assert lifecycle == ["committed", "closed"]
     assert result.success is (status in {"success", "skipped"})
     assert not any(event.is_step_up_for_retry for event in result.all_events)
@@ -136,229 +134,28 @@ def test_forest_failure_cause_is_redacted_stripped_and_bounded(monkeypatch):
     assert dagster_definitions._redacted_causes(None) == "원인 미기록"
 
 
-@pytest.mark.parametrize("status", ["success", "skipped", "partial_success"])
-def test_ferry_partial_result_is_a_dagster_failure_without_retry(monkeypatch, status):
-    committed = []
-
-    async def fake_run_with_session(*args, **kwargs):
-        committed.append(True)
-        return {"status": status, "run_id": 7, "failed_provider_calls": int(status == "partial_success")}
-
-    monkeypatch.setattr(dagster_definitions, "_settings", lambda: None)
-    monkeypatch.setattr(dagster_definitions, "RailMaritimeCollectionService",
-                        lambda _: SimpleNamespace(collect_ferry_timetables=None))
-    monkeypatch.setattr(dagster_definitions, "_run_with_session", fake_run_with_session)
-    result = dagster_definitions.ferry_timetable_collection_job.execute_in_process(raise_on_error=False)
-    assert committed == [True]
-    assert result.success is (status != "partial_success")
-    assert not any(event.is_step_up_for_retry for event in result.all_events)
-    if status == "partial_success":
-        failure = result.failure_data_for_node("collect_ferry_timetable")
-        assert failure.user_failure_data.metadata["failed_provider_calls"].value == 1
-
-
-_PLACE_JOBS = {
-    "vworld": ("place_location_collection_job", "collect_place_locations", "PlaceLocationCollectionService"),
-    "kakao": ("kakao_place_location_collection_job", "collect_kakao_place_locations", "KakaoPlaceCollectionService"),
-}
-
-
-def _run_place_job(monkeypatch, provider: str, result: dict | Exception):
-    """job을 돌리고 (실행 결과, 그 op의 WARNING 로그 문장들)을 돌려준다."""
-    from dagster import DagsterInstance
-
-    job_name, op_name, service_name = _PLACE_JOBS[provider]
-
-    async def fake_run_with_session(*_args, **_kwargs):
-        if isinstance(result, Exception):
-            raise result
-        return result
-
-    monkeypatch.setattr(dagster_definitions, "_settings", lambda: None)
-    monkeypatch.setattr(dagster_definitions, service_name, lambda _: SimpleNamespace(collect=None))
-    monkeypatch.setattr(dagster_definitions, "_run_with_session", fake_run_with_session)
-    with DagsterInstance.ephemeral() as instance:
-        run = getattr(dagster_definitions, job_name).execute_in_process(raise_on_error=False, instance=instance)
-        warnings = [entry.user_message for entry in instance.all_logs(run.run_id)
-                    if entry.level == logging.WARNING and entry.step_key == op_name]
-        run.outcome_tag = instance.get_run_by_id(run.run_id).tags.get("kortravel/collection-outcome")
-    return run, warnings
-
-
 def _output_metadata(result, op_name: str) -> dict:
     events = [event for event in result.all_events
               if event.step_key == op_name and event.event_type_value == "STEP_OUTPUT"]
     return events[0].event_specific_data.metadata
 
 
-@pytest.mark.parametrize("provider", ["vworld", "kakao"])
-@pytest.mark.parametrize("result", [
-    {"status": "success", "run_id": 12, "provider_calls": 3, "deferred": 0, "provider_failed": 0},
-    {"status": "skipped", "reason": "another place collection is active"},
-    # 호출 예산 소진·VWorld `incomplete`(결과가 100건 상한을 넘어 확정 불가): 오류 없는 유예
-    {"status": "partial_success", "run_id": 13, "provider_calls": 9, "deferred": 9, "provider_failed": 0},
-    # 카카오 429 뒤 24시간 유예: 호출 없이 대상 전체를 유예한다
-    {"status": "partial_success", "run_id": 14, "provider_calls": 0, "deferred": 41, "provider_failed": 0},
-])
-def test_place_job_deferral_only_ends_success_with_metadata(monkeypatch, provider, result):
-    """bus_reference(PR #73)와 같은 규칙: 유예만 있는 실행은 SUCCESS, 건수는 metadata와 warning으로 남긴다.
-
-    운영(2026-09-28~10-11)에서 dagster_place_locations 실행 32회 중 12회가 유예만으로 partial_success였다.
-    """
-    _job, op_name, _service = _PLACE_JOBS[provider]
-    run, warnings = _run_place_job(monkeypatch, provider, result)
-    assert run.success
-    assert not any(event.is_step_up_for_retry for event in run.all_events)
-    metadata = _output_metadata(run, op_name)
-    assert metadata["deferred"].value == result.get("deferred", 0)
-    assert metadata["provider_failed"].value == 0
-    assert metadata["status"].value == result["status"]
-    deferred = result.get("deferred", 0)
-    if deferred:
-        assert len(warnings) == 1 and f"{deferred}건이 유예됐습니다(오류 없음)" in warnings[0]
-    else:
-        assert warnings == []
-
-
-@pytest.mark.parametrize("provider", ["vworld", "kakao"])
-@pytest.mark.parametrize("result", [
-    # 결정적으로 실패하는 대상 1곳 + 성공한 호출(호출 2건 중 1건 실패)
-    {"status": "partial_success", "run_id": 15, "provider_calls": 2, "deferred": 1, "provider_failed": 1,
-     "provider_blocked": 0},
-    {"status": "partial_success", "run_id": 15, "provider_calls": 4, "deferred": 2, "provider_failed": 1},
-    {"status": "success", "run_id": 16, "provider_calls": 4, "deferred": 0, "provider_failed": 1},
-    # 실패 3건이라도 호출의 절반 미만이면 대상 몇 곳의 실패다
-    {"status": "partial_success", "run_id": 16, "provider_calls": 7, "deferred": 3, "provider_failed": 3},
-])
-def test_place_job_isolated_provider_failures_are_partial_success(monkeypatch, provider, result):
-    """좌표 호출 몇 건의 실패는 run 실패가 아니라 부분 성공이다(성공 + partial 태그 + 실패 건수 + 경고)."""
-    _job, op_name, _service = _PLACE_JOBS[provider]
-    run, warnings = _run_place_job(monkeypatch, provider, result)
-    assert run.success
-    assert run.outcome_tag == "partial"
-    metadata = _output_metadata(run, op_name)
-    assert metadata["provider_failed"].value == result["provider_failed"]
-    assert metadata["provider_calls"].value == result["provider_calls"]
-    assert metadata["collection_outcome"].value == "partial"
-    assert any(f"{result['provider_failed']}건의 호출이 실패했습니다" in line for line in warnings)
-    # 같은 job의 export 준비가 건너뛰어지지 않는다
-    assert run.output_for_node("prepare_reference_exports")["status"] == "disabled"
-
-
-@pytest.mark.parametrize("provider", ["vworld", "kakao"])
-@pytest.mark.parametrize("result", [
-    {"status": "failed", "run_id": 17},
-    # 인증·쿼터·연속 실패로 이번 실행을 멈췄다
-    {"status": "partial_success", "run_id": 17, "provider_calls": 1, "deferred": 1, "provider_failed": 1,
-     "provider_blocked": 1},
-    # 호출 전량 실패(제공기관 전면 장애)는 건수와 무관하게 실패다(소유자 결정 2026-11-24). 운영 하루 호출 1~2건의
-    # 모양: 예전 판정은 1/1을 부분 성공으로 두어 VWorld·카카오가 완전히 죽어도 녹색 부분 완료로만 남았다.
-    {"status": "partial_success", "run_id": 17, "provider_calls": 1, "deferred": 1, "provider_failed": 1,
-     "provider_blocked": 0},
-    {"status": "partial_success", "run_id": 17, "provider_calls": 2, "deferred": 2, "provider_failed": 2},
-    # 호출 수를 남기지 않은 결과도 실패 건수가 곧 호출 수다
-    {"status": "success", "run_id": 17, "deferred": 0, "provider_failed": 1},
-    # 실패 3건 이상이면서 호출의 절반 이상
-    {"status": "partial_success", "run_id": 17, "provider_calls": 6, "deferred": 3, "provider_failed": 3},
-    {"status": "partial_success", "run_id": 17, "provider_calls": 3, "deferred": 3, "provider_failed": 3},
-    # 유예로 설명되지 않는 부분 성공은 실패 쪽으로 둔다
-    {"status": "partial_success", "run_id": 18, "deferred": 0, "provider_failed": 0},
-])
-def test_place_job_real_errors_still_fail_without_retry(monkeypatch, provider, result):
-    _job, op_name, _service = _PLACE_JOBS[provider]
-    run, _warnings = _run_place_job(monkeypatch, provider, result)
-    assert not run.success
-    assert not any(event.is_step_up_for_retry for event in run.all_events)
-    failure = run.failure_data_for_node(op_name).user_failure_data
-    assert failure.metadata["run_id"].value == result["run_id"]
-    assert failure.metadata["provider_failed"].value == result.get("provider_failed", 0)
-    assert "제공기관 호출이 실패했습니다" in failure.description
-
-
-@pytest.mark.parametrize("provider", ["vworld", "kakao"])
-def test_place_job_exception_still_fails_redacted(monkeypatch, provider):
-    _job, op_name, _service = _PLACE_JOBS[provider]
-    run, _warnings = _run_place_job(monkeypatch, provider,
-                                    RuntimeError("https://dapi.kakao.com/?query=x serviceKey=leak"))
-    assert not run.success
-    failure = run.failure_data_for_node(op_name).user_failure_data
-    assert failure.metadata["error_type"].value == "builtins.RuntimeError"
-    assert "leak" not in failure.description
-
-
-def test_dagster_definitions_evaluates_kric_rail_due_daily_with_a_48_hour_guard() -> None:
-    rail_schedule = definitions.get_schedule_def("rail_reference_collection_job_schedule")
-    maritime_schedule = definitions.get_schedule_def("maritime_reference_collection_job_schedule")
-    ferry_timetable_schedule = definitions.get_schedule_def("ferry_timetable_collection_job_schedule")
-    bus_schedule = definitions.get_schedule_def("bus_reference_collection_job_schedule")
-    place_schedule = definitions.get_schedule_def("place_location_collection_job_schedule")
-    kakao_schedule = definitions.get_schedule_def("kakao_place_location_collection_job_schedule")
-    kric_schedule = definitions.get_schedule_def("kric_timetable_collection_job_schedule")
-    assert kric_schedule.cron_schedule == "0 * * * *"
-    assert kric_schedule.execution_timezone == "Asia/Seoul"
-    assert kric_schedule.default_status.name == "RUNNING"
-    general_schedule = definitions.get_schedule_def("general_rail_timetable_collection_job_schedule")
-    assert general_schedule.cron_schedule == "30 2 * * *"
-    assert general_schedule.execution_timezone == "Asia/Seoul"
-    assert general_schedule.default_status.name == "RUNNING"
-
-    assert rail_schedule.cron_schedule == "0 3 * * *"
-    assert maritime_schedule.cron_schedule == "0 3 */3 * *"
-    assert ferry_timetable_schedule.cron_schedule == "45 */4 * * *"
-    assert bus_schedule.cron_schedule == "30 3 * * *"
-    assert place_schedule.cron_schedule == "30 4 * * *"
-    assert kakao_schedule.cron_schedule == "30 6 * * *"
-    assert rail_schedule.execution_timezone == "Asia/Seoul"
-    assert maritime_schedule.execution_timezone == "Asia/Seoul"
-    assert ferry_timetable_schedule.execution_timezone == "Asia/Seoul"
-    assert bus_schedule.execution_timezone == "Asia/Seoul"
-    assert place_schedule.execution_timezone == "Asia/Seoul"
-    assert kakao_schedule.execution_timezone == "Asia/Seoul"
-    assert rail_schedule.default_status.name == "RUNNING"
-    assert maritime_schedule.default_status.name == "RUNNING"
-    assert ferry_timetable_schedule.default_status.name == "RUNNING"
-    assert bus_schedule.default_status.name == "RUNNING"
-    assert place_schedule.default_status.name == "RUNNING"
-    assert kakao_schedule.default_status.name == "RUNNING"
-
-
 def test_dagster_definitions_register_every_collection_domain() -> None:
     job_names = {
         "realtime_collection_job",
         "fuel_collection_job",
-        "rail_reference_collection_job",
-        "maritime_reference_collection_job",
-        "ferry_timetable_collection_job",
-        "bus_reference_collection_job",
-        "place_location_collection_job",
-        "kakao_place_location_collection_job",
-        "kric_timetable_collection_job",
-        "general_rail_timetable_collection_job",
+        "address_refresh_job",
+        "recreation_forest_collection_job",
+        "mountain_course_collection_job",
+        "trail_point_collection_job",
     }
     assert {definitions.get_job_def(name).name for name in job_names} == job_names
-
-
-@pytest.mark.parametrize("job_name,first_op", [
-    ("maritime_reference_collection_job", "collect_maritime_reference"),
-    ("bus_reference_collection_job", "collect_bus_reference"),
-])
-def test_reference_jobs_enrich_coordinates_after_official_rows(job_name: str, first_op: str) -> None:
-    graph = definitions.get_job_def(job_name).graph
-    assert graph.node_names() == [first_op, "enrich_new_reference_locations", "prepare_reference_exports"]
 
 
 def test_dagster_definitions_enable_every_schedule_and_serialize_overlapping_groups() -> None:
     schedule_names = {
         "realtime_collection_job_schedule",
         "fuel_collection_job_schedule",
-        "rail_reference_collection_job_schedule",
-        "maritime_reference_collection_job_schedule",
-        "ferry_timetable_collection_job_schedule",
-        "bus_reference_collection_job_schedule",
-        "place_location_collection_job_schedule",
-        "kakao_place_location_collection_job_schedule",
-        "kric_timetable_collection_job_schedule",
-        "general_rail_timetable_collection_job_schedule",
     }
     assert {definitions.get_schedule_def(name).default_status.name for name in schedule_names} == {"RUNNING"}
 
@@ -369,203 +166,8 @@ def test_dagster_definitions_enable_every_schedule_and_serialize_overlapping_gro
     if not shared_compose_path.exists():
         shared_compose_path = Path("/app/compose-contract/docker-compose.shared.yml")
     shared_compose = shared_compose_path.read_text(encoding="utf-8")
-    assert 'RUSTFS_REGION_NAME: "${RUSTFS_REGION_NAME:-us-east-1}"' in shared_compose
-    assert 'RUSTFS_RAW_PREFIX: "${RUSTFS_RAW_PREFIX:-provider-raw}"' in shared_compose
     assert 'RUN_DB_MIGRATIONS: "false"' in shared_compose
     assert 'image: "${BACKEND_RUNTIME_IMAGE:-kor-travel-forest-backend:latest}"' in shared_compose
-
-
-def _run_maritime_with(monkeypatch, reference: dict):
-    invoked = []
-
-    async def fake_run(_settings, action, *_args, **_kwargs):
-        invoked.append(action)
-        if action == "reference":
-            return reference
-        return {"status": "success", "run_id": 11, "deferred": 0, "provider_failed": 0}
-    monkeypatch.setattr(dagster_definitions, "_settings", lambda: None)
-    monkeypatch.setattr(dagster_definitions, "RailMaritimeCollectionService",
-                        lambda _: SimpleNamespace(collect_maritime_reference="reference"))
-    monkeypatch.setattr(dagster_definitions, "PlaceLocationCollectionService",
-                        lambda _: SimpleNamespace(collect="vworld"))
-    monkeypatch.setattr(dagster_definitions, "KakaoPlaceCollectionService",
-                        lambda _: SimpleNamespace(collect="kakao"))
-    monkeypatch.setattr(dagster_definitions, "_run_with_session", fake_run)
-    result = dagster_definitions.maritime_reference_collection_job.execute_in_process(raise_on_error=False)
-    assert invoked == ["reference", "vworld", "kakao"]
-    assert not any(event.is_step_up_for_retry for event in result.all_events)
-    return result
-
-
-@pytest.mark.parametrize("deferred", [0, 2])
-def test_maritime_port_lookup_failure_is_not_dagster_success(monkeypatch, deferred) -> None:
-    """이번 실행의 기항지 위치 조회가 실패(`port_location_failed_calls>0`)한 partial_success는 계속 실패다."""
-    result = _run_maritime_with(monkeypatch, {"status": "partial_success", "run_id": 10,
-                                              "port_location_failed_calls": 1,
-                                              "port_location_deferred_count": deferred})
-    assert result.success is False
-    failure = result.failure_data_for_node("enrich_new_reference_locations").user_failure_data
-    assert failure.metadata["reference_failed_calls"].value == 1
-    assert failure.metadata["reference_deferred"].value == deferred
-    assert failure.metadata["failed_parts"].value == "reference"
-    assert "reference_failed_calls>0" in failure.description
-
-
-def test_maritime_port_lookup_deferral_only_is_success(monkeypatch) -> None:
-    """PR #73 리뷰 지적: 유예(`port_location_deferred_count>0`)만으로 maritime job이 FAILURE가 됐다.
-
-    유예는 실패 TTL(전날 실패한 항구는 하루 쉬기)·429 뒤 24시간 유예·일일 80회 예산이며, 이번 실행에 호출 실패가 없다.
-    """
-    result = _run_maritime_with(monkeypatch, {"status": "partial_success", "run_id": 10,
-                                              "port_location_failed_calls": 0,
-                                              "port_location_deferred_count": 2})
-    assert result.success
-    metadata = _output_metadata(result, "enrich_new_reference_locations")
-    assert metadata["reference_deferred"].value == 2
-    assert metadata["reference_failed_calls"].value == 0
-
-
-def test_unexplained_reference_partial_success_still_fails(monkeypatch) -> None:
-    """유예로도 호출 실패로도 설명되지 않는 기준정보 partial_success는 실패 쪽으로 둔다."""
-    result = _run_maritime_with(monkeypatch, {"status": "partial_success", "run_id": 10,
-                                              "port_location_failed_calls": 0,
-                                              "port_location_deferred_count": 0})
-    assert result.success is False
-
-
-def test_reference_enrichment_continues_kakao_after_vworld_exception(monkeypatch) -> None:
-    invoked = []
-    async def fake_run(_settings, action, *_args, **_kwargs):
-        invoked.append(action)
-        if action == "vworld":
-            raise RuntimeError("provider URL with secret must not be logged")
-        return {"status": "success", "run_id": 42}
-    monkeypatch.setattr(dagster_definitions, "_settings", lambda: None)
-    monkeypatch.setattr(dagster_definitions, "BusReferenceCollectionService",
-                        lambda _: SimpleNamespace(collect="reference"))
-    monkeypatch.setattr(dagster_definitions, "PlaceLocationCollectionService",
-                        lambda _: SimpleNamespace(collect="vworld"))
-    monkeypatch.setattr(dagster_definitions, "KakaoPlaceCollectionService",
-                        lambda _: SimpleNamespace(collect="kakao"))
-    monkeypatch.setattr(dagster_definitions, "_run_with_session", fake_run)
-    result = dagster_definitions.bus_reference_collection_job.execute_in_process(raise_on_error=False)
-    assert result.success is False
-    assert invoked == ["reference", "vworld", "kakao"]
-    failure = result.failure_data_for_node("enrich_new_reference_locations").user_failure_data
-    assert failure.metadata["vworld_status"].value == "failed"
-    assert "provider URL with secret" not in str(failure)
-
-
-def _run_bus_reference_with(monkeypatch, vworld: dict, kakao: dict):
-    async def fake_run(_settings, action, *_args, **_kwargs):
-        return {"reference": {"status": "success", "run_id": 40}, "vworld": vworld, "kakao": kakao}[action]
-
-    monkeypatch.setattr(dagster_definitions, "_settings", lambda: None)
-    monkeypatch.setattr(dagster_definitions, "BusReferenceCollectionService", lambda _: SimpleNamespace(collect="reference"))
-    monkeypatch.setattr(dagster_definitions, "PlaceLocationCollectionService", lambda _: SimpleNamespace(collect="vworld"))
-    monkeypatch.setattr(dagster_definitions, "KakaoPlaceCollectionService", lambda _: SimpleNamespace(collect="kakao"))
-    monkeypatch.setattr(dagster_definitions, "_run_with_session", fake_run)
-    return dagster_definitions.bus_reference_collection_job.execute_in_process(raise_on_error=False)
-
-
-def test_reference_enrichment_deferral_only_is_success_with_metadata(monkeypatch):
-    """유예만 있는 날(예: VWorld 검색 결과가 100건 상한을 넘어 `incomplete`)은 run을 실패로 만들지 않는다.
-
-    운영(2026-10-03~09)에서 같은 9개 이름이 매일 `incomplete`로 유예돼 bus_reference_collection_job이
-    매일 FAILURE였다. 유예 건수는 output metadata로 남긴다.
-    """
-    vworld = {"status": "partial_success", "run_id": 26132, "provider_calls": 9, "deferred": 9, "provider_failed": 0}
-    kakao = {"status": "success", "run_id": 26133, "provider_calls": 0, "deferred": 0, "provider_failed": 0}
-    result = _run_bus_reference_with(monkeypatch, vworld, kakao)
-    assert result.success
-    output = result.output_for_node("enrich_new_reference_locations")
-    assert output["vworld"]["deferred"] == 9
-    materialized = [event for event in result.all_events
-                    if event.step_key == "enrich_new_reference_locations" and event.event_type_value == "STEP_OUTPUT"]
-    metadata = materialized[0].event_specific_data.metadata
-    assert metadata["vworld_deferred"].value == 9
-    assert metadata["vworld_status"].value == "partial_success"
-    assert metadata["kakao_deferred"].value == 0
-
-
-@pytest.mark.parametrize("provider", ["vworld", "kakao"])
-@pytest.mark.parametrize("partial", [
-    {"status": "partial_success", "run_id": 7, "provider_calls": 1, "deferred": 1, "provider_failed": 1,
-     "provider_blocked": 1},
-    {"status": "partial_success", "run_id": 7, "provider_calls": 4, "deferred": 3, "provider_failed": 3},
-    # 호출 전량 실패(1/1): 제공기관 전면 장애와 구분할 수 없어 실패다(소유자 결정 2026-11-24)
-    {"status": "partial_success", "run_id": 7, "provider_calls": 1, "deferred": 1, "provider_failed": 1,
-     "provider_blocked": 0},
-])
-def test_reference_enrichment_provider_errors_still_fail(monkeypatch, provider, partial):
-    ok = {"status": "success", "run_id": 8, "deferred": 0, "provider_failed": 0}
-    result = _run_bus_reference_with(monkeypatch, *((partial, ok) if provider == "vworld" else (ok, partial)))
-    assert not result.success
-    failure = result.failure_data_for_node("enrich_new_reference_locations").user_failure_data
-    assert failure.metadata[f"{provider}_provider_failed"].value == partial["provider_failed"]
-    assert failure.metadata[f"{provider}_status"].value == "partial_success"
-    assert failure.metadata["failed_parts"].value == provider
-
-
-@pytest.mark.parametrize("provider", ["vworld", "kakao"])
-def test_reference_enrichment_isolated_failure_is_partial_and_prepares_exports(monkeypatch, provider):
-    """기준정보는 저장됐고 좌표 호출 일부(2건 중 1건)만 실패했다 — 다른 호출은 성공했으니 제공기관 장애가 아니다.
-
-    운영(2026-11 odroid) 실패는 호출 1건 중 1건(전량 실패)이었고, 그 모양은 이제 다시 실패다(소유자 결정 2026-11-24,
-    `test_reference_enrichment_provider_errors_still_fail`). 다른 호출이 성공한 날의 대상 실패만 부분 성공으로 export 준비를 잇는다.
-    """
-    from dagster import DagsterInstance
-
-    partial = {"status": "partial_success", "run_id": 7, "provider_calls": 2, "deferred": 1, "provider_failed": 1,
-               "provider_blocked": 0}
-    ok = {"status": "success", "run_id": 8, "provider_calls": 2, "deferred": 0, "provider_failed": 0}
-    vworld, kakao = (partial, ok) if provider == "vworld" else (ok, partial)
-
-    async def fake_run(_settings, action, *_args, **_kwargs):
-        return {"reference": {"status": "success", "run_id": 40}, "vworld": vworld, "kakao": kakao}[action]
-
-    monkeypatch.setattr(dagster_definitions, "_settings", lambda: None)
-    monkeypatch.setattr(dagster_definitions, "BusReferenceCollectionService", lambda _: SimpleNamespace(collect="reference"))
-    monkeypatch.setattr(dagster_definitions, "PlaceLocationCollectionService", lambda _: SimpleNamespace(collect="vworld"))
-    monkeypatch.setattr(dagster_definitions, "KakaoPlaceCollectionService", lambda _: SimpleNamespace(collect="kakao"))
-    monkeypatch.setattr(dagster_definitions, "_run_with_session", fake_run)
-    with DagsterInstance.ephemeral() as instance:
-        result = dagster_definitions.bus_reference_collection_job.execute_in_process(
-            raise_on_error=False, instance=instance)
-        tags = instance.get_run_by_id(result.run_id).tags
-        warnings = [entry.user_message for entry in instance.all_logs(result.run_id)
-                    if entry.level == logging.WARNING and entry.step_key == "enrich_new_reference_locations"]
-    assert result.success
-    assert not any(event.is_step_up_for_retry for event in result.all_events)
-    assert tags["kortravel/collection-outcome"] == "partial"
-    metadata = _output_metadata(result, "enrich_new_reference_locations")
-    assert metadata["collection_outcome"].value == "partial"
-    assert metadata["partial_parts"].value == provider
-    assert metadata[f"{provider}_provider_failed"].value == 1
-    assert metadata[f"{provider}_provider_calls"].value == 2
-    assert any("1건의 호출이 실패했습니다" in line for line in warnings)
-    assert result.output_for_node("prepare_reference_exports")["status"] == "disabled"
-
-
-def test_reference_enrichment_does_not_continue_after_lease_revocation(monkeypatch):
-    from app.dagster.recovery import CollectionLeaseLost
-
-    invoked = []
-
-    async def fake_run(_settings, action, *_args, **_kwargs):
-        invoked.append(action)
-        if action == "vworld":
-            raise CollectionLeaseLost("revoked")
-        return {"status": "success", "run_id": 42}
-
-    monkeypatch.setattr(dagster_definitions, "_settings", lambda: None)
-    monkeypatch.setattr(dagster_definitions, "BusReferenceCollectionService", lambda _: SimpleNamespace(collect="reference"))
-    monkeypatch.setattr(dagster_definitions, "PlaceLocationCollectionService", lambda _: SimpleNamespace(collect="vworld"))
-    monkeypatch.setattr(dagster_definitions, "KakaoPlaceCollectionService", lambda _: SimpleNamespace(collect="kakao"))
-    monkeypatch.setattr(dagster_definitions, "_run_with_session", fake_run)
-    result = dagster_definitions.bus_reference_collection_job.execute_in_process(raise_on_error=False)
-    assert not result.success
-    assert invoked == ["reference", "vworld"]
 
 
 async def test_terminal_native_owner_does_not_start_a_fresh_provider_session():
@@ -638,51 +240,3 @@ def test_forest_provider_lifecycle_stays_in_one_event_loop(monkeypatch) -> None:
     assert result == {"status": "success"}
     assert len(loop_ids) == 2
     assert loop_ids[0] == loop_ids[1]
-
-
-@pytest.mark.parametrize("provider", ["vworld", "kakao"])
-def test_place_job_all_calls_failed_is_coded_and_reported_as_failed(monkeypatch, provider):
-    """호출 전량 실패는 관리 콘솔이 읽는 고정 코드와 `status=failed`로 남는다(수집 결과 상태는 따로)."""
-    _job, op_name, _service = _PLACE_JOBS[provider]
-    run, _warnings = _run_place_job(monkeypatch, provider, {
-        "status": "partial_success", "run_id": 21, "provider_calls": 1, "deferred": 1, "provider_failed": 1})
-    assert not run.success
-    metadata = run.failure_data_for_node(op_name).user_failure_data.metadata
-    assert metadata["error_code"].value == "ALL_SOURCES_FAILED"
-    assert metadata["status"].value == "failed"
-    assert metadata["collection_run_status"].value == "partial_success"
-    # 그 밖의 실패 사유(인증·쿼터로 멈춤)에는 이 코드를 달지 않는다.
-    run, _warnings = _run_place_job(monkeypatch, provider, {
-        "status": "partial_success", "run_id": 22, "provider_calls": 1, "deferred": 1, "provider_failed": 1,
-        "provider_blocked": 1})
-    metadata = run.failure_data_for_node(op_name).user_failure_data.metadata
-    assert "error_code" not in metadata and metadata["status"].value == "partial_success"
-
-
-@pytest.mark.parametrize("reference,vworld,coded", [
-    ({"status": "success", "run_id": 40},
-     {"status": "partial_success", "run_id": 7, "provider_calls": 1, "deferred": 1, "provider_failed": 1}, True),
-    # 기준정보(기항지) 실패가 섞이면 전량 실패 코드만으로 설명할 수 없다
-    ({"status": "partial_success", "run_id": 40, "port_location_failed_calls": 1},
-     {"status": "partial_success", "run_id": 7, "provider_calls": 1, "deferred": 1, "provider_failed": 1}, False),
-    # 인증·쿼터로 멈춤(blocked)은 다른 사유다
-    ({"status": "success", "run_id": 40},
-     {"status": "partial_success", "run_id": 7, "provider_calls": 1, "deferred": 1, "provider_failed": 1,
-      "provider_blocked": 1}, False),
-])
-def test_reference_enrichment_all_calls_failed_code(monkeypatch, reference, vworld, coded):
-    kakao = {"status": "success", "run_id": 8, "provider_calls": 2, "deferred": 0, "provider_failed": 0}
-
-    async def fake_run(_settings, action, *_args, **_kwargs):
-        return {"reference": reference, "vworld": vworld, "kakao": kakao}[action]
-
-    monkeypatch.setattr(dagster_definitions, "_settings", lambda: None)
-    monkeypatch.setattr(dagster_definitions, "BusReferenceCollectionService", lambda _: SimpleNamespace(collect="reference"))
-    monkeypatch.setattr(dagster_definitions, "PlaceLocationCollectionService", lambda _: SimpleNamespace(collect="vworld"))
-    monkeypatch.setattr(dagster_definitions, "KakaoPlaceCollectionService", lambda _: SimpleNamespace(collect="kakao"))
-    monkeypatch.setattr(dagster_definitions, "_run_with_session", fake_run)
-    run = dagster_definitions.bus_reference_collection_job.execute_in_process(raise_on_error=False)
-    assert not run.success
-    metadata = run.failure_data_for_node("enrich_new_reference_locations").user_failure_data.metadata
-    assert (metadata.get("error_code") is not None
-            and metadata["error_code"].value == "ALL_SOURCES_FAILED") is coded

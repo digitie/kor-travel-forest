@@ -19,7 +19,7 @@ test.describe("실제 SDK 터치 조작부", () => {
     const gate = new Promise<void>((resolve) => { release = resolve; });
     await page.route("**/forest/features/places?**", async (route) => { if (new URL(route.request().url()).searchParams.get("zoom") === "12") await gate; await route.fulfill({ json: { items: [], total: 0, truncated: false } }); });
     await page.setViewportSize({ width, height: width === 375 ? 812 : 568 });
-    await page.goto("/map");
+    await page.goto("/fuel");
     const canvas = page.locator(".maplibregl-map");
     await expect(page.locator(".kt-map-coordinates")).toContainText("center");
     if (variant === "text200") {
@@ -92,7 +92,7 @@ test.describe("실제 SDK 터치 조작부", () => {
   });
 });
 
-for (const width of [375, 1440]) for (const path of ["/map", "/rail/metro"]) test(`${path} ${width}px 실제 SDK 카메라는 목록 왕복 뒤 유지된다`, async ({ page }) => {
+for (const width of [375, 1440]) for (const path of ["/fuel"]) test(`${path} ${width}px 실제 SDK 카메라는 목록 왕복 뒤 유지된다`, async ({ page }) => {
   await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
   await page.goto(path);
   const readCamera = () => page.locator(".maplibregl-map").evaluate((element) => {

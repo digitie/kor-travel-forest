@@ -10,8 +10,8 @@ async function authenticated(path: string) {
  const session = await createSessionValue("fixture-admin");
  return new NextRequest(`http://forest.test/api/forest/${path}`, { headers: { cookie: `kor_travel_forest_admin_session=${session}` } });
 }
-test.each(["forest/bus/terminals?limit=100&q=수지%20%26%20중앙&cursor=a%2Fb%2B%3D", "forest/rail/stations", "forest/rail/stations/274/timetable?day_code=7",
- "forest/rail/stations/274/timetable?allow_holiday_fallback=true", "forest/rail/timetables?place_ids=17&allow_holiday_fallback=true"])('%s는 인증된 읽기만 같은 query로 중계한다', async path => {
+test.each(["forest/source-features/krforest_recreation_forests?limit=100&q=수지%20%26%20중앙&cursor=a%2Fb%2B%3D", "forest/fuel/regions",
+ "forest/source-features/krmount_courses/274/geometry"])('%s는 인증된 읽기만 같은 query로 중계한다', async path => {
  const context = {params: Promise.resolve({path: path.split("?")[0].split("/")})};
  const upstream = vi.fn().mockResolvedValue(new Response('{"items":[]}', {headers: {"content-type":"application/json"}})); vi.stubGlobal("fetch", upstream);
  const unauthenticated = await GET(new NextRequest(`http://forest.test/api/forest/${path}`), context);
@@ -22,7 +22,7 @@ test.each(["forest/bus/terminals?limit=100&q=수지%20%26%20중앙&cursor=a%2Fb%
  expect(sent.pathname).toBe(wanted.pathname);expect([...sent.searchParams]).toEqual([...wanted.searchParams]);
  expect(response.headers.get("cache-control")).toBe("no-store, private");
 });
-test.each(["forest/rail/stations/0/timetable", "forest/rail/stations/274/delete", "forest/admin/collect"])('%s는 새 읽기 허용목록에 섞이지 않는다', async path => {
+test.each(["forest/source-features/krmount_courses/0/geometry", "forest/source-features/krmount_courses/274/delete", "forest/rail/stations", "forest/admin/collect"])('%s는 새 읽기 허용목록에 섞이지 않는다', async path => {
  const upstream = vi.fn();vi.stubGlobal("fetch", upstream);
  expect((await GET(await authenticated(path), {params:Promise.resolve({path:path.split("/")})})).status).toBe(404);
  expect(upstream).not.toHaveBeenCalled();

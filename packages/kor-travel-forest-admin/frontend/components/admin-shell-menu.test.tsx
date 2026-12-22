@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-const navigation = vi.hoisted(() => ({ pathname: "/map" }));
+const navigation = vi.hoisted(() => ({ pathname: "/fuel" }));
 vi.mock("next/navigation", () => ({ usePathname: () => navigation.pathname }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...props }: ComponentProps<"a">) => <a href={href} {...props} onClick={(event) => { props.onClick?.(event); event.preventDefault(); }}>{children}</a> }));
 import { AdminShell } from "./admin-shell";
@@ -15,7 +15,7 @@ import { PageHeader } from "./page-header";
 // 공통 AdminShell: 데스크톱 세로 레일, 모바일 메뉴 버튼과 focus-trapped drawer.
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  navigation.pathname = "/map";
+  navigation.pathname = "/fuel";
   localStorage.clear();
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ data: { capabilities: ["overview"], topics: [] } })));
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }));
@@ -26,7 +26,7 @@ async function mount() {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  await act(async () => root.render(<AdminShell><PageHeader title="교통 지도" description="현재 교통 자료" /><input aria-label="본문 입력" /></AdminShell>));
+  await act(async () => root.render(<AdminShell><PageHeader title="유가 지도" description="현재 유가 자료" /><input aria-label="본문 입력" /></AdminShell>));
   const nav = () => container.querySelector<HTMLElement>('nav[aria-label="주요 메뉴"]')!;
   const menu = () => container.querySelector<HTMLElement>('[data-slot="admin-shell-rail"]')!;
   const button = (name: string) => [...container.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.getAttribute("aria-label") === name || item.textContent?.trim() === name);
@@ -37,9 +37,9 @@ async function mount() {
 function expectShellControls(root: HTMLElement, collapsed: boolean) {
   const home = root.querySelector<HTMLAnchorElement>('a[data-slot="admin-brand-link"]')!;
   expect(home.getAttribute("href")).toBe("/");
-  expect(home.getAttribute("aria-label")).toBe("교통 홈");
-  expect(home.textContent).toBe(collapsed ? "교" : "교통");
-  if (collapsed) expect(home.title).toBe("교통 홈");
+  expect(home.getAttribute("aria-label")).toBe("숲·산 홈");
+  expect(home.textContent).toBe(collapsed ? "숲" : "숲·산");
+  if (collapsed) expect(home.title).toBe("숲·산 홈");
   const logout = root.querySelector<HTMLButtonElement>('button[data-slot="admin-logout-button"]')!;
   expect(logout.getAttribute("aria-label")).toBe("로그아웃");
   expect(logout.getAttribute("aria-busy")).toBe("false");
@@ -56,12 +56,12 @@ test("닫힌 셸은 운영 콘솔과 기존 경로와 단일 공통 제목을 �
   try {
     // 운영 개요는 권한 조회가 끝난 뒤에만 메뉴에 추가된다.
     await waitFor(() => expect(nav().querySelector('a[href="/ops"]')).not.toBeNull());
-    expect(nav().querySelectorAll('[data-slot="app-menu-link"]')).toHaveLength(23);
-    for (const href of ["/map", "/rail/timetable", "/ferry", "/ops", "/settings"]) expect(nav().querySelector(`a[href="${href}"]`)).not.toBeNull();
-    // 공용 buildAdminMenu 순서: 홈 → 도메인 7개 → 수집 파이프라인·모니터링·앱 전용 링크 → 시스템(common AC-1).
+    expect(nav().querySelectorAll('[data-slot="app-menu-link"]')).toHaveLength(13);
+    for (const href of ["/forests/recreation", "/fuel", "/fuel/statistics", "/ops", "/settings"]) expect(nav().querySelector(`a[href="${href}"]`)).not.toBeNull();
+    // 공용 buildAdminMenu 순서: 홈 → 도메인 2개 → 수집 파이프라인·모니터링·앱 전용 링크 → 시스템(common AC-1).
     const labels = [...nav().querySelectorAll('[data-slot="app-menu-group-label"]')].map(label => label.textContent);
-    expect(labels.slice(0, 7)).toEqual(["숲·산", "교통", "고속도로", "유가", "기차", "버스", "여객선"]);
-    expect(labels.at(-3)).toBe("교통 운영 도구");
+    expect(labels.slice(0, 2)).toEqual(["숲·산", "유가"]);
+    expect(labels.at(-3)).toBe("숲·산 운영 도구");
     expect(labels.at(-2)).toBe("시스템");
     expect(labels).not.toContain("운영");
     const links = [...nav().querySelectorAll("a")];
@@ -70,7 +70,7 @@ test("닫힌 셸은 운영 콘솔과 기존 경로와 단일 공통 제목을 �
     expect(links.slice(-4).map(link => link.textContent)).toEqual(["설정", "API 점검", "로그인·관리자 감사", "비밀번호·키"]);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.querySelectorAll("h1")).toHaveLength(1);
-    expect(document.querySelector("h1")?.textContent).toBe("교통 - 교통 지도");
+    expect(document.querySelector("h1")?.textContent).toBe("숲·산 - 유가 지도");
   } finally { await dispose(); }
 });
 
@@ -128,12 +128,12 @@ test("레일 접힘 선택을 저장하고 다시 열 때 복구한다", async (
 });
 
 test("하위 경로에서는 해당 메뉴 하나만 활성화한다", async () => {
-  navigation.pathname = "/rail/mapping/variant";
+  navigation.pathname = "/fuel/statistics/variant";
   const { nav, dispose } = await mount();
   try {
     const selected = nav().querySelectorAll('[aria-current="page"]');
     expect(selected).toHaveLength(1);
-    expect(selected[0].getAttribute("href")).toBe("/rail/mapping");
+    expect(selected[0].getAttribute("href")).toBe("/fuel/statistics");
   } finally { await dispose(); }
 });
 
@@ -144,13 +144,13 @@ test("브라우저 저장소가 막혀도 레일 접기와 링크를 사용할 �
   try {
     await act(async () => button("좌측 메뉴 접기")!.click());
     expect(menu().dataset.collapsed).toBe("true");
-    expect(nav().querySelectorAll('[data-slot="app-menu-link"]')).toHaveLength(23);
+    expect(nav().querySelectorAll('[data-slot="app-menu-link"]')).toHaveLength(13);
     await act(async () => button("좌측 메뉴 펼치기")!.click());
     expect(menu().dataset.collapsed).not.toBe("true");
   } finally { await dispose(); }
 });
 
-test("모바일 drawer는 24개 경로를 보이고 이동 뒤 닫으며 본문 입력을 보존한다", async () => {
+test("모바일 drawer는 모든 경로를 보이고 이동 뒤 닫으며 본문 입력을 보존한다", async () => {
   const { container, button, dispose } = await mount();
   try {
     const input = container.querySelector<HTMLInputElement>('input[aria-label="본문 입력"]')!;
@@ -159,8 +159,8 @@ test("모바일 drawer는 24개 경로를 보이고 이동 뒤 닫으며 본문 
     const drawer = document.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(drawer).not.toBeNull();
     expectShellControls(drawer, false);
-    expect(drawer.querySelectorAll('[data-slot="app-menu-link"]')).toHaveLength(23);
-    await act(async () => drawer.querySelector<HTMLAnchorElement>('a[href="/rail"]')!.click());
+    expect(drawer.querySelectorAll('[data-slot="app-menu-link"]')).toHaveLength(13);
+    await act(async () => drawer.querySelector<HTMLAnchorElement>('a[href="/forests/courses"]')!.click());
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(container.querySelector('input[aria-label="본문 입력"]')).toBe(input);
     expect(input.value).toBe("진행 중 입력");

@@ -9,8 +9,7 @@ from app.services import fuel_map_validation
 
 # 문장 trigger가 revision 카운터를 올리는 입력 표.
 TABLES = (
-    "fuel_stations", "fuel_latest_prices", "fuel_refresh_prices", "rail_station_references", "ferry_ports",
-    "bus_terminal_references", "rest_area_references",
+    "fuel_stations", "fuel_latest_prices", "fuel_refresh_prices", "rest_area_references",
     "highway_incident_snapshots", "highway_incidents",
 )
 # 수집 상태 표는 trigger 대신 같은 snapshot 안의 내용 digest로 본다. 모든 수집기가 claim·성공·실패마다 쓰는 표라
@@ -64,7 +63,7 @@ SELECT r.versions, r.members,
 FROM (
     SELECT jsonb_agg(jsonb_build_array(component, epoch, revision) ORDER BY component) AS versions,
            count(*) AS members
-    FROM public.reference_export_input_revisions WHERE component = ANY(CAST(:components AS text[]))
+    FROM public.input_revisions WHERE component = ANY(CAST(:components AS text[]))
 ) r
 """)
 

@@ -64,24 +64,17 @@ def test_postgresql_schema_guard_tracks_alembic_head() -> None:
     assert ScriptDirectory.from_config(config).get_current_head() == ALEMBIC_HEAD
 
 
-def test_committed_openapi_schema_includes_bus_routes_and_runtime_errors() -> None:
+def test_committed_openapi_schema_has_forest_reads_and_runtime_errors() -> None:
     schema_path = Path(__file__).resolve().parents[2] / "docs" / "openapi.json"
     if not schema_path.is_file():
         schema_path = Path(__file__).resolve().parents[1] / "compose-contract" / "openapi.json"
     paths = json.loads(schema_path.read_text(encoding="utf-8"))["paths"]
 
-    assert "/v1/forest/bus/terminals" in paths
-    assert "/v1/forest/admin/place-locations" in paths
-    assert "/v1/forest/admin/place-locations/capability" in paths
-    assert "/v1/forest/bus/timetable" in paths
-    assert "/v1/forest/rail/timetables" in paths
-    assert paths["/v1/forest/rail/timetables"]["get"]["responses"]["200"]["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/RailTimetableResponse"}
-    assert paths["/v1/forest/rail/timetables"]["get"]["responses"]["404"]["content"]["application/problem+json"]["schema"] == {"$ref": "#/components/schemas/ProblemDetails"}
-    responses = paths["/v1/forest/bus/timetable"]["get"]["responses"]
-    for code in ("404", "429", "502", "503"):
-        assert responses[code]["content"]["application/problem+json"]["schema"] == {
+    exports = paths["/v1/service/exports/source-features/{dataset}"]["get"]["responses"]
+    for code in ("404", "422", "503"):
+        assert exports[code]["content"]["application/problem+json"]["schema"] == {
             "$ref": "#/components/schemas/ProblemDetails"
-        }
+        }, code
 
 
 def test_committed_openapi_schema_matches_runtime() -> None:

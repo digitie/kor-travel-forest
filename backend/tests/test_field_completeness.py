@@ -130,7 +130,7 @@ def test_run_error_message_keeps_the_gate_text_but_not_other_errors() -> None:
 
 def test_acknowledged_setting_is_scoped_by_source(test_settings: Settings) -> None:
     settings = test_settings.model_copy(update={"collection_field_completeness_acknowledged_csv":
-                                                " krex_rest_area:phone_number,kric_public_file:road_address ,bad"})
+                                                " krex_rest_area:phone_number,krforest_recreation_forests:address ,bad"})
     assert acknowledged_fields(settings, "krex_rest_area") == frozenset({"phone_number"})
     assert acknowledged_fields(settings, "krex_rest_area_fuel") == frozenset()
 

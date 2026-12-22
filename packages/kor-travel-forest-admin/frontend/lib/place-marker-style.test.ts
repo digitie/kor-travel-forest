@@ -16,15 +16,10 @@ const prices = [
 describe("Map 마커 매핑", () => {
   it("Map provider가 같은 데이터에 쓰는 maki·팔레트를 그대로 쓴다", () => {
     expect(PLACE_MARKER_STYLE.fuel_station).toEqual({ markerIcon: "fuel", markerColor: "P-08" });
-    expect(PLACE_MARKER_STYLE.rest_area).toEqual({ markerIcon: "fast-food", markerColor: "P-06" });
-    expect(PLACE_MARKER_STYLE.highway_incident).toEqual({ markerIcon: "roadblock", markerColor: "P-13" });
   });
-  it("모든 종류가 첫 글자 배지가 아닌 maki 글리프와 서로 다른 색을 받는다", () => {
-    // highway_incident의 "roadblock"은 Map #1311(bcbd14c2) 전까지 글리프가 없어 "R" 배지로 떨어졌다.
-    for (const kind of Object.keys(PLACE_MARKER_STYLE)) expect(getMakiGlyph(placeMarkerStyle(kind).markerIcon), kind).not.toBeNull();
-    const colors = Object.values(PLACE_MARKER_STYLE).map((style) => style.markerColor);
-    expect(new Set(colors).size).toBe(colors.length);
-    expect(placeMarkerColor("rail_station")).toBe(PALETTE["P-01"]);
+  it("주유소 배지는 첫 글자가 아닌 maki 글리프를 받는다", () => {
+    expect(getMakiGlyph(placeMarkerStyle("fuel_station").markerIcon)).not.toBeNull();
+    expect(placeMarkerColor("fuel_station")).toBe(PALETTE["P-08"]);
   });
   it("모르는 종류는 Map 기본 마커로 떨어진다", () => expect(placeMarkerStyle("unknown")).toEqual({ markerIcon: "marker", markerColor: null }));
 });

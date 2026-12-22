@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const widths = [320, 375, 414, 768, 1440];
-const paths = ["/map", "/collections"] as const;
+const paths = ["/fuel", "/collections"] as const;
 const stamp = "2026-09-28T03:00:00Z";
 const dagster = { data: { recent_runs: [{
   run_id: "f74553e4-b136-46f6-a731-42fad6543dfa", job_key: "kor-travel-forest:visual_parity", status: "SUCCESS",
@@ -22,8 +22,7 @@ async function loginWithFixtures(page: Page, pathname: string) {
     // rail 하단 계정·권한(AdminIdentity) — 공용 역할 라벨 모양.
     if (url.pathname === "/api/admin/me") return route.fulfill({ json: { actor: "admin", roles: [{ key: "admin", label: "관리자" }] } });
     if (url.pathname === "/api/forest/forest/providers") return route.fulfill({ json: {
-      items: [], generated_at: stamp, ferry_window_start: "2026-09-28", ferry_window_end: "2026-10-08",
-      ferry_expected_snapshots: 0, ferry_stored_snapshots: 0,
+      items: [], generated_at: stamp,
     } });
     if (url.pathname === "/api/forest/forest/features/places") {
       return route.fulfill({ json: { items: [], total: 0, truncated: false } });
@@ -40,7 +39,7 @@ async function loginWithFixtures(page: Page, pathname: string) {
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${pathname}$`));
   await expect(page.locator('[data-slot="admin-shell-header"] h1')).toBeVisible();
-  if (pathname === "/map") {
+  if (pathname === "/fuel") {
     await expect(page.locator(".map-workbench")).toBeVisible();
     // 좁은 화면의 map 공용 작업면은 필터를 "지도 필터" 버튼 뒤에 접어 둔다.
     const filterToggle = page.getByRole("button", { name: "지도 필터" });
@@ -108,7 +107,7 @@ for (const width of widths) {
 
       const mainBox = await rectangle(main);
       const headerBox = await rectangle(header);
-      const content = await rectangle(pathname === "/map" ? page.locator(".map-workbench") : page.getByRole("region", { name: "최근 실행", exact: true }));
+      const content = await rectangle(pathname === "/fuel" ? page.locator(".map-workbench") : page.getByRole("region", { name: "최근 실행", exact: true }));
       expect(content.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height - 1);
       expect(content.x).toBeGreaterThanOrEqual(mainBox.x);
       expect(content.x + content.width).toBeLessThanOrEqual(mainBox.x + mainBox.width + 1);
@@ -166,7 +165,7 @@ test.describe("터치 환경", () => {
   // drawer의 로그아웃(components/admin-shell.tsx ButtonLogout)은 h-control-sm(30px)이라 coarse 포인터에서 pointer-coarse:h-11로 키운다.
   test("coarse 포인터의 drawer 로그아웃도 44px 누름 영역을 가진다", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 1000 });
-    await loginWithFixtures(page, "/map");
+    await loginWithFixtures(page, "/fuel");
     const logout = (await openShellMenu(page, 375)).getByRole("button", { name: "로그아웃", exact: true });
     await expect.poll(async () => (await rectangle(logout)).height).toBeGreaterThanOrEqual(44);
   });
@@ -175,7 +174,7 @@ test.describe("터치 환경", () => {
     await page.setViewportSize({ width: 375, height: 1000 });
     const unexpected = await loginWithFixtures(page, pathname);
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
-    const controls = pathname === "/map"
+    const controls = pathname === "/fuel"
       ? [page.getByLabel("장소 검색"), page.locator('[data-slot="combobox-chips"]').last(), page.getByRole("tablist", { name: "장소 보기" }).getByRole("tab").first()]
       : [page.getByRole("button", { name: "새로고침", exact: true })];
     for (const control of controls) await expect.poll(async () => (await rectangle(control)).height).toBeGreaterThanOrEqual(44);

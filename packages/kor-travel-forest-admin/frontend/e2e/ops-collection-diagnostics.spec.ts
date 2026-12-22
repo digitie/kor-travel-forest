@@ -16,8 +16,7 @@ const diagnostics = { data: { recent_runs: [failureRun, partialRun], active_runs
 async function fixtures(page: Page, capabilities = ["dagster"]) {
   await page.context().addCookies([{ name: "kor_travel_forest_admin_session", value: "isolated-e2e", url: origin, httpOnly: true }]);
   await page.route("**/api/forest/forest/providers", route => route.fulfill({ json: {
-    items: [], generated_at: at, ferry_window_start: "2026-12-13", ferry_window_end: "2026-12-23",
-    ferry_expected_snapshots: 0, ferry_stored_snapshots: 0,
+    items: [], generated_at: at,
   } }));
   await page.route(`**${base}/diagnostics`, route => route.fulfill({ json: diagnostics }));
   await page.route("**/api/ops/capabilities", route => route.fulfill({ json: {
@@ -30,16 +29,16 @@ test("320px에서 전체 운영 메뉴의 확장 링크를 키보드로 전환�
   await fixtures(page, ["overview", "dagster", "failures", "datasets", "resources", "calls", "logs"]);
   await page.route("**/api/ops/dagster/catalog", route => route.fulfill({ json: { data: { locations: [] }, meta } }));
   await page.goto("/ops?view=request");
-  await expect(page.getByRole("heading", { level: 1, name: "교통 - 로그·요청 타임라인" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "숲·산 - 로그·요청 타임라인" })).toBeVisible();
   const toggle = page.getByRole("button", { name: "메뉴 열기" });
   await toggle.click();
   const nav = page.getByRole("navigation", { name: "주요 메뉴" });
   const current = nav.locator('[aria-current="page"]');
   await expect(current).toHaveText("로그·요청 타임라인");
   await expect(nav.getByRole("link")).toHaveCount(30);
-  // 공용 buildAdminMenu 순서: 홈 → 도메인 → 운영 콘솔(수집 파이프라인·모니터링·앱 전용 링크(교통 운영 도구)) → 시스템.
+  // 공용 buildAdminMenu 순서: 홈 → 도메인 → 운영 콘솔(수집 파이프라인·모니터링·앱 전용 링크(숲·산 운영 도구)) → 시스템.
   const texts = await nav.getByRole("link").allTextContents();
-  expect(texts.slice(0, 6)).toEqual(["홈", "자연휴양림", "숲길 코스", "숲길 지점", "교통 지도", "고속도로 지도"]);
+  expect(texts.slice(0, 6)).toEqual(["홈", "자연휴양림", "숲길 코스", "숲길 지점", "유가 지도", "유가 통계"]);
   expect(texts.slice(-14)).toEqual([
     "운영 개요", "Dagster 카탈로그", "실패 알림", "스케줄·센서", "데이터셋 신선도",
     "자원·실시간 지표", "API 호출", "로그·요청 타임라인", "수집 상태", "주소 갱신", "설정", "API 점검", "로그인·관리자 감사", "비밀번호·키",
@@ -47,13 +46,13 @@ test("320px에서 전체 운영 메뉴의 확장 링크를 키보드로 전환�
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await nav.getByRole("link", { name: "Dagster 카탈로그" }).press("Enter");
   await expect(page).toHaveURL(/view=dagster$/);
-  await expect(page.getByRole("heading", { level: 1, name: "교통 - Dagster 카탈로그" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "숲·산 - Dagster 카탈로그" })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.locator("main")).toBeFocused();
   await toggle.click();
   await nav.getByRole("link", { name: "수집 상태", exact: true }).press("Enter");
   await expect(page).toHaveURL(/\/ops\/x\/collections$/);
-  await expect(page.getByRole("heading", { level: 1, name: "교통 - 수집 상태" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "숲·산 - 수집 상태" })).toBeVisible();
   await expect(page.getByText("일부 자료 미완료", { exact: true })).toBeVisible();
   await expect(page.locator("main")).toBeFocused();
   await toggle.click();

@@ -3,7 +3,6 @@
 // SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
 import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ClusterLayerProps, ClusterPointFeature } from "vworld-map-web";
 import type { Place } from "@/lib/journey";
@@ -59,20 +58,6 @@ vi.mock("@/lib/map-error-fallback", () => ({
 vi.mock("./filter-combobox", () => ({ FilterCombobox: ({ options, value, onChange, placeholder }: { options: {value:string;label:string}[]; value:string[]; onChange:(value:string[])=>void; placeholder:string }) => <select aria-label={placeholder} value={value[0] ?? ""} onChange={event=>onChange(event.target.value ? [event.target.value] : [])}><option value="">전체</option>{options.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select> }));
 import { ForestMap } from "./forest-map";
 import { layoutFuelRegionCards } from "@/lib/fuel-region-layout";
-import { GeneralRailGuide } from "./general-rail-guide";
-
-test("역 지도는 서버 HTML부터 공통 작업면과 지도·목록 탭을 제공한다", () => {
-  const container = document.createElement("div");
-  container.innerHTML = renderToStaticMarkup(<GeneralRailGuide />);
-  const workspace = container.querySelector(
-    'section[aria-label="철도 역 지도"] .map-workbench [data-slot="map-workspace"]',
-  );
-  expect(workspace).not.toBeNull();
-  const tabs = Array.from(workspace?.querySelectorAll('[role="tab"]') ?? []);
-  expect(tabs).toHaveLength(2);
-  expect(tabs.some(tab => tab.textContent?.includes("지도"))).toBe(true);
-  expect(tabs.some(tab => tab.textContent?.includes("목록"))).toBe(true);
-});
 
 test.each([[1120, 832], [351, 787]])("지역 카드 배치는 %sx%s에서 충돌과 범위 통계 영역을 피하며 부족한 공간을 알린다", (width, height) => {
   const cards = Array.from({ length: 12 }, () => ({ left: 110, top: 140, width: 130, height: 130 }));
@@ -101,7 +86,7 @@ test("지역 카드는 별도 목록·토글 없이 지도 마커로만 전5유�
   ] })));
   const container = document.createElement("div"); document.body.append(container); const root = createRoot(container);
   try {
-    await act(async () => root.render(<ForestMap mode="fuel" />));
+    await act(async () => root.render(<ForestMap />));
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
     expect(container.querySelector(".kt-map-count")?.textContent).toBe("2건 표시");
     // 삭제한 "지역 카드 모두 보기 (n)" 토글과 그 목록은 다시 생기지 않는다.
@@ -132,7 +117,7 @@ test("공간이 모자라 접은 지역 카드도 키보드 탭 순서와 접근
   ] })));
   const container = document.createElement("div"); document.body.append(container); const root = createRoot(container);
   try {
-    await act(async () => { root.render(<ForestMap mode="fuel" />); });
+    await act(async () => { root.render(<ForestMap />); });
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 100)); });
     const markers = [...container.querySelectorAll<HTMLButtonElement>(".fuel-region-marker")];
     const overflowed = markers.filter(marker => marker.dataset.regionOverflow === "true");
@@ -150,7 +135,7 @@ test("공간이 모자라 접은 지역 카드도 키보드 탭 순서와 접근
   }
 });
 
-const station: Place = { id: 1, kind: "rail_station", source: "kric_public_file", name: "시험역", longitude: 127.1, latitude: 37.3, line_names: ["시험선"], facilities: [], prices: [], updated_at: "2026-10-25T00:00:00Z" };
+const station: Place = { id: 1, kind: "fuel_station", source: "opinet_browser", name: "시험주유소", longitude: 127.1, latitude: 37.3, line_names: [], facilities: [], prices: [], updated_at: "2026-10-25T00:00:00Z" };
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
@@ -169,7 +154,7 @@ test.each([7, 9])("줌%s 지역 카드 하나에 모든 유종을 함께 표시�
   vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({items:[],total:5,clustered:true,clusters:[],fuel_regions:regions}), {status:200}));
   const container=document.createElement("div");document.body.append(container);const root=createRoot(container);
   try {
-    await act(async()=>root.render(<ForestMap mode="fuel"/>));
+    await act(async()=>root.render(<ForestMap/>));
     await act(async()=>{await new Promise(resolve=>setTimeout(resolve,50));});
     const cards=container.querySelectorAll(".fuel-region-marker");
     expect(cards).toHaveLength(2);
@@ -194,7 +179,7 @@ test("지역은 유종 선택과 무관하게 함께 읽고 확대된 주유소�
   const container=document.createElement("div");document.body.append(container);const root=createRoot(container);
   const lastUrl=()=>new URL(String(vi.mocked(fetch).mock.calls.at(-1)?.[0]),"http://test");
   try {
-    await act(async()=>root.render(<ForestMap mode="fuel"/>));
+    await act(async()=>root.render(<ForestMap/>));
     await act(async()=>{const select=container.querySelector<HTMLSelectElement>('select[aria-label="전체 유종"]')!;select.value="D047";select.dispatchEvent(new Event("change",{bubbles:true}));});
     await act(async()=>{await new Promise(resolve=>setTimeout(resolve,50));});
     // 공개 gateway가 마지막 kind를 강제하므로 실제 지도 요청도 단일 kind여야 한다.
@@ -242,27 +227,11 @@ test("외부 장소 지도는 자체 API를 호출하지 않고 이동을 카메
   } finally { await act(async () => root.unmount()); container.remove(); }
 });
 
-test("장소 선택 없는 도로 detailKey도 공용 상세를 열고 Escape로 닫는다", async () => {
-  const dismiss = vi.fn();
-  function Highway() { const [opened, setOpened] = useState(true); return <ForestMap places={[]} selectedPlace={null} detailKey={opened ? "road:1" : undefined} detailTitle="시험 소통 구간" details={opened ? <p>속도 80 km/h</p> : undefined} onCloseDetails={() => { dismiss(); setOpened(false); }} />; }
-  const container = document.createElement("div"); document.body.append(container); const root = createRoot(container);
-  try {
-    await act(async () => root.render(<Highway />));
-    const detail = container.querySelector<HTMLElement>('[aria-label="선택 장소 상세"]')!;
-    expect(detail.textContent).toContain("시험 소통 구간");
-    expect(detail.textContent).toContain("80 km/h");
-    await act(async () => detail.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-    expect(dismiss).toHaveBeenCalledOnce();
-    expect(container.querySelector('[aria-label="선택 장소 상세"]')).toBeNull();
-    expect(fetch).not.toHaveBeenCalled();
-  } finally { await act(async () => root.unmount()); container.remove(); }
-});
-
 test("목록 선택이 지도로 전환돼도 활성 상세에 초점을 두고 Escape 뒤 보이는 컨트롤로 복귀한다", async () => {
   function Route() {
     const [selected, setSelected] = useState<Place | null>(null);
     const [view, setView] = useState<"map" | "list">("list");
-    return <ForestMap places={[station]} selectedPlace={selected} onSelectPlace={(place) => { setSelected(place); setView("map"); }} details={selected ? <p>선택 역 위치</p> : undefined} onCloseDetails={() => setSelected(null)} view={view} onViewChange={setView} />;
+    return <ForestMap places={[station]} selectedPlace={selected} onSelectPlace={(place) => { setSelected(place); setView("map"); }} details={selected ? <p>선택 장소 위치</p> : undefined} onCloseDetails={() => setSelected(null)} view={view} onViewChange={setView} />;
   }
   const container = document.createElement("div"); document.body.append(container); const root = createRoot(container);
   try {
@@ -340,7 +309,7 @@ test("주유소 지도 마커와 목록 모두 실제 상표 코드의 로고와
   const fuel: Place = { ...station, id: 77, kind: "fuel_station", source: "opinet_browser", name: "시험 주유소", brand_code: "SOL", brand_name: "S-OIL", line_names: [] };
   const container = document.createElement("div"); document.body.append(container); const root = createRoot(container);
   try {
-    await act(async () => root.render(<ForestMap places={[fuel]} mode="fuel" />));
+    await act(async () => root.render(<ForestMap places={[fuel]} />));
     expect(container.querySelector('button[aria-label*="시험 주유소 S-OIL"] img')?.getAttribute("src")).toBe("/fuel-brands/soil.gif");
     await act(async () => [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((node) => node.textContent?.includes("목록"))!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
     expect(container.querySelector(".place-row img")?.getAttribute("alt")).toBe("S-OIL");
@@ -361,7 +330,7 @@ test("공개 주유소 상세는 지도·목록 위 한 패널에 열리고 닫�
   const markerSelector = ".forest-map-marker.fuel_station";
   const detailSelector = 'aside[aria-label="선택 장소 상세"]';
   try {
-    await act(async () => root.render(<ForestMap mode="fuel" mapOnly load={load} toolbar={<button>지도 조작</button>} publicFuel={{
+    await act(async () => root.render(<ForestMap mapOnly load={load} toolbar={<button>지도 조작</button>} publicFuel={{
       products: ["B027"], priceOrder: false, onProductsChange: vi.fn(),
     }} />));
     await vi.waitFor(() => expect(host.querySelector(rowSelector)).not.toBeNull());
@@ -408,7 +377,7 @@ test("품질인증·전산보고는 마커 아이콘과 접근 이름에 함께 
   const fuel: Place = { ...station, id: 78, kind: "fuel_station", source: "opinet_browser", name: "인증 주유소", brand_code: "SOL", brand_name: "S-OIL", line_names: [], facilities: ["셀프"], is_kpetro: true, is_electronic: true };
   const container = document.createElement("div"); document.body.append(container); const root = createRoot(container);
   try {
-    await act(async () => root.render(<ForestMap places={[fuel]} mode="fuel" />));
+    await act(async () => root.render(<ForestMap places={[fuel]} />));
     const marker = container.querySelector<HTMLButtonElement>('button[aria-label*="인증 주유소"]')!;
     expect(marker.getAttribute("aria-label")).toContain("S-OIL 품질인증 전산보고");
     expect(marker.querySelectorAll(".fuel-cert-mark")).toHaveLength(2);
@@ -423,7 +392,7 @@ test("서버 셀 12개는 셀 수 대신 전체 주유소 수를 표시하고 �
   vi.mocked(fetch).mockImplementation(async () => Response.json({ items: [], total: 12066, clustered: true, clusters }));
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   try {
-    await act(async () => root.render(<ForestMap mode="fuel" />));
+    await act(async () => root.render(<ForestMap />));
     expect(host.querySelectorAll(".map-cluster")).toHaveLength(1);
     const bubble = host.querySelector<HTMLButtonElement>(".map-cluster")!;
     expect(bubble.getAttribute("aria-label")).toBe("12066곳 묶음 — 눌러 확대");
@@ -447,16 +416,16 @@ test("서버 셀 12개는 셀 수 대신 전체 주유소 수를 표시하고 �
   } finally { await act(async () => root.unmount()); host.remove(); }
 });
 
-test("도로 돌발은 건수로 묶고 화면의 소수점 줌에서 세 단계 확대한다", async () => {
+test("주유소는 곳 수로 묶고 화면의 소수점 줌에서 세 단계 확대한다", async () => {
   Object.assign(mapState, { zoom: 7.25, useIndex: true });
   const places = [127, 127.2].map((longitude, id): Place => ({
-    ...station, id, kind: "highway_incident", name: `돌발 ${id}`, longitude, line_names: [],
+    ...station, id, kind: "fuel_station", name: `주유소 ${id}`, longitude, line_names: [],
   }));
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   try {
     await act(async () => root.render(<ForestMap places={places} />));
     const bubble = host.querySelector<HTMLButtonElement>(".map-cluster")!;
-    expect(bubble.getAttribute("aria-label")).toBe("2건 묶음 — 눌러 확대");
+    expect(bubble.getAttribute("aria-label")).toBe("2곳 묶음 — 눌러 확대");
     bubble.focus();
     await act(async () => bubble.click());
     expect(document.activeElement).toBe(host.querySelector("canvas.maplibregl-canvas"));
@@ -468,8 +437,8 @@ test("도로 돌발은 건수로 묶고 화면의 소수점 줌에서 세 단계
     mapState.zoom = target.zoom;
     await act(async () => [...host.querySelectorAll("button")].find(button => button.textContent === "지도 이동 모의")!.click());
     expect(bubble.isConnected).toBe(false);
-    expect(host.querySelectorAll(".forest-map-marker.highway_incident")).toHaveLength(2);
-    const markers = host.querySelectorAll<HTMLElement>(".forest-map-marker.highway_incident");
+    expect(host.querySelectorAll(".forest-map-marker.fuel_station")).toHaveLength(2);
+    const markers = host.querySelectorAll<HTMLElement>(".forest-map-marker.fuel_station");
     markers[0].getBoundingClientRect = () => new DOMRect(5, 5, 20, 20);
     markers[1].getBoundingClientRect = () => new DOMRect(105, 5, 20, 20);
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 90)); });
@@ -487,7 +456,7 @@ test("밀집한 주유소도 줌 15에서 가격표를 펼치고 동일 좌표�
   }));
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   try {
-    await act(async () => root.render(<ForestMap mode="fuel" places={places} />));
+    await act(async () => root.render(<ForestMap places={places} />));
     expect(host.querySelector(".map-cluster")?.getAttribute("aria-label")).toBe("2곳 묶음 — 겹친 장소 선택");
     const labels = [...host.querySelectorAll(".map-marker-price")];
     expect(labels).toHaveLength(22);
@@ -502,7 +471,7 @@ test("집계만 바뀐 같은 좌표 묶음은 DOM과 키보드 초점을 유지
  vi.mocked(fetch).mockImplementation(async()=>new Response(JSON.stringify({items:[],total:count,clustered:true,clusters:[{longitude:127,latitude:37,count,kind_counts:{fuel_station:count}}]})));
  const host=document.createElement("div");document.body.append(host);const root=createRoot(host);
  try{
-  await act(async()=>root.render(<ForestMap mode="fuel"/>));
+  await act(async()=>root.render(<ForestMap/>));
   const cluster=()=>host.querySelector<HTMLButtonElement>(".map-cluster")!;
   expect(cluster()?.getAttribute("aria-label")).toBe("2곳 묶음 — 눌러 확대");
   cluster().focus();
@@ -530,7 +499,7 @@ test("줌 7에서 분리된 두 서버 묶음은 색인 재구성 후에도 좌�
  const host=document.createElement("div");document.body.append(host);const root=createRoot(host);
  const cluster=(count:number)=>host.querySelector<HTMLButtonElement>(`.map-cluster[aria-label="${count}곳 묶음 — 눌러 확대"]`)!;
  try{
-  await act(async()=>root.render(<ForestMap mode="fuel"/>));
+  await act(async()=>root.render(<ForestMap/>));
   const first=cluster(2),second=cluster(5);
   expect(first.dataset.interactionId).toBe("server-cluster:127.5,37");
   expect(second.dataset.interactionId).toBe("server-cluster:128.1,37");
@@ -551,7 +520,7 @@ test("공개 지도는 모든 축척에서 유종을 요청에 반영하고 단�
   vi.mocked(fetch).mockImplementation(async () => Response.json({ items: [], total: 1, truncated: false, clustered: true, clusters: [], fuel_regions: [region] }));
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   try {
-    await act(async () => root.render(<ForestMap mode="fuel" mapOnly publicFuel={{ products: ["C004"], onProductsChange: vi.fn() }} />));
+    await act(async () => root.render(<ForestMap mapOnly publicFuel={{ products: ["C004"], onProductsChange: vi.fn() }} />));
     expect(host.querySelector('[data-slot="map-filter-trigger"]')).toBeNull();
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("product_codes=C004"))).toBe(true);
     // 첫 이동 알림 전의 기본 범위는 실제 중심과 대칭이 아니라 중심을 묻지 않는다.
@@ -602,7 +571,7 @@ test("가격 아이콘 하나: 오래된 가격은 보이는 주유소 9곳이�
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   const refreshButton = () => host.querySelector<HTMLButtonElement>(".public-fuel-price-button");
   try {
-    await act(async () => root.render(<ForestMap mode="fuel" mapOnly publicFuel={{ products, onProductsChange: vi.fn(), refreshEnabled: true }} />));
+    await act(async () => root.render(<ForestMap mapOnly publicFuel={{ products, onProductsChange: vi.fn(), refreshEnabled: true }} />));
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 360)); });
     expect(host.querySelector(".map-marker-price")?.textContent).toBe("1,300");
     // 지도 위 따로 있던 업데이트 단추는 없다(범위 요약의 가격 아이콘 하나).
@@ -657,7 +626,7 @@ test("일시 혼잡(429, Retry-After 1초)은 Retry-After 뒤 같은 조건으�
   vi.mocked(fetch).mockImplementation(async input => countOf(String(input)) === 1
     ? problem(429, BUSY, "1") : Response.json({ items: [station], total: 1, truncated: false }));
   await withMapClock(async (host, root) => {
-    await act(async () => root.render(<ForestMap mode="forest" />));
+    await act(async () => root.render(<ForestMap />));
     const initial = placesCalls()[0];
     await tick(300); // 지도 범위 알림(250ms 지연) → 실제 범위 요청이 429를 받는다.
     const real = placesCalls().at(-1)!;
@@ -671,7 +640,7 @@ test("일시 혼잡(429, Retry-After 1초)은 Retry-After 뒤 같은 조건으�
     await tick(200);
     expect(countOf(real)).toBe(2);
     expect(alerts(host)).not.toContain("조회 실패");
-    expect(host.querySelector(".forest-map-marker.rail_station")).not.toBeNull();
+    expect(host.querySelector(".forest-map-marker.fuel_station")).not.toBeNull();
     // 첫 기본 범위 요청은 실제 범위로 바뀌며 취소돼 다시 묻지 않는다.
     expect(countOf(initial)).toBe(1);
   });
@@ -680,7 +649,7 @@ test("일시 혼잡(429, Retry-After 1초)은 Retry-After 뒤 같은 조건으�
 test("backend 시한 초과(504, Retry-After 10초)는 되풀이하지 않고 서버 안내와 함께 10초 뒤에만 다시 조회를 허락한다", async () => {
   vi.mocked(fetch).mockImplementation(async () => problem(504, TIMEOUT, "10"));
   await withMapClock(async (host, root) => {
-    await act(async () => root.render(<ForestMap mode="forest" />));
+    await act(async () => root.render(<ForestMap />));
     await tick(300);
     await tick(5000);
     const urls = placesCalls();
@@ -701,7 +670,7 @@ test("backend 시한 초과(504, Retry-After 10초)는 되풀이하지 않고 �
 test("Retry-After 없는 504(gateway 시한)는 자동으로 다시 묻지 않는다", async () => {
   vi.mocked(fetch).mockImplementation(async () => problem(504, null, null));
   await withMapClock(async (host, root) => {
-    await act(async () => root.render(<ForestMap mode="forest" />));
+    await act(async () => root.render(<ForestMap />));
     await tick(300);
     await tick(10_000);
     const urls = placesCalls();
@@ -716,7 +685,7 @@ test("재조회를 기다리는 동안 지도 범위가 바뀌면 이전 범위�
   vi.mocked(fetch).mockImplementation(async input => countOf(String(input)) === 1
     ? problem(429, BUSY, "2") : Response.json({ items: [station], total: 1, truncated: false }));
   await withMapClock(async (host, root) => {
-    await act(async () => root.render(<ForestMap mode="forest" />));
+    await act(async () => root.render(<ForestMap />));
     await tick(300);
     const first = placesCalls().at(-1)!;
     Object.assign(mapState, { zoom: 14 });
@@ -734,7 +703,7 @@ test("재조회를 기다리는 동안 지도 범위가 바뀌면 이전 범위�
 test("재조회를 기다리는 동안 화면을 떠나면 더 묻지 않는다", async () => {
   vi.mocked(fetch).mockImplementation(async () => problem(429, BUSY, "2"));
   await withMapClock(async (_host, root, unmount) => {
-    await act(async () => root.render(<ForestMap mode="forest" />));
+    await act(async () => root.render(<ForestMap />));
     await tick(300);
     const before = placesCalls().length;
     await unmount();
@@ -746,19 +715,19 @@ test("재조회를 기다리는 동안 화면을 떠나면 더 묻지 않는다"
 test("목록 보기의 종류별 조회도 일시 혼잡을 한 번 다시 묻는다", async () => {
   vi.mocked(fetch).mockImplementation(async input => {
     const url = new URL(String(input), "http://test");
-    if (url.searchParams.get("kind") === "rail_station") {
+    if (url.searchParams.get("kind") === "fuel_station") {
       return countOf(String(input)) === 1 ? problem(429, BUSY, "1") : Response.json({ items: [station], total: 1, truncated: false });
     }
     return Response.json({ items: [], total: 0, truncated: false });
   });
   await withMapClock(async (host, root) => {
-    await act(async () => root.render(<ForestMap mode="forest" />));
+    await act(async () => root.render(<ForestMap />));
     await tick(300);
     await act(async () => [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(button => button.textContent?.includes("목록"))!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
     await tick(2000);
-    const rail = placesCalls().filter(url => new URL(url, "http://test").searchParams.get("kind") === "rail_station");
-    expect(rail.length).toBe(2);
-    expect(new Set(rail).size).toBe(1);
+    const listed = placesCalls().filter(url => !new URL(url, "http://test").searchParams.has("zoom"));
+    expect(listed.length).toBe(2);
+    expect(new Set(listed).size).toBe(1);
     expect(alerts(host)).not.toContain("조회 실패");
     expect(host.querySelector(".place-row")?.textContent).toContain(station.name);
   });
@@ -778,7 +747,7 @@ test("공개 유가 지도(publicFuelGet)도 혼잡을 한 번 다시 묻고, �
   // 공개 화면(components/public-fuel-map.tsx)처럼 공유 지도의 관리 경로 앞부분만 떼고 공개 reader로 묻는다.
   const loadFuel: typeof publicFuelGet = (path, signal) => publicFuelGet(path.replace(/^forest\//, ""), signal);
   await withMapClock(async (host, root) => {
-    await act(async () => root.render(<ForestMap mode="fuel" mapOnly load={loadFuel} publicFuel={{ products: ["B027"], onProductsChange: vi.fn() }} />));
+    await act(async () => root.render(<ForestMap mapOnly load={loadFuel} publicFuel={{ products: ["B027"], onProductsChange: vi.fn() }} />));
     await tick(300);
     const real = placesCalls().at(-1)!;
     expect(real.startsWith("/api/public/forest/places")).toBe(true);
@@ -802,8 +771,8 @@ const visibleAlerts = (host: HTMLElement) => [...host.querySelectorAll('[role="a
   .filter(node => !node.closest('[hidden], [data-state="inactive"]')).map(node => node.textContent ?? "");
 const loadFuel: typeof publicFuelGet = (path, signal) => publicFuelGet(path.replace(/^forest\//, ""), signal);
 const fuelMap = (isPublic: boolean) => isPublic
-  ? <ForestMap mode="fuel" mapOnly load={loadFuel} publicFuel={{ products: ["B027"], onProductsChange: vi.fn() }} />
-  : <ForestMap mode="fuel" />;
+  ? <ForestMap mapOnly load={loadFuel} publicFuel={{ products: ["B027"], onProductsChange: vi.fn() }} />
+  : <ForestMap />;
 
 test.each([["관리 /fuel", false], ["공개 유가 지도", true]])("%s 조회 실패는 범위 통계를 담은 알림 하나로만 알리고 버튼은 알림 밖에 둔다", async (_name, isPublic) => {
   vi.mocked(fetch).mockImplementation(async input => String(input).includes("places") ? problem(504, TIMEOUT, "10") : Response.json({}));
@@ -831,20 +800,14 @@ test.each([["관리 /fuel", false], ["공개 유가 지도", true]])("%s 조회 
   });
 });
 
-test("목록 보기 유가 실패는 묻지 않은 범위 통계를 말하지 않고, 교통 지도도 범위 통계 문구가 없다", async () => {
+test("목록 보기 유가 실패는 묻지 않은 범위 통계를 말하지 않는다", async () => {
   vi.mocked(fetch).mockImplementation(async () => problem(504, TIMEOUT, "10"));
   await withMapClock(async (host, root) => {
-    await act(async () => root.render(<ForestMap mode="fuel" />));
+    await act(async () => root.render(<ForestMap />));
     await tick(300);
     await act(async () => [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(button => button.textContent?.includes("목록"))!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
     await tick(400);
     expect(visibleAlerts(host).join("|")).toContain("주유소 조회 실패");
-    expect(visibleAlerts(host).join("|")).not.toContain("범위 통계");
-  });
-  await withMapClock(async (host, root) => {
-    await act(async () => root.render(<ForestMap mode="forest" />));
-    await tick(400);
-    expect(visibleAlerts(host).join("|")).toContain("조회 실패");
     expect(visibleAlerts(host).join("|")).not.toContain("범위 통계");
   });
 });
@@ -882,7 +845,7 @@ test.each([["지도", false], ["목록", true]])("관리 화면은 %s 보기에�
     return url !== placesCalls()[0] && countOf(url) === 1 ? problem(429, BUSY, "2") : Response.json({ items: [], total: 0, truncated: false });
   });
   await withMapClock(async (host, root) => {
-    await act(async () => root.render(<ForestMap mode="forest" />));
+    await act(async () => root.render(<ForestMap />));
     if (list) await act(async () => [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(button => button.textContent?.includes("목록"))!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
     await tick(300);
     const count = host.querySelector(".kt-map-count");
@@ -911,7 +874,7 @@ test("공개 유가 지도는 바탕지도 재시도와 복구만 표시하고 �
   vi.mocked(fetch).mockImplementation(async () => Response.json({ items: [], total: 0, truncated: false, clustered: false, clusters: [] }));
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   try {
-    await act(async () => root.render(<ForestMap mode="fuel" mapOnly publicFuel={{ products: [], onProductsChange: vi.fn() }} />));
+    await act(async () => root.render(<ForestMap mapOnly publicFuel={{ products: [], onProductsChange: vi.fn() }} />));
     const retry = vi.fn();
     act(() => basemapHealth.emit({ status: "degraded", failures: 8, since: 1, retry }));
     expect(host.querySelector('[data-slot="basemap-picker"]')).toBeNull();
@@ -933,12 +896,12 @@ test("목록 보기가 없는 공개 유가 지도는 지도 키 없음 안내�
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   try {
     const alerts = () => [...host.querySelectorAll('[role="alert"]')].map(node => node.textContent);
-    await act(async () => root.render(<ForestMap mode="fuel" mapOnly publicFuel={{ products: [], onProductsChange: vi.fn() }} />));
+    await act(async () => root.render(<ForestMap mapOnly publicFuel={{ products: [], onProductsChange: vi.fn() }} />));
     expect(alerts()).toContain("지도 키 없음");
     expect(alerts().join(" ")).not.toContain("목록 보기");
     await act(async () => root.unmount());
     const admin = createRoot(host);
-    await act(async () => admin.render(<ForestMap mode="fuel" />));
+    await act(async () => admin.render(<ForestMap />));
     expect(alerts()).toContain("지도 키 없음 · 목록 보기");
     await act(async () => admin.unmount());
   } finally {
@@ -958,7 +921,7 @@ test("서버 묶음 확대는 직전 120곳을 읽지 않고 새 범위 조회�
     items: [], total: 120, clustered: true, clusters: [{ longitude: 127, latitude: 37, count: 120 }],
   })).mockReturnValue(result);
   try {
-    await act(async () => root.render(<ForestMap mode="forest" />));
+    await act(async () => root.render(<ForestMap />));
     host.querySelector<HTMLElement>(".map-primary")!.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
     await act(async () => host.querySelector<HTMLButtonElement>(".map-cluster")!.click());
     const target = JSON.parse(host.querySelector("[data-camera-request]")!.getAttribute("data-camera-request")!);

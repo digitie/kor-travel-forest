@@ -11,27 +11,6 @@ const stamp = "2026-09-29T00:00:00Z";
 const place = { id: 1, kind: "fuel_station", source: "opinet_browser", name: "다중필터 시험주유소", longitude: 127, latitude: 37, line_names: [], facilities: [], updated_at: stamp,
   prices: [{ product_code: "B027", price: 1700, observed_at: stamp }, { product_code: "D047", price: 1600, observed_at: stamp }] };
 
-test("지도는 휴게소와 돌발 정보를 각각 조회하고 상세·출처를 표시한다", async ({ page }) => {
-  const requests: string[] = [];
-  await page.route("**/forest/features/places?**", (route) => {
-    const kind = new URL(route.request().url()).searchParams.get("kind")!; requests.push(kind);
-    const rows = kind === "rest_area" ? [{ ...place, kind, name: "시험휴게소", source: "krex_rest_area", prices: [], line_names: ["경부고속도로"], facilities: ["주차장"] }]
-      : kind === "highway_incident" ? [{ ...place, kind, name: "시험분기점", source: "krex_traffic_incident", prices: [], line_names: ["0010 · 경부고속도로"], subtitle: "사고 · 처리중", address: "1차로 통제" }] : [];
-    return route.fulfill({ json: { total: rows.length, items: rows, available_sources: rows.map((row) => row.source), truncated: false } });
-  });
-  await page.goto("/map");
-  await page.getByRole("tab", { name: "목록", exact: true }).click();
-  await page.locator(".map-place-list").getByRole("button", { name: /시험휴게소/ }).click();
-  await expect(page.getByLabel("선택 장소 상세").getByText("편의시설 · 주차장")).toBeVisible();
-  await page.getByRole("button", { name: "상세 닫기", exact: true }).click();
-  await page.locator(".map-place-list").getByRole("button", { name: /시험분기점/ }).click();
-  const detail = page.getByLabel("선택 장소 상세");
-  await expect(detail.getByText("0010 · 경부고속도로", { exact: true })).toBeVisible();
-  await expect(detail.getByText("사고 · 처리중", { exact: true })).toBeVisible();
-  await expect(detail.getByText(/^1차로 통제( · 지도에서 보기)?$/)).toBeVisible();
-  expect(requests).toEqual(expect.arrayContaining(["rest_area", "highway_incident"]));
-});
-
 test.beforeEach(async ({ page }) => {
   test.skip(!process.env.E2E_FOREST_UI_PASSWORD, "로그인 암호 필요");
   await page.goto("/login");
@@ -42,94 +21,27 @@ test.beforeEach(async ({ page }) => {
   await page.route("**://*.vworld.kr/**", (route) => route.abort());
 });
 
-test("좌표 미확인 항구·버스 터미널은 지도 대신 검색 목록과 상세에서 찾는다", async ({ page }) => {
-  const requests: URLSearchParams[] = [];
-  await page.route("**/forest/features/places?**", (route) => {
-    const params = new URL(route.request().url()).searchParams;
-    requests.push(params);
-    const rows = params.get("kind") === "ferry_port"
-      ? [{ ...place, id: 401, kind: "ferry_port", source: "data_go_kr_maritime", provider_id: "SEA97580", name: "백야도", longitude: null, latitude: null, prices: [] }]
-      : params.get("kind") === "bus_terminal"
-        ? [{ ...place, id: 402, kind: "bus_terminal", source: "data_go_kr_tago", provider_id: "NAI2551901", name: "강릉", longitude: null, latitude: null, subtitle: "시외버스 · 강원도", prices: [] }]
-        : [];
-    return route.fulfill({ json: { items: rows.filter((row) => !params.get("query") || row.name.includes(params.get("query")!)), total: rows.length,
-      available_sources: rows.map((row) => row.source), truncated: false } });
-  });
-  await page.goto("/map");
-  await page.getByRole("tab", { name: "목록", exact: true }).click();
-  await expect(page.locator(".map-place-list").getByRole("button", { name: /백야도/ })).toBeVisible();
-  await expect(page.locator(".map-place-list").getByRole("button", { name: /강릉/ })).toBeVisible();
-  await expect(page.locator(".map-place-list").getByRole("button", { name: /백야도/ })).toContainText("항구 코드 SEA97580");
-  await expect(page.locator(".map-place-list").getByRole("button", { name: /강릉/ })).toContainText("터미널 코드 NAI2551901");
-  await page.locator(".map-place-list").getByRole("button", { name: /백야도/ }).click();
-  // 코드는 상세 본문에, 좌표 미등록 근거는 "장소 위치의 근거" 안내 popover에 있다.
-  const detail = page.getByRole("complementary", { name: "선택 장소 상세" });
-  await expect(detail.getByText("항구 코드 SEA97580", { exact: true })).toBeVisible();
-  await detail.getByRole("button", { name: "장소 위치의 근거 안내", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "장소 위치의 근거" })).toContainText("좌표 미등록");
-  await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "상세 닫기", exact: true }).click();
-  await page.getByLabel("장소 검색").fill("강릉");
-  await expect.poll(() => requests.some((params) => params.get("kind") === "bus_terminal" &&
-    params.get("include_unlocated") === "true" && params.get("query") === "강릉")).toBe(true);
-  await expect(page.locator(".map-place-list").getByRole("button", { name: /강릉/ })).toBeVisible();
-  await page.locator(".map-place-list").getByRole("button", { name: /강릉/ }).click();
-  await expect(detail.getByText("터미널 코드 NAI2551901", { exact: true })).toBeVisible();
-  await detail.getByRole("button", { name: "장소 위치의 근거 안내", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "장소 위치의 근거" })).toContainText("좌표 미등록");
-  expect(requests.some((params) => params.get("kind") === "ferry_port" && params.get("include_unlocated") === "true")).toBe(true);
-});
-
 test("잘린 목록에도 삭제 요청한 표시 제한 안내를 노출하지 않는다", async ({ page }) => {
   await page.route("**/forest/features/places?**", (route) => {
     const kind = new URL(route.request().url()).searchParams.get("kind");
-    return route.fulfill({ json: { items: [], total: kind === "ferry_port" ? 749 : 0,
-      truncated: kind === "ferry_port", available_sources: [] } });
+    return route.fulfill({ json: { items: [], total: kind === "fuel_station" ? 749 : 0,
+      truncated: kind === "fuel_station", available_sources: [] } });
   });
-  await page.goto("/map");
+  await page.goto("/fuel");
   await page.getByRole("tab", { name: "목록", exact: true }).click();
-  await expect(page.getByText(/일부만 표시|검증 좌표만 표시|도로 돌발: 24시간/)).toHaveCount(0);
+  await expect(page.getByText(/일부만 표시|검증 좌표만 표시/)).toHaveCount(0);
 });
 
-test("교통 지도와 유가 지도는 각각 허용된 종류만 조회한다", async ({ page }) => {
+test("유가 지도는 주유소만 화면 범위와 줌으로 조회한다", async ({ page }) => {
   const mapQueries: URLSearchParams[] = [];
   await page.route("**/forest/features/places?**", (route) => {
     const params = new URL(route.request().url()).searchParams;
-    // 유가 지도는 한 종류라 `kind`, 교통 지도는 `kinds`로 묻는다(forest-map mapKindParameter).
-    if (params.has("kinds") || (params.has("kind") && params.has("zoom"))) mapQueries.push(params);
+    if (params.has("zoom")) mapQueries.push(params);
     return route.fulfill({ json: { items: [], clusters: [], kind_totals: {}, total: 0, truncated: false, clustered: params.has("zoom"), available_sources: [] } });
   });
-
-  await page.goto("/map");
-  await expect.poll(() => mapQueries.at(-1)?.get("kinds")).toBe("rail_station,ferry_port,bus_terminal,rest_area,highway_incident");
-  expect(mapQueries.at(-1)?.get("zoom")).toBeTruthy();
-  expect(["min_longitude", "min_latitude", "max_longitude", "max_latitude"].every((key) => mapQueries.at(-1)?.has(key))).toBe(true);
-  await expect(page.getByLabel("표시 유종")).toHaveCount(0);
-
   await page.goto("/fuel");
   await expect.poll(() => mapQueries.at(-1)?.get("kind")).toBe("fuel_station");
-  await expect(page.getByLabel("표시 유종")).toHaveAttribute("role", "combobox");
-});
-
-test("교통 지도는 종류별 필터를 제공하고 유가 지도에는 교통 종류를 노출하지 않는다", async ({ page }) => {
-  const mapQueries: URLSearchParams[] = [];
-  await page.route("**/forest/features/places?**", (route) => {
-    const params = new URL(route.request().url()).searchParams;
-    if (params.has("kinds")) mapQueries.push(params);
-    return route.fulfill({ json: { items: [], clusters: [], kind_totals: {}, total: 0, truncated: false, clustered: params.has("zoom"), available_sources: [] } });
-  });
-
-  await page.goto("/map");
-  const kindFilters = page.getByLabel("교통 종류");
-  await expect(kindFilters).toBeVisible();
-  await expect(kindFilters.getByRole("button", { name: "철도역", exact: true })).toHaveAttribute("aria-pressed", "true");
-  for (const kind of ["항구", "버스터미널", "휴게소", "도로 돌발"]) {
-    await kindFilters.getByRole("button", { name: kind, exact: true }).click();
-  }
-  await expect.poll(() => mapQueries.at(-1)?.get("kinds")).toBe("rail_station");
-
-  await page.goto("/fuel");
-  await expect(page.getByLabel("교통 종류")).toHaveCount(0);
+  expect(["min_longitude", "min_latitude", "max_longitude", "max_latitude"].every((key) => mapQueries.at(-1)?.has(key))).toBe(true);
   await expect(page.getByLabel("표시 유종")).toHaveAttribute("role", "combobox");
 });
 

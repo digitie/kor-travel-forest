@@ -6,7 +6,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// MapLibre는 WebGL이 필요하다. 라이브러리(vworld-map-web) 위에 얹은 교통 지도 부품의 동작만 보도록
+// MapLibre는 WebGL이 필요하다. 라이브러리(vworld-map-web) 위에 얹은 지도 부품의 동작만 보도록
 // maplibre-gl 생성자·카메라·마커·팝업을 대역으로 바꾼다(vitest.config가 라이브러리를 inline해 대역이 닿는다).
 type Handler = (event?: unknown) => void;
 const state = vi.hoisted(() => ({
@@ -244,14 +244,14 @@ describe("공용 지도 마커 규격", () => {
     expect([circle.style.width, circle.style.height, circle.style.fontSize]).toEqual(["44px", "44px", `${fontSize}px`]);
   });
 
-  it("일반 장소와 도로 돌발의 배지·글리프 크기를 구분하고 선택 표시를 남긴다", () => {
+  it("장소 배지·글리프 크기를 공용 규격으로 그리고 선택 표시를 남긴다", () => {
     act(() => root.render(<>
-      <MarkerBadge markerIcon="parking" markerColor="P-04" incident={false} />
-      <MarkerBadge markerIcon="roadblock" markerColor="P-13" incident selected />
+      <MarkerBadge markerIcon="parking" markerColor="P-04" />
+      <MarkerBadge markerIcon="park" markerColor="P-08" selected />
     </>));
     const badges = [...host.querySelectorAll<HTMLElement>("[data-marker-icon]")];
     expect(badges.map(({ style }) => [style.width, style.height, style.fontSize])).toEqual([
-      ["33px", "33px", "19.5px"], ["36px", "36px", "21px"],
+      ["33px", "33px", "19.5px"], ["33px", "33px", "19.5px"],
     ]);
     expect(badges[1].style.outlineOffset).toBe("2px");
   });

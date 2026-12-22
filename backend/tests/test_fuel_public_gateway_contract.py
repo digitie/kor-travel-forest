@@ -10,16 +10,16 @@ if not (ROOT / "docker-compose.forest-public.yml").is_file():
 KIND_QUERY_CASES = [
     ("kinds=fuel_station", 422),
     ("kind=fuel_station", 200),
-    ("kind=rail_station", 200),
-    ("kind=fuel_station&kind=rail_station", 200),
-    ("%6bind=rail_station", 200),
-    ("kind=rail_station%26kind%3Dferry_port", 200),
-    ("kinds=rail_station", 422),
-    ("%6bind%73=rail_station", 422),
+    ("kind=other_kind", 200),
+    ("kind=fuel_station&kind=other_kind", 200),
+    ("%6bind=other_kind", 200),
+    ("kind=other_kind%26kind%3Dthird_kind", 200),
+    ("kinds=other_kind", 422),
+    ("%6bind%73=other_kind", 422),
     ("kind=fuel_station&kinds=", 422),
-    ("kinds=rail_station&kinds=fuel_station", 422),
-    ("KiNd=rail_station", 200),
-    ("kind=rail_station;kind=ferry_port", 200),
+    ("kinds=other_kind&kinds=fuel_station", 422),
+    ("KiNd=other_kind", 200),
+    ("kind=other_kind;kind=third_kind", 200),
 ]
 
 

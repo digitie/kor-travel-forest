@@ -29,14 +29,14 @@ describe("장소 지도 일시 실패 재조회 규칙", () => {
     const second = new TransportError("다시 혼잡", 429, 2);
     const load = vi.fn().mockRejectedValueOnce(new TransportError("혼잡", 429, 2)).mockRejectedValueOnce(second);
     const controller = new AbortController();
-    const result = loadWithTransientRetry(load, "forest/features/places?kinds=rail_station", controller.signal, () => 0);
+    const result = loadWithTransientRetry(load, "forest/features/places?kind=fuel_station", controller.signal, () => 0);
     const settled = result.catch((reason: unknown) => reason);
     await vi.advanceTimersByTimeAsync(1999);
     expect(load).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(await settled).toBe(second);
     expect(load).toHaveBeenCalledTimes(2);
-    expect(load.mock.calls.every(call => call[0] === "forest/features/places?kinds=rail_station" && call[1] === controller.signal)).toBe(true);
+    expect(load.mock.calls.every(call => call[0] === "forest/features/places?kind=fuel_station" && call[1] === controller.signal)).toBe(true);
   });
 
   it("재조회 성공 값을 돌려준다", async () => {

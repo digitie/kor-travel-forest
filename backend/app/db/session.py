@@ -62,16 +62,9 @@ def collector_application_name() -> str:
 #: 운영 EXPLAIN의 `JIT:` 절은 아직 보지 못했다(docs/journal.md 2026-11-28).
 #: 연결 단위 설정이라 DB 전체(`postgresql.conf`)나 다른 서비스 연결은 바꾸지 않는다.
 SERVER_JIT = "off"
-# API 엔진에 서버 `lock_timeout`을 두지 않는다(감사 T1-07·WLH-09 검토, 2026-11-24). 관리자 KRIC 매핑 저장
-# (`save_rail_station_mappings`)은 기준 역 수집과 같은 `pg_advisory_xact_lock`을 의도적으로 기다리고, 관리자 좌표
-# 보정은 수집이 잡은 행 잠금(`FOR UPDATE`)을 기다리며, in_process 수집(개발 기본)도 같은 API 엔진으로 수집 잠금을
-# 기다린다. 엔진 전체 상한은 이 대기를 55P03 실패로 바꾼다. 짧은 대기가 맞는 경로는 이미 트랜잭션 안에서
-# `SET LOCAL lock_timeout`을 둔다(T2/T3 export 2초, 자동 역 매핑 2초). `idle_in_transaction_session_timeout`·
-# `transaction_timeout`은 어느 엔진에도 두지 않는다 — 버스 기준정보
-# (`bus_collection.py`)·일반철도(`general_rail_collection.py`)·KRIC 시간표(`kric_collection.py`)의 세션 advisory
-# lease 연결은 `pg_try_advisory_lock` 뒤 commit하지 않아 SQLAlchemy autobegin으로 run 내내
-# idle in transaction이다. 서버가 끊으면 unlock이 실패해 run이 RuntimeError로 끝나고 실행 중 lease를 잃는다
-# (감사 WLH-09 검증 정정). 먼저 lease 획득 직후 commit을 넣어야 한다.
+# API 엔진에 서버 `lock_timeout`을 두지 않는다. in_process 수집(개발 기본)도 같은 API 엔진으로 수집 잠금을 기다리므로 엔진 전체
+# 상한은 이 대기를 55P03 실패로 바꾼다. 짧은 대기가 맞는 경로는 트랜잭션 안에서 `SET LOCAL lock_timeout`을 둔다.
+# `idle_in_transaction_session_timeout`·`transaction_timeout`도 두지 않는다.
 
 
 def _classify_connect_failures(engine: AsyncEngine) -> None:

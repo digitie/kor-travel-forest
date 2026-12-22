@@ -19,7 +19,7 @@ export type PageHeaderProps = {
   title: string;
   /** 공통 상단 바의 한 줄 설명. 긴 문자열은 말줄임하고 전체 내용을 title로 제공한다. */
   description?: ReactNode;
-  /** 명시 영역 이름. 생략하면 서비스 이름인 교통을 사용한다. */
+  /** 명시 영역 이름. 생략하면 서비스 이름인 숲·산을 사용한다. */
   section?: string;
   breadcrumbs?: AdminBreadcrumb[];
   /** 갱신 시각·건수 등 페이지의 보조 정보는 본문에 보존한다. */
@@ -33,7 +33,7 @@ export function PageHeader({ title, description, section, breadcrumbs, meta, act
 
   return (
     <>
-      <AdminPageTitle area={section ?? "교통"} title={title} description={description} actions={actions} />
+      <AdminPageTitle area={section ?? "숲·산"} title={title} description={description} actions={actions} />
       {hasBreadcrumbs || meta ? (
         <div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-2" data-slot="admin-page-context">
           {hasBreadcrumbs && breadcrumbs ? (

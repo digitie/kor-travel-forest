@@ -16,18 +16,18 @@ describe("GET /api/forest/[...path]", () => {
   });
   it("허용한 읽기 path의 query만 backend /v1에 전달한다", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ items: [] }), { status: 429, headers: { "content-type": "application/json", "retry-after": "30" } })); vi.stubGlobal("fetch", fetchMock);
-    const request = await protectedRequest("forest/highways/traffic?route_no=1&route_no=10");
-    const response = await GET(request, { params: Promise.resolve({ path: ["forest", "highways", "traffic"] }) });
-    expect(response.status).toBe(429); expect(response.headers.get("retry-after")).toBe("30"); expect(String(fetchMock.mock.calls[0][0])).toContain("/v1/forest/highways/traffic?route_no=1&route_no=10");
+    const request = await protectedRequest("forest/fuel/stations?product_code=B027&product_code=D047");
+    const response = await GET(request, { params: Promise.resolve({ path: ["forest", "fuel", "stations"] }) });
+    expect(response.status).toBe(429); expect(response.headers.get("retry-after")).toBe("30"); expect(String(fetchMock.mock.calls[0][0])).toContain("/v1/forest/fuel/stations?product_code=B027&product_code=D047");
   });
   it("장소 지도 조회에만 쓰기 토큰이 아닌 파생 증명을 붙이고, 짧은 토큰이면 아무것도 보내지 않는다", async () => {
     const token = "t".repeat(40);
     vi.stubEnv("FOREST_ADMIN_WRITE_TOKEN", token);
     const fetchMock = vi.fn().mockImplementation(async (target: string | URL) => new Response("{}", { status: 200, headers: { "content-type": "application/json", ...(String(target).includes("features/places") ? { "x-limit-applied": "1000" } : {}) } })); vi.stubGlobal("fetch", fetchMock);
-    const places = await GET(await protectedRequest("forest/features/places?kinds=rail_station"), { params: Promise.resolve({ path: ["forest", "features", "places"] }) });
-    const traffic = await GET(await protectedRequest("forest/highways/traffic"), { params: Promise.resolve({ path: ["forest", "highways", "traffic"] }) });
+    const places = await GET(await protectedRequest("forest/features/places?kind=fuel_station"), { params: Promise.resolve({ path: ["forest", "features", "places"] }) });
+    const stations = await GET(await protectedRequest("forest/fuel/stations"), { params: Promise.resolve({ path: ["forest", "fuel", "stations"] }) });
     // 적용 limit header는 있으면 그대로 넘기고, 없는 경로에는 빈 값도 만들지 않는다.
-    expect(places.headers.get("x-limit-applied")).toBe("1000"); expect(traffic.headers.has("x-limit-applied")).toBe(false);
+    expect(places.headers.get("x-limit-applied")).toBe("1000"); expect(stations.headers.has("x-limit-applied")).toBe(false);
     const sent = fetchMock.mock.calls.map(call => new Headers((call[1] as RequestInit).headers));
     // backend admin_lane_proof와 같은 HMAC-SHA256(token, "places-admin-lane").
     const { createHmac } = await import("node:crypto");
@@ -39,7 +39,7 @@ describe("GET /api/forest/[...path]", () => {
     expect([...places.headers.values()].join(" ")).not.toContain(createHmac("sha256", token).update("places-admin-lane").digest("hex"));
     for (const short of ["", "s".repeat(31)]) {
       vi.stubEnv("FOREST_ADMIN_WRITE_TOKEN", short);
-      await GET(await protectedRequest("forest/features/places?kinds=rail_station"), { params: Promise.resolve({ path: ["forest", "features", "places"] }) });
+      await GET(await protectedRequest("forest/features/places?kind=fuel_station"), { params: Promise.resolve({ path: ["forest", "features", "places"] }) });
       expect(new Headers((fetchMock.mock.calls.at(-1)![1] as RequestInit).headers).has("x-forest-places-lane")).toBe(false);
     }
   });
@@ -53,7 +53,7 @@ describe("GET /api/forest/[...path]", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     const browser = new AbortController();
-    const session = await protectedRequest("forest/features/places?kinds=rail_station&limit=300");
+    const session = await protectedRequest("forest/features/places?kind=fuel_station&limit=300");
     const request = new NextRequest(session.url, { headers: session.headers, signal: browser.signal });
     const pending = GET(request, { params: Promise.resolve({ path: ["forest", "features", "places"] }) });
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
@@ -75,7 +75,7 @@ describe("GET /api/forest/[...path]", () => {
         });
       });
       vi.stubGlobal("fetch", fetchMock);
-      const pending = GET(await protectedRequest("forest/features/places?kinds=rail_station"), { params: Promise.resolve({ path: ["forest", "features", "places"] }) });
+      const pending = GET(await protectedRequest("forest/features/places?kind=fuel_station"), { params: Promise.resolve({ path: ["forest", "features", "places"] }) });
       for (let turn = 0; turn < 1000 && !fetchMock.mock.calls.length; turn += 1) await new Promise(resolve => setImmediate(resolve));
       expect(fetchMock).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(29_999);
@@ -95,8 +95,8 @@ describe("GET /api/forest/[...path]", () => {
   });
 });
 
-describe("새 역·지역 평균 읽기의 인증된 중계",()=>{
- it.each(["forest/fuel/regions","forest/rail/stations","forest/rail/stations/274/timetable","forest/bus/terminals?q=수지&limit=100&cursor=abc%2F%3D"])("%s는 인증 후 GET으로 중계한다",async path=>{
+describe("숲·산 원천·지역 평균 읽기의 인증된 중계",()=>{
+ it.each(["forest/fuel/regions","forest/source-features/krforest_recreation_forests?q=수지&limit=100&cursor=abc%2F%3D"])("%s는 인증 후 GET으로 중계한다",async path=>{
   const fetchMock=vi.fn().mockResolvedValue(new Response('{"items":[]}',{headers:{"content-type":"application/json"}}));vi.stubGlobal("fetch",fetchMock);
   const context={params:Promise.resolve({path:path.split("?")[0].split("/")})};
   expect((await GET(new NextRequest(`http://forest.test/api/forest/${path}`),context)).status).toBe(401);

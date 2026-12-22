@@ -22,7 +22,7 @@ async function isolatedPage(page: Page, baseURL: string | undefined, path = "/fu
 // 공통 AdminShell: 1024px 미만은 focus-trapped drawer, 이상은 저장 가능한 세로 레일.
 const nav = (page: Page) => page.getByRole("navigation", { name: "주요 메뉴", exact: true });
 for (const width of [320, 375, 414, 768, 1023]) {
-  test("좁은 화면은 공통 drawer에서 운영 콘솔과 시간표로 이동한다 " + width + "px", async ({ page, baseURL }) => {
+  test("좁은 화면은 공통 drawer에서 운영 콘솔과 유가 통계로 이동한다 " + width + "px", async ({ page, baseURL }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.route("**/api/ops/capabilities", route => route.fulfill({ json: {
@@ -37,23 +37,23 @@ for (const width of [320, 375, 414, 768, 1023]) {
     const drawer = page.getByRole("dialog");
     await expect(drawer).toBeVisible();
     await expectAdminDrawerLeft(drawer);
-    await expect(drawer.getByRole("link")).toHaveCount(24); // 브랜드 링크 + 메뉴 23개(시스템 > 설정 포함)
+    await expect(drawer.getByRole("link")).toHaveCount(14); // 브랜드 링크 + 메뉴 13개(시스템 > 설정 포함)
     await expect(drawer.getByRole("button", { name: "로그아웃", exact: true })).toBeVisible();
     const menu = drawer.getByRole("navigation", { name: "주요 메뉴", exact: true });
-    await expect(menu.getByRole("link")).toHaveCount(23);
+    await expect(menu.getByRole("link")).toHaveCount(13);
     const ops = menu.getByRole("link", { name: "운영 개요", exact: true });
     await expect(ops).toHaveAttribute("href", "/ops");
     await expect(menu.locator('[aria-current="page"]')).toHaveAttribute("href", "/fuel");
-    const target = menu.getByRole("link", { name: "시간표 조회", exact: true });
-    await expect(target).toHaveAttribute("href", "/rail/timetable");
+    const target = menu.getByRole("link", { name: "유가 통계", exact: true });
+    await expect(target).toHaveAttribute("href", "/fuel/statistics");
     await target.focus();
     await expect(target).toBeInViewport();
     if (width === 375 || width === 768) await page.screenshot({ path: test.info().outputPath("common-drawer-" + width + ".png") });
     await target.click();
-    await expect(page).toHaveURL(/\/rail\/timetable$/);
+    await expect(page).toHaveURL(/\/fuel\/statistics$/);
     await expectAdminDrawerClosed(drawer, "absent", page.locator("main"));
     await trigger.click();
-    await expect(page.getByRole("dialog").locator('[aria-current="page"]')).toHaveAttribute("href", "/rail/timetable");
+    await expect(page.getByRole("dialog").locator('[aria-current="page"]')).toHaveAttribute("href", "/fuel/statistics");
     await page.keyboard.press("Escape");
     await expectAdminDrawerClosed(drawer, "absent", trigger);
     await trigger.click();
@@ -62,7 +62,7 @@ for (const width of [320, 375, 414, 768, 1023]) {
     } }));
     await ops.click();
     await expect(page).toHaveURL(/\/ops$/);
-    await expect(page.getByRole("heading", { level: 1, name: "교통 - 운영 개요", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "숲·산 - 운영 개요", exact: true })).toBeVisible();
     await expect(page.locator('[data-slot="ops-dashboard"]')).toBeVisible();
     await expect(page.locator("main")).toBeFocused();
     await expectAdminShellWidth(page, { width });
@@ -101,9 +101,9 @@ test("로그인 화면은 관리 메뉴 없이 공통 로그인 폼만 표시한
 test("화면 높이만 바뀌어도 문서 위치와 입력 초점을 유지한다", async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 375, height: 300 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await isolatedPage(page, baseURL, "/rail/timetable");
+  await isolatedPage(page, baseURL, "/fuel/statistics");
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
-  const control = page.locator("main input").last();
+  const control = page.locator("main select").last();
   await control.focus();
   const maxScroll = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
   expect(maxScroll).toBeGreaterThan(0);

@@ -39,15 +39,6 @@ def test_forest_admin_uses_shared_project_but_separate_service_scope() -> None:
     assert "project의 host-network UI/gateway 서비스다" in compose
 
 
-def test_provider_status_and_worker_share_bus_collection_switch() -> None:
-    compose = (ROOT / "docker-compose.shared.yml").read_text(encoding="utf-8")
-    before_services, services = compose.split("\nservices:\n", 1)
-    backend = services.split("  backend:\n", 1)[1].split("  dagster-migrate:\n", 1)[0]
-    contract = 'BUS_REFERENCE_COLLECTION_ENABLED: "${BUS_REFERENCE_COLLECTION_ENABLED:-false}"'
-    assert contract in before_services
-    assert contract in backend
-
-
 def test_forest_admin_does_not_receive_provider_or_database_credentials() -> None:
     compose = (ROOT / "docker-compose.forest-admin.yml").read_text(encoding="utf-8")
     admin_root = ROOT / "packages/kor-travel-forest-admin/frontend"
@@ -58,7 +49,6 @@ def test_forest_admin_does_not_receive_provider_or_database_credentials() -> Non
     assert "DATABASE_URL" not in compose
     assert "DATA_GO_KR_SERVICE_KEY" not in compose
     assert "KEX_EX_API_KEY" not in compose
-    assert "RUSTFS_SECRET_ACCESS_KEY" not in compose
     assert "DATA_GO_KR_SERVICE_KEY" not in admin_sources
     assert "RUSTFS_SECRET_ACCESS_KEY" not in admin_sources
 
@@ -95,8 +85,6 @@ def test_forest_gateway_contract_has_bounded_upstreams() -> None:
     assert "proxy_pass http://127.0.0.1:12402" in api_gateway
     assert "location ~ ^/v1/forest/" in api_gateway
     assert "features/places" in api_gateway
-    assert "bus/(terminals|timetable)" in api_gateway
-    assert "ports/[^/]+/timetable" in api_gateway
     assert "limit_except GET" in api_gateway
     assert "location / { return 404; }" in api_gateway
     assert "/admin/backups" not in api_gateway
@@ -114,31 +102,6 @@ def test_forest_admin_dagster_reads_use_authenticated_ops_bff() -> None:
     assert 'readOps<ConsoleDiagnostics>("dagster/diagnostics", signal)' in (frontend / "lib/dagster.ts").read_text()
     assert 'redirect("/ops?view=dagster")' in (frontend / "app/admin/dagster/page.tsx").read_text()
     assert (frontend / "app/api/address-refresh/route.ts").exists()
-
-
-def test_forest_runtime_forwards_port_guideline_and_timetable_limits() -> None:
-    base_compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
-    shared_compose = (ROOT / "docker-compose.shared.yml").read_text(encoding="utf-8")
-
-    for variable in (
-        "PORT_GUIDELINE_COLLECTION_ENABLED",
-        "FERRY_TIMETABLE_COLLECTION_ENABLED",
-        "FERRY_TIMETABLE_STORAGE_DAYS",
-        "FERRY_TIMETABLE_COLLECTION_MAX_PROVIDER_CALLS",
-        "FERRY_TIMETABLE_COLLECTION_INTERVAL_SECONDS",
-        "FERRY_TIMETABLE_CACHE_SECONDS",
-        "FERRY_TIMETABLE_CACHE_MAX_ENTRIES",
-        "FERRY_TIMETABLE_MIN_INTERVAL_SECONDS",
-        "FERRY_TIMETABLE_MAX_DAYS_AHEAD",
-        "BUS_TIMETABLE_CACHE_SECONDS",
-        "BUS_TIMETABLE_CACHE_MAX_ENTRIES",
-        "BUS_TIMETABLE_MIN_INTERVAL_SECONDS",
-    ):
-        assert variable in base_compose
-        assert variable in shared_compose
-
-    assert "BUS_REFERENCE_COLLECTION_ENABLED" in shared_compose
-    assert 'DATA_GO_KR_SERVICE_KEY: "${DATA_GO_KR_SERVICE_KEY:-}"' in shared_compose
 
 
 def test_admin_password_store_is_always_on() -> None:
@@ -209,19 +172,7 @@ def test_new_station_and_regional_reads_are_public_but_writes_are_not() -> None:
     import re
     template = (ROOT / "deploy/forest-admin/api-gateway.conf.template").read_text()
     pattern = re.search(r"location ~ (\^/v1/forest/[^\n]+) \{", template).group(1)
-    for path in ["/v1/forest/fuel/regions", "/v1/forest/rail/stations", "/v1/forest/rail/stations/274/timetable"]:
+    for path in ["/v1/forest/fuel/regions", "/v1/forest/fuel/stations"]:
         assert re.fullmatch(pattern, path), path
-    for path in ["/v1/admin/collect", "/v1/forest/rail/stations/0/timetable", "/v1/forest/rail/stations/274/delete"]:
+    for path in ["/v1/admin/collect", "/v1/forest/rail/stations", "/v1/forest/bus/terminals", "/v1/forest/ports"]:
         assert re.fullmatch(pattern, path) is None, path
-
-
-def test_general_rail_guide_has_a_bounded_read_only_cold_load_route() -> None:
-    import re
-    template = (ROOT / "deploy/forest-admin/api-gateway.conf.template").read_text()
-    pattern = r"^/v1/forest/rail/general/(catalog|stations|timetable|guide)$"
-    block = template.split("location ~ " + pattern + " {", 1)[1].split("\n    }", 1)[0]
-    assert "limit_except GET { deny all; }" in block and "proxy_read_timeout 60s;" in block
-    for operation in ("catalog", "stations", "timetable", "guide"):
-        assert re.fullmatch(pattern, f"/v1/forest/rail/general/{operation}")
-    for operation in ("collect", "delete", "guide/admin"):
-        assert re.fullmatch(pattern, f"/v1/forest/rail/general/{operation}") is None

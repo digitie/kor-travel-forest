@@ -47,7 +47,7 @@ def test_five_minute_collections_are_one_job_and_one_schedule():
                    if schedule.cron_schedule.split()[0].count(",") >= 11 or "/5" in schedule.cron_schedule.split()[0]]
     assert [schedule.job.name for schedule in five_minute] == [dagster_definitions.REALTIME_COLLECTION_JOB]
     graph = dagster_definitions.realtime_collection_job.graph
-    assert set(graph.node_names()) == {*dagster_definitions.REALTIME_PREPARE_OPS, *dagster_definitions.REALTIME_HIGHWAY_OPS}
+    assert set(graph.node_names()) == {"collect_highway_forest"}
     # 회수 sensor 판정은 같은 schedule을 본다.
     assert set(dagster_definitions._TRIGGER_SCHEDULES.values()) == {"realtime_collection_job_schedule"}
 
@@ -57,7 +57,7 @@ def _realtime_settings() -> Settings:
                     forest_map_current_enabled=False)
 
 
-def test_realtime_job_prepares_exports_even_when_highway_fails(monkeypatch):
+def test_realtime_job_fails_when_highway_fails(monkeypatch):
     async def fake_run_with_session(_settings, _action, *args, **kwargs):
         assert kwargs.get("trigger") == "dagster_highway"
         return {"status": "failed", "collection_run_id": 1, "errors": ["boom"]}
@@ -71,7 +71,7 @@ def test_realtime_job_prepares_exports_even_when_highway_fails(monkeypatch):
     assert not result.success
     failed = [event.step_key for event in result.all_events if event.event_type == DagsterEventType.STEP_FAILURE]
     assert failed == ["collect_highway_forest"]
-    assert _started(result) == ["collect_highway_forest", "prepare_reference_exports"]
+    assert _started(result) == ["collect_highway_forest"]
 
 
 def test_realtime_ops_use_their_own_runtime_caps(monkeypatch):

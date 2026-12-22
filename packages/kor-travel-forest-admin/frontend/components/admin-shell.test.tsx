@@ -13,19 +13,18 @@ beforeEach(() => {
 
 test.each([
   ["/", "/"],
-  ["/map", "/map"],
-  ["/map/place/1", "/map"],
+  ["/forests/recreation", "/forests/recreation"],
+  ["/forests/recreation/place/1", "/forests/recreation"],
   ["/fuel", "/fuel"],
-  ["/rail/mapping", "/rail/mapping"],
-  ["/rail/mapping/variant", "/rail/mapping"],
+  ["/fuel/statistics", "/fuel/statistics"],
+  ["/fuel/statistics/variant", "/fuel/statistics"],
   ["/collections", "/ops/x/collections"],
   ["/ops/x/collections", "/ops/x/collections"],
   ["/ops/x/address-refresh", "/ops/x/address-refresh"],
   ["/ops/x/address-refresh/runs/example", "/ops/x/address-refresh"],
   ["/api-test", "/api-test"],
   ["/settings", "/settings"],
-  ["/bus/express/terminal/1", "/bus/express"],
-  ["/bus/intercity/terminal/1", "/bus/intercity"],
+  ["/forests/courses/trail/1", "/forests/courses"],
 ])("%s 경로는 %s 메뉴만 활성화한다", (pathname, href) => {
   navigation.pathname = pathname;
   const html = renderToStaticMarkup(
@@ -38,7 +37,7 @@ test.each([
   expect(current[0]).toContain(`href="${href}"`);
 });
 
-test.each(["/mapping", "/not-ops/address-refresh-other", "/bus/expressway", "/collections-other"])("%s는 비슷한 접두사의 메뉴를 활성화하지 않는다", (pathname) => {
+test.each(["/mapping", "/not-ops/address-refresh-other", "/forests/recreational", "/collections-other"])("%s는 비슷한 접두사의 메뉴를 활성화하지 않는다", (pathname) => {
   navigation.pathname = pathname;
   const html = renderToStaticMarkup(
     <AdminShell>
@@ -90,7 +89,7 @@ test("페이지 제목은 공통 한 줄 상단 바와 설명·액션을 사용�
     <PageHeader title="전달된 제목" description="전달된 설명" actions={<button type="button">동작</button>} />,
   );
   expect(html).toContain('data-slot="admin-shell-header"');
-  expect(html).toContain('title="교통 - 전달된 제목"');
+  expect(html).toContain('title="숲·산 - 전달된 제목"');
   expect(html).toContain('data-slot="admin-shell-title"');
   expect(html).toContain("전달된 제목");
   expect(html).toContain('data-slot="admin-shell-description"');
@@ -100,18 +99,18 @@ test("페이지 제목은 공통 한 줄 상단 바와 설명·액션을 사용�
 });
 
 test("페이지 헤더는 breadcrumbs가 있으면 섹션 라벨 대신 breadcrumb을 그린다", () => {
-  navigation.pathname = "/rail/mapping";
+  navigation.pathname = "/fuel/statistics";
   const html = renderToStaticMarkup(
     <PageHeader
-      title="역 코드 매핑"
+      title="유가 통계"
       breadcrumbs={[
-        { label: "기차", href: "/rail" },
-        { label: "역 코드 매핑" },
+        { label: "유가", href: "/fuel" },
+        { label: "유가 통계" },
       ]}
     />,
   );
-  expect(html).toContain('href="/rail"');
-  expect(html).not.toContain(">기차</p>");
+  expect(html).toContain('href="/fuel"');
+  expect(html).not.toContain(">유가</p>");
 });
 
 test.each([
@@ -120,10 +119,9 @@ test.each([
   ["/ops/x/collections", "수집 상태"],
   ["/ops/x/address-refresh", "주소 갱신"],
   ["/fuel", "유가 지도"],
-  ["/highways", "고속도로"],
-  ["/rail/mapping", "지하철역 코드 매핑"],
-  ["/rail/timetable", "시간표 조회"],
-])("%s 첫 서버 렌더부터 맨 위 한 줄 제목은 '교통 - %s'이고 설명도 같은 줄에 있다", (pathname, page) => {
+  ["/forests/recreation", "자연휴양림"],
+  ["/fuel/statistics", "유가 통계"],
+])("%s 첫 서버 렌더부터 맨 위 한 줄 제목은 '숲·산 - %s'이고 설명도 같은 줄에 있다", (pathname, page) => {
   navigation.pathname = pathname;
   const html = renderToStaticMarkup(
     <AdminShell>
@@ -133,8 +131,8 @@ test.each([
   const h1 = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g) ?? [];
   expect(h1).toHaveLength(1);
   const [heading = ""] = h1;
-  expect(heading).toContain(`title="교통 - ${page}"`);
-  expect(heading.replace(/<[^>]+>/g, "")).toBe(`교통 - ${page}`);
+  expect(heading).toContain(`title="숲·산 - ${page}"`);
+  expect(heading.replace(/<[^>]+>/g, "")).toBe(`숲·산 - ${page}`);
   // hydration 뒤 PageHeader가 덮어써도 바뀌지 않도록 설명도 같은 정본에서 서버 렌더한다.
   expect(html).toMatch(/data-slot="admin-shell-description"[^>]*>[^<]+<\/p>/);
   // 앱 설명 문구(옛 워드마크)는 두지 않는다.

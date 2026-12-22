@@ -53,7 +53,7 @@ class CollectionRun(Base):
         # 실행 중 행(평소 0~2개)만 읽는다: Dagster 회수·유가 진행 중 확인·교통 상태 실행 중 목록.
         # 질의는 `COLLECTION_RUN_RUNNING` literal을 쓴다 — 아래 상수 설명.
         Index("ix_collection_runs_status_id", "status", "id"),
-        # trigger별 마지막 시작(정체 경보·KRIC·일반철도·provider 상태)을 한 항목으로 읽는다.
+        # trigger별 마지막 시작(정체 경보·provider 상태)을 한 항목으로 읽는다.
         Index("ix_collection_runs_trigger_started", "trigger", "started_at"),
     )
 
@@ -601,122 +601,6 @@ class ForestCollectionState(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
-class RailStationReference(Base):
-    """KRIC 공개 파일에서 주기적으로 동기화하는 도시·광역철도 역사 기준정보."""
-
-    __tablename__ = "rail_station_references"
-    __table_args__ = (
-        UniqueConstraint("source", "identity_key", name="uq_rail_station_reference_identity"),
-        Index("ix_rail_station_reference_operator_line", "rail_operator_name", "operating_line_name"),
-        Index("ix_rail_station_reference_last_seen", "last_seen_at"),
-        Index(
-            "ix_rail_station_reference_map_coordinates",
-            "longitude",
-            "latitude",
-            postgresql_where=text("longitude BETWEEN -180 AND 180 AND latitude BETWEEN -90 AND 90"),
-            sqlite_where=text("longitude BETWEEN -180 AND 180 AND latitude BETWEEN -90 AND 90"),
-        ),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    source: Mapped[str] = mapped_column(String(40))
-    identity_key: Mapped[str] = mapped_column(String(400))
-    rail_operator_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    operating_line_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
-    station_type: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    station_number: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    station_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
-    english_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
-    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
-    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
-    lot_address: Mapped[str | None] = mapped_column(String(300), nullable=True)
-    road_address: Mapped[str | None] = mapped_column(String(300), nullable=True)
-    station_phone_number: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    data_reference_date: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    raw_item_json: Mapped[dict[str, Any] | None] = mapped_column(JSON_TYPE, nullable=True)
-
-
-class RailServiceDay(Base):
-    """KASI 확인을 마친 한국 날짜별 KRIC 운행 요일. 조회 시 외부 API를 호출하지 않는다."""
-
-    __tablename__ = "rail_service_days"
-    __table_args__ = (CheckConstraint("day_code IN ('7', '8', '9')", name="ck_rail_service_day"),)
-    service_date: Mapped[date] = mapped_column(Date, primary_key=True)
-    day_code: Mapped[str] = mapped_column(Text)
-    verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-
-
-class KricStationCode(Base):
-    """공식 역사 코드 파일의 식별자. 위치 파일과는 명시적으로 연결한다."""
-
-    __tablename__ = "kric_station_codes"
-    __table_args__ = (
-        UniqueConstraint("operator_code", "line_code", "station_code", name="uq_kric_station_code"),
-        UniqueConstraint("rail_station_id", name="uq_kric_station_place"),
-    )
-    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), Identity(), primary_key=True)
-    operator_code: Mapped[str] = mapped_column(Text)
-    line_code: Mapped[str] = mapped_column(Text)
-    station_code: Mapped[str] = mapped_column(Text)
-    operator_name: Mapped[str] = mapped_column(Text)
-    line_name: Mapped[str] = mapped_column(Text)
-    station_name: Mapped[str] = mapped_column(Text)
-    rail_station_id: Mapped[int | None] = mapped_column(ForeignKey("rail_station_references.id", ondelete="SET NULL"))
-    active: Mapped[bool] = mapped_column(Boolean, default=True)
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-
-
-class KricStationMappingRegistry(Base):
-    """KRIC 코드 카탈로그와 역 연결 규칙의 JSONB 정본."""
-
-    __tablename__ = "kric_station_mapping_registry"
-    __table_args__ = (CheckConstraint("id = 1", name="ck_kric_station_mapping_registry_singleton"),)
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    catalog_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON_TYPE, default=list)
-    automatic_mappings_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON_TYPE, default=list)
-    manual_mappings_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON_TYPE, default=list)
-    catalog_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    catalog_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    mappings_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-
-
-class KricTimetableAttempt(Base):
-    """역·운행일별 일일 호출 원장. 실패가 다른 역의 수집을 막지 않는다."""
-
-    __tablename__ = "kric_timetable_attempts"
-    station_id: Mapped[int] = mapped_column(ForeignKey("kric_station_codes.id", ondelete="CASCADE"), primary_key=True)
-    day_code: Mapped[str] = mapped_column(String(1), primary_key=True)
-    attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    outcome: Mapped[str] = mapped_column(String(16), default="pending")
-    provider: Mapped[str] = mapped_column(String(24), default="kric", server_default="kric")
-    provider_revision: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    __table_args__ = (
-        CheckConstraint("day_code IN ('7', '8', '9')", name="ck_kric_attempt_day"),
-        CheckConstraint("outcome IN ('pending', 'stored', 'no_data', 'error')", name="ck_kric_attempt_outcome"),
-        CheckConstraint("provider IN ('kric', 'humetro')", name="ck_rail_attempt_provider"),
-    )
-
-
-class KricTimetableSnapshot(Base):
-    """역·요일별 마지막 정상 예정 시간표. 빈 성공 응답도 수집 시각을 가진다."""
-
-    __tablename__ = "kric_timetable_snapshots"
-    __table_args__ = (
-        UniqueConstraint("station_id", "day_code", name="uq_kric_timetable_station_day"),
-        CheckConstraint("day_code IN ('7', '8', '9')", name="ck_kric_timetable_day"),
-        Index("ix_kric_timetable_collected", "collected_at"),
-    )
-    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), Identity(), primary_key=True)
-    station_id: Mapped[int] = mapped_column(ForeignKey("kric_station_codes.id", ondelete="CASCADE"))
-    day_code: Mapped[str] = mapped_column(Text)
-    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    items_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON_TYPE)
-
-
 class RestAreaReference(Base):
     """한국도로공사 공개 기준정보에서 동기화한 고속도로 휴게소."""
 
@@ -849,198 +733,6 @@ class RestAreaFuelPrice(Base):
     raw_item_json: Mapped[dict[str, Any] | None] = mapped_column(JSON_TYPE, nullable=True)
 
 
-class BusTimetableSnapshot(Base):
-    """노선·운행일·등급별 마지막 정상 TAGO 응답. 호출 보호와 독립해서 조회한다."""
-
-    __tablename__ = "bus_timetable_snapshots"
-    __table_args__ = (
-        CheckConstraint("service_type IN ('express', 'intercity')", name="ck_bus_timetable_service_type"),
-        Index("ix_bus_timetable_service_date", "service_date"),
-    )
-    service_type: Mapped[str] = mapped_column(Text, primary_key=True)
-    departure_terminal_id: Mapped[str] = mapped_column(Text, primary_key=True)
-    arrival_terminal_id: Mapped[str] = mapped_column(Text, primary_key=True)
-    service_date: Mapped[date] = mapped_column(Date, primary_key=True)
-    bus_grade_id: Mapped[str] = mapped_column(Text, primary_key=True)
-    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    response_json: Mapped[dict[str, Any]] = mapped_column(JSON_TYPE)
-
-
-class GeneralRailQuerySnapshot(Base):
-    """TAGO 일반철도 기준정보·운행일별 정상 응답. 인증키·실패 원문은 저장하지 않는다."""
-
-    __tablename__ = "general_rail_query_snapshots"
-    __table_args__ = (
-        CheckConstraint("operation IN ('catalog', 'stations', 'timetable', 'station_guide')", name="ck_general_rail_operation"),
-        Index("ix_general_rail_query_fetched", "fetched_at"),
-    )
-    operation: Mapped[str] = mapped_column(Text, primary_key=True)
-    request_key: Mapped[str] = mapped_column(Text, primary_key=True)
-    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    response_json: Mapped[dict[str, Any]] = mapped_column(JSON_TYPE)
-
-
-class FerryReferenceSnapshot(Base):
-    """원천별 마지막 정상 배편 기준자료. 실패는 성공 응답을 교체하지 않는다."""
-
-    __tablename__ = "ferry_reference_snapshots"
-    __table_args__ = (
-        CheckConstraint("dataset IN ('passenger_routes', 'ferry_routes', 'ferry_facilities', 'official_terminals')", name="ck_ferry_reference_dataset"),
-    )
-    dataset: Mapped[str] = mapped_column(Text, primary_key=True)
-    response_json: Mapped[dict[str, Any] | None] = mapped_column(JSON_TYPE, nullable=True)
-    last_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-
-class FerryPort(Base):
-    __tablename__ = "ferry_ports"
-    __table_args__ = (
-        UniqueConstraint("source", "port_id", name="uq_ferry_port_source_id"),
-        Index("ix_ferry_ports_last_seen", "last_seen_at"),
-        Index("ix_ferry_ports_coordinates", "latitude", "longitude"),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    source: Mapped[str] = mapped_column(String(40))
-    port_id: Mapped[str] = mapped_column(String(120))
-    port_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
-    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
-    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
-    location_source: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    location_point_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    raw_item_json: Mapped[dict[str, Any] | None] = mapped_column(JSON_TYPE, nullable=True)
-
-
-class FerryTimetableSnapshot(Base):
-    """항구별 운항일 시간표의 DB 캐시.
-
-    운항정보 제공자는 출발 항구와 날짜를 기준으로만 조회할 수 있다. 한 응답을 한 행에
-    보관해 동일한 항구·운항일 조회가 provider를 다시 호출하지 않도록 한다.
-    """
-
-    __tablename__ = "ferry_timetable_snapshots"
-    __table_args__ = (
-        UniqueConstraint(
-            "source", "departure_port_id", "service_date",
-            name="uq_ferry_timetable_snapshot_port_date",
-        ),
-        Index(
-            "ix_ferry_timetable_snapshot_lookup",
-            "source", "departure_port_id", "service_date",
-        ),
-        Index("ix_ferry_timetable_snapshot_service_date", "service_date"),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    source: Mapped[str] = mapped_column(String(40))
-    departure_port_id: Mapped[str] = mapped_column(String(120))
-    service_date: Mapped[date] = mapped_column(Date)
-    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    items_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON_TYPE, nullable=False)
-
-
-class FerryTerminalReference(Base):
-    __tablename__ = "ferry_terminal_references"
-    __table_args__ = (UniqueConstraint("source", "terminal_id", name="uq_ferry_terminal_source_id"),)
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    source: Mapped[str] = mapped_column(String(40))
-    terminal_id: Mapped[str] = mapped_column(String(120))
-    terminal_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    address: Mapped[str | None] = mapped_column(String(300), nullable=True)
-    telephone: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    raw_item_json: Mapped[dict[str, Any] | None] = mapped_column(JSON_TYPE, nullable=True)
-
-
-class FerryShipTypeReference(Base):
-    __tablename__ = "ferry_ship_type_references"
-    __table_args__ = (UniqueConstraint("source", "ship_type_id", name="uq_ferry_ship_type_source_id"),)
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    source: Mapped[str] = mapped_column(String(40))
-    ship_type_id: Mapped[str] = mapped_column(String(120))
-    ship_type_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
-    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    raw_item_json: Mapped[dict[str, Any] | None] = mapped_column(JSON_TYPE, nullable=True)
-
-
-class BusTerminalReference(Base):
-    """TAGO 고속·시외버스의 저변동 터미널 기준정보.
-
-    운행 시간표는 별도 snapshot 테이블에 저장하며 기준정보와 섞지 않는다.
-    """
-
-    __tablename__ = "bus_terminal_references"
-    __table_args__ = (
-        UniqueConstraint("source", "service_type", "terminal_id", name="uq_bus_terminal_reference"),
-        CheckConstraint(
-            "(latitude IS NULL AND longitude IS NULL) OR "
-            "(latitude IS NOT NULL AND longitude IS NOT NULL AND "
-            "latitude BETWEEN 32 AND 39.5 AND longitude BETWEEN 124 AND 132)",
-            name="ck_bus_terminal_reference_coordinates",
-        ),
-        Index("ix_bus_terminal_reference_lookup", "service_type", "terminal_name"),
-        Index("ix_bus_terminal_reference_last_seen", "last_seen_at"),
-        Index("ix_bus_terminal_reference_coordinates", "latitude", "longitude"),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    source: Mapped[str] = mapped_column(String(40))
-    service_type: Mapped[str] = mapped_column(String(20))
-    terminal_id: Mapped[str] = mapped_column(String(120))
-    terminal_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    city_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
-    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
-    location_source: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    raw_item_json: Mapped[dict[str, Any] | None] = mapped_column(JSON_TYPE, nullable=True)
-
-
-class ReferenceExportArtifact(Base):
-    """입력 revision에 고정된 불변 본문. HTTP handle 만료와 분리해 보관한다."""
-
-    __tablename__ = "reference_export_artifacts"
-    __table_args__ = (
-        UniqueConstraint("kind", "scope_key", "input_revision", name="uq_reference_artifact_input"),
-        CheckConstraint("item_count > 0 AND item_count <= 20000", name="ck_reference_artifact_count"),
-        CheckConstraint("byte_count > 0 AND byte_count <= 16777216", name="ck_reference_artifact_bytes"),
-    )
-    id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    kind: Mapped[str] = mapped_column(String(40))
-    scope_key: Mapped[str] = mapped_column(String(64))
-    input_revision: Mapped[str] = mapped_column(String(64))
-    source_collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    item_count: Mapped[int] = mapped_column(Integer)
-    byte_count: Mapped[int] = mapped_column(Integer)
-    content_digest: Mapped[str] = mapped_column(String(64))
-
-
-class ReferenceExportArtifactItem(Base):
-    __tablename__ = "reference_export_artifact_items"
-    __table_args__ = (CheckConstraint("ordinal > 0", name="ck_reference_artifact_ordinal"),)
-    artifact_id: Mapped[str] = mapped_column(ForeignKey("reference_export_artifacts.id", ondelete="CASCADE"), primary_key=True)
-    ordinal: Mapped[int] = mapped_column(Integer, primary_key=True)
-    payload: Mapped[dict[str, Any]] = mapped_column(JSON_TYPE)
-
-
-class ReferenceExportArtifactHead(Base):
-    """종류/범위마다 마지막 승인 본문 하나를 pin한다. 읽을 때마다 갱신하지 않는다."""
-
-    __tablename__ = "reference_export_artifact_heads"
-    kind: Mapped[str] = mapped_column(String(40), primary_key=True)
-    scope_key: Mapped[str] = mapped_column(String(64), primary_key=True)
-    artifact_id: Mapped[str] = mapped_column(ForeignKey("reference_export_artifacts.id", ondelete="RESTRICT"), index=True)
-
-
 class ServiceExportSnapshot(Base):
     """유한 수명의 immutable DTO. 원천·이력 정본과 독립적인 HTTP 탐색 자료다."""
 
@@ -1059,8 +751,6 @@ class ServiceExportSnapshot(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     item_count: Mapped[int] = mapped_column(Integer)
     content_digest: Mapped[str] = mapped_column(String(64))
-    artifact_id: Mapped[str | None] = mapped_column(ForeignKey(
-        "reference_export_artifacts.id", ondelete="RESTRICT", name="fk_service_export_snapshot_artifact"), nullable=True, index=True)
 
 
 class ServiceExportSnapshotItem(Base):
@@ -1072,45 +762,13 @@ class ServiceExportSnapshotItem(Base):
     payload: Mapped[dict[str, Any]] = mapped_column(JSON_TYPE)
 
 
-class ReferenceExportInputRevision(Base):
-    """참조 export 입력의 transaction-local statement revision. 무관한 PG commit과 독립이다."""
+class InputRevision(Base):
+    """장소 지도·내부 상태 조회가 읽는 입력 표의 문장 단위 revision. 무관한 PG commit과 독립이다."""
 
-    __tablename__ = "reference_export_input_revisions"
+    __tablename__ = "input_revisions"
     component: Mapped[str] = mapped_column(String(40), primary_key=True)
     epoch: Mapped[str] = mapped_column(String(36), nullable=False, default=lambda: str(uuid4()))
     revision: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
-
-
-class ReferenceExportRevisionMemo(Base):
-    """입력 revision 계산 결과의 공유 memo. 키는 프로세스 memo와 같다 — 입력별 transactional
-    `(component, epoch, revision)`·본문 코드 지문·종류·head(세대·확인 시각·membership·proof).
-
-    값(`revision`)은 여전히 실제 source·주소·매핑 행을 해시한 것이다. 이 표는 같은 키에서 그 해시를 다시 하지 않게 할
-    뿐이다 — 5분 실시간 수집의 준비 op는 run마다 새 프로세스라 프로세스 memo가 늘 비어 있어, 바뀌지 않은 철도역·버스·
-    여객선 입력을 run마다 전부 다시 해시했다(운영 철도 777 ms × 4,419회). 종류마다 최근 행 몇 개만 둔다.
-    """
-
-    __tablename__ = "reference_export_revision_memos"
-    __table_args__ = (Index("ix_reference_export_revision_memos_kind_created", "kind", "created_at"),)
-    memo_key: Mapped[str] = mapped_column(String(64), primary_key=True)
-    kind: Mapped[str] = mapped_column(String(40))
-    revision: Mapped[str] = mapped_column(String(64))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-
-
-class ReferenceExportState(Base):
-    """저변동 source 범위별 마지막 완결 성공과 실패 상태. native run 전체와 구분한다."""
-
-    __tablename__ = "reference_export_states"
-    kind: Mapped[str] = mapped_column(String(40), primary_key=True)
-    scope_key: Mapped[str] = mapped_column(String(80), primary_key=True)
-    generation: Mapped[str] = mapped_column(String(36))
-    attempt_order: Mapped[int] = mapped_column(Integer)
-    confirmed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    member_ids: Mapped[list[int]] = mapped_column(JSON_TYPE)
-    proof: Mapped[dict[str, Any]] = mapped_column(JSON_TYPE)
-    last_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    last_error: Mapped[str | None] = mapped_column(String(120), nullable=True)
 
 
 class RuntimeSetting(Base):
@@ -1217,15 +875,3 @@ class SourceFetchPage(Base):
     page: Mapped[int] = mapped_column(Integer, primary_key=True)
     body: Mapped[bytes] = mapped_column(LargeBinary)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-
-
-class MobilityRecord(Base):
-    __tablename__ = "mobility_records"
-    __table_args__ = (Index("ix_mobility_match", "dataset", "match_key"),)
-
-    dataset: Mapped[str] = mapped_column(String(20), primary_key=True)
-    ordinal: Mapped[int] = mapped_column(primary_key=True)
-    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    match_key: Mapped[str | None] = mapped_column(String(64))
-    search_text: Mapped[str] = mapped_column(Text)
-    payload: Mapped[dict] = mapped_column(JSON)

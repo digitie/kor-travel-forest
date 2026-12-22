@@ -234,7 +234,7 @@ export function PublicFuelMap({ refreshEnabled = false }: { refreshEnabled?: boo
       <Button type="button" variant="outline" size="sm" className="public-fuel-location-retry" onClick={locate}>다시 시도</Button>}
   </div>;
   return <main className="public-fuel-surface" aria-label="주변 주유소 유가 지도">
-    <ForestMap mode="fuel" load={loadFuel} mapOnly publicFuel={{
+    <ForestMap load={loadFuel} mapOnly publicFuel={{
       priceOrder, userPosition,
       mapTools: { locationButton, locationStatus, statisticsHref: statisticsHref(products), priceOrder, onTogglePriceOrder: () => setPriceOrder(value => !value) },
       products, onProductsChange, refreshEnabled, filterQuery, filters, onFiltersChange,

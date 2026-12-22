@@ -54,7 +54,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     <OpsMenuProvider scope={navigationKey}>
       {pathname === "/ops" && <Suspense fallback={null}><OpsQuery onChange={setQuery} /></Suspense>}
       <CommonAdminShell
-        area="교통"
+        area="숲·산"
         title={heading?.title ?? active?.label ?? "관리"}
         description={heading?.description}
         navigationKey={navigationKey ?? pathname}
@@ -70,7 +70,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         railService="transport"
         menu={<AdminMenu pathname={pathname} view={view} />}
         brand={({ collapsed }) => (
-          <AdminBrandLink collapsed={collapsed} href="/" brand="교통" compact="교" ariaLabel="교통 홈" title="교통 홈"
+          <AdminBrandLink collapsed={collapsed} href="/" brand="숲·산" compact="숲" ariaLabel="숲·산 홈" title="숲·산 홈"
             linkComponent={Link} />
         )}
         railFooter={({ collapsed }) => (

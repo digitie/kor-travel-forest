@@ -11,7 +11,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: { default: "kor-travel-forest admin", template: "%s · kor-travel-forest admin" },
-  description: "국내 여행 통합 교통정보 운영 화면. 내부 전용 관리 콘솔.",
+  description: "국내 숲·산 정보 운영 화면. 내부 전용 관리 콘솔.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {

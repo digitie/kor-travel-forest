@@ -11,20 +11,8 @@ const dagsterBase = process.env.E2E_FOREST_DAGSTER_BASE_URL ?? "https://forest-d
 
 type EndpointCase = { name: string; path: string; arrayKey: string };
 
-const statisticsCases: EndpointCase[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].flatMap((days) => [
-  { name: `statistics all ${days}d`, path: `forest/statistics?days=${days}`, arrayKey: "traffic" },
-  { name: `statistics route 0010 ${days}d`, path: `forest/statistics?days=${days}&route_no=0010`, arrayKey: "traffic" },
-]);
-const trafficCases: EndpointCase[] = [1, 2, 3, 4, 5].flatMap((days) => [1, 10, 50, 200].map((limit, index) => ({
-  name: `traffic ${days}d limit ${limit}`,
-  path: `forest/highways/traffic?days=${days}&limit=${limit}${index % 2 ? "&route_no=0010" : ""}`,
-  arrayKey: "items",
-})));
-const incidentCases: EndpointCase[] = [1, 2, 3, 4, 5].flatMap((days) => [1, 10, 50, 200].map((limit, index) => ({
-  name: `incidents ${days}d limit ${limit}`,
-  path: `forest/highways/incidents?days=${days}&limit=${limit}${index % 2 ? "&route_no=0010" : ""}`,
-  arrayKey: "items",
-})));
+const statisticsCases: EndpointCase[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((days) => (
+  { name: `statistics all ${days}d`, path: `forest/statistics?days=${days}`, arrayKey: "fuel" }));
 const fuelCases: EndpointCase[] = [1, 2, 3, 7].flatMap((days) => ["B027", "D047", "B034", "C004", "K015"].map((productCode, index) => ({
   name: `fuel ${productCode} ${days}d`,
   path: `forest/fuel/stations?days=${days}&limit=10&product_code=${productCode}&sido_value=${["11", "26", "27", "28", "41"][index]}`,
@@ -33,12 +21,10 @@ const fuelCases: EndpointCase[] = [1, 2, 3, 7].flatMap((days) => ["B027", "D047"
 const endpointCases: EndpointCase[] = [
   { name: "collector status", path: "forest/collector-status", arrayKey: "sources" },
   { name: "saved map places", path: "forest/features/places?limit=10", arrayKey: "items" },
-  { name: "saved bus terminals", path: "forest/bus/terminals?service_type=express&limit=10", arrayKey: "items" },
+  { name: "recreation forests", path: "forest/source-features/krforest_recreation_forests?limit=10", arrayKey: "items" },
   { name: "all provider status", path: "forest/providers", arrayKey: "items" },
-  ...["rest_area", "ferry_port", "rail_station", "fuel_station"].map((kind) => ({ name: `map ${kind}`, path: `forest/features/places?kind=${kind}&include_unlocated=true&limit=10`, arrayKey: "items" })),
+  { name: "map fuel_station", path: "forest/features/places?kind=fuel_station&include_unlocated=true&limit=10", arrayKey: "items" },
   ...statisticsCases,
-  ...trafficCases,
-  ...incidentCases,
   ...fuelCases,
 ];
 
@@ -51,14 +37,9 @@ async function login(page: Page) {
   await expect(page).toHaveURL(/\/$/);
 }
 
-// 로그인 뒤 홈(운영 홈). 옛 `ForestDashboard`("교통정보 찾아보기")는 2026-10-24부터 어느 경로에도 그려지지 않았고 2026-12-03 삭제했다.
+// 로그인 뒤 홈(운영 홈). 옛 `ForestDashboard`는 2026-10-24부터 어느 경로에도 그려지지 않았고 2026-12-03 삭제했다.
 function homeHeading(page: Page) {
-  return page.getByRole("heading", { level: 1, name: "교통 - 운영 홈", exact: true });
-}
-
-// 시간표 API 호출만 센다. Next.js가 메뉴 링크 `/rail/timetable`을 RSC로 미리 읽는 요청은 제외한다.
-function isTimetableApi(url: string) {
-  return new URL(url).pathname.startsWith("/api/forest/") && url.includes("/timetable");
+  return page.getByRole("heading", { level: 1, name: "숲·산 - 운영 홈", exact: true });
 }
 
 async function expectJsonArray(request: APIRequestContext, url: string, arrayKey: string) {
@@ -134,52 +115,50 @@ test.describe("인증된 관리 proxy 행렬과 UI", () => {
     });
   }
 
-  // 제목은 PAGE_HEADINGS와 공용 운영 메뉴 라벨을 사용한다("교통 - <title>"). /forest는 홈으로 redirect한다.
-  for (const [path, heading] of [["/fuel", "유가 지도"], ["/rail", "철도"], ["/ferry", "배편"], ["/map", "교통 지도"], ["/collections", "수집 상태"], ["/api-test", "API 점검"], ["/ops", "운영 개요"]] as const) {
+  // 제목은 PAGE_HEADINGS와 공용 운영 메뉴 라벨을 사용한다("숲·산 - <title>"). /forest는 홈으로 redirect한다.
+  for (const [path, heading] of [["/fuel", "유가 지도"], ["/forests/recreation", "자연휴양림"], ["/forests/courses", "숲길 코스"], ["/forests/points", "숲길 지점"], ["/collections", "수집 상태"], ["/api-test", "API 점검"], ["/ops", "운영 개요"]] as const) {
     test(`navigation ${path}`, async () => {
       await page.goto(path);
-      await expect(page.getByRole("heading", { level: 1, name: `교통 - ${heading}`, exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: `숲·산 - ${heading}`, exact: true })).toBeVisible();
     });
   }
 
-  test("핵심 교통 화면은 모바일 폭에서도 가로 스크롤 없이 읽힌다", async ({ browser }) => {
+  test("핵심 화면은 모바일 폭에서도 가로 스크롤 없이 읽힌다", async ({ browser }) => {
     for (const width of [320, 375, 414, 768]) {
       const mobileContext = await browser.newContext({ baseURL: webBase, viewport: { width, height: 900 } });
       const mobilePage = await mobileContext.newPage();
       await login(mobilePage);
-      for (const [path, heading] of [["/", "운영 홈"], ["/rail", "철도"], ["/ferry", "배편"], ["/map", "교통 지도"], ["/fuel", "유가 지도"]] as const) {
+      for (const [path, heading] of [["/", "운영 홈"], ["/forests/recreation", "자연휴양림"], ["/forests/courses", "숲길 코스"], ["/forests/points", "숲길 지점"], ["/fuel", "유가 지도"]] as const) {
         await mobilePage.goto(path);
-        await expect(mobilePage.getByRole("heading", { level: 1, name: `교통 - ${heading}`, exact: true })).toBeVisible();
+        await expect(mobilePage.getByRole("heading", { level: 1, name: `숲·산 - ${heading}`, exact: true })).toBeVisible();
         expect(await mobilePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       }
       await mobileContext.close();
     }
   });
 
-  test("지도는 저장 장소 API를 읽고, 타일 실패를 목록 보기로 안내하며 실시간 항구 시간표를 자동 호출하지 않는다", async ({ browser }) => {
+  test("지도는 저장 장소 API를 읽고, 타일 실패를 목록 보기로 안내한다", async ({ browser }) => {
     const mapContext = await browser.newContext({ baseURL: webBase });
     const mapPage = await mapContext.newPage();
     await login(mapPage);
-    const timetableRequests: string[] = [];
     const mapPlaceRequests = new Map<string, URL>();
     mapPage.on("request", (request) => {
-      if (isTimetableApi(request.url())) timetableRequests.push(request.url());
-      if (request.url().includes("/api/forest/forest/features/places?kinds=")) {
+      if (request.url().includes("/api/forest/forest/features/places?kind=")) {
         const url = new URL(request.url());
-        mapPlaceRequests.set(url.searchParams.get("kinds") ?? "", url);
+        if (url.searchParams.has("zoom")) mapPlaceRequests.set(url.searchParams.get("kind") ?? "", url);
       }
     });
-    await mapPage.goto("/map");
-    await expect(mapPage.getByLabel("교통 장소 지도")).toBeVisible();
+    await mapPage.goto("/fuel");
+    await expect(mapPage.getByLabel("유가 지도", { exact: true })).toBeVisible();
     await expect(mapPage.getByText("지도나 목록에서 장소를 선택하면 가격·노선·출도착·편의정보를 확인할 수 있습니다.", { exact: true })).toHaveCount(0);
     await expect(mapPage.getByRole("combobox", { name: "데이터 출처" })).toBeVisible();
     await expect(mapPage.getByLabel("장소 목록에서 선택")).toHaveCount(0);
     await expect(mapPage.locator("canvas.maplibregl-canvas")).toBeVisible({ timeout: 20_000 });
     await expect.poll(() => mapPlaceRequests.size).toBe(1);
     const mapRequest = [...mapPlaceRequests.values()][0];
-    expect(mapRequest.searchParams.get("kinds")).toBe("rail_station,ferry_port,bus_terminal,rest_area,highway_incident");
+    expect(mapRequest.searchParams.get("kind")).toBe("fuel_station");
     expect(mapRequest.searchParams.get("zoom")).toBeTruthy();
-    // 합계 상한은 종류별 상한 × 종류 수(최대 900, 공개 gateway 상한). 7종이면 896이다.
+    // 합계 상한은 종류별 상한 × 종류 수(최대 900, 공개 gateway 상한)이다.
     expect(Number(mapRequest.searchParams.get("limit"))).toBeGreaterThan(0);
     expect(Number(mapRequest.searchParams.get("limit"))).toBeLessThanOrEqual(900);
     expect(["min_longitude", "min_latitude", "max_longitude", "max_latitude"].every((key) => mapRequest.searchParams.has(key))).toBe(true);
@@ -187,7 +166,6 @@ test.describe("인증된 관리 proxy 행렬과 UI", () => {
     // 배경지도 타일이 모두 실패하면(국외 러너 등) 지도 대신 목록 보기로 안내해야 한다(forest-map basemapNotices).
     const tileError = mapPage.getByRole("status").filter({ hasText: "바탕지도 서비스가 일시 중단되었습니다" }).first();
     if (await tileError.isVisible()) await expect(tileError).toContainText("지도 위 정보는 계속 볼 수 있습니다");
-    await expect.poll(() => timetableRequests).toEqual([]);
     await mapPage.getByRole("tab", { name: "목록", exact: true }).click();
     // 장소 행만 센다(목록 영역의 재조회·안내 버튼 제외). 상세 제목은 선택한 장소 이름이다.
     const placeRows = mapPage.locator(".map-place-list button.place-row");
@@ -196,16 +174,6 @@ test.describe("인증된 관리 proxy 행렬과 UI", () => {
     await placeRows.first().click();
     await expect(mapPage.getByLabel("선택 장소 상세").getByRole("heading", { level: 2 }).first()).toHaveText(firstName!);
     await mapContext.close();
-  });
-
-  test("배편 탭은 항구 시간표를 자동 호출하지 않는다", async () => {
-    const timetableRequests: string[] = [];
-    page.on("request", (request) => { if (isTimetableApi(request.url())) timetableRequests.push(request.url()); });
-    await page.goto("/ferry");
-    // 항구 검색은 "목록" 보기에 있다.
-    await page.getByRole("tab", { name: "목록", exact: true }).click();
-    await expect(page.getByLabel("항구 검색", { exact: true })).toBeVisible();
-    await expect.poll(() => timetableRequests).toEqual([]);
   });
 
   test("allowlist 밖의 관리 proxy 경로는 숨긴다", async () => {
@@ -221,7 +189,7 @@ test.describe("인증된 관리 proxy 행렬과 UI", () => {
 });
 
 test.describe("공개 gateway 쓰기·비허용 경계", () => {
-  for (const path of ["forest/collector-status", "forest/statistics?days=1", "forest/highways/traffic?days=1", "forest/highways/incidents?days=1", "forest/fuel/stations?days=1", "forest/features/places", "forest/bus/terminals?service_type=express", "forest/bus/timetable", "forest/ports/test-port/timetable"]) {
+  for (const path of ["forest/collector-status", "forest/statistics?days=1", "forest/fuel/stations?days=1", "forest/features/places", "forest/source-features/krforest_recreation_forests"]) {
     test(`public POST ${path} is denied`, async ({ request }) => {
       expect((await request.post(`${apiBase}/v1/${path}`)).status()).toBe(403);
     });

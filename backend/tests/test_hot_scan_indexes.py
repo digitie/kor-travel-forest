@@ -44,8 +44,8 @@ def test_postgres_running_runs_use_the_status_index_even_with_a_generic_plan(cli
             assert dict(rows) == {name: True for name in PRESENT}
             await connection.execute(sa.insert(CollectionRun), [
                 {"started_at": start + timedelta(minutes=i), "status": "running" if i == 2999 else "success",
-                 "trigger": "dagster_maritime" if i in (10, 20, 30) else "dagster_airport" if i % 2
-                 else "forest_dagster_highway", "orchestrator_run_id": f"r{i}"}
+                 "trigger": "dagster_forest_points" if i in (10, 20, 30) else "dagster_forest" if i % 2
+                 else "forest_dagster_fuel", "orchestrator_run_id": f"r{i}"}
                 for i in range(3000)
             ])
             await connection.exec_driver_sql("ANALYZE collection_runs")
@@ -58,7 +58,7 @@ def test_postgres_running_runs_use_the_status_index_even_with_a_generic_plan(cli
             await connection.exec_driver_sql("DEALLOCATE hot_scan_reconcile")
             assert "ix_collection_runs_status_id" in plan, plan
             latest = "\n".join(row[0] for row in (await connection.exec_driver_sql(
-                "EXPLAIN SELECT started_at FROM collection_runs WHERE trigger = 'dagster_maritime' "
+                "EXPLAIN SELECT started_at FROM collection_runs WHERE trigger = 'dagster_forest_points' "
                 "ORDER BY started_at DESC LIMIT 1")).all())
             assert "ix_collection_runs_trigger_started" in latest, latest
     asyncio.run(run())

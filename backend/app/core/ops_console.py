@@ -12,8 +12,8 @@ ADR-023. 표는 migration `0001_initial`의 `OPS_CONSOLE`(common DDL 생성기 �
   요청(클라이언트가 끊음)은 499.
 - **system 로그**(`ops_log` + 원장 `log.tail`): common `OpsLogHandler`(기본 WARNING 이상)를 root와 `uvicorn.error`에 단다.
   SQLAlchemy `[parameters: …]`와 설정된 원천 키 문자열을 한 번 더 지운다.
-- **호출 로그**(`ops_call_log`): provider 라이브러리(`python-kric-api`·`python-krex-api`·`python-opinet-api`·
-  `python-datagokr-api`·`python-kasi-api`·`python-vworld-api`·`python-places-api`)는
+- **호출 로그**(`ops_call_log`): provider 라이브러리(`python-krex-api`·`python-opinet-api`·
+  `python-datagokr-api`·`python-vworld-api`)는
   httpx client를 각자 만든다. 라이브러리마다 client 주입 방식이 달라(ADR-006 — 라이브러리 기능을 backend에 다시 만들지 않는다)
   프로세스 안 httpx 기본 transport(`AsyncHTTPTransport`·`HTTPTransport`) 한 곳에 기록 훅을 건다. 기록 sink를 연
   프로세스(API lifespan, Dagster run worker의 op 실행 구간)에서만 기록하고, 그 밖(daemon·sensor·CLI)은 원래 함수 그대로다.
@@ -90,18 +90,12 @@ HOST_TARGETS: tuple[tuple[str, str], ...] = (
     ("api.data.go.kr", "data.go.kr"),
     ("api.odcloud.kr", "data.go.kr"),
     ("data.go.kr", "data.go.kr"),
-    ("openapi.kric.go.kr", "kric"),
-    ("data.kric.go.kr", "kric"),
-    ("kric.go.kr", "kric"),
-    ("korail.com", "korail"),
-    ("humetro.busan.kr", "humetro"),
     ("data.ex.co.kr", "krex"),
     ("ex.co.kr", "krex"),
     ("opinet.co.kr", "opinet"),
     ("its.go.kr", "krits"),
     ("vworld.kr", "vworld"),
     ("dapi.kakao.com", "kakao"),
-    ("vadahub.go.kr", "vadahub"),
     ("telegram.org", "telegram"),
 )
 
@@ -114,8 +108,6 @@ _log = logging.getLogger("app.ops_console")
 _engine: AsyncEngine | None = None
 # 설정에서 가져온 원천 키·토큰 문자열(호출 URL·로그 message에서 한 번 더 지운다 — common 규칙 뒤 backstop).
 _secret_values: tuple[str, ...] = ()
-# 설정 host → target(geo·RustFS·Dagster처럼 배포마다 다른 host).
-_configured_targets: dict[str, str] = {}
 
 
 def enabled_for(settings: Any) -> bool:
@@ -146,9 +138,9 @@ def _secret_variants(value: str) -> set[str]:
 
 def configured_secrets(settings: Any) -> tuple[str, ...]:
     names = (
-        "data_go_kr_service_key", "kric_service_key", "kex_ex_api_key",
+        "data_go_kr_service_key", "kex_ex_api_key",
         "vworld_api_key", "kakao_rest_api_key", "forest_admin_write_token", "forest_service_export_token",
-        "fuel_refresh_internal_token", "rustfs_secret_access_key", "rustfs_access_key_id",
+        "fuel_refresh_internal_token",
         "forest_fuel_mcp_vworld_browser_key",
     )
     raw = {str(getattr(settings, name, None) or "").strip() for name in names}
@@ -372,9 +364,6 @@ def target_for(url: Any) -> str:
     host = _host_of(url)
     if not host:
         return "unknown"
-    configured = _configured_targets.get(host)
-    if configured:
-        return configured
     for suffix, name in HOST_TARGETS:
         if host == suffix or host.endswith("." + suffix):
             return name
@@ -825,14 +814,8 @@ _LOG_TARGETS = ("", "uvicorn.error")
 
 
 def _configure(settings: Any) -> None:
-    global _secret_values, _configured_targets
+    global _secret_values
     _secret_values = configured_secrets(settings)
-    targets: dict[str, str] = {}
-    for attr, name in (("rustfs_endpoint_url", "rustfs"),):
-        host = _host_of(getattr(settings, attr, None) or "")
-        if host:
-            targets[host] = name
-    _configured_targets = targets
 
 
 def _start_writers(engine: AsyncEngine, settings: Any) -> None:

@@ -65,7 +65,7 @@ function priceTimestamp(value?: string | null) {
   const parts = Object.fromEntries(priceTimeFormat.formatToParts(instant).map(({ type, value }) => [type, value]));
   return `${parts.year}.${parts.month}.${parts.day} ${parts.hour}:${parts.minute} KST`;
 }
-const scopes = [["nationwide", "전국"], ["sido", "시도"], ["sigungu", "시군구"], ["highways", "고속도로 전체"], ["highway", "고속도로별"], ["highway_direction", "고속도로·방향별"]];
+const scopes = [["nationwide", "전국"], ["sido", "시도"], ["sigungu", "시군구"]];
 const inlineLink = "rounded-control text-sm font-medium text-brand underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 
 function historyComparison(rows: History[]) {
@@ -582,7 +582,7 @@ function FuelViewportValues({ bodyId, expanded, pending, failed, detailOpen, pri
 
 function FuelHistoryContext({ selected, comparisonRows, period }: Pick<ReturnType<typeof useFuelStatistics>, "selected" | "comparisonRows" | "period">) {
   return (<div className="section-title-row flex flex-wrap items-center gap-2"><h2 className="text-base font-semibold text-text-primary">{periodHeading[period]} 평균 유가 · {selected?.label}</h2><InfoButton label="유가 집계 기준">
-          <p>KST 일별 마지막 정상 수집 기준이며 수집 기록이 있는 날짜만 표시합니다. 전국·지역은 오피넷, 고속도로는 한국도로공사 기준입니다. 유효 가격을 주유소별 동일 비중으로 집계합니다. 절감액은 범주 평균과 최저가의 차이입니다.</p>
+          <p>KST 일별 마지막 정상 수집 기준이며 수집 기록이 있는 날짜만 표시합니다. 가격은 오피넷 기준입니다. 유효 가격을 주유소별 동일 비중으로 집계합니다. 절감액은 범주 평균과 최저가의 차이입니다.</p>
           <p>일별 기록은 기간 제한 없이 보존합니다. 90일·1년은 일 단위, 전체는 기록 기간에 따라 일·주·월 단위로 보여 주며, 주·월 평균은 그 기간 일별 평균의 단순 평균입니다(주유소 수로 가중하지 않음). 날짜별 최저가 주유소는 30일 보기에서만 제공합니다.</p>
           <p>아래 비교 관측은 {fuelProductLabel(selected?.product_code ?? "B027")} 기준입니다. 평균 차이는 마지막 집계일과 정확한 전일·6일 전을 비교합니다. 날짜별 대상 주유소가 달라질 수 있습니다. 비교 관측이 없으면 가까운 날짜나 0으로 대체하지 않습니다.</p>
           {comparisonRows.map(({ day, row }) => <p key={day}>{day} · {row ? <>평균 {money(row.average_price)}원/L · 유효 {row.station_count.toLocaleString("ko-KR")}개 · 수집 <time dateTime={row.generated_at}>{dateTime(row.generated_at)} KST</time></> : "비교 관측 없음"}</p>)}

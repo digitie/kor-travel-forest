@@ -3,19 +3,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 from app.services import rest_area_collection as rest
-from app.services.reference_exports import reference_below_quarter
 from app.services.forest_collection import (
     INCIDENT_SOURCE,
     ForestCollectionService,
 )
-
-
-@pytest.mark.parametrize(
-    ("previous", "current", "below"),
-    [(None, 0, False), (0, 0, False), (4, 1, False), (5, 1, True), (5, 2, False)],
-)
-def test_reference_quarter_boundary(previous, current, below):
-    assert reference_below_quarter(previous, current) is below
 
 
 @pytest.mark.parametrize(

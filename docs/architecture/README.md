@@ -4,7 +4,6 @@
 - `data-model.md` — PostgreSQL 테이블과 관계
 - `collection.md` — 수집 주기·외부 API·타임존
 - `forest-sources.md` — 숲·산 원천 수집의 공통 흐름과 데이터셋별 규칙
-- `data-sources.md` — 외부 데이터 원천
 - `performance.md` — 초기 로딩·쿼리·캐시 성능 기준
 - `backup-restore.md` — 백업·복원 계약과 운영 주의사항
 - `dependencies.md` — 확인한 최신 의존성 기준과 lock 파일

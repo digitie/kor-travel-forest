@@ -6,26 +6,21 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
-from app import main
 from app.core.time_utils import now_utc
 from app.models import (
     FuelLatestPrice,
     FuelPriceSnapshot,
     FuelStation,
-    RestAreaReference,
     ForestCollectionState,
 )
 from app.schemas import ForestPlaceMapResponse
 from app.services import fuel_map_validation as validation
-from app.services.rest_area_collection import REST_AREA_SOURCE
-from app.services.forest_collection import upsert_latest_fuel_prices
+from app.services.forest_collection import OPINET_SOURCE, upsert_latest_fuel_prices
 from pydantic_core import to_json
-from sqlalchemy import select, update
-from test_read_performance import seed_places
+from sqlalchemy import update
 
 
 async def _seed_places_and_prices(session):
-    await seed_places(session)
     timestamp = now_utc()
     for i in range(3):
         station = FuelStation(
@@ -61,20 +56,18 @@ def _digest(body):
     Decimal("1700.1234567890123456789"), Decimal(9007199254740993),
     Decimal("0.000000000000000000123456789"), None,
 ])
-def test_all_kind_bytes_match_python_dto_precision_and_attributes(number):
+def test_place_bytes_match_python_dto_precision_and_attributes(number):
     timestamp = datetime(2026, 11, 18, 9, 0, 1, 123456, tzinfo=UTC)
-    kinds = ["fuel_station", "rail_station", "ferry_port", "bus_terminal",
-             "rest_area", "highway_incident"]
+    kinds = ["fuel_station", "fuel_station"]
     items = [{
-        "id": i, "kind": kind, "source": "검산", "provider_id": "공급자", "city_name": "도시",
+        "id": i, "kind": kind, "source": "검산", "provider_id": "공급자",
         "name": "한글 · \"이름\"\n둘째 줄", "longitude": 127.12345678901234,
         "latitude": 37.12345678901234 if i else None, "subtitle": "부제",
         "brand_name": "상표", "brand_code": "S", "latest_price": number, "price_product_code": "B027",
         "prices": [{"product_code": "B027", "price": number, "provider_updated_at": None,
                      "observed_at": timestamp, "collected_at": timestamp}],
-        "phone": "02-123", "facilities": ["셀프"], "station_type": "종류", "line_names": ["노선"],
-        "address": "주소", "updated_at": timestamp, "location_source": "admin_manual",
-        "manual_location_revision": "revision", "location_point_count": 2,
+        "phone": "02-123", "facilities": ["셀프"],
+        "address": "주소", "updated_at": timestamp,
     } for i, kind in enumerate(kinds)]
     cache = validation.ValidatedFuelMapItems()
     raw = to_json(items)
@@ -88,37 +81,9 @@ def test_all_kind_bytes_match_python_dto_precision_and_attributes(number):
     assert json.loads(payload)[0]["longitude"] is None
 
 
-@pytest.mark.parametrize("params", [
-    {"limit": 5000}, {"limit": 1}, {"limit": 8},
-    {"kinds": "fuel_station,rail_station", "product_codes": "B027,D047"},
-    {"sources": "fixture,opinet", "include_unlocated": True},
-    {"query": "%"},
-    {"kinds": "ferry_port,bus_terminal", "include_unlocated": True},
-    {"min_longitude": 127.15, "max_longitude": 128,
-     "min_latitude": 37.55, "max_latitude": 38},
-])
-def test_reused_items_keep_previous_response_sha_order_filters_and_quota(client, monkeypatch, params):
-    if client.app.state.engine.dialect.name != "postgresql":
-        pytest.skip("PostgreSQL 다중 장소 경로")
-    async def seed():
-        async with client.app.state.session_factory() as session:
-            await _seed_places_and_prices(session)
-            await session.commit()
-    asyncio.run(seed())
-    monkeypatch.setattr(validation, "_validated_items", validation.ValidatedFuelMapItems())
-    first = _data(client.get("/v1/forest/features/places", params=params))
-    warm = _data(client.get("/v1/forest/features/places", params=params))
-    async def fallback(*args):
-        return None
-    monkeypatch.setattr(main, "read_place_plans", fallback)
-    previous = _data(client.get("/v1/forest/features/places", params=params))
-    assert _digest(first) == _digest(warm) == _digest(previous)
-    assert first == warm == previous
-
-
 def test_cached_items_read_price_changes_and_independent_metadata_immediately(client, monkeypatch):
     if client.app.state.engine.dialect.name != "postgresql":
-        pytest.skip("PostgreSQL 다중 장소 경로")
+        pytest.skip("PostgreSQL 장소 경로")
     async def seed():
         async with client.app.state.session_factory() as session:
             await _seed_places_and_prices(session)
@@ -126,7 +91,6 @@ def test_cached_items_read_price_changes_and_independent_metadata_immediately(cl
     asyncio.run(seed())
     cache = validation.ValidatedFuelMapItems()
     monkeypatch.setattr(validation, "_validated_items", cache)
-    # 종류마다 한 곳씩만 받는 한도(종류 6개).
     path = "/v1/forest/features/places?limit=6"
     first = _data(client.get(path))
     first_payload = next(reversed(cache.entries.values()))[1]
@@ -135,30 +99,14 @@ def test_cached_items_read_price_changes_and_independent_metadata_immediately(cl
 
     async def metadata_only():
         async with client.app.state.session_factory() as session:
-            timestamp = now_utc()
-            # 지도에 나오는 휴게소는 현재 세대(마지막 성공 수집 시각에 본 행)뿐이다.
-            generation = await session.scalar(select(ForestCollectionState.last_success_at).where(
-                ForestCollectionState.source == REST_AREA_SOURCE))
-            # 동일 이름이면 새 ID가 뒤에 와서 collation과 무관하게 quota 밖에 남는다.
-            session.add(RestAreaReference(
-                source=REST_AREA_SOURCE, identity_key="extra-rest", name="휴게소-0",
-                longitude=127, latitude=37, first_seen_at=generation, last_seen_at=generation,
-                raw_item_json={},
-            ))
-            # 다른 출처 행은 지도 항목·총계에 들지 않지만 출처 선택지(metadata)는 바꾼다.
-            session.add(RestAreaReference(
-                source="new-source", identity_key="extra-rest", name="휴게소-0",
-                longitude=127, latitude=37, first_seen_at=timestamp, last_seen_at=timestamp,
-                raw_item_json={},
-            ))
+            session.add(ForestCollectionState(source=OPINET_SOURCE, last_success_at=now_utc(), last_error="실패",
+                                              updated_at=now_utc()))
             await session.commit()
     asyncio.run(metadata_only())
     metadata = _data(client.get(path))
     assert metadata["items"] == first["items"]
     assert next(reversed(cache.entries.values()))[1] is first_payload
-    assert metadata["total"] == first["total"] + 1
-    assert metadata["kind_totals"]["rest_area"] == first["kind_totals"]["rest_area"] + 1
-    assert "new-source" in metadata["available_sources"]
+    assert metadata["fuel_prices_last_refreshed_at"] != first["fuel_prices_last_refreshed_at"]
 
     async def change_price():
         async with client.app.state.session_factory() as session:
@@ -168,14 +116,10 @@ def test_cached_items_read_price_changes_and_independent_metadata_immediately(cl
     changed = _data(client.get(path))
     assert changed["items"] != metadata["items"]
     assert next(reversed(cache.entries.values()))[1] is not first_payload
-    station = next(item for item in changed["items"] if item["kind"] == "fuel_station")
+    station = changed["items"][0]
     assert station["latest_price"] == 1800.25
     assert all(price["price"] == 1800.25 for price in station["prices"])
 
-    async def fallback(*args):
-        return None
-    monkeypatch.setattr(main, "read_place_plans", fallback)
-    assert changed == _data(client.get(path))
 
 
 @pytest.mark.parametrize("longitude,latitude", [
@@ -185,7 +129,7 @@ def test_cached_items_read_price_changes_and_independent_metadata_immediately(cl
 ])
 def test_bytes_reuse_preserves_coordinate_pair_normalization(longitude, latitude):
     timestamp = now_utc()
-    items = [{"id": 1, "kind": "rail_station", "source": "검산", "name": "역",
+    items = [{"id": 1, "kind": "fuel_station", "source": "검산", "name": "주유소",
                   "longitude": longitude, "latitude": latitude, "updated_at": timestamp}]
     expected = ForestPlaceMapResponse(generated_at=timestamp, items=items)
     cache = validation.ValidatedFuelMapItems()
@@ -228,10 +172,10 @@ def test_mixed_price_projection_keeps_order_null_fallback_and_utc(
             await upsert_latest_fuel_prices(session)
             await session.commit()
     asyncio.run(seed())
-    params = {"kinds": "fuel_station,rail_station", "source": "price-projection-fixture", "limit": 8}
+    params = {"kinds": "fuel_station", "source": "price-projection-fixture", "limit": 8}
     first = _data(client.get("/v1/forest/features/places", params=params))
     assert _data(client.get("/v1/forest/features/places", params=params)) == first
-    assert first["kind_totals"] == {"fuel_station": 1, "rail_station": 0}
+    assert first["kind_totals"] == {"fuel_station": 1}
     assert first["total"] == 1 and first["truncated"] is False
     item, = first["items"]
     assert item["name"] == '검산 "주유소"'

@@ -359,32 +359,13 @@ class FuelStationResponse(BaseModel):
     items: list[FuelStationItem]
 
 
-class ManualPlaceLocationRequest(BaseModel):
-    """관리자만 기존 기준정보 행의 좌표를 보정한다."""
-
-    kind: Literal["ferry_port", "bus_terminal"]
-    id: int = Field(gt=0)
-    source: str = Field(min_length=1, max_length=40)
-    provider_id: str = Field(min_length=1, max_length=120)
-    expected_name: str = Field(min_length=1, max_length=200)
-    expected_city_name: str | None = Field(max_length=120)
-    expected_latitude: float | None = Field(ge=-90, le=90, allow_inf_nan=False)
-    expected_longitude: float | None = Field(ge=-180, le=180, allow_inf_nan=False)
-    expected_location_source: str | None = Field(max_length=80)
-    expected_manual_revision: str | None = Field(max_length=64)
-    latitude: float = Field(ge=32, le=39.5, allow_inf_nan=False)
-    longitude: float = Field(ge=124, le=132, allow_inf_nan=False)
-    note: str = Field(min_length=5, max_length=500)
-
-
 class ForestPlaceMapItem(BaseModel):
     """kor-travel-map·PinVi가 지도 marker로 바로 소비할 저장 장소 요약."""
 
     id: int
-    kind: Literal["fuel_station", "rail_station", "ferry_port", "bus_terminal", "rest_area", "highway_incident"]
+    kind: Literal["fuel_station", "rest_area", "highway_incident"]
     source: str
     provider_id: str | None = None
-    city_name: str | None = None
     name: str
     longitude: float | None
     latitude: float | None
@@ -404,13 +385,9 @@ class ForestPlaceMapItem(BaseModel):
         default=None,
         description="주유소 거래상황 전산보고 표시(오피넷 KPETRO_DP_YN). 주유소가 아니거나 원천에서 확인되지 않으면 null.",
     )
-    station_type: str | None = None
     line_names: list[str] = Field(default_factory=list)
     address: str | None = None
     updated_at: datetime
-    location_source: str | None = None
-    manual_location_revision: str | None = None
-    location_point_count: int | None = None
     opening_hours: RestAreaHours | None = Field(
         default=None, exclude_if=lambda value: value is None, description="고속도로 휴게소 기준정보에만 제공",
     )
@@ -665,301 +642,6 @@ class ForestPlaceMapResponse(BaseModel):
     items: list[ForestPlaceMapItem]
 
 
-class KricStationMappingCode(BaseModel):
-    operator_code: str = Field(min_length=1, max_length=80)
-    operator_name: str = Field(min_length=1, max_length=160)
-    line_code: str = Field(min_length=1, max_length=80)
-    line_name: str = Field(min_length=1, max_length=160)
-    station_code: str = Field(min_length=1, max_length=80)
-    station_name: str = Field(min_length=1, max_length=160)
-    rail_station_id: int | None = None
-    rail_station_identity_key: str | None = None
-    match_method: Literal["manual", "exact_identity", "station_number_and_name", "unmatched"]
-
-
-class KricStationPlaceOption(BaseModel):
-    id: int
-    identity_key: str
-    operator_name: str | None = None
-    line_name: str | None = None
-    station_number: str | None = None
-    station_name: str | None = None
-
-
-class KricStationManualMapping(BaseModel):
-    operator_code: str = Field(min_length=1, max_length=80)
-    line_code: str = Field(min_length=1, max_length=80)
-    station_code: str = Field(min_length=1, max_length=80)
-    rail_station_identity_key: str = Field(min_length=1, max_length=400)
-    note: str = Field(default="", max_length=500)
-
-
-class KricStationMappingResponse(BaseModel):
-    schema_version: Literal[1] = 1
-    revision: str = Field(pattern=r"^[0-9a-f]{64}$")
-    catalog_sha256: str | None = None
-    catalog_updated_at: datetime | None = None
-    mappings_updated_at: datetime | None = None
-    station_count: int
-    mapped_count: int
-    automatic_mapped_count: int
-    manual_mapped_count: int
-    unmatched_count: int
-    stations: list[KricStationMappingCode]
-    places: list[KricStationPlaceOption]
-    mappings: list[KricStationManualMapping]
-
-
-class KricStationMappingSaveRequest(BaseModel):
-    expected_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
-    mappings: list[KricStationManualMapping] = Field(max_length=1108)
-
-
-class KricAutomaticMappingCounts(BaseModel):
-    """장소 개수가 아닌 active 공식 catalog 코드 기준의 연결 현황."""
-
-    station_count: int = Field(ge=0, description="active 공식 catalog 코드 수")
-    mapped_count: int = Field(ge=0)
-    automatic_mapped_count: int = Field(ge=0)
-    manual_mapped_count: int = Field(ge=0, description="실제 유효한 수동 연결 수")
-    unmatched_count: int = Field(ge=0)
-
-
-class KricAutomaticMappingCodeKey(BaseModel):
-    operator_code: str
-    line_code: str
-    station_code: str
-
-
-class KricAutomaticMappingTarget(BaseModel):
-    rail_station_id: int | None = None
-    rail_station_identity_key: str | None = None
-    match_method: Literal["manual", "exact_identity", "station_number_and_name", "unmatched"]
-
-
-class KricAutomaticMappingChange(KricAutomaticMappingCodeKey):
-    operator_name: str
-    line_name: str
-    station_name: str
-    change_type: Literal["added", "removed", "retargeted", "method_changed"]
-    before: KricAutomaticMappingTarget
-    after: KricAutomaticMappingTarget
-
-
-class KricAutomaticMappingConflict(KricAutomaticMappingCodeKey):
-    rail_station_identity_key: str
-    reason: Literal["manual_code_override", "manual_target_reserved"]
-    reserved_by: KricAutomaticMappingCodeKey
-
-
-class KricAutomaticMappingBlocker(BaseModel):
-    code: str
-    message: str
-    operator_code: str | None = None
-    line_code: str | None = None
-    station_code: str | None = None
-
-
-class KricAutomaticMappingPreview(BaseModel):
-    schema_version: Literal[1] = 1
-    generated_at: datetime
-    expected_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
-    candidate_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
-    catalog_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-    before: KricAutomaticMappingCounts
-    after: KricAutomaticMappingCounts
-    has_changes: bool
-    can_apply: bool
-    changes: list[KricAutomaticMappingChange] = Field(default_factory=list)
-    manual_conflicts: list[KricAutomaticMappingConflict] = Field(default_factory=list)
-    blockers: list[KricAutomaticMappingBlocker] = Field(default_factory=list)
-
-
-class KricAutomaticMappingApplyRequest(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    expected_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
-    candidate_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
-
-
-class KricAutomaticMappingApplyResponse(BaseModel):
-    schema_version: Literal[1] = 1
-    status: Literal["applied", "unchanged"]
-    previous_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
-    revision: str = Field(pattern=r"^[0-9a-f]{64}$")
-    changed_link_count: int = Field(ge=0)
-    summary: KricAutomaticMappingCounts
-
-
-class MetroStationCatalog(BaseModel):
-    generated_at: datetime
-    items: list["ForestPlaceMapItem"]
-
-
-class RailDepartureItem(BaseModel):
-    train_number: str | None = None
-    departure_time: str | None = None
-    arrival_time: str | None = None
-    origin_name: str | None = None
-    destination_name: str | None = None
-
-
-class RailDepartureSummary(BaseModel):
-    place_id: int | None
-    code_id: int | None = None
-    station_name: str
-    line_name: str | None = None
-    status: Literal["unlinked", "day_unresolved", "not_collected", "stored"]
-    collected_at: datetime | None = None
-    stale: bool = False
-    next_departure: RailDepartureItem | None = None
-    departure_count: int = 0
-    collection_status: Literal["pending", "stored", "no_data", "error"] | None = None
-    last_attempt_at: datetime | None = None
-    source_name: str | None = None
-    time_precision: Literal["minute"] | None = None
-    served_day_code: Literal["7", "8", "9"] | None = Field(default=None, description=(
-        "실제 저장 시간표의 요일 코드. 저장본을 제공하지 않으면 null"))
-    day_fallback: Literal["saturday_uses_holiday"] | None = Field(default=None, description=(
-        "saturday_uses_holiday = 달력상 토요일에 KRIC 토요일 자료가 없어 휴일표를 참고용으로 표시한다. 다음 열차는 계산하지 않는다"))
-
-
-class RailTimetableItem(RailDepartureSummary):
-    upcoming_departures: list[RailDepartureItem] = Field(default_factory=list)
-    items: list[RailDepartureItem] = Field(default_factory=list)
-
-
-class RailTimetableResponse(BaseModel):
-    generated_at: datetime
-    day_code: Literal["7", "8", "9"] | None = None
-    basis: Literal["calendar", "selected_period", "calendar_unavailable", "overnight_unresolved"]
-    items: list[RailTimetableItem]
-
-
-class RailDepartureSummaryResponse(BaseModel):
-    generated_at: datetime
-    day_code: Literal["7", "8", "9"] | None = None
-    basis: Literal["calendar", "selected_period", "calendar_unavailable", "overnight_unresolved"]
-    items: list[RailDepartureSummary]
-
-
-class FerryReferenceRow(BaseModel):
-    record_id: str
-    kind: Literal["route", "facility", "terminal"]
-    name: str | None = None
-    departure: str | None = None
-    arrival: str | None = None
-    calls: str | None = None
-    segment: str | None = None
-    address: str | None = None
-    telephone: str | None = None
-    source_year: str | None = None
-    attributes: dict[str, Any] = Field(default_factory=dict)
-
-
-class FerryReferenceData(BaseModel):
-    dataset: Literal["passenger_routes", "ferry_routes", "ferry_facilities", "official_terminals"]
-    title: str
-    source: str
-    source_url: str
-    source_version: str
-    source_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-    collected_at: datetime
-    items: list[FerryReferenceRow]
-
-
-class FerryReferenceState(BaseModel):
-    dataset: str
-    title: str
-    last_attempt_at: datetime | None = None
-    last_error: str | None = None
-    data: FerryReferenceData | None = None
-
-
-class FerryReferenceResponse(BaseModel):
-    items: list[FerryReferenceState]
-
-
-class FerryOperationItem(BaseModel):
-    vessel_name: str | None = None
-    departure_port_name: str | None = None
-    arrival_port_name: str | None = None
-    departure_planned_time: str | None = None
-    arrival_planned_time: str | None = None
-    fare: str | None = None
-
-
-class FerryOperationResponse(BaseModel):
-    port_id: str
-    port_name: str | None = None
-    service_date: date
-    fetched_at: datetime
-    items: list[FerryOperationItem]
-
-
-class FerryStoredTimetableResponse(BaseModel):
-    service_date: date
-    items: list[FerryOperationResponse]
-    missing_port_ids: list[str]
-
-
-class BusTerminalItem(BaseModel):
-    id: int
-    service_type: Literal["express", "intercity"]
-    terminal_id: str
-    terminal_name: str | None = None
-    city_name: str | None = None
-    longitude: float | None = None
-    latitude: float | None = None
-    location_source: str | None = None
-    updated_at: datetime
-
-
-class BusTerminalResponse(BaseModel):
-    generated_at: datetime
-    service_type: Literal["express", "intercity"]
-    query: str | None = None
-    offset: int
-    limit: int
-    total: int
-    next_offset: int | None = None
-    items: list[BusTerminalItem]
-
-
-class BusTimetableItem(BaseModel):
-    route_id: str | None = None
-    departure_terminal_name: str | None = None
-    arrival_terminal_name: str | None = None
-    departure_planned_time: str | None = None
-    arrival_planned_time: str | None = None
-    grade_name: str | None = None
-    adult_fare: int | None = None
-
-
-class BusConnectionsResponse(BaseModel):
-    service_type: Literal["express", "intercity"]
-    terminal_id: str
-    direction: Literal["departure", "arrival"]
-    service_date: date
-    coverage: Literal["stored_routes"] = "stored_routes"
-    truncated: bool = False
-    items: list[BusTerminalItem]
-
-
-class BusTimetableResponse(BaseModel):
-    service_type: Literal["express", "intercity"]
-    departure_terminal_id: str
-    arrival_terminal_id: str
-    service_date: date
-    fetched_at: datetime
-    total: int | None = None
-    truncated: bool = False
-    stored: bool = False
-    stale: bool = False
-    refresh_status: Literal["stored_only", "rate_limited", "not_configured", "upstream_error"] | None = None
-    items: list[BusTimetableItem]
-
-
 class HighwayRoad(BaseModel):
     road_id: str
     road_number: str
@@ -995,72 +677,6 @@ class HighwayRoadTraffic(BaseModel):
     items: list[HighwayTrafficLink]
 
 
-class GeneralRailCode(BaseModel):
-    code: str
-    name: str
-
-
-class GeneralRailStation(BaseModel):
-    station_id: str
-    station_name: str
-
-
-class GeneralRailCatalogResponse(BaseModel):
-    fetched_at: datetime
-    stale: bool = False
-    cities: list[GeneralRailCode]
-    train_classes: list[GeneralRailCode]
-
-
-class GeneralRailStationsResponse(BaseModel):
-    fetched_at: datetime
-    stale: bool = False
-    city_code: str
-    items: list[GeneralRailStation]
-
-
-class GeneralRailGuideStation(BaseModel):
-    provider_id: str
-    station_code: str | None = None
-    station_name: str
-    address: str | None = None
-    phone: str | None = None
-    longitude: float | None = None
-    latitude: float | None = None
-    line_names: list[str] = Field(default_factory=list)
-
-
-class GeneralRailGuideResponse(BaseModel):
-    fetched_at: datetime
-    stale: bool = False
-    kind: Literal["ktx", "main"]
-    category_code: str
-    categories: list[GeneralRailCode]
-    total: int
-    items: list[GeneralRailGuideStation]
-
-
-class GeneralRailTrip(BaseModel):
-    train_number: str | None = None
-    departure_station_name: str | None = None
-    arrival_station_name: str | None = None
-    departure_planned_time: str | None = None
-    arrival_planned_time: str | None = None
-    grade_name: str | None = None
-    adult_fare: int | None = None
-
-
-class GeneralRailTimetableResponse(BaseModel):
-    fetched_at: datetime
-    stale: bool = False
-    service_date: date
-    departure_station_id: str
-    arrival_station_id: str
-    total: int | None = None
-    truncated: bool = False
-    items: list[GeneralRailTrip]
-
-
 class ProviderCollectionStatus(BaseModel):
     source: str
     job_status: str | None = None
@@ -1087,23 +703,9 @@ class ProviderCollectionStatus(BaseModel):
     degraded_fields: list[str] | None = None
 
 
-class KricCoverage(BaseModel):
-    station_count: int
-    linked_station_count: int
-    expected_snapshots: int
-    stored_snapshots: int
-    fresh_snapshots: int
-    oldest_collected_at: datetime | None = None
-
-
 class ProviderStatusResponse(BaseModel):
     generated_at: datetime
     items: list[ProviderCollectionStatus]
-    ferry_window_start: date
-    ferry_window_end: date
-    ferry_expected_snapshots: int
-    ferry_stored_snapshots: int
-    kric_coverage: KricCoverage | None = None
 
 
 class ForestCollectionRunStatus(BaseModel):
@@ -1189,34 +791,11 @@ class ForestCollectionSummary(BaseModel):
     errors: list[str]
 
 
-class HolidayItemSummary(BaseModel):
-    local_date: str
-    name: str
-    weekday: int
-    weekday_name: str
-
-
-class HolidaySummaryResponse(BaseModel):
-    generated_at: datetime
-    start_date: str
-    end_date: str
-    source: str
-    status: str
-    error_message: str | None = None
-    sentence: str
-    items: list[HolidayItemSummary]
-
-
 class HealthResponse(BaseModel):
     status: str
     database: str
     seeded: bool = Field(description="수집에 한 번이라도 성공한 원천이 있는가")
     release_sha: str
-    #: T3 기준정보 본문 코드 지문(ADR-016). 배포 직후 준비가 code-server와 API의 본문 namespace를 대조한다.
-    reference_payload_fingerprint: str | None = None
-    #: "enabled" = 기준정보 본문 artifact 재사용 경로가 켜져 있다. "disabled" = 지문을 만들 수 없어(소스 없는 이미지 등)
-    #: 매 첫 페이지가 본문을 요청 안에서 완전 구성한다(정확하지만 느린 성능 저하 상태).
-    reference_artifacts: Literal["enabled", "disabled"] = "disabled"
 
 
 class BackupFile(BaseModel):
@@ -1591,49 +1170,6 @@ class FuelPriceDistributionExport(BaseModel):
         "계산한 유종이다"))
 
 
-class ExportRailDestinationGroup(BaseModel):
-    """행선지(종착역) 하나의 시간표. 관리 화면 역 상세의 행선지 카드와 같은 묶음이다."""
-
-    destination_name: str | None = Field(description="행선지(종착역) 이름. 원천에 없으면 null")
-    arrival_only: bool = Field(description="모든 행이 도착 시각만 있다(종착 도착 열차)")
-    first_time: str | None = Field(description="이 묶음의 첫 시각(HHMMSS 또는 HH:MM, 원문 표기)")
-    last_time: str | None
-    next_departures: list[RailDepartureItem] = Field(description=(
-        "지금 이후 예정 최대 3개. next_departures_available=false면 언제나 빈 목록"))
-    departures: list[RailDepartureItem] = Field(description="이 행선지의 전체 예정(시각 순)")
-
-
-class RailStationTimetableExport(BaseModel):
-    """도시철도 역 하루 예정 시간표(service export). 공개 `/v1/forest/rail/timetables`와 같은 저장 시간표·같은 계산이다."""
-
-    meta: ServiceExportMeta = Field(description=(
-        "source_collected_at = 시간표 저장 시각(없으면 null). source_status: 저장본이 24시간을 넘었으면 stale, 그 밖은 ok "
-        "(시간표가 없는 이유는 status가 말한다 — 원천 실패가 아니다). item_count = groups 안 departures 합"))
-    identity_key: str = Field(description=(
-        "요청한 철도역 키 identity_key(= /rail-stations export item의 natural_key 값)"))
-    station_name: str
-    line_name: str | None = None
-    service_date: date = Field(description="조회한 한국(KST) 운행 날짜")
-    day_code: Literal["7", "8", "9"] | None = Field(description="KRIC 운행 요일(7 토요일, 8 평일, 9 휴일). 정하지 못하면 null")
-    basis: Literal["calendar", "selected_period", "calendar_unavailable", "overnight_unresolved"] = Field(description=(
-        "calendar = 오늘, 공휴일 달력으로 운행 요일 확인 · selected_period = 오늘이 아닌 날짜, 달력의 운행 요일 · "
-        "calendar_unavailable = 달력 확인 실패 · overnight_unresolved = 0~4시라 전일 연장 여부 미확인"))
-    status: Literal["unlinked", "day_unresolved", "not_collected", "stored"]
-    collection_status: Literal["pending", "stored", "no_data", "error"] | None = None
-    last_attempt_at: datetime | None = None
-    collected_at: datetime | None = None
-    stale: bool = False
-    source_name: str | None = None
-    time_precision: Literal["minute"] | None = None
-    served_day_code: Literal["7", "8", "9"] | None = Field(default=None, description=(
-        "실제 저장 시간표의 요일 코드. 저장본을 제공하지 않으면 null"))
-    day_fallback: Literal["saturday_uses_holiday"] | None = Field(default=None, description=(
-        "saturday_uses_holiday = 달력상 토요일에 KRIC 토요일 자료가 없어 휴일표를 참고용으로 표시한다. 다음 열차는 계산하지 않는다"))
-    next_departures_available: bool = Field(description=(
-        "다음 열차를 계산했는가(basis=calendar, 요일 대체 없음, 저장본 24시간 이내, 최근 수집 정상). false면 전체 시간표만 참고"))
-    groups: list[ExportRailDestinationGroup]
-
-
 class FuelPriceHistoryWindow(BaseModel):
     from_at: datetime
     to_at: datetime
@@ -1680,83 +1216,6 @@ class HighwayTrafficCurrentExportPage(BaseModel):
     snapshot_expires_at: datetime
     total_count: int
     items: list[ExportHighwayTrafficCurrent]
-    next_cursor: str | None
-    has_more: bool
-
-
-class ExportBusTerminalReference(BaseModel):
-    natural_key: str
-    source: str
-    service_type: str
-    terminal_id: str
-    name: str
-    city_name: str | None
-    latitude: float | None
-    longitude: float | None
-    location_source: str | None
-    manual_location_revision: str | None
-    admin: ExportAdminAddress | None
-
-
-class BusTerminalExportPage(BaseModel):
-    meta: ServiceExportMeta
-    snapshot_id: str
-    snapshot_expires_at: datetime
-    total_count: int
-    items: list[ExportBusTerminalReference]
-    next_cursor: str | None
-    has_more: bool
-
-
-class ExportFerryPortReference(BaseModel):
-    natural_key: str
-    source: str
-    port_id: str
-    name: str
-    latitude: float | None
-    longitude: float | None
-    location_source: str | None
-    location_point_count: int
-    manual_location_revision: str | None
-    admin: ExportAdminAddress | None
-
-
-class FerryPortExportPage(BaseModel):
-    meta: ServiceExportMeta
-    snapshot_id: str
-    snapshot_expires_at: datetime
-    total_count: int
-    items: list[ExportFerryPortReference]
-    next_cursor: str | None
-    has_more: bool
-
-
-class ExportRailStationReference(BaseModel):
-    natural_key: str
-    source: str
-    name: str
-    operator_name: str | None
-    line_name: str | None
-    station_number: str | None
-    latitude: float | None
-    longitude: float | None
-    operator_code: str | None
-    line_code: str | None
-    station_code: str | None
-    code_station_name: str | None
-    code_collected_at: datetime | None
-    code_active: bool
-    mapping_method: str | None
-    mapping_revision: str
-    admin: ExportAdminAddress | None
-
-
-class RailStationExportPage(BaseModel):
-    meta: ServiceExportMeta
-    snapshot_id: str
-    snapshot_expires_at: datetime
-    total_count: int
-    items: list[ExportRailStationReference]
     next_cursor: str | None
     has_more: bool
 

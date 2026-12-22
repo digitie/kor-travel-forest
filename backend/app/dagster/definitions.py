@@ -19,7 +19,7 @@ from urllib.parse import quote, unquote
 from .address_refresh import address_refresh_job, address_refresh_sensor
 
 from dagster import (
-    Backoff, DagsterExecutionInterruptedError, DefaultScheduleStatus, Definitions, Failure, Field, Jitter, RetryPolicy,
+    Backoff, DagsterExecutionInterruptedError, DefaultScheduleStatus, Definitions, Failure, Jitter, RetryPolicy,
     op,
 )
 from sqlalchemy.engine import make_url
@@ -36,7 +36,7 @@ from kortravelcommon.scheduling import staggered_cron
 from app.dagster import recovery
 from app.dagster.native_recovery import with_native_recovery
 from app.dagster.recovery import (
-    OWNER, OWNER_LEASE, RECOVERY_BUDGET_SECONDS, CollectionLeaseLost, FuelFreshnessAlerts,
+    OWNER, OWNER_LEASE, RECOVERY_BUDGET_SECONDS, FuelFreshnessAlerts,
     FuelFreshnessReport, ScanPosition, collection_owner, ensure_collection_owner_active, format_stall_alert,
     owned_session_factory, run_recovery_tick,
 )
@@ -44,28 +44,16 @@ from app.dagster.recovery import (
 from app.core.config import Settings, get_settings
 from app.core import ops_console
 from app.db.session import create_engine_and_session_factory
-from app.services import mobility_collection, runtime_settings
+from app.services import runtime_settings
 from app.services.highway_retention import prune_highway_history
 from app.services.upstream_errors import sanitize_upstream_error
-from app.services.bus_collection import BusReferenceCollectionService
-from app.services.kric_collection import KricTimetableCollectionService
 from app.services.schema_drift import SOURCE_SCHEMA_DRIFT, is_schema_drift_error, mentions_schema_drift
-from app.services.general_rail_collection import GeneralRailCollectionService
-from app.services.general_rail_reference import GeneralRailReferenceCollectionService
-from app.services.kakao_place_locations import KakaoPlaceCollectionService
-from app.services.place_locations import PlaceLocationCollectionService
-from app.services.rail_maritime_collection import RailMaritimeCollectionService
 from app.services.source_features import DATASETS, SourceFeatureCollectionService
 from app.services.source_feature_types import SourceDataset
-from app.services.vadahub_collection import VadaHubCollectionService
 from app.services.rest_area_collection import REST_AREA_FUEL_SOURCE, RestAreaCollectionService
 from app.services.field_completeness import (
     BLOCKED_ERROR_CODE, DEGRADED_ERROR_CODE, DEGRADED_EVENT, FieldCompletenessDegradedError,
 )
-from app.services.reference_export_preparation import (
-    BUSY_ESCALATION_STREAK, COLLECTION_TAIL_PREPARE_BUDGET_SECONDS, PREPARE_TOTAL_BUDGET_SECONDS,
-)
-from app.services.reference_export_preparation import prepare_reference_exports as prepare_reference_export_bodies
 from app.services.forest_collection import (
     DATABASE_FAILURE_REASONS, OPINET_SOURCE, TRAFFIC_STORE_STEPS, CollectionScope, ForestCollectionService,
     _is_transient_database_error,
@@ -88,7 +76,6 @@ MAX_RUNTIME_SECONDS = 14400
 #:     deadline 뒤까지 남지 않는다.
 #: op 안의 cancellation deadline은 run **시작** 기준 남은 예산과 op 상한 중 작은 값이다(`_run_deadline_seconds`) — step이
 #: 여럿이어도 run monitoring보다 먼저 끝나 실패를 직접 기록한다.
-#: - 기준정보 파생 본문 준비: 180초(기존 값).
 #: 그 밖의 job은 주기가 4시간 이상이거나(유가 브라우저 수집 3.5시간 포함) 이어 하기 backfill이라 `MAX_RUNTIME_SECONDS`를 둔다.
 #: 5분 실시간 수집 job(고속도로 소통·돌발 + 기준정보 본문 준비). 사슬 구성은 `realtime_collection_job` 정의.
 REALTIME_COLLECTION_JOB = "realtime_collection_job"
@@ -99,7 +86,6 @@ REALTIME_PHASE_MINUTES = 1
 REALTIME_RUN_GROUP = "realtime"
 JOB_MAX_RUNTIME_SECONDS = {
     REALTIME_COLLECTION_JOB: 1380,
-    "reference_export_prepare_job": 180,
     "highway_retention_job": 900,
 }
 #: 한 run에 수집 op가 여럿인 job의 op별 상한(초, op 시작부터). 근거는 위 `JOB_MAX_RUNTIME_SECONDS` 주석.
@@ -113,7 +99,6 @@ JOB_PRIORITIES = {
     REALTIME_COLLECTION_JOB: 10,
     "fuel_collection_job": 5,
     "rest_area_fuel_price_collection_job": 5,
-    "reference_export_prepare_job": 5,
     # 고속도로 분할 유지·보존 정리는 provider 호출 없는 DB 작업이다. 실시간 수집 뒤로(기본값 0을 명시).
     "highway_retention_job": 0,
 }
@@ -228,8 +213,8 @@ def _secret_forms() -> list[str]:
         except runtime_settings.ProviderKeysUnavailable:
             # 키를 못 읽어도 DB 비밀번호·토큰·env 원래 키(`secret_values`)는 계속 가린다.
             settings = get_settings()
-        secrets = [settings.data_go_kr_service_key, settings.kric_service_key, settings.kex_ex_api_key,
-                   settings.vworld_api_key, settings.kakao_rest_api_key, settings.rustfs_secret_access_key,
+        secrets = [settings.data_go_kr_service_key, settings.kex_ex_api_key,
+                   settings.vworld_api_key, settings.kakao_rest_api_key,
                    settings.forest_admin_write_token, settings.forest_service_export_token]
         if settings.openai_api_key:
             secrets.append(settings.openai_api_key.get_secret_value())
@@ -294,7 +279,7 @@ def _redacted_failure(error: BaseException, *, allow_retries: bool = False) -> F
     try:
         if any(is_schema_drift_error(item) for item in _error_chain(error)) or mentions_schema_drift(description):
             # 원천 형식 변경(라이브러리 `*SchemaDriftError`·forest `SourceSchemaDriftError`). 문장 검사는 사슬을 끊고
-            # 다시 던진 예외(`KRIC collection failed: …`)용이다.
+            # 다시 던진 예외(`… collection failed: …`)용이다.
             metadata.update({"error_code": SOURCE_SCHEMA_DRIFT, "stage": "provider_parse",
                              "recovery_hint": "CHECK_RESPONSE_CONTRACT"})
     except Exception:  # noqa: BLE001 — 분류 실패가 가린 Failure를 막지 않는다.
@@ -524,11 +509,6 @@ def _settings() -> Settings:
     # 관리자 설정에서 바꾼 provider 키(DB 값이 env보다 우선)를 op 시작 때 적용한다(`runtime_settings`). 한 번도 못 읽었으면
     # `ProviderKeysUnavailable`이다(env로 대신하지 않는다).
     return runtime_settings.refresh_sync(_base_settings())
-
-
-#: 이번 실행에서 시도한 호출(좌표 보강)이 모두 실패한 run 실패의 고정 오류 코드. 관리자 콘솔이 같은 코드로
-#: 원인·대응 문구를 보인다(`lib/dagster-failure-diagnostics.ts`). 부분 실패 기준(건수·비율)과 무관하다(소유자 결정 2026-11-24).
-ALL_SOURCES_FAILED = "ALL_SOURCES_FAILED"
 
 
 async def _collect_forest_in_one_loop(
@@ -967,307 +947,6 @@ def collect_fuel_forest(context) -> dict[str, Any]:
         return result
 
 
-#: 장소 좌표 보강(VWorld·카카오)의 호출 실패를 run 실패로 올리는 기준. 좌표 보강은 기준정보 저장 뒤의 부가 단계이고
-#: 실패한 대상은 영수증 TTL(VWorld·카카오 모두 연속 실패에 따라 1~30일)이 지나면 다시 호출되므로, 대상 몇 곳의 실패는
-#: 부분 성공(run SUCCESS + `kortravel/collection-outcome=partial` + 실패 건수 metadata·경고)으로 둔다.
-#: 실패로 남기는 것: (1) 수집 자체가 예외로 끝남(`status=failed`), (2) 인증·쿼터·연속 실패로 이번 실행을 멈춤
-#: (`provider_blocked`), (3) **이번 실행의 호출이 전부 실패**(제공기관 전면 장애 — 건수와 무관), (4) 실패가
-#: `PLACE_FAILURE_MIN_FAILED_CALLS`건 이상이면서 호출의 `PLACE_FAILURE_MAX_RATIO` 이상, (5) 유예로도 호출 실패로도
-#: 설명되지 않는 `partial_success`.
-#: 운영(2026-11-04~23 odroid): bus_reference·place_location 실패 11건이 전부 같은 철도역 주소 1곳의 VWorld 서버
-#: 오류(호출 1건 중 1건 실패)였고, 그 실패가 좌표 보강 뒤의 export 준비까지 건너뛰게 했다(검색어는 #260에서 고쳤다).
-#: (3)은 소유자 결정(2026-11-24): 하루 호출이 1~2건뿐이라 (4)만으로는 제공기관이 완전히 죽어도 매일 녹색 부분 완료로만
-#: 남는다. 호출이 전부 실패한 실행은 대상 몇 곳의 결함과 구분할 수 없으므로 실패로 올린다 — 같은 대상 하나가 계속
-#: 실패하면 영수증 대기(연속 실패 n번째 뒤 2^(n-1)일, 최대 30일) 간격으로 실패 run이 보인다.
-PLACE_FAILURE_MIN_FAILED_CALLS = 3
-PLACE_FAILURE_MAX_RATIO = 0.5
-
-
-def _place_call_counts(result: dict[str, Any]) -> tuple[int, int]:
-    """(실패 호출 수, 호출 수). 호출 수가 없거나 실패보다 작으면 실패 수를 호출 수로 본다."""
-    failed = int(result.get("provider_failed", 0) or 0)
-    return failed, max(int(result.get("provider_calls", 0) or 0), failed)
-
-
-def _place_all_calls_failed(result: dict[str, Any]) -> bool:
-    """이번 실행의 호출이 하나 이상이고 하나도 성공하지 않았는가(제공기관 전면 장애와 구분할 수 없는 실행)."""
-    failed, calls = _place_call_counts(result)
-    return bool(failed) and failed >= calls
-
-
-def _place_collection_error(result: dict[str, Any]) -> bool:
-    """장소 좌표 조회 결과가 run 실패인가(유예·부분 실패와 구분한다). 기준은 `PLACE_FAILURE_*` 주석."""
-    status = result.get("status")
-    if status == "failed" or result.get("provider_blocked", 0):
-        return True
-    failed, calls = _place_call_counts(result)
-    if _place_all_calls_failed(result):
-        # 이번 실행의 호출이 하나도 성공하지 않았다(제공기관 전면 장애). 호출 수와 무관하게 실패다.
-        return True
-    if failed >= PLACE_FAILURE_MIN_FAILED_CALLS and failed >= PLACE_FAILURE_MAX_RATIO * calls:
-        return True
-    return status == "partial_success" and not result.get("deferred", 0) and not failed
-
-
-def _place_collection_partial(result: dict[str, Any]) -> bool:
-    """run 실패는 아니지만 이번 실행에 제공기관 호출 실패가 있었는가(부분 성공)."""
-    return not _place_collection_error(result) and bool(result.get("provider_failed", 0))
-
-
-def _place_metadata(result: dict[str, Any]) -> dict[str, Any]:
-    return {key: result.get(key, default) for key, default in (
-        ("run_id", ""), ("status", ""), ("provider_calls", 0), ("deferred", 0), ("provider_failed", 0),
-        ("provider_blocked", 0), ("incomplete", 0), ("unmatched", 0), ("bus_locations", 0), ("port_locations", 0),
-        ("rail_locations", 0), ("backoff_skipped", 0))}
-
-
-def _place_failure_code(*results: dict[str, Any]) -> dict[str, Any]:
-    """좌표 실패가 '호출 전량 실패'뿐이면 고정 오류 코드를 단다(그 밖의 실패 사유는 예전처럼 코드 없이 둔다)."""
-    if results and all(_place_all_calls_failed(result) and result.get("status") != "failed"
-                       and not result.get("provider_blocked", 0) for result in results):
-        return {"error_code": ALL_SOURCES_FAILED, "stage": "provider_fetch", "recovery_hint": "CHECK_RUN_DETAIL",
-                "successful_data_preserved": True}
-    return {}
-
-
-def _finish_place_collection(context, result: dict[str, Any], provider: str) -> dict[str, Any]:
-    """독립 장소 좌표 job의 끝맺음. bus_reference의 좌표 보강과 같은 규칙(`_place_collection_error`)이다."""
-    metadata = _place_metadata(result)
-    if _place_collection_error(result):
-        raise Failure(description=f"{provider} 장소 위치 조회 중 제공기관 호출이 실패했습니다"
-                                  f"(provider_failed={metadata['provider_failed']}, "
-                                  f"provider_calls={metadata['provider_calls']}, "
-                                  f"provider_blocked={metadata['provider_blocked']}, status={metadata['status']}). "
-                                  "성공분은 저장했고 유예분은 다음 정기 수집에서 다시 봅니다.",
-                      metadata={**metadata, **_place_failure_code(result),
-                                **({"status": "failed", "collection_run_status": str(metadata["status"])}
-                                   if _place_failure_code(result) else {})},
-                      allow_retries=False)
-    if _place_collection_partial(result):
-        metadata["collection_outcome"] = "partial"
-        context.log.warning(f"{provider} 장소 위치 조회에서 {metadata['provider_failed']}건의 호출이 실패했습니다"
-                            f"(호출 {metadata['provider_calls']}건). 실패한 대상은 영수증 대기 뒤 다시 조회합니다.")
-    if metadata["deferred"]:
-        context.log.warning(f"{provider} 장소 위치 조회에서 {metadata['deferred']}건이 유예됐습니다"
-                            f"{'' if metadata['provider_failed'] else '(오류 없음)'}. 다음 정기 수집에서 다시 봅니다.")
-    context.add_output_metadata(metadata)
-    if metadata.get("collection_outcome") == "partial":
-        _record_collection_outcome(context, "partial")
-    return result
-
-
-def _reference_error(result: dict[str, Any]) -> bool:
-    """기준정보 수집(버스·항구) 결과에 실제 오류가 있는가.
-
-    항구 기준정보는 기항지 위치 조회가 실패(`port_location_failed_calls>0`)하거나 유예(`port_location_deferred_count>0`
-    — 실패 TTL, 429 뒤 24시간 유예, 일일 80회 예산)되면 `partial_success`다. 이번 실행의 호출 실패만 실제 오류다.
-    """
-    if result.get("status") == "failed":
-        return True
-    if result.get("status") != "partial_success":
-        return False
-    return bool(result.get("port_location_failed_calls", 0)) or not result.get("port_location_deferred_count", 0)
-
-
-def _collect_reference(kind: str) -> dict[str, Any]:
-    settings = _settings()
-    service = RailMaritimeCollectionService(settings)
-    action = service.collect_rail_reference if kind == "rail" else service.collect_maritime_reference
-    result = asyncio.run(_run_with_session(settings, action))
-    if result.get("status") == "partial_success" and kind != "maritime":
-        raise Failure(description="항구 기준정보는 저장했지만 일부 기항지 위치 조회가 실패하거나 유예됐습니다.",
-                      metadata={"run_id": result["run_id"], "failed_provider_calls": result["port_location_failed_calls"],
-                                "deferred_port_locations": result.get("port_location_deferred_count", 0)},
-                      allow_retries=False)
-    return result
-
-
-def _collect_ferry_timetable() -> dict[str, Any]:
-    settings = _settings()
-    service = RailMaritimeCollectionService(settings)
-    result = asyncio.run(_run_with_session(settings, service.collect_ferry_timetables))
-    # 성공분과 partial_success 기록이 커밋된 뒤 실행 상태도 실패로 전달한다.
-    # 외부 호출 보호를 위해 Dagster 자동 재시도는 허용하지 않는다.
-    if result.get("status") == "partial_success":
-        raise Failure(
-            description="일부 배편 수집에 실패했습니다. 저장된 성공분은 유지하며 다음 정기 수집에서 보충합니다.",
-            metadata={"run_id": result["run_id"], "failed_provider_calls": result["failed_provider_calls"]},
-            allow_retries=False,
-        )
-    return result
-
-
-def _collect_bus_reference() -> dict[str, Any]:
-    settings = _settings()
-    return asyncio.run(
-        _run_with_session(settings, BusReferenceCollectionService(settings).collect)
-    )
-
-
-@op
-@_redact_op_errors
-def collect_rail_reference(context) -> dict[str, Any]:
-    with collection_owner(context.run_id, context.instance):
-        return _emit_field_completeness(context, _run_field_gated(lambda: _collect_reference("rail")))
-
-
-@op
-@_redact_op_errors
-def collect_general_rail_reference(context) -> dict[str, Any]:
-    with collection_owner(context.run_id, context.instance):
-        settings = _settings()
-        return asyncio.run(_run_with_session(settings, GeneralRailReferenceCollectionService(settings).collect))
-
-
-@op
-@_redact_op_errors
-def collect_maritime_reference(context) -> dict[str, Any]:
-    with collection_owner(context.run_id, context.instance):
-        return _collect_reference("maritime")
-
-
-@op
-@_redact_op_errors
-def collect_ferry_timetable(context) -> dict[str, Any]:
-    with collection_owner(context.run_id, context.instance):
-        return _collect_ferry_timetable()
-
-
-@op
-@_redact_op_errors
-def collect_bus_reference(context) -> dict[str, Any]:
-    with collection_owner(context.run_id, context.instance):
-        return _collect_bus_reference()
-
-
-@op(config_schema={"rail_only": Field(bool, default_value=False, is_required=False)})
-@_redact_op_errors
-def collect_place_locations(context) -> dict[str, Any]:
-    with collection_owner(context.run_id, context.instance):
-        settings = _settings()
-        service = PlaceLocationCollectionService(settings)
-        async def rail_only(session):
-            return await service.collect(session, kinds={"rail"})
-        collector = rail_only if context.op_config.get("rail_only", False) else service.collect
-        result = asyncio.run(_run_with_session(settings, collector))
-        return _finish_place_collection(context, result, "VWorld")
-
-
-@op
-@_redact_op_errors
-def collect_kakao_place_locations(context) -> dict[str, Any]:
-    with collection_owner(context.run_id, context.instance):
-        settings = _settings()
-        result = asyncio.run(_run_with_session(settings, KakaoPlaceCollectionService(settings).collect))
-        return _finish_place_collection(context, result, "카카오")
-
-
-@op
-@_redact_op_errors
-def enrich_new_reference_locations(context, reference_result: dict[str, Any]) -> dict[str, Any]:
-    with collection_owner(context.run_id, context.instance):
-        """공식 기준정보 적재 직후 기존 수집기의 호출 예산·receipt를 그대로 사용한다."""
-        settings = _settings()
-        results: dict[str, dict[str, Any]] = {}
-        for name, service in (("vworld", PlaceLocationCollectionService), ("kakao", KakaoPlaceCollectionService)):
-            try:
-                results[name] = asyncio.run(_run_with_session(settings, service(settings).collect))
-            except CollectionLeaseLost:
-                # 소유권 회수는 provider 장애가 아니다. 후속 provider/session을 시작하지 않는다.
-                raise
-            except Exception as exc:
-                # 한 제공기관의 장애가 다른 제공기관의 독립된 호출 예산을 막지 않는다.
-                results[name] = {"status": "failed", "error_type": type(exc).__name__}
-        vworld, kakao = results["vworld"], results["kakao"]
-        metadata: dict[str, Any] = {
-            "reference_run_id": reference_result.get("run_id", ""),
-            "reference_failed_calls": reference_result.get("port_location_failed_calls", 0),
-            "reference_deferred": reference_result.get("port_location_deferred_count", 0),
-        }
-        for name, result in (("vworld", vworld), ("kakao", kakao)):
-            metadata.update({f"{name}_run_id": result.get("run_id", ""), f"{name}_status": result.get("status", ""),
-                             f"{name}_deferred": result.get("deferred", 0),
-                             f"{name}_provider_calls": result.get("provider_calls", 0),
-                             f"{name}_provider_failed": result.get("provider_failed", 0),
-                             f"{name}_provider_blocked": result.get("provider_blocked", 0)})
-        # 실제 오류만 실패로 올린다(`_place_collection_error`: 예외로 끝난 수집, 인증·쿼터·연속 실패로 멈춤, 호출 전량
-        # 실패, 실패가 많고 비율도 높은 호출, 설명 없는 부분 성공 / `_reference_error`: 이번 실행의 기항지 위치 조회 실패).
-        # 유예(일일 호출 예산, 429 유예, 검색 결과가 페이지 상한을 넘어 확정할 수 없는 `incomplete`, 항구 기항지
-        # 조회의 실패 TTL·예산)와 (다른 호출이 성공한 날의) 대상 몇 곳의 좌표 호출 실패는 기준정보를 저장한 정상 결과다 —
-        # 같은 대상이 매일 실패해 job이 매일 FAILURE가 되면 진짜 장애가 묻힌다. 결정적으로 실패하는 대상은 영수증 대기
-        # (VWorld·카카오 모두 연속 실패 n번째 뒤 2^(n-1)일, 최대 30일)로 호출 자체를 줄인다. 그래도 그 대상 하나만 호출한
-        # 날은 호출 전량 실패라 FAILURE이고, 이때 뒤의 export 준비(`prepare_reference_exports`)는 건너뛴다 — 실시간 수집 job이
-        # 5분마다 같은 준비를 하므로 지연은 짧다(소유자 결정 2026-11-24가 받아들인 비용). 부분 실패는
-        # `collection_outcome=partial` 태그·metadata·경고로 남긴다.
-        failed = [name for name, failed in (
-            ("reference", _reference_error(reference_result)),
-            ("vworld", _place_collection_error(vworld)),
-            ("kakao", _place_collection_error(kakao)),
-        ) if failed]
-        if failed:
-            raise Failure(description=(
-                f"제공기관 호출 실패가 있습니다({', '.join(failed)}): 예외로 끝난 수집, 인증·쿼터·연속 실패로 멈춤, "
-                "호출 전량 실패(건수 무관), "
-                f"호출 실패 {PLACE_FAILURE_MIN_FAILED_CALLS}건 이상·{int(PLACE_FAILURE_MAX_RATIO * 100)}% 이상, "
-                "또는 이번 실행의 기항지 위치 조회 실패(reference_failed_calls>0). 유예만 있거나, 다른 호출이 성공한 날 대상 "
-                "몇 곳만 실패한 것은 실패가 아닙니다. 기준정보와 좌표 보강의 성공분은 저장했습니다."),
-                metadata={**metadata, "failed_parts": ",".join(failed),
-                          **(_place_failure_code(*({"vworld": vworld, "kakao": kakao}[name] for name in failed))
-                             if "reference" not in failed else {})},
-                allow_retries=False)
-        partial = [name for name, result in (("vworld", vworld), ("kakao", kakao)) if _place_collection_partial(result)]
-        if partial:
-            metadata["collection_outcome"] = "partial"
-            metadata["partial_parts"] = ",".join(partial)
-            failed_calls = sum(int(result.get("provider_failed", 0) or 0) for result in (vworld, kakao))
-            context.log.warning(f"장소 좌표 보강에서 {failed_calls}건의 호출이 실패했습니다({', '.join(partial)}). "
-                                "기준정보와 성공한 좌표는 저장했고 실패한 대상은 영수증 대기 뒤 다시 조회합니다.")
-        deferred = sum(int(result.get("deferred", 0) or 0) for result in (vworld, kakao))
-        if deferred and not partial:
-            context.log.warning(f"장소 좌표 보강에서 {deferred}건이 유예됐습니다(오류 없음). 다음 정기 수집에서 다시 봅니다.")
-        reference_deferred = int(reference_result.get("port_location_deferred_count", 0) or 0)
-        if reference_deferred:
-            context.log.warning(f"기항지 위치 조회에서 {reference_deferred}건이 유예됐습니다(이번 실행의 호출 실패 없음). "
-                                "다음 정기 수집에서 다시 봅니다.")
-        context.add_output_metadata(metadata)
-        if partial:
-            _record_collection_outcome(context, "partial")
-        return {"reference_status": reference_result.get("status"), "vworld": vworld, "kakao": kakao}
-
-
-@op
-@_redact_op_errors
-def collect_kric_timetable(context) -> dict[str, Any]:
-    with collection_owner(context.run_id, context.instance):
-        settings = _settings()
-        result = asyncio.run(_run_with_session(settings, KricTimetableCollectionService(settings).collect))
-        if result.get("status") in {"partial", "failed"}:
-            drift = result.get("error_code") == SOURCE_SCHEMA_DRIFT
-            raise Failure(description=("도시철도 시간표 원천 형식이 바뀌어 해당 제공기관을 24시간 멈췄습니다"
-                                       f"({', '.join(result.get('schema_drift_providers', []))}). 정상 저장분은 유지했습니다."
-                                       if drift else "도시철도 시간표 일부 조회에 실패했습니다. 정상 저장분은 유지했습니다."),
-                metadata={**{name: result.get(name, 0) for name in ("stored_snapshot_count", "failed_snapshot_count", "attempted_snapshot_count", "deferred_snapshot_count")},
-                          **({"error_code": SOURCE_SCHEMA_DRIFT, "stage": "provider_parse",
-                              "recovery_hint": "CHECK_RESPONSE_CONTRACT"} if drift else {})},
-                allow_retries=False)
-        return result
-
-
-@op
-@_redact_op_errors
-def collect_general_rail_timetable(context) -> dict[str, Any]:
-    with collection_owner(context.run_id, context.instance):
-        settings = _settings()
-        result = asyncio.run(_run_with_session(settings, GeneralRailCollectionService(settings).collect))
-        if result.get("status") == "failed":
-            raise Failure(description="일반철도 시간표 갱신 실패. 이전 정상 저장본은 유지했습니다.",
-                          metadata=({"error_code": SOURCE_SCHEMA_DRIFT, "stage": "provider_parse",
-                                     "recovery_hint": "CHECK_RESPONSE_CONTRACT"}
-                                    if result.get("error_code") == SOURCE_SCHEMA_DRIFT else {}),
-                          allow_retries=False)
-        return result
-
-
 @op
 @_redact_op_errors
 def collect_rest_area_reference(context) -> dict[str, Any]:
@@ -1374,176 +1053,13 @@ def rest_area_fuel_price_collection_job() -> None:
     collect_rest_area_fuel_prices()
 
 
-@_jobs.job(tags=_REFERENCE_TAGS)
-def kric_timetable_collection_job() -> None:
-    collect_kric_timetable()
-
-
-@_jobs.job(tags=_REFERENCE_TAGS)
-def general_rail_timetable_collection_job() -> None:
-    collect_general_rail_timetable()
-
-
-@op
-@_redact_op_errors
-def prepare_reference_exports(context, upstream: Any = None, other: Any = None) -> dict[str, Any]:
-    settings = _settings()
-    if not getattr(settings, "forest_map_current_enabled", False):
-        result = {"status": "disabled", "prepared": 0, "reused": 0, "kinds": []}
-        context.add_output_metadata({"status": "disabled", "collection_outcome": "deferred"})
-        _record_collection_outcome(context, "deferred")
-        return result
-    dedicated = context.job_name == REFERENCE_EXPORT_PREPARE_JOB
-    with collection_owner(context.run_id, context.instance):
-        # 전체 예산 하나를 모든 종류·경합 재시도·정리가 나눠 쓴다. run deadline(`_run_with_session`의 cancellation)보다
-        # 먼저 끝나야 종류별 결과가 남는다. 수집 job 꼬리는 5분 주기를 막지 않게 더 짧게 둔다.
-        cap = PREPARE_TOTAL_BUDGET_SECONDS if dedicated else COLLECTION_TAIL_PREPARE_BUDGET_SECONDS
-        budget = max(0.0, min(float(cap), _run_deadline_seconds(MAX_RUNTIME_SECONDS) - PREPARE_DEADLINE_RESERVE_SECONDS))
-        result = asyncio.run(_run_with_session(settings, functools.partial(
-            prepare_reference_export_bodies, settings=settings, total_budget_seconds=budget)))
-    report_reference_prepare(context, result, dedicated=dedicated)
-    return result
-
-
-#: 준비 예산을 run deadline보다 이만큼 먼저 끝낸다(정리 commit·세션 정리 여유).
-PREPARE_DEADLINE_RESERVE_SECONDS = 10
-#: 준비 자체가 목적인 전용 job. 이 job에서만 "한 종류도 준비하지 못함"이 run 실패다.
-REFERENCE_EXPORT_PREPARE_JOB = "reference_export_prepare_job"
-#: 이번 run에서 busy였던 종류(쉼표 구분). 다음 run이 연속 busy를 세는 데 쓴다.
-REFERENCE_BUSY_TAG = "kortravel/reference-export-busy"
-#: 준비 결과 중 공용 event log에 남겨도 되는 종류별 필드(값은 코드 상수·숫자·예외 종류·SQLSTATE뿐이다).
-_REFERENCE_PREPARE_KIND_FIELDS = ("kind", "status", "duration_ms", "item_count", "source_status",
-                                  "error_type", "sqlstate", "reason")
-
-
-def _reference_prepare_metadata(result: dict[str, Any]) -> dict[str, Any]:
-    # 최상위 `status`는 쓰지 않는다. 관리 콘솔은 `status: failed`를 "저장 결과: 실패"로 읽는데, 수집 job 꼬리의 준비
-    # 실패는 수집 실패가 아니다. 준비 결과는 `reference_status`로 따로 둔다.
-    metadata: dict[str, Any] = {"reference_status": str(result.get("status", "unknown"))}
-    for key in ("prepared", "reused", "busy", "deferred", "failed"):
-        metadata[key] = int(result.get(key) or 0)
-    rows = result.get("kinds") or []
-    kinds = [{key: row[key] for key in _REFERENCE_PREPARE_KIND_FIELDS if key in row} for row in rows]
-    if kinds:
-        metadata["kinds"] = kinds
-    for status in ("failed", "busy", "deferred"):
-        names = [row["kind"] for row in rows if row.get("status") == status]
-        if names:
-            metadata[f"{status}_kinds"] = ",".join(names)
-    gc = result.get("gc")
-    if isinstance(gc, dict):
-        for key in ("expired_handles", "unused_artifacts", "duration_ms"):
-            if type(gc.get(key)) is int:
-                metadata[f"gc_{key}"] = gc[key]
-        if gc.get("busy") is True:
-            metadata["gc_busy"] = True
-        if gc.get("skipped") == "budget":
-            metadata["gc_skipped"] = "budget"
-        if isinstance(gc.get("error"), dict):
-            metadata["gc_error_type"] = str(gc["error"].get("error_type", "unknown"))
-    return metadata
-
-
-def _persistent_busy_kinds(context, busy_kinds: list[str]) -> set[str]:
-    """이번 run과 같은 job의 직전 완료 run들에서도 계속 busy였던 종류(연속 `BUSY_ESCALATION_STREAK`회)."""
-    previous = BUSY_ESCALATION_STREAK - 1
-    try:
-        from dagster import DagsterRunStatus, RunsFilter
-
-        # 공용 instance에는 다른 테넌트의 run도 있다. 이 run의 code location 태그가 있으면 같은 location으로 한정한다.
-        location = (getattr(context.run, "tags", None) or {}).get("dagster/code_location")
-        runs = call_with_deadline(lambda: context.instance.get_runs(
-            filters=RunsFilter(job_name=context.job_name,
-                               statuses=[DagsterRunStatus.SUCCESS, DagsterRunStatus.FAILURE],
-                               tags={"dagster/code_location": location} if location else None),
-            limit=previous,
-        ), timeout_seconds=10)
-    except Exception:  # noqa: BLE001 — 연속 판정을 못 하면 올리지 않는다(이번 결과는 그대로 busy).
-        return set()
-    if len(runs) < previous:
-        return set()
-    persistent = set(busy_kinds)
-    for run in runs:
-        persistent &= set(((run.tags or {}).get(REFERENCE_BUSY_TAG) or "").split(","))
-    return persistent
-
-
-def report_reference_prepare(context, result: dict[str, Any], *, dedicated: bool) -> dict[str, Any]:
-    """준비 결과를 Dagster metadata·run 태그·경고로 남긴다(수집 job 꼬리, 전용 job, 주소 갱신 뒤 공통).
-
-    - 일부 실패: 부분 완료(`REFERENCE_EXPORT_PARTIAL`). 전부 실패: 전용 job은 run 실패, 그 밖은 부분 완료
-      (`REFERENCE_EXPORT_FAILED`) — 수집은 이미 commit됐고 첫 export 요청이 본문을 직접 구성한다.
-    - 예산 소진(`deferred` 종류)·원천 미완결(`not_ready`): 이월(`REFERENCE_EXPORT_DEFERRED`).
-    - 경합(`busy`): 이월(`REFERENCE_EXPORT_BUSY`). 같은 종류가 연속 `BUSY_ESCALATION_STREAK`회면 실패로 올린다.
-    `context`가 없으면(Dagster 밖) 로그만 남긴다.
-    """
-    from app.services.reference_export_preparation import escalate_persistent_busy
-
-    log = context.log if context is not None else logging.getLogger(__name__)
-    busy_kinds = [row["kind"] for row in result.get("kinds") or [] if row.get("status") == "busy"]
-    if busy_kinds and context is not None:
-        persistent = _persistent_busy_kinds(context, busy_kinds)
-        if persistent:
-            escalate_persistent_busy(result, persistent)
-            log.warning(f"기준정보 파생 본문({', '.join(sorted(persistent))})이 연속 {BUSY_ESCALATION_STREAK}회 경합으로 "
-                        "준비되지 않았습니다. 잠금을 쥔 세션(idle in transaction 등)을 확인하세요.")
-    metadata = _reference_prepare_metadata(result)
-    status = result.get("status")
-    failed = metadata.get("failed_kinds", "").replace(",", ", ")
-    if status == "failed" and dedicated:
-        raise Failure(description="기준정보 파생 본문을 한 종류도 준비하지 못했습니다. 마지막 정상 본문은 유지되고, "
-                                  "첫 조회가 같은 본문을 직접 구성합니다.",
-                      metadata={**metadata, "error_code": "REFERENCE_EXPORT_FAILED", "previous_data_preserved": True},
-                      allow_retries=False)
-    outcome = error_code = None
-    if status in {"partial_success", "failed"}:
-        outcome, error_code = "partial", ("REFERENCE_EXPORT_PARTIAL" if status == "partial_success" else "REFERENCE_EXPORT_FAILED")
-        log.warning(f"기준정보 파생 본문({failed})을 준비하지 못했습니다. 수집 결과와 마지막 정상 본문은 유지되고, "
-                    "실패한 종류는 다음 준비나 첫 export 요청이 다시 구성합니다.")
-    elif status == "not_ready":
-        outcome, error_code = "deferred", "REFERENCE_EXPORT_DEFERRED"
-        log.warning("완결된 기준정보가 아직 없어 파생 본문 준비를 미룹니다. 마지막 정상 본문을 유지합니다.")
-    elif metadata.get("deferred_kinds"):
-        outcome, error_code = "deferred", "REFERENCE_EXPORT_DEFERRED"
-        log.warning(f"기준정보 파생 본문({metadata['deferred_kinds'].replace(',', ', ')})은 준비 시간 예산을 다 써 "
-                    "다음 준비로 미뤘습니다.")
-    elif metadata.get("busy_kinds"):
-        outcome, error_code = "deferred", "REFERENCE_EXPORT_BUSY"
-        log.warning(f"기준정보 파생 본문({metadata['busy_kinds'].replace(',', ', ')})은 다른 준비가 만드는 중이라 "
-                    "이번에는 건너뜁니다.")
-    if outcome is not None:
-        metadata.update({"collection_outcome": outcome, "error_code": error_code, "previous_data_preserved": True})
-    if context is None:
-        return metadata
-    context.add_output_metadata(metadata)
-    if outcome is not None:
-        _record_collection_outcome(context, outcome)
-    if metadata.get("busy_kinds"):
-        with contextlib.suppress(Exception):
-            call_with_deadline(lambda: context.instance.add_run_tags(
-                context.run_id, {REFERENCE_BUSY_TAG: metadata["busy_kinds"]}), timeout_seconds=10)
-    return metadata
-
-
-@_jobs.job(tags=_REFERENCE_TAGS)
-def reference_export_prepare_job() -> None:
-    prepare_reference_exports()
-
-
-#: 5분 실시간 수집(고속도로 소통·돌발)과 기준정보 본문 준비를 run 하나·프로세스 하나로 실행한다(DAGSTER-RUN-OVERHEAD).
-#: 두 사슬은 입력을 주고받지 않아 수집이 실패해도 본문 준비는 실행된다. 격리는 **예외**에 대해서다 — 한 프로세스에서
-#: 직렬이라 run worker가 죽으면(OOM 등) 그 tick을 모두 잃는다(infra 재시도 1회).
+#: 5분 실시간 수집(고속도로 소통·돌발).
 realtime_collection_job = consolidated_job(
     name=REALTIME_COLLECTION_JOB,
-    chains=[(collect_highway_forest,), (prepare_reference_exports,)],
+    chains=[(collect_highway_forest,)],
     tags=_jobs.tags(REALTIME_COLLECTION_JOB, _REALTIME_TAGS),
-    description="5분 실시간 수집: 고속도로 소통·돌발과 기준정보 본문 준비. 사슬끼리 독립(예외 격리, 시간은 직렬).",
+    description="5분 실시간 수집: 고속도로 소통·돌발.",
 )
-#: 실시간 수집 job의 사슬별 op 묶음. 한쪽만 수동으로 다시 돌리거나(Dagster launchpad op 선택) 시험할 때 쓴다.
-REALTIME_PREPARE_OPS = ("prepare_reference_exports",)
-REALTIME_HIGHWAY_OPS = ("collect_highway_forest",)
-
-
 #: 고속도로 분할 유지·보존 정리(`app.services.highway_retention`). 매일 04:20 KST: 새벽 기준정보 job 사이 한가한 시각이다.
 #: 5분 실시간 수집과 같은 run group(`REALTIME_RUN_GROUP`, 상한 1)이라 분할 DDL이 수집 INSERT와 겹치지 않는다. 그동안 5분 수집 tick은 대기열에서
 #: 기다린다 — 평소 수 초(하루 분할 하나 떼기·만들기, 돌발·원본 응답 수천 행), 원본 행 삭제는 예산 안에서만 한다.
@@ -1592,68 +1108,6 @@ def highway_retention_job() -> None:
 @_jobs.job(tags={"kortravelforest/run_group": "fuel"})
 def fuel_collection_job() -> None:
     collect_fuel_forest()
-
-
-@_jobs.job(tags=_REFERENCE_TAGS)
-def rail_reference_collection_job() -> None:
-    prepare_reference_exports(collect_rail_reference(), collect_general_rail_reference())
-
-
-@_jobs.job(tags=_REFERENCE_TAGS)
-def maritime_reference_collection_job() -> None:
-    prepare_reference_exports(enrich_new_reference_locations(collect_maritime_reference()))
-
-
-@_jobs.job(tags=_REFERENCE_TAGS)
-def ferry_timetable_collection_job() -> None:
-    collect_ferry_timetable()
-
-
-@op
-@_redact_op_errors
-def collect_vadahub_reference(context) -> dict[str, Any]:
-    with collection_owner(context.run_id, context.instance):
-        settings = _settings()
-        result = asyncio.run(_run_with_session(settings, VadaHubCollectionService(settings).collect))
-        if result["status"] == "partial_success" and not result["counts"]:
-            detail = (result.get("failure_details") or [{}])[0]
-            raise Failure(description="일부 배편 기준자료 수집에 실패했습니다. 마지막 정상 자료를 유지합니다.",
-                          metadata={"failed_datasets": ", ".join(result["failed_datasets"]),
-                                    "failed_dataset_count": len(result["failed_datasets"]),
-                                    "successful_dataset_count": len(result["counts"]),
-                                    "successful_data_preserved": True, **detail}, allow_retries=False)
-        if result["status"] == "partial_success":
-            detail = (result.get("failure_details") or [{}])[0]
-            context.add_output_metadata({"status": result["status"], "collection_outcome": "partial",
-                                         "failed_dataset_count": len(result["failed_datasets"]),
-                                         "successful_dataset_count": len(result["counts"]),
-                                         "previous_data_preserved": True, **detail})
-            context.log.warning("배편 기준자료의 정상 원천은 유지했습니다. 미완료 데이터셋만 후속 수집 대상입니다.")
-        context.log.info("VadaHub 배편 기준자료: %s", result)
-        _record_collection_outcome(
-            context, _collection_output_metadata(result, "reference")["collection_outcome"],
-        )
-        return result
-
-
-@_jobs.job(tags=_REFERENCE_TAGS)
-def vadahub_reference_collection_job() -> None:
-    collect_vadahub_reference()
-
-
-@_jobs.job(tags=_REFERENCE_TAGS)
-def bus_reference_collection_job() -> None:
-    prepare_reference_exports(enrich_new_reference_locations(collect_bus_reference()))
-
-
-@_jobs.job(tags=_REFERENCE_TAGS)
-def place_location_collection_job() -> None:
-    prepare_reference_exports(collect_place_locations())
-
-
-@_jobs.job(tags=_REFERENCE_TAGS)
-def kakao_place_location_collection_job() -> None:
-    prepare_reference_exports(collect_kakao_place_locations())
 
 
 #: 회수 keyset 위치. sensor cursor는 common 정체 시계가 소유하므로 code-server 프로세스에 둔다.
@@ -1822,88 +1276,6 @@ _stopped_schedule = schedule_factory(
 )
 
 
-# 원천별 한 작업만 등록한다. 단일 선박 미리보기는 예약하지 않는다.
-MOBILITY_CRONS = {
-    "shelters": "10 2 7 * *",
-    "ferry": "10 2 9 * *",
-    "specs": "10 2 10 * *",
-    "forecast": "0 7 * * *",
-}
-
-
-@contextlib.contextmanager
-def _hide_mobility_http_queries():
-    # httpx INFO에는 serviceKey를 포함한 URL이 기록된다. 이번 op 동안만 해당 요청 로그를 버린다.
-    logger = logging.getLogger("httpx")
-
-    def safe(record: logging.LogRecord) -> bool:
-        return "servicekey=" not in record.getMessage().lower()
-
-    logger.addFilter(safe)
-    try:
-        yield
-    finally:
-        logger.removeFilter(safe)
-
-
-async def _run_mobility(
-    dataset: str, settings: Settings, key: str | None, *, maritime_log=None,
-) -> int:
-    # collect가 자체 트랜잭션으로 전체 교체를 커밋한다.
-    ensure_collection_owner_active()
-    run_id, step_key, request_id = _ops_correlation()
-    async with ops_console.run_telemetry(settings, run_id=run_id, step_key=step_key, request_id=request_id):
-        engine, factory = create_engine_and_session_factory(settings.database_url, collector=True)
-        try:
-            if OWNER.get() is not None:
-                factory = owned_session_factory(engine, OWNER.get())
-            async with asyncio.timeout(_run_deadline_seconds(MAX_RUNTIME_SECONDS)):
-                return await mobility_collection.collect(
-                    factory, dataset, key, forecast_today=dataset == "forecast", check_owner=ensure_collection_owner_active,
-                    **({"maritime_log": maritime_log} if dataset in ("ferry", "specs") else {}),
-                )
-        finally:
-            await engine.dispose()
-
-
-def _mobility_job(dataset: str):
-    slug = dataset.replace("-", "_")
-
-    @op(name=f"collect_mobility_{slug}")
-    @_redact_op_errors
-    def collect_snapshot(context) -> int:
-        with collection_owner(context.run_id, context.instance):
-            try:
-                public = dataset == "shelters"
-                settings = _base_settings() if public else _settings()
-                key = None if public else settings.data_go_kr_service_key
-                if not public and not (key or "").strip():
-                    raise Failure(description="교통 자료 수집에 공공데이터 서비스 키가 필요합니다.", allow_retries=False)
-                with _hide_mobility_http_queries():
-                    count = asyncio.run(_run_mobility(
-                        dataset, settings, key, maritime_log=context.log,
-                    ))
-            except (Failure, *_PASSTHROUGH_ERRORS):
-                raise
-            except Exception as error:
-                # HTTP 오류의 URL과 SQL 오류의 매개변수를 공용 이벤트 원장에 남기지 않는다.
-                failure = Failure(description=f"{dataset} 수집 실패", metadata={"error_type": _type_name(error)},
-                                  allow_retries=False)
-            else:
-                context.add_output_metadata({"dataset": dataset, "rows": count})
-                return count
-            raise failure
-
-    @_jobs.job(name=f"mobility_{slug}_collection_job", tags=_REFERENCE_TAGS)
-    def snapshot_job() -> None:
-        collect_snapshot()
-
-    return snapshot_job
-
-
-MOBILITY_JOBS = {dataset: _mobility_job(dataset) for dataset in MOBILITY_CRONS}
-
-
 def _source_feature_job(dataset: SourceDataset):
     """숲·산 원천 데이터셋 하나를 수집하는 작업. 등록 정보(`DATASETS`)에서 만든다."""
 
@@ -1952,30 +1324,17 @@ definitions = Definitions(
         for retry_job in (realtime_collection_job, rest_area_reference_collection_job, rest_area_food_collection_job)
     ]],
     jobs=[
-        *MOBILITY_JOBS.values(),
         *SOURCE_FEATURE_JOBS.values(),
         address_refresh_job,
         realtime_collection_job,
         highway_retention_job,
         fuel_collection_job,
-        rail_reference_collection_job,
-        reference_export_prepare_job,
-        maritime_reference_collection_job,
-        vadahub_reference_collection_job,
-        ferry_timetable_collection_job,
-        bus_reference_collection_job,
-        place_location_collection_job,
-        kakao_place_location_collection_job,
-        kric_timetable_collection_job,
-        general_rail_timetable_collection_job,
         rest_area_reference_collection_job,
         rest_area_fuel_price_collection_job,
         rest_area_food_collection_job,
         rest_area_menu_recommendations_job,
     ],
     schedules=[
-        *(_stopped_schedule(job=job, cron_schedule=MOBILITY_CRONS[dataset])
-          for dataset, job in MOBILITY_JOBS.items()),
         # 숲·산 원천은 Map의 직접 수집과 겹치지 않게 정지 상태로 등록한다. 운영자가 전환할 때 켠다.
         *(_stopped_schedule(job=job, cron_schedule=DATASETS[key].cron) for key, job in SOURCE_FEATURE_JOBS.items()),
         forest_schedule(
@@ -1988,20 +1347,6 @@ definitions = Definitions(
             job=highway_retention_job,
             cron_schedule=HIGHWAY_RETENTION_SCHEDULE_CRON,
         ),
-        # 매일 due를 평가하되 service가 마지막 성공 뒤 48시간 전에는 provider를 호출하지 않는다.
-        forest_schedule(job=rail_reference_collection_job, cron_schedule="0 3 * * *"),
-        forest_schedule(job=maritime_reference_collection_job, cron_schedule="0 3 */3 * *"),
-        # 매일 누락/실패 원천만 보충하고 정상 자료는 7일간 재호출하지 않는다.
-        forest_schedule(job=vadahub_reference_collection_job, cron_schedule="15 3 * * *"),
-        # 한 run의 provider 호출 예산을 지키면서 오늘 포함 10일 범위의 초기 backfill을 재개한다.
-        forest_schedule(job=ferry_timetable_collection_job, cron_schedule="45 */4 * * *"),
-        # 매일 due를 평가하되 service가 마지막 성공 뒤 72시간 전에는 provider를 호출하지 않는다.
-        forest_schedule(job=bus_reference_collection_job, cron_schedule="30 3 * * *"),
-        forest_schedule(job=place_location_collection_job, cron_schedule="30 4 * * *"),
-        forest_schedule(job=kakao_place_location_collection_job, cron_schedule="30 6 * * *"),
-        # 시간별로 미수집분을 이어가되 같은 역·운행 기준은 24시간 호출 원장으로 보호한다.
-        forest_schedule(job=kric_timetable_collection_job, cron_schedule="0 * * * *"),
-        forest_schedule(job=general_rail_timetable_collection_job, cron_schedule="30 2 * * *"),
         # 휴게소 기준정보는 저변동(약 200행·1회 호출)이라 하루 한 번, 유가는 4시간마다 갱신한다(ADR-013).
         forest_schedule(job=rest_area_reference_collection_job, cron_schedule="40 3 * * *"),
         forest_schedule(job=rest_area_fuel_price_collection_job, cron_schedule="25 */4 * * *"),

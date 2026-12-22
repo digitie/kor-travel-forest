@@ -47,12 +47,9 @@ def _headers(roles: str | None) -> dict[str, str]:
     ("GET", "/v1/admin/backups/", "viewer"),
     ("GET", "/v1/admin/backups/kor-travel-forest-20261217T000000Z.dump", "admin"),
     ("GET", "/v1/ops/runs", "viewer"),
-    ("GET", "/v1/forest/admin/rail-station-mappings", "viewer"),
     ("PATCH", "/v1/admin/settings", "admin"),
     ("POST", "/v1/admin/backups/restore", "admin"),
     ("POST", "/v1/admin/backups", "operator"),
-    ("POST", "/v1/forest/admin/place-locations", "operator"),
-    ("POST", "/v1/forest/admin/rail-station-mappings/automatic", "operator"),
     ("POST", "/v1/ops/actions", "operator"),
     ("POST", "/v1/ops/actions/0190f0e0-0000-7000-8000-000000000000/recover", "operator"),
     ("POST", "/v1/admin/auth-events", None),
@@ -128,7 +125,6 @@ MATRIX = [
     ("GET", "/v1/forest/admin/address-refresh", "viewer"),
     ("PATCH", "/v1/admin/settings", "admin"),
     ("POST", "/v1/admin/backups/restore", "admin"),
-    ("POST", "/v1/forest/admin/place-locations", "operator"),
     ("POST", "/v1/ops/actions", "operator"),
 ]
 

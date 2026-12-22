@@ -27,8 +27,6 @@ import httpcore
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from kric.exceptions import KricNetworkError
-from kric.files import KricFileClient, KricFileDownload
 from sqlalchemy import text
 
 from app.core import ops_console
@@ -94,7 +92,6 @@ def test_app_code_never_writes_the_ledger_directly() -> None:
 
 @pytest.mark.parametrize(("url", "target"), [
     ("https://apis.data.go.kr/B551177/StatusOfParking/getTrackingParking?serviceKey=x", "data.go.kr"),
-    ("https://openapi.kric.go.kr/openapi/convenientInfo/stationTimetable?serviceKey=x", "kric"),
     ("https://data.ex.co.kr/openapi/restinfo/restBestfoodList?key=x", "krex"),
     ("https://www.opinet.co.kr/api/avgAllPrice.do?code=x", "opinet"),
     ("https://api.vworld.kr/req/address", "vworld"),
@@ -114,7 +111,7 @@ def test_scrub_removes_configured_secrets_and_sql_parameters(monkeypatch: pytest
     assert "SECRET-KEY-123456" not in cleaned and "서울" not in cleaned
     assert "[parameters: [REDACTED]]" in cleaned and "Background on this error" in cleaned
     settings = Settings(_env_file=None, database_url="sqlite+aiosqlite:///:memory:",
-                        data_go_kr_service_key="short", kric_service_key="PROVIDER key/123")
+                        data_go_kr_service_key="short", kakao_rest_api_key="PROVIDER key/123")
     assert set(ops_console.configured_secrets(settings)) == {
         "PROVIDER key/123", "PROVIDER%20key%2F123", "PROVIDER%2520key%252F123", "PROVIDER+key%2F123",
     }
@@ -168,7 +165,7 @@ def test_http_hook_records_provider_calls_only_while_active(monkeypatch: pytest.
     assert failed["status"] is None and failed["error_class"] == "httpx.ConnectError"
 
 
-def test_kric_download_records_body_duration_and_partial_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_async_download_records_body_duration_and_partial_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     records: list[dict[str, Any]] = []
     clock = [100.0]
     monkeypatch.setattr(ops_console, "time", SimpleNamespace(time=lambda: 1_800_000_000,
@@ -191,23 +188,22 @@ def test_kric_download_records_body_duration_and_partial_timeout(monkeypatch: py
             clock[0] += 0.125
             return httpcore.Response(200, headers=[(b"content-length", b"11")], content=body())
 
-    async def call(fail: bool) -> KricFileDownload:
+    async def call(fail: bool) -> httpx.Response:
         transport = httpx.AsyncHTTPTransport()
         transport._pool = Pool(fail=fail)  # type: ignore[assignment]
         async with httpx.AsyncClient(transport=transport) as client:
-            return await KricFileClient(client=client).download_dataset(dataset_id=1)
+            return await client.get("https://apis.data.go.kr/file")
 
     ops_console.install_http_call_log()
     try:
         assert asyncio.run(call(False)).content == b"firstsecond"
-        with pytest.raises(KricNetworkError) as failure:
+        with pytest.raises(httpx.ReadTimeout):
             asyncio.run(call(True))
-        assert isinstance(failure.value.__cause__, httpx.ReadTimeout)
     finally:
         ops_console.uninstall_http_call_log()
 
     ok, failed = records
-    assert (ok["target"], ok["status"], ok["bytes_in"], ok["duration_ms"]) == ("kric", 200, 11, 875)
+    assert (ok["target"], ok["status"], ok["bytes_in"], ok["duration_ms"]) == ("data.go.kr", 200, 11, 875)
     assert (failed["status"], failed["bytes_in"], failed["duration_ms"]) == (None, 5, 875)
     assert failed["error_class"] == "httpx.ReadTimeout"
 
@@ -231,7 +227,7 @@ def test_sync_call_hook_records_stream_once_on_close_or_error(monkeypatch: pytes
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", respond)
     ops_console.install_http_call_log()
     try:
-        with httpx.Client() as client, client.stream("GET", "https://kric.go.kr/download") as response:
+        with httpx.Client() as client, client.stream("GET", "https://apis.data.go.kr/download") as response:
             assert records == []
             body = response.iter_raw()
             assert next(body) == b"a"

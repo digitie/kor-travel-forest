@@ -774,7 +774,7 @@ def test_highway_op_warns_on_drift_and_repair_failure_without_partial(monkeypatc
     _patch_services(monkeypatch)
     monkeypatch.setattr(dagster_definitions, "_run_with_session", run_with_drift)
     with DagsterInstance.local_temp(overrides={"python_logs": {"python_log_level": "WARNING"}}) as instance:
-        result = dagster_definitions.realtime_collection_job.execute_in_process(op_selection=list(dagster_definitions.REALTIME_HIGHWAY_OPS), raise_on_error=False, instance=instance)
+        result = dagster_definitions.realtime_collection_job.execute_in_process(raise_on_error=False, instance=instance)
         assert result.success is True
         texts = [entry.user_message for entry in instance.all_logs(result.run_id) if entry.dagster_event is None]
         outputs = [event for event in result.all_events if event.event_type == DagsterEventType.STEP_OUTPUT]

@@ -17,13 +17,13 @@ import { mapErrorFallback, mapUnavailableNotice } from "@/lib/map-error-fallback
 import { setWorkerUrl } from "maplibre-gl";
 import { clusterAtScale, dateTime, hasCoordinates, hasFuelPrice, TransportError, forestGet, type Place, type PlaceKind } from "@/lib/journey";
 import { collectionSourceLabel, fuelProductLabel, placeKindLabel } from "@/lib/forest-presentation";
-import { placeMarkerColor, placeMarkerStyle, priceMarkerLabel, priceSpeech } from "@/lib/place-marker-style";
+import { placeMarkerColor, priceMarkerLabel, priceSpeech } from "@/lib/place-marker-style";
 import { FuelPriceStatus, FuelViewportSummary, type FuelViewportStatistics } from "@/components/fuel-statistics";
 import type { FuelAreaChoice } from "@/components/public-fuel-controls";
 import type { FuelCenterSigungu, FuelViewportSigungu } from "@/lib/fuel-price-distribution";
 import { MAP_FALLBACK_IMAGE } from "@/lib/map-fallback";
 import { cn } from "@/lib/utils";
-import { CameraRequest, ClusterBubble, MapMarkerButton, MarkerBadge, OverlapPopup, CollapsedAttribution, ZoomButtons, type CameraTarget } from "./map-overlays";
+import { CameraRequest, ClusterBubble, MapMarkerButton, OverlapPopup, CollapsedAttribution, ZoomButtons, type CameraTarget } from "./map-overlays";
 import { PlaceIcon, type PublicFuelPriceControls } from "./journey-controls";
 import { FuelCertificationMarks, FuelQualityButton } from "./fuel-certification";
 import { fuelCertifications } from "@/lib/fuel-certification";
@@ -34,10 +34,9 @@ import { sharedStationPath } from "@/lib/fuel-station-share";
 import type { FuelRankingViewport } from "@/lib/fuel-viewport-ranking";
 import { FuelBrandIcon } from "./fuel-brand-icon";
 import { fuelBrand } from "@/lib/fuel-brands";
-import { MapDetailOverlay, MapFilterBar, MapFilterField, MapFilterPanel, MapKindFilter, MapSearchFields, MapStage, MapWorkspace, MapTabs as Tabs, MapTabPanel as TabsContent, MapViewTabs, type MapViewportReadout } from "@kor-travel/ui/map-controls";
+import { MapDetailOverlay, MapFilterBar, MapFilterField, MapFilterPanel, MapSearchFields, MapStage, MapWorkspace, MapTabs as Tabs, MapTabPanel as TabsContent, MapViewTabs, type MapViewportReadout } from "@kor-travel/ui/map-controls";
 import { Button } from "@/components/ui/button";
 import { FilterCombobox } from "./filter-combobox";
-import { railLines } from "@/lib/rail-line-style";
 import { layoutFuelRegionCards } from "@/lib/fuel-region-layout";
 import { loadWithTransientRetry, retryNotice, useRetryReady, type RetryNotice } from "@/lib/place-retry";
 
@@ -68,10 +67,7 @@ type PublicFuelSummary = NonNullable<Parameters<typeof FuelViewportSummary>[0]["
 
 type PlaceResponse = { fuel_regions?: FuelRegion[]; fuel_statistics?: FuelViewportStatistics[]; fuel_viewport_sigungu?: FuelViewportSigungu[]; fuel_viewport_sigungu_total?: number; fuel_center_sigungu?: FuelCenterSigungu | null; items: Place[]; total: number; truncated: boolean; clustered?: boolean; kind_totals?: Partial<Record<PlaceKind, number>>; clusters?: MapCluster[]; available_sources?: string[]; fuel_prices_stale?: boolean; fuel_prices_last_refreshed_at?: string | null };
 const FUEL_PRODUCTS = ["B027", "D047", "B034", "C004", "K015"] as const;
-const KINDS: PlaceKind[] = ["fuel_station", "rail_station", "ferry_port", "bus_terminal", "rest_area", "highway_incident"];
-type MapMode = "all" | "forest" | "fuel";
-const REFERENCE_LIST_KINDS = new Set<string>(["ferry_port", "bus_terminal"]);
-const FOREST_KINDS: PlaceKind[] = ["rail_station", "ferry_port", "bus_terminal", "rest_area", "highway_incident"];
+const KINDS: PlaceKind[] = ["fuel_station"];
 const MAP_CLUSTER_CACHE_TTL_MS = 20_000;
 const MAP_CLUSTER_CACHE_MAX = 8;
 const DEFAULT_VIEWPORT: Viewport = { min_longitude: "124", min_latitude: "32", max_longitude: "132", max_latitude: "39" };
@@ -100,19 +96,18 @@ const VWORLD_KEY = vworldApiKey(process.env.NEXT_PUBLIC_VWORLD_API_KEY);
 // Map과 같은 배선: v6의 worker와 shared를 predev/prebuild에서 함께 복사한다.
 setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
 
-// 장소와 도로 돌발은 각각 공용 크기의 원형 배지(maki 글리프 + 팔레트 색)를 쓴다. 이름은 배지에 쓰지 않고 hover 제목과
-// 접근 이름으로만 준다. 주유소 가격은 Map 가격 마커처럼 배지 오른쪽의 흰 라벨에 한 줄씩 쓴다.
+// 주유소는 상표 배지로 보인다. 이름은 배지에 쓰지 않고 hover 제목과
+// 접근 이름으로만 준다. 가격은 Map 가격 마커처럼 배지 오른쪽의 흰 라벨에 한 줄씩 쓴다.
 function MapMarker({ point, onSelect, selected, products, passThrough = selected, showProductName = true }: { point: MapPoint; onSelect: (place: Place, recenter: boolean, opener: HTMLElement) => void; selected: boolean; products: string[]; passThrough?: boolean; showProductName?: boolean }) {
   const place = point.place;
-  const { markerIcon, markerColor } = placeMarkerStyle(place.kind);
-  const priceLabel = place.kind === "fuel_station" ? priceMarkerLabel(place.prices, products, showProductName) : null;
-  const title = [place.name, place.brand_name, ...(place.kind === "fuel_station" ? fuelCertifications(place).map((item) => item.label) : []), place.kind === "rail_station" ? place.line_names.join("·") : null].filter(Boolean).join(" · ");
-  const ariaLabel = [placeKindLabel(place.kind), place.name, place.kind === "fuel_station" ? fuelBrand(place.brand_code, place.brand_name).name : null, ...(place.kind === "fuel_station" ? fuelCertifications(place).map((item) => item.label) : []), place.line_names.join(" · "), priceLabel ? priceSpeech(place.prices, products) : null, "상세 보기"].filter(Boolean).join(" ");
+  const priceLabel = priceMarkerLabel(place.prices, products, showProductName);
+  const title = [place.name, place.brand_name, ...fuelCertifications(place).map((item) => item.label)].filter(Boolean).join(" · ");
+  const ariaLabel = [placeKindLabel(place.kind), place.name, fuelBrand(place.brand_code, place.brand_name).name, ...fuelCertifications(place).map((item) => item.label), priceLabel ? priceSpeech(place.prices, products) : null, "상세 보기"].filter(Boolean).join(" ");
   // 선택 마커를 묶음 위에 그린다. 중심 이동으로 강조한 마커는 다시 눌러 상세를 열 수 있다.
   return <MapMarkerButton lngLat={point.lngLat} interactionId={point.id} zIndex={selected ? 4 : undefined} passThrough={passThrough} pressed={selected}
     className={cn("forest-map-marker", place.kind, selected && "is-selected")}
     title={priceLabel ? `${title} ${priceLabel.replace(/\n/g, " ")}` : title} ariaLabel={ariaLabel} onClick={opener => onSelect(place, true, opener)}>
-    {place.kind === "fuel_station" ? <span className="fuel-marker-brand"><FuelBrandIcon code={place.brand_code} name={place.brand_name} className="fuel-brand-marker" /><FuelCertificationMarks place={place} /></span> : place.kind === "rail_station" ? <span className="rail-map-label"><span className="rail-map-lines">{railLines(place).map(line => <span key={line.name} className="rail-line-badge" style={{"--rail-line-color":line.color} as CSSProperties}>{line.label}</span>)}</span><span className="rail-map-name">{place.name}</span></span> : <MarkerBadge incident={place.kind === "highway_incident"} markerIcon={markerIcon} markerColor={markerColor} selected={selected} />}
+    <span className="fuel-marker-brand"><FuelBrandIcon code={place.brand_code} name={place.brand_name} className="fuel-brand-marker" /><FuelCertificationMarks place={place} /></span>
     {priceLabel ? <span className="map-marker-price" style={{ "--marker-color": placeMarkerColor(place.kind) } as CSSProperties}>{priceLabel}</span> : null}
   </MapMarkerButton>;
 }
@@ -143,7 +138,7 @@ function OverlapList({ places, onSelect, onDismiss, listRef }: {
   </section>;
 }
 
-type ForestMapProps = { places?: Place[]; selectedPlace?: Place | null; onSelectPlace?: (place: Place) => void; mode?: MapMode; details?: ReactNode; detailTitle?: ReactNode; onCloseDetails?: () => void; focusRevision?: number; layers?: ReactNode; detailKey?: string; mapFeatureCount?: number; listFeatureCount?: number; listCount?: number; listContent?: ReactNode; listPlaces?: boolean; toolbar?: ReactNode; feedback?: ReactNode; filterSummary?: string; view?: "map" | "list"; onViewChange?: (view: "map" | "list") => void; load?: typeof forestGet; mapOnly?: boolean; publicFuel?: PublicFuelControls };
+type ForestMapProps = { places?: Place[]; selectedPlace?: Place | null; onSelectPlace?: (place: Place) => void; details?: ReactNode; detailTitle?: ReactNode; onCloseDetails?: () => void; focusRevision?: number; layers?: ReactNode; detailKey?: string; mapFeatureCount?: number; listFeatureCount?: number; listCount?: number; listContent?: ReactNode; listPlaces?: boolean; toolbar?: ReactNode; feedback?: ReactNode; filterSummary?: string; view?: "map" | "list"; onViewChange?: (view: "map" | "list") => void; load?: typeof forestGet; mapOnly?: boolean; publicFuel?: PublicFuelControls };
 type ForestMapState = ReturnType<typeof useForestMap>;
 
 function useFuelMapActions(controls: PublicFuelControls | undefined, map: ForestMapState) {
@@ -185,7 +180,7 @@ function keepCoveredControlVisible(event: React.FocusEvent<HTMLElement>, panel: 
 }
 
 export function ForestMap(props: ForestMapProps) {
-  const { mode = "all", load = forestGet, publicFuel, toolbar, mapOnly = false } = props;
+  const { load = forestGet, publicFuel, toolbar, mapOnly = false } = props;
   const map = useForestMap({ ...props, fuelProducts: publicFuel?.products, fuelFilterQuery: publicFuel?.filterQuery, userPosition: publicFuel?.userPosition });
   const actions = useFuelMapActions(publicFuel, map);
   const rankingProduct = useFuelRankingProduct(map.products);
@@ -199,12 +194,12 @@ export function ForestMap(props: ForestMapProps) {
   usePublicDetailEscape(publicDetailOpen, workbench, map.closeDetail);
   return <section ref={workbench} className={cn("map-workbench", publicFuel && "public-fuel-workbench", publicFuel?.priceOrder !== undefined && "public-fuel-map-layout")}
     data-station-centered={map.centeredStation || undefined}
-    aria-label={mode === "fuel" ? "유가 지도" : "교통 장소 지도"}
+    aria-label="유가 지도"
     onFocus={publicDetailOpen ? event => keepCoveredControlVisible(event, map.detail.current) : undefined}>
     <MapWorkspace expandable={!mapOnly} ref={map.workspace} className={map.embedded ? "embedded-map" : "forest-map-workspace"}
       onClickCapture={publicFuel ? undefined : event => captureDetailOpener(event, map.detail, map.detailOpener)}>
-      {!publicFuel && (toolbar || !map.embedded) && <MapSearchFilters {...map} mode={mode} toolbar={toolbar} filterSummary={props.filterSummary} />}
-      <ForestMapTabs map={map} options={props} mode={mode} load={load} fuelSummary={actions.summary}
+      {!publicFuel && (toolbar || !map.embedded) && <MapSearchFilters {...map} toolbar={toolbar} filterSummary={props.filterSummary} />}
+      <ForestMapTabs map={map} options={props} load={load} fuelSummary={actions.summary}
         inspector={publicFuel ? undefined : inspector} />
       {publicFuel && toolbar}
     </MapWorkspace>
@@ -215,22 +210,22 @@ export function ForestMap(props: ForestMapProps) {
   </section>;
 }
 
-function ForestMapTabs({ map, options, mode, load, fuelSummary, inspector }: {
-  map: ForestMapState; options: ForestMapProps; mode: NonNullable<ForestMapProps["mode"]>; load: typeof forestGet;
+function ForestMapTabs({ map, options, load, fuelSummary, inspector }: {
+  map: ForestMapState; options: ForestMapProps; load: typeof forestGet;
   fuelSummary?: PublicFuelSummary; inspector?: (panelView: "map" | "list") => ReactNode;
 }) {
   const { publicFuel, mapOnly, feedback, listPlaces = true, listContent } = options;
   const retrying = map.retrying.length > 0 && map.pending.length > 0;
-  const status = <MapQueryStatus {...map} feedback={feedback} fuelStatistics={!map.embedded && mode === "fuel"} listAvailable={!mapOnly} />;
-  const summary = <MapStatusSummary {...map} mode={mode} load={load} publicFuel={fuelSummary} status={status} retrying={retrying} />;
+  const status = <MapQueryStatus {...map} feedback={feedback} fuelStatistics={!map.embedded} listAvailable={!mapOnly} />;
+  const summary = <MapStatusSummary {...map} load={load} publicFuel={fuelSummary} status={status} retrying={retrying} />;
   return <Tabs value={map.view} onValueChange={value => {
     if (value === "map" || value === "list") { map.setView(value); map.setFiltersExpanded(false); }
   }} className="min-h-0">
     {!mapOnly && <MapResultTabs {...map} listCount={options.listCount} listPlaces={listPlaces} listFeatureCount={options.listFeatureCount}
       mapFeatureCount={options.mapFeatureCount} retrying={retrying} />}
     <TabsContent className="min-h-0" value="map">
-      <MapStage className={mode === "fuel" ? "fuel-map-stage" : undefined} summary={summary} detail={inspector?.("map")}>
-        <ForestMapCanvas {...map} layers={options.layers} fuelOnly={mode === "fuel"} publicFuel={Boolean(publicFuel)} listAvailable={!mapOnly} />
+      <MapStage className="fuel-map-stage" summary={summary} detail={inspector?.("map")}>
+        <ForestMapCanvas {...map} layers={options.layers} publicFuel={Boolean(publicFuel)} listAvailable={!mapOnly} />
         {publicFuel?.mapTools && <div className="public-fuel-locate">{publicFuel.mapTools.locationButton}</div>}
       </MapStage>
     </TabsContent>
@@ -239,7 +234,7 @@ function ForestMapTabs({ map, options, mode, load, fuelSummary, inspector }: {
         <div className="map-primary"><MapPlaceRows {...map} status={status} listContent={listContent} listPlaces={listPlaces} /></div>
       </MapStage>
     </TabsContent>}
-    <MapFuelGuidance {...map} mode={mode} />
+    <MapFuelGuidance {...map} />
   </Tabs>;
 }
 
@@ -329,10 +324,10 @@ function usePublicFuelRefresh(enabled: boolean | undefined, setReload: ReturnTyp
   return { refreshing, refreshPrices };
 }
 
-function MapStatusSummary({ status, embedded, mode, loaded, pending, failed, current, fuelDetailScopeExpanded, setFuelDetailScopeExpanded, publicFuel, load, retrying }: { status: ReactNode; mode: MapMode; publicFuel?: PublicFuelSummary; load: typeof forestGet; retrying: boolean } & Pick<ReturnType<typeof useForestMap>, "embedded" | "loaded" | "pending" | "failed" | "current" | "fuelDetailScopeExpanded" | "setFuelDetailScopeExpanded">) {
+function MapStatusSummary({ status, embedded, loaded, pending, failed, current, fuelDetailScopeExpanded, setFuelDetailScopeExpanded, publicFuel, load, retrying }: { status: ReactNode; publicFuel?: PublicFuelSummary; load: typeof forestGet; retrying: boolean } & Pick<ReturnType<typeof useForestMap>, "embedded" | "loaded" | "pending" | "failed" | "current" | "fuelDetailScopeExpanded" | "setFuelDetailScopeExpanded">) {
   return <>
     <div className="map-feedback">{status}</div>
-    {!embedded && mode === "fuel" ? <FuelViewportSummary publicFuel={publicFuel ? {
+    {!embedded ? <FuelViewportSummary publicFuel={publicFuel ? {
       ...publicFuel, load, sigungu: loaded.fuel_station?.fuel_viewport_sigungu ?? [], center: loaded.fuel_station?.fuel_center_sigungu,
     } : undefined} items={loaded.fuel_station?.fuel_statistics ?? []} pending={pending.length > 0} retrying={retrying} failed={failed.length > 0}
       detailOpen={Boolean(current)} detailExpanded={fuelDetailScopeExpanded} onDetailExpandedChange={setFuelDetailScopeExpanded}
@@ -340,8 +335,8 @@ function MapStatusSummary({ status, embedded, mode, loaded, pending, failed, cur
   </>;
 }
 
-function MapFuelGuidance({ embedded, mode, view, kinds, loaded }: { mode: MapMode } & Pick<ReturnType<typeof useForestMap>, "embedded" | "view" | "kinds" | "loaded">) {
-  return !embedded && !(mode === "fuel" && view === "map") ? <FuelMapGuidance kinds={kinds} loaded={loaded} /> : null;
+function MapFuelGuidance({ embedded, view, kinds, loaded }: Pick<ReturnType<typeof useForestMap>, "embedded" | "view" | "kinds" | "loaded">) {
+  return !embedded && view !== "map" ? <FuelMapGuidance kinds={kinds} loaded={loaded} /> : null;
 }
 
 // 숨은 panel의 자식은 opener로 저장하지 않아 닫기 뒤 보이는 컨트롤로 복귀한다.
@@ -355,10 +350,9 @@ function truncatedListKinds(embedded: boolean, view: "map" | "list", kinds: Plac
   return !embedded && view === "list" ? kinds.filter(kind => loaded[kind]?.truncated === true) : [];
 }
 
-const mapClusterDetailZoom = (mode: MapMode) => mode === "fuel" ? 10 : 11;
-const fuelQueryDetailZoom = (mode: MapMode) => mode === "fuel" ? 10 : 12;
+const FUEL_DETAIL_ZOOM = 10;
 // 공개 유가 지역 카드의 단위: 서버는 zoom 8 미만이면 시/도, 그 위로는 시군구 카드를 내고, 상세 zoom부터는 카드가 없다.
-const publicFuelRegionBucket = (zoom: number) => Math.floor(zoom) < 8 ? "sido" : Math.floor(zoom) < fuelQueryDetailZoom("fuel") ? "sigungu" : "detail";
+const publicFuelRegionBucket = (zoom: number) => Math.floor(zoom) < 8 ? "sido" : Math.floor(zoom) < FUEL_DETAIL_ZOOM ? "sigungu" : "detail";
 const NO_FUEL_REGIONS: FuelRegion[] = [];
 // 공개 유가: 지역 이동(fitBounds)·확대처럼 카드 단위(시/도 ↔ 시군구 ↔ 상세)가 바뀌면 새 응답이 올 때까지 옛 단위의 카드를
 // 그리지 않는다. 남겨 두면 새 화면 밖에 있는 옛 카드가 화면 가장자리로 밀려 몰린다. 관리 화면은 받은 그대로다.
@@ -367,10 +361,6 @@ function currentFuelRegions(loaded: { rows: FuelRegion[]; zoom?: number }, isPub
   const liveZoom = live ? live.zoom : settledZoom;
   return publicFuelRegionBucket(liveZoom) === publicFuelRegionBucket(loaded.zoom) ? loaded.rows : NO_FUEL_REGIONS;
 }
-const MODE_KINDS: Record<MapMode, PlaceKind[]> = { all: KINDS, forest: FOREST_KINDS, fuel: ["fuel_station"], };
-const mapAllowedKinds = (mode: MapMode) => MODE_KINDS[mode];
-const mapKindParameter = (mode: MapMode) => mode === "fuel" ? "kind" : "kinds";
-
 function partitionMapPayload(payload: PlaceResponse, kinds: string[], publicFuel: boolean) {
   const byKind: Record<string, PlaceResponse> = {};
   for (const kind of kinds) {
@@ -385,14 +375,14 @@ function partitionMapPayload(payload: PlaceResponse, kinds: string[], publicFuel
 }
 
 function mapPlaceSearch({
-  kinds, viewport, zoom, perKindLimit, mode, includeSources, sources, query, products, publicFuel, filterQuery = "",
+  kinds, viewport, zoom, perKindLimit, includeSources, sources, query, products, publicFuel, filterQuery = "",
 }: {
   kinds: string[]; viewport: Viewport; zoom: number; perKindLimit: number;
-  mode: MapMode; includeSources: boolean;
+  includeSources: boolean;
   sources: string; query: string; products: string; publicFuel: boolean; filterQuery?: string;
 }) {
   const search = new URLSearchParams({
-    [mapKindParameter(mode)]: kinds.join(","),
+    kind: kinds.join(","),
     limit: String(Math.min(900, perKindLimit * kinds.length)),
     zoom: String(Math.floor(zoom)),
     include_sources: String(includeSources),
@@ -400,10 +390,10 @@ function mapPlaceSearch({
   });
   if (sources) search.set("sources", sources);
   if (query.trim()) search.set("query", query.trim());
-  if (products && kinds.includes("fuel_station") && (publicFuel || zoom >= fuelQueryDetailZoom(mode))) {
+  if (products && kinds.includes("fuel_station") && (publicFuel || zoom >= FUEL_DETAIL_ZOOM)) {
     search.set("product_codes", products);
   }
-  if (mode === "fuel") search.set("include_fuel_statistics", "true");
+  search.set("include_fuel_statistics", "true");
   // 화면 안 시군구 칩은 공개 유가 화면에서만 요청한다(관리 지도 응답은 그대로).
   if (publicFuel && kinds.includes("fuel_station")) {
     search.set("include_viewport_sigungu", "true");
@@ -458,15 +448,11 @@ function eligibleFuelViewport({
   return count >= 1 && count < 10 ? bounds.exact : undefined;
 }
 
-function onlyRailStations(items: Place[]) {
-  return items.length > 0 && items.every(item => item.kind === "rail_station");
-}
-
 // 조회·선택·요청 수명은 이 도메인 훅이, 아래 컴포넌트는 표현을 소유한다.
-function useForestMap({ places, selectedPlace, onSelectPlace, mode = "all", details, onCloseDetails, focusRevision = 0, detailKey, view: controlledView, onViewChange, load = forestGet, fuelProducts, fuelFilterQuery = "", userPosition }: { userPosition?: [number, number]; places?: Place[]; selectedPlace?: Place | null; onSelectPlace?: (place: Place) => void; mode?: MapMode; details?: ReactNode; detailTitle?: ReactNode; onCloseDetails?: () => void; focusRevision?: number; layers?: ReactNode; detailKey?: string; mapFeatureCount?: number; listFeatureCount?: number; listCount?: number; listContent?: ReactNode; listPlaces?: boolean; toolbar?: ReactNode; feedback?: ReactNode; filterSummary?: string; view?: "map" | "list"; onViewChange?: (view: "map" | "list") => void; load?: typeof forestGet; fuelProducts?: string[]; fuelFilterQuery?: string }) {
+function useForestMap({ places, selectedPlace, onSelectPlace, details, onCloseDetails, focusRevision = 0, detailKey, view: controlledView, onViewChange, load = forestGet, fuelProducts, fuelFilterQuery = "", userPosition }: { userPosition?: [number, number]; places?: Place[]; selectedPlace?: Place | null; onSelectPlace?: (place: Place) => void; details?: ReactNode; detailTitle?: ReactNode; onCloseDetails?: () => void; focusRevision?: number; layers?: ReactNode; detailKey?: string; mapFeatureCount?: number; listFeatureCount?: number; listCount?: number; listContent?: ReactNode; listPlaces?: boolean; toolbar?: ReactNode; feedback?: ReactNode; filterSummary?: string; view?: "map" | "list"; onViewChange?: (view: "map" | "list") => void; load?: typeof forestGet; fuelProducts?: string[]; fuelFilterQuery?: string }) {
   const controlId = useId();
   const embedded = places !== undefined;
-  const allowedKinds = mapAllowedKinds(mode);
+  const allowedKinds = KINDS;
   const [initial] = useState(() => initialMapCamera(embedded));
   const [kinds, setKinds] = useState<PlaceKind[]>(allowedKinds);
   const [selectedSources, setSelectedSources] = useState<string[]>([]);
@@ -504,12 +490,12 @@ function useForestMap({ places, selectedPlace, onSelectPlace, mode = "all", deta
   // 공개 유가 서버 필터(셀프·상표 등)의 query 문자열. 관리 화면은 빈 문자열이다.
   const filterQuery = fuelFilterQuery;
   // 조회 이동은 선택 팝업을 보존하고 검색 조건의 정체가 바뀌면 파생 목록에서 제외한다.
-  const overlapScope = `${kindsKey}|${sourcesKey}|${searchQuery}|${productsKey}|${filterQuery}|${view}|${mode}`;
+  const overlapScope = `${kindsKey}|${sourcesKey}|${searchQuery}|${productsKey}|${filterQuery}|${view}`;
   const clusterPlaces = overlap.scope === overlapScope ? overlap.places : [];
   const setClusterPlaces = (places: Place[]) => setOverlap({ scope: overlapScope, places });
   const perKindLimit = Math.min(300, Math.floor(900 / Math.max(1, kinds.length)));
   const { loaded, knownSources, fuelRegions, fuelFreshness, serverClusters, serverClustered, serverTotal, loadedMapScope, pending, failed, failureNotice, retrying } = useForestMapResults({
-    embedded, kindsKey, perKindLimit, viewport, zoom, reload, sourcesKey, searchQuery, productsKey, filterQuery, view, mode, isPublicFuel, load,
+    embedded, kindsKey, perKindLimit, viewport, zoom, reload, sourcesKey, searchQuery, productsKey, filterQuery, view, isPublicFuel, load,
   });
   const regionMarkers = useFuelRegionCards({
     fuelRegions: currentFuelRegions(fuelRegions, isPublicFuel, mapViewport, zoom), mapContainer, view, serverClustered, mapViewport, mapSize,
@@ -530,9 +516,8 @@ function useForestMap({ places, selectedPlace, onSelectPlace, mode = "all", deta
     bounds: visibleBounds, loadedMapScope, productsKey: filterQuery ? `${productsKey}|${filterQuery}` : productsKey, points, fuelResponse: loaded.fuel_station,
     serverClustered, pending, failed,
   });
-  const cluster = !serverClustered && clusterAtScale(zoom, (Number(viewport.min_latitude) + Number(viewport.max_latitude)) / 2, visiblePoints.length, mapSize.width, mapSize.height, mapClusterDetailZoom(mode));
+  const cluster = !serverClustered && clusterAtScale(zoom, (Number(viewport.min_latitude) + Number(viewport.max_latitude)) / 2, visiblePoints.length, mapSize.width, mapSize.height, FUEL_DETAIL_ZOOM);
   const markerPoints = embedded ? points : visiblePoints;
-  const railOnly = onlyRailStations(items);
   const { groupedPoints, selectedPoint } = useMarkerSelection(markerPoints, points, current);
   const detailPlace = stationCentered ? null : current;
   const publicDetailOpen = Boolean(isPublicFuel && detailPlace);
@@ -607,7 +592,7 @@ function useForestMap({ places, selectedPlace, onSelectPlace, mode = "all", deta
     const root = workspace.current?.closest<HTMLElement>(".map-workbench") ?? null;
     requestAnimationFrame(() => restoreDetailFocus(opener, root, focusFilters));
   };
-  return { zoomScope: JSON.stringify([overlapScope, embedded, query, reload, selectedEntry?.id, mapFailureCode]), loadedMapScope, workspace, embedded, detail, detailOpener, centerStation, centeredStation: stationCentered && Boolean(current), publicDetailOpen, showCurrentOnMap, query, selectedSources, products, kinds, allowedKinds, filtersExpanded, setFiltersExpanded, filterTrigger, setKinds, setSelected, controlId, queryInput, setQuery, setSelectedSources, sources, setProducts, view, setView, mapViewport, items, serverClustered, serverTotal, serverClusters, visiblePoints, pending, mapContainer, basemap, mapFailureCode, setMapFailureCode, moved, camera, setClusterPlaces, setCameraTarget, zoom, setCameraRequest, groupedPoints, cluster, overlapOpener, setClusterAnchor, clusterList, selectPlace, selectedPoint, clusterPlaces, clusterAnchor, closeOverlap, current, loaded, mapDetail, listDetail, dismissEmbeddedDetail, closeDetail, setReload, focusFilters, failed, failureNotice, fuelDetailScopeExpanded, setFuelDetailScopeExpanded, regionMarkers, railOnly, partialListKinds, perKindLimit, searchQuery, refreshViewport, fuelFreshness, retrying, initialCenter: initial.camera?.center, rankingViewport: visibleBounds?.ranking };
+  return { zoomScope: JSON.stringify([overlapScope, embedded, query, reload, selectedEntry?.id, mapFailureCode]), loadedMapScope, workspace, embedded, detail, detailOpener, centerStation, centeredStation: stationCentered && Boolean(current), publicDetailOpen, showCurrentOnMap, query, selectedSources, products, kinds, allowedKinds, filtersExpanded, setFiltersExpanded, filterTrigger, setKinds, setSelected, controlId, queryInput, setQuery, setSelectedSources, sources, setProducts, view, setView, mapViewport, items, serverClustered, serverTotal, serverClusters, visiblePoints, pending, mapContainer, basemap, mapFailureCode, setMapFailureCode, moved, camera, setClusterPlaces, setCameraTarget, zoom, setCameraRequest, groupedPoints, cluster, overlapOpener, setClusterAnchor, clusterList, selectPlace, selectedPoint, clusterPlaces, clusterAnchor, closeOverlap, current, loaded, mapDetail, listDetail, dismissEmbeddedDetail, closeDetail, setReload, focusFilters, failed, failureNotice, fuelDetailScopeExpanded, setFuelDetailScopeExpanded, regionMarkers, partialListKinds, perKindLimit, searchQuery, refreshViewport, fuelFreshness, retrying, initialCenter: initial.camera?.center, rankingViewport: visibleBounds?.ranking };
 }
 
 function useMarkerSelection(markerPoints: MapPoint[], points: MapPoint[], current: Place | null) {
@@ -759,11 +744,11 @@ function useForestMapViewport(
 }
 
 function useForestMapResults({
-  embedded, kindsKey, perKindLimit, viewport, zoom, reload, sourcesKey, searchQuery, productsKey, filterQuery, view, mode, isPublicFuel, load,
+  embedded, kindsKey, perKindLimit, viewport, zoom, reload, sourcesKey, searchQuery, productsKey, filterQuery, view, isPublicFuel, load,
 }: {
   embedded: boolean; kindsKey: string; perKindLimit: number; viewport: Viewport; zoom: number; reload: number;
   sourcesKey: string; searchQuery: string; productsKey: string; filterQuery: string; view: "map" | "list";
-  mode: MapMode; isPublicFuel: boolean; load: typeof forestGet;
+  isPublicFuel: boolean; load: typeof forestGet;
 }) {
   const [loaded, setLoaded] = useState<Record<string, PlaceResponse>>({});
   const [knownSources, setKnownSources] = useState<string[]>([]);
@@ -823,7 +808,7 @@ function useForestMapResults({
 
     if (view === "map" && selectedKinds.length) {
       const search = mapPlaceSearch({
-        kinds: selectedKinds, viewport, zoom, perKindLimit, mode, includeSources: !knownSourcesReady.current,
+        kinds: selectedKinds, viewport, zoom, perKindLimit, includeSources: !knownSourcesReady.current,
         sources: sourcesKey, query: searchQuery, products: productsKey, publicFuel: isPublicFuel, filterQuery,
       });
       const cacheKey = search.toString();
@@ -852,12 +837,8 @@ function useForestMapResults({
       return () => controller.abort();
     }
 
-    // 목록은 좌표 없는 항구·터미널도 찾아야 하므로 기존 종류별 reference 조회를 유지한다.
     selectedKinds.forEach((kind) => {
-      // 좌표 없는 항구·터미널도 목록에서 코드/이름으로 찾되 지도에는 검증된 위치만 놓는다.
-      const referenceList = view === "list" && REFERENCE_LIST_KINDS.has(kind);
-      const search = new URLSearchParams({ kind, limit: String(referenceList && searchQuery.trim() ? 5000 : perKindLimit),
-        ...(referenceList ? { include_unlocated: "true" } : viewport) });
+      const search = new URLSearchParams({ kind, limit: String(perKindLimit), ...viewport });
       if (!knownSourcesReady.current) search.set("include_sources", "true");
       else search.set("include_sources", "false");
       if (sourcesKey) search.set("sources", sourcesKey);
@@ -877,7 +858,7 @@ function useForestMapResults({
         .finally(() => { if (!controller.signal.aborted) { setPending((value) => value.filter((entry) => entry !== kind)); setRetrying((value) => value.filter((entry) => entry !== kind)); } });
     });
     return () => controller.abort();
-  }, [embedded, kindsKey, perKindLimit, viewport, zoom, reload, sourcesKey, searchQuery, productsKey, filterQuery, view, mode, isPublicFuel, load]);
+  }, [embedded, kindsKey, perKindLimit, viewport, zoom, reload, sourcesKey, searchQuery, productsKey, filterQuery, view, isPublicFuel, load]);
 
   return { loaded, knownSources, fuelRegions, fuelFreshness, serverClusters, serverClustered, serverTotal, loadedMapScope, pending, failed, failureNotice, retrying };
 }
@@ -981,15 +962,15 @@ function FuelCenterDetailButton({ place, publicFuel, onClick }: { place: Place; 
   </Button>;
 }
 
-function MapInspector({ panelView, embedded, details, mapDetail, listDetail, detailTitle, current, dismissEmbeddedDetail, closeDetail, loaded, showCurrentOnMap, setSelected, setReload, focusFilters, load, publicFuel }: { publicFuel?: PublicFuelPriceControls; load: typeof forestGet; panelView: "map" | "list"; details?: ReactNode; detailTitle?: ReactNode } & Pick<ReturnType<typeof useForestMap>, "embedded" | "mapDetail" | "listDetail" | "current" | "dismissEmbeddedDetail" | "closeDetail" | "loaded" | "showCurrentOnMap" | "setSelected" | "setReload" | "focusFilters">) {
+function MapInspector({ panelView, embedded, details, mapDetail, listDetail, detailTitle, current, dismissEmbeddedDetail, closeDetail, loaded, showCurrentOnMap, load, publicFuel }: { publicFuel?: PublicFuelPriceControls; load: typeof forestGet; panelView: "map" | "list"; details?: ReactNode; detailTitle?: ReactNode } & Pick<ReturnType<typeof useForestMap>, "embedded" | "mapDetail" | "listDetail" | "current" | "dismissEmbeddedDetail" | "closeDetail" | "loaded" | "showCurrentOnMap">) {
   const [priceSummaryTarget, setPriceSummaryTarget] = useState<HTMLDivElement | null>(null);
   if (embedded) return details ? <MapDetailOverlay ref={panelView === "map" ? mapDetail : listDetail} className="forest-map-detail" aria-label="선택 장소 상세" header={<h2>{detailTitle ?? current?.name ?? "선택 장소 상세"}</h2>} collapsible onDismiss={dismissEmbeddedDetail}>
     {details}
   </MapDetailOverlay> : null;
   if (!current) return null;
-  return <MapDetailOverlay onKeyDown={publicFuel ? cycleFuelDetailTab : undefined} className={cn("forest-map-detail weather-inspector", current.kind === "fuel_station" && "fuel-inspector")} ref={panelView === "map" ? mapDetail : listDetail} aria-label="선택 장소 상세" header={<MapInspectorHeading current={current} priceSummaryRef={publicFuel ? setPriceSummaryTarget : undefined} locate={<FuelCenterDetailButton publicFuel={publicFuel} place={current} onClick={showCurrentOnMap} />} />} collapsible={current.kind !== "fuel_station"} onDismiss={closeDetail}>
+  return <MapDetailOverlay onKeyDown={publicFuel ? cycleFuelDetailTab : undefined} className="forest-map-detail weather-inspector fuel-inspector" ref={panelView === "map" ? mapDetail : listDetail} aria-label="선택 장소 상세" header={<MapInspectorHeading current={current} priceSummaryRef={publicFuel ? setPriceSummaryTarget : undefined} locate={<FuelCenterDetailButton publicFuel={publicFuel} place={current} onClick={showCurrentOnMap} />} />} collapsible={false} onDismiss={closeDetail}>
     {!publicFuel && current.kind === "fuel_station" && loaded.fuel_station?.fuel_prices_stale ? <div className="inspector-section fuel-price-status"><FuelPriceStatus stale lastRefreshedAt={loaded.fuel_station.fuel_prices_last_refreshed_at} /></div> : null}
-    <PlaceInspector key={keyOf(current)} load={load} place={current} showHeader={false} publicFuel={publicFuel && { ...publicFuel, priceSummaryTarget }} onShowMap={showCurrentOnMap} onClose={closeDetail} onSaved={(updated) => { setSelected(updated); setReload((value) => value + 1); }} onReload={() => { setSelected(null); setReload((value) => value + 1); focusFilters(); }} />
+    <PlaceInspector key={keyOf(current)} load={load} place={current} showHeader={false} publicFuel={publicFuel && { ...publicFuel, priceSummaryTarget }} onShowMap={showCurrentOnMap} onClose={closeDetail} />
   </MapDetailOverlay>;
 }
 
@@ -1019,15 +1000,14 @@ function isFuelDetailTabStop(element: HTMLElement) {
 }
 
 
-function MapSearchFilters({ filterSummary, query, selectedSources, products, kinds, allowedKinds, filtersExpanded, setFiltersExpanded, filterTrigger, toolbar, mode, setKinds, setSelected, controlId, queryInput, setQuery, setSelectedSources, sources, setProducts }: Pick<ReturnType<typeof useForestMap>, "query" | "selectedSources" | "products" | "kinds" | "allowedKinds" | "filtersExpanded" | "setFiltersExpanded" | "filterTrigger" | "setKinds" | "setSelected" | "controlId" | "queryInput" | "setQuery" | "setSelectedSources" | "sources" | "setProducts"> & Pick<NonNullable<Parameters<typeof ForestMap>[0]>, "filterSummary" | "toolbar" | "mode">) {
+function MapSearchFilters({ filterSummary, query, selectedSources, products, kinds, allowedKinds, filtersExpanded, setFiltersExpanded, filterTrigger, toolbar, setSelected, controlId, queryInput, setQuery, setSelectedSources, sources, setProducts }: Pick<ReturnType<typeof useForestMap>, "query" | "selectedSources" | "products" | "kinds" | "allowedKinds" | "filtersExpanded" | "setFiltersExpanded" | "filterTrigger" | "setSelected" | "controlId" | "queryInput" | "setQuery" | "setSelectedSources" | "sources" | "setProducts"> & Pick<NonNullable<Parameters<typeof ForestMap>[0]>, "filterSummary" | "toolbar">) {
   return (<MapFilterPanel label={filterSummary ?? ([query, selectedSources.length ? `${selectedSources.length}개 출처` : "", products.map(fuelProductLabel).join("·"), kinds.length !== allowedKinds.length ? `${kinds.length}종류` : ""].filter(Boolean).join(" · ") || "지도 필터")} expanded={filtersExpanded} onExpandedChange={setFiltersExpanded} triggerRef={filterTrigger}>
     {toolbar ?? <MapFilterBar>
-      {mode !== "fuel" ? <MapKindFilter ariaLabel={mode === "forest" ? "교통 종류" : "장소 종류"} options={allowedKinds.map((kind) => ({ value: kind, label: placeKindLabel(kind), icon: <PlaceIcon kind={kind} /> }))} value={kinds} onToggle={(value) => { const kind = value as PlaceKind; setKinds((previous) => previous.includes(kind) ? previous.filter((entry) => entry !== kind) : [...previous, kind]); setSelected(null); }} /> : null}
       <MapSearchFields
         searchId={`${controlId}-query`}
         sourceId={`${controlId}-source`}
         searchRef={queryInput}
-        placeholder="이름·주소·브랜드·노선"
+        placeholder="이름·주소·브랜드"
         query={query}
         onQueryChange={(value) => { setQuery(value); setSelected(null); }}
         renderSource={(id) => (
@@ -1046,21 +1026,19 @@ function MapSearchFilters({ filterSummary, query, selectedSources, products, kin
 
 type Coordinates = [number, number];
 
-function ClusterButton({ center, server = false, count, incidents, overlap = false, onClick }: {
-  center: Coordinates; server?: boolean; count: number; incidents: boolean; overlap?: boolean;
+function ClusterButton({ center, server = false, count, overlap = false, onClick }: {
+  center: Coordinates; server?: boolean; count: number; overlap?: boolean;
   onClick: (element: HTMLElement) => void;
 }) {
-  // 돌발·통제는 같은 지점에서도 여러 건이므로 장소 수로 표시하지 않는다.
-  const unit = incidents ? "건" : "곳";
   const action = overlap ? "겹친 장소 선택" : "눌러 확대";
   return <MapMarkerButton lngLat={center} className="map-cluster" zIndex={3} isCluster
-    ariaLabel={`${clusterCountLabel(count, unit)} 묶음 — ${action}`}
+    ariaLabel={`${clusterCountLabel(count, "곳")} 묶음 — ${action}`}
     interactionId={`${server ? "server-cluster" : "cluster"}:${center.join(",")}`} onClick={onClick}>
-    <ClusterBubble count={count} unit={unit} />
+    <ClusterBubble count={count} unit="곳" />
   </MapMarkerButton>;
 }
 
-type SummaryPoint = { id: string; lngLat: Coordinates; count: number; incidents: boolean };
+type SummaryPoint = { id: string; lngLat: Coordinates; count: number };
 
 function ServerClusters({ clusters, expand }: {
   clusters: MapCluster[]; expand: (trigger: HTMLElement, center: Coordinates, expansion?: number) => void;
@@ -1069,14 +1047,14 @@ function ServerClusters({ clusters, expand }: {
     .filter(item => Number.isSafeInteger(item.count) && item.count > 0)
     .map(item => ({
       id: `server-cluster:${item.longitude},${item.latitude}`, lngLat: [item.longitude, item.latitude],
-      count: item.count, incidents: (item.kind_counts?.highway_incident ?? 0) > 0,
+      count: item.count,
     })), [clusters]);
 
   // 서버 요약끼리만 합친다. 셀 수가 아니라 각 셀의 원래 건수를 모두 더한다.
   return <ClusterLayer points={points} radius={MAP_MARKERS.clusterRadius} maxZoom={MAP_MARKERS.clusterMaxZoom}
     renderMarker={point => {
-      const { lngLat, count, incidents } = point as SummaryPoint;
-      return <ClusterButton server center={lngLat} count={count} incidents={incidents} onClick={element => expand(element, lngLat)} />;
+      const { lngLat, count } = point as SummaryPoint;
+      return <ClusterButton server center={lngLat} count={count} onClick={element => expand(element, lngLat)} />;
     }}
     renderCluster={(group, _, index) => {
       const id = group.properties.cluster_id;
@@ -1085,22 +1063,18 @@ function ServerClusters({ clusters, expand }: {
       const leaves = index.getLeaves(id, Infinity);
       const count = sumClusterCounts(leaves, leaf => (leaf.properties as SummaryPoint).count);
       if (!count) return null;
-      const incidents = leaves.some(leaf => (leaf.properties as SummaryPoint).incidents);
-      return <ClusterButton server center={center} count={count} incidents={incidents}
+      return <ClusterButton server center={center} count={count}
         onClick={element => expand(element, center, index.getClusterExpansionZoom(id))} />;
     }} />;
 }
 
-function markerGrouping(points: MapPoint[], zoom: number, cluster: boolean, railOnly: boolean, fuelOnly: boolean) {
-  if (railOnly) return { radius: 24, maxZoom: 10 };
-  // 주유소와 돌발은 화면 예산을 넘을 때 14단계까지 묶는다. 이후에도 같은 좌표는 목록으로 고른다.
-  const forest = fuelOnly || points.some(({ place }) => place.kind === "highway_incident" || place.kind === "fuel_station");
-  const maxZoom = forest ? 14 : MAP_MARKERS.clusterMaxZoom;
-  if ((forest && !cluster) || Math.round(zoom) > maxZoom) return { radius: 0, maxZoom: 19 };
-  return { radius: forest ? 60 : MAP_MARKERS.clusterRadius, maxZoom };
+function markerGrouping(zoom: number, cluster: boolean) {
+  // 주유소는 화면 예산을 넘을 때 14단계까지 묶는다. 이후에도 같은 좌표는 목록으로 고른다.
+  if (!cluster || Math.round(zoom) > 14) return { radius: 0, maxZoom: 19 };
+  return { radius: 60, maxZoom: 14 };
 }
 
-function ForestMapCanvas({ zoomScope, loadedMapScope, pending, failed, embedded, mapContainer, mapViewport, basemap, setMapFailureCode, moved, camera, layers, serverClustered, serverClusters, setClusterPlaces, setCameraTarget, zoom, setCameraRequest, groupedPoints, cluster, products, overlapOpener, setClusterAnchor, clusterList, selectPlace, selectedPoint, clusterPlaces, clusterAnchor, closeOverlap, publicDetailOpen, regionMarkers, railOnly, fuelOnly, publicFuel, listAvailable }: { fuelOnly: boolean; publicFuel: boolean; listAvailable: boolean } & Pick<ReturnType<typeof useForestMap>, "zoomScope" | "loadedMapScope" | "pending" | "failed" | "embedded" | "mapContainer" | "mapViewport" | "basemap" | "setMapFailureCode" | "moved" | "camera" | "serverClustered" | "serverClusters" | "setClusterPlaces" | "setCameraTarget" | "zoom" | "setCameraRequest" | "groupedPoints" | "cluster" | "products" | "overlapOpener" | "setClusterAnchor" | "clusterList" | "selectPlace" | "selectedPoint" | "clusterPlaces" | "clusterAnchor" | "closeOverlap" | "publicDetailOpen" | "regionMarkers" | "railOnly"> & Pick<NonNullable<Parameters<typeof ForestMap>[0]>, "layers">) {
+function ForestMapCanvas({ zoomScope, loadedMapScope, pending, failed, embedded, mapContainer, mapViewport, basemap, setMapFailureCode, moved, camera, layers, serverClustered, serverClusters, setClusterPlaces, setCameraTarget, zoom, setCameraRequest, groupedPoints, cluster, products, overlapOpener, setClusterAnchor, clusterList, selectPlace, selectedPoint, clusterPlaces, clusterAnchor, closeOverlap, publicDetailOpen, regionMarkers, publicFuel, listAvailable }: { publicFuel: boolean; listAvailable: boolean } & Pick<ReturnType<typeof useForestMap>, "zoomScope" | "loadedMapScope" | "pending" | "failed" | "embedded" | "mapContainer" | "mapViewport" | "basemap" | "setMapFailureCode" | "moved" | "camera" | "serverClustered" | "serverClusters" | "setClusterPlaces" | "setCameraTarget" | "zoom" | "setCameraRequest" | "groupedPoints" | "cluster" | "products" | "overlapOpener" | "setClusterAnchor" | "clusterList" | "selectPlace" | "selectedPoint" | "clusterPlaces" | "clusterAnchor" | "closeOverlap" | "publicDetailOpen" | "regionMarkers"> & Pick<NonNullable<Parameters<typeof ForestMap>[0]>, "layers">) {
   const skipId = useId();
   const { begin, status } = useClusterZoomAnnouncement(zoomScope);
   const flight = useRef<{ task: ReturnType<typeof begin>; center: Coordinates; zoom: number } | null>(null);
@@ -1164,7 +1138,7 @@ function ForestMapCanvas({ zoomScope, loadedMapScope, pending, failed, embedded,
     setCameraTarget(target);
     setCameraRequest(value => value + 1);
   };
-  const grouping = markerGrouping(groupedPoints, currentZoom, cluster, railOnly, fuelOnly);
+  const grouping = markerGrouping(currentZoom, cluster);
   const errorFallback = useMemo(() => mapErrorFallback(listAvailable, setMapFailureCode), [listAvailable, setMapFailureCode]);
   // onLoad는 안정적인 참조여야 한다(엔진·시험 대역이 onLoad 변화에 다시 반응한다 — 매 렌더 새 함수면 moved→렌더→onLoad 반복).
   const onMapLoad = useCallback((map: MapLibreMap) => { setMapFailureCode(null); moved(map); }, [setMapFailureCode, moved]);
@@ -1183,7 +1157,7 @@ function ForestMapCanvas({ zoomScope, loadedMapScope, pending, failed, embedded,
         {layers}
         {serverClustered && regionMarkers.map(r => <MapMarkerButton key={r.region_key} lngLat={[r.longitude, r.latitude]} passThrough
           ariaLabel={`${r.label}, ${regionProducts.map(code => { const price = r.prices.get(code); return `${fuelProductLabel(code)} ${price ? `${Math.round(price.average_price)}원/L, ${price.station_count}곳` : "미제공"}`; }).join(", ")}`}
-          interactionId={`region:${r.region_key}`} className="fuel-region-marker" onClick={() => { setCameraTarget({center:[r.longitude,r.latitude],zoom:Math.floor(zoom)<8?8:fuelOnly?10:12});setCameraRequest(v=>v+1); }}>
+          interactionId={`region:${r.region_key}`} className="fuel-region-marker" onClick={() => { setCameraTarget({center:[r.longitude,r.latitude],zoom:Math.floor(zoom)<8?8:FUEL_DETAIL_ZOOM});setCameraRequest(v=>v+1); }}>
           <svg className="fuel-region-link" aria-hidden="true" width="1" height="1"><line x1="0" y1="0" x2="0" y2="0" /></svg>
           <span className="fuel-region-origin" aria-hidden="true" />
           <FuelRegionLabel label={r.label} prices={r.prices} products={regionProducts} showProductName={showProductName} />
@@ -1196,10 +1170,9 @@ function ForestMapCanvas({ zoomScope, loadedMapScope, pending, failed, embedded,
             const center = group.geometry.coordinates;
             const expansion = index.getClusterExpansionZoom(id);
             const places = index.getLeaves(id, count).map(leaf => (leaf.properties as MapPoint).place);
-            const incidents = places.some(place => place.kind === "highway_incident");
             const overlap = currentZoom >= MAP_MARKERS.maxFlyZoom || places.every(place =>
               place.longitude === places[0].longitude && place.latitude === places[0].latitude);
-            return <ClusterButton center={center} count={count} incidents={incidents} overlap={overlap}
+            return <ClusterButton center={center} count={count} overlap={overlap}
               onClick={element => {
                 if (!overlap) return expand(element, center, expansion);
                 overlapOpener.current = element;
@@ -1222,7 +1195,7 @@ function ForestMapCanvas({ zoomScope, loadedMapScope, pending, failed, embedded,
 
 
 function MapPlaceRows({ status, listContent, listPlaces, items, current, selectPlace }: { status: import("react").ReactNode } & Pick<ReturnType<typeof useForestMap>, "items" | "current" | "selectPlace"> & Pick<NonNullable<Parameters<typeof ForestMap>[0]>, "listContent" | "listPlaces">) {
-  return (<div className="map-place-list"><div className="map-feedback">{status}</div>{listContent}{listPlaces ? items.map((place) => <button type="button" className="place-row" key={keyOf(place)} data-place-key={keyOf(place)} aria-pressed={current ? keyOf(current) === keyOf(place) : false} onClick={() => selectPlace(place)}><PlaceIcon kind={place.kind} brandCode={place.brand_code} brandName={place.brand_name} /><span><strong>{place.name}</strong><small>{place.line_names.join(" · ") || place.brand_name || place.subtitle || placeKindLabel(place.kind)}</small>{(place.kind === "ferry_port" || place.kind === "bus_terminal") && place.provider_id ? <small>{place.kind === "ferry_port" ? "항구" : "터미널"} 코드 {place.provider_id}</small> : null}{!hasCoordinates(place) ? <small>좌표 미등록</small> : null}</span></button>) : null}</div>);
+  return (<div className="map-place-list"><div className="map-feedback">{status}</div>{listContent}{listPlaces ? items.map((place) => <button type="button" className="place-row" key={keyOf(place)} data-place-key={keyOf(place)} aria-pressed={current ? keyOf(current) === keyOf(place) : false} onClick={() => selectPlace(place)}><PlaceIcon kind={place.kind} brandCode={place.brand_code} brandName={place.brand_name} /><span><strong>{place.name}</strong><small>{place.brand_name || place.subtitle || placeKindLabel(place.kind)}</small>{!hasCoordinates(place) ? <small>좌표 미등록</small> : null}</span></button>) : null}</div>);
 }
 
 
@@ -1235,31 +1208,25 @@ function FuelMapGuidance({ kinds, loaded }: Pick<ReturnType<typeof useForestMap>
 }
 
 
-function MapResultTabs({ mapViewport, view, listCount, listPlaces, items, listFeatureCount = 0, mapFeatureCount = 0, serverClustered, serverTotal, visiblePoints, pending, partialListKinds, perKindLimit, searchQuery, retrying = false }: Pick<ReturnType<typeof useForestMap>, "mapViewport" | "view" | "items" | "serverClustered" | "serverTotal" | "visiblePoints" | "pending" | "partialListKinds" | "perKindLimit" | "searchQuery"> & Pick<NonNullable<Parameters<typeof ForestMap>[0]>, "listCount" | "listPlaces" | "listFeatureCount" | "mapFeatureCount"> & { retrying?: boolean }) {
+function MapResultTabs({ mapViewport, view, listCount, listPlaces, items, listFeatureCount = 0, mapFeatureCount = 0, serverClustered, serverTotal, visiblePoints, pending, partialListKinds, perKindLimit, retrying = false }: Pick<ReturnType<typeof useForestMap>, "mapViewport" | "view" | "items" | "serverClustered" | "serverTotal" | "visiblePoints" | "pending" | "partialListKinds" | "perKindLimit"> & Pick<NonNullable<Parameters<typeof ForestMap>[0]>, "listCount" | "listPlaces" | "listFeatureCount" | "mapFeatureCount"> & { retrying?: boolean }) {
   const count = view === "list" ? listCount ?? ((listPlaces ? items.length : 0) + listFeatureCount) : mapFeatureCount + (serverClustered ? serverTotal : visiblePoints.length);
   const partialCount = listCount ?? ((listPlaces ? items.length : 0) + listFeatureCount);
-  const partial = partialListKinds.map(kind => {
-    const searchable = kind === "ferry_port" || kind === "bus_terminal";
-    return placeKindLabel(kind) + " 최대 " + (searchable && searchQuery.trim() ? 5000 : perKindLimit).toLocaleString("ko-KR") + "건";
-  }).join(" · ");
+  const partial = partialListKinds.map(kind => `${placeKindLabel(kind)} 최대 ${perKindLimit.toLocaleString("ko-KR")}건`).join(" · ");
   return <MapViewTabs ariaLabel="장소 보기" viewport={mapViewport} count={count} status={pending.length ? <span className="kt-map-count">{retrying ? "다시 조회 중…" : "조회 중…"}</span> : partialListKinds.length ? <span className="inline-flex items-center gap-1"><span className="kt-map-count">{partialCount.toLocaleString("ko-KR")}건 표시</span><InfoButton label="목록 일부 표시">일부 결과만 조회했습니다. {partial}. 검색 조건을 좁혀 주세요.</InfoButton></span> : undefined} />;
 }
 
 
 function MapInspectorHeading({ current, priceSummaryRef, locate }: { locate?: ReactNode; current: NonNullable<ReturnType<typeof useForestMap>["current"]>; priceSummaryRef?: (node: HTMLDivElement | null) => void }) {
   // 로고 이미지가 있으면 브랜드는 로고가 보여 준다(접근 이름은 로고 alt). 로고가 없는 상표(자가상표·미등록)만 글자로 남긴다.
-  const brand = current.kind === "fuel_station" ? fuelBrand(current.brand_code, current.brand_name) : null;
-  if (current.kind === "fuel_station") {
-    return <div className="fuel-detail-heading">
-      {locate}
-      <PlaceIcon kind={current.kind} brandCode={current.brand_code} brandName={current.brand_name} />
-      {priceSummaryRef
-        ? <div className="public-fuel-detail-title"><div className="public-fuel-detail-name"><h2>{current.name}</h2><FuelQualityButton place={current} /></div><div ref={priceSummaryRef} /></div>
-        : <h2>{current.name}</h2>}
-      {brand && !brand.image && current.brand_name ? <small>{current.brand_name}</small> : null}
-    </div>;
-  }
-  return <div><span className="place-title"><PlaceIcon kind={current.kind} brandCode={current.brand_code} brandName={current.brand_name} />{current.brand_name ?? placeKindLabel(current.kind)}</span><h2>{current.name}</h2></div>;
+  const brand = fuelBrand(current.brand_code, current.brand_name);
+  return <div className="fuel-detail-heading">
+    {locate}
+    <PlaceIcon kind={current.kind} brandCode={current.brand_code} brandName={current.brand_name} />
+    {priceSummaryRef
+      ? <div className="public-fuel-detail-title"><div className="public-fuel-detail-name"><h2>{current.name}</h2><FuelQualityButton place={current} /></div><div ref={priceSummaryRef} /></div>
+      : <h2>{current.name}</h2>}
+    {!brand.image && current.brand_name ? <small>{current.brand_name}</small> : null}
+  </div>;
 }
 
 function MapQueryStatus({ feedback, failed, failureNotice, setReload, mapFailureCode, view, fuelStatistics = false, listAvailable = true }: Pick<ReturnType<typeof useForestMap>, "failed" | "failureNotice" | "setReload" | "mapFailureCode" | "view"> & Pick<NonNullable<Parameters<typeof ForestMap>[0]>, "feedback"> & { fuelStatistics?: boolean; listAvailable?: boolean }) {

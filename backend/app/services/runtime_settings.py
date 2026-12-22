@@ -68,12 +68,11 @@ class ProviderKey:
 #: `FOREST_FUEL_MCP_VWORLD_BROWSER_KEY`는 브라우저에 실리는 공개 키라 서버 비밀 키 설정과 섞지 않는다.
 PROVIDER_KEYS: tuple[ProviderKey, ...] = (
     ProviderKey("data_go_kr_service_key",
-                "공공데이터포털 공통 서비스 키 — 숲길 지점·공휴일·TAGO 버스·철도·해운·휴게소 기준정보",
+                "공공데이터포털 공통 서비스 키 — 숲길 지점·휴게소 기준정보",
                 "DATA_GO_KR_SERVICE_KEY"),
     ProviderKey("kex_ex_api_key", "한국도로공사 고속도로 공공데이터 키 — 소통·돌발·휴게소 먹거리·휴게소 유가", "KEX_EX_API_KEY"),
-    ProviderKey("kric_service_key", "철도산업정보센터(KRIC) 키 — 도시철도 예정 시간표", "KRIC_SERVICE_KEY"),
-    ProviderKey("vworld_api_key", "VWorld 키 — 항구·버스터미널 위치, 주소 보강", "VWORLD_API_KEY"),
-    ProviderKey("kakao_rest_api_key", "카카오 로컬 REST 키 — 장소 위치·주소 보강", "KAKAO_REST_API_KEY"),
+    ProviderKey("vworld_api_key", "VWorld 키 — 주소 보강", "VWORLD_API_KEY"),
+    ProviderKey("kakao_rest_api_key", "카카오 로컬 REST 키 — 주소 보강", "KAKAO_REST_API_KEY"),
     ProviderKey("openai_api_key", "OpenAI 키 — 휴게소 추천 메뉴 월간 작업", "OPENAI_API_KEY"),
 )
 PROVIDER_KEY_NAMES = frozenset(key.name for key in PROVIDER_KEYS)

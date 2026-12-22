@@ -298,7 +298,7 @@ def test_overlay_map_cache_and_station_reads_preserve_history_and_stats(api, pro
         result = post(client, {"station_id": station_id})["results"][0]
         assert result["status"] == "updated" and result["checked_at"]
         assert map_get(client)["items"][0]["latest_price"] == 1712
-        assert map_get(client, kinds="fuel_station,rail_station", kind=None)["items"][0]["latest_price"] == 1712
+        assert map_get(client, kinds="fuel_station", kind=None)["items"][0]["latest_price"] == 1712
         station = client.get("/v1/forest/fuel/stations").json()
         assert station["items"][0]["prices"][0]["price"] == 1712
         assert datetime.fromisoformat(station["fuel_prices_last_refreshed_at"]) == stamp

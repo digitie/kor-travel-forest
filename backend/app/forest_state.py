@@ -8,7 +8,7 @@ from sqlalchemy import select
 from app import service_exports as se
 from app import forest_records as records
 from app.core.time_utils import now_utc, serialize_utc
-from app.models import ReferenceExportInputRevision as Revision
+from app.models import InputRevision as Revision
 from app.forest_index import Index
 from app.forest_rest import build_rest
 

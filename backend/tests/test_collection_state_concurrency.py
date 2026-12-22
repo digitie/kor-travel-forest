@@ -1,7 +1,7 @@
 """서로 다른 수집기의 상태 쓰기가 서로를 기다리지 않는다 (COLLECTION-STATE-LOCK-20261124).
 
-예전에는 문장 trigger가 `forest_collection_states` 쓰기마다 `reference_export_input_revisions`의 한 행을 commit까지
-잠가, 고속도로·유가처럼 상태를 쓴 뒤 저장을 이어 가는 transaction이 있는 동안 다른 수집기(공항 quota·휴게소 유가 claim)의
+예전에는 문장 trigger가 `forest_collection_states` 쓰기마다 `input_revisions`의 한 행을 commit까지
+잠가, 유가처럼 상태를 쓴 뒤 저장을 이어 가는 transaction이 있는 동안 다른 수집기의
 상태 UPDATE가 세션 `lock_timeout`(5초)으로 실패했다(운영 odroid 14일 38건). 지금은 이 표에 trigger가 없고 장소 캐시는
 같은 snapshot의 내용 digest로 상태 변화를 본다.
 """
@@ -32,20 +32,20 @@ def test_other_collectors_state_write_does_not_wait_for_an_open_state_transactio
             async with factory() as setup:
                 await setup.execute(text(
                     "INSERT INTO forest_collection_states (source, updated_at) VALUES "
-                    "('krex_traffic_flow', now()), ('airport_kac_quota', now())"))
+                    "('opinet_browser', now()), ('krforest_recreation_forests', now())"))
                 await setup.commit()
             holder = factory()
             try:
-                # 고속도로 저장 transaction: 성공 표시 뒤 수천 행 저장(운영 표본 175초+) 동안 commit하지 않는다.
+                # 유가 저장 transaction: 성공 표시 뒤 수천 행 저장(운영 표본 175초+) 동안 commit하지 않는다.
                 await holder.execute(text(
-                    "UPDATE forest_collection_states SET last_success_at = now() WHERE source = 'krex_traffic_flow'"))
+                    "UPDATE forest_collection_states SET last_success_at = now() WHERE source = 'opinet_browser'"))
                 async with factory() as other:
                     await other.execute(text("SET LOCAL lock_timeout = '200ms'"))
-                    # 공항 quota 결과 기록(매 5분): 다른 source 행이라 기다리지 않는다.
+                    # 휴양림 결과 기록: 다른 source 행이라 기다리지 않는다.
                     await other.execute(text(
-                        "UPDATE forest_collection_states SET updated_at = now() WHERE source = 'airport_kac_quota'"))
+                        "UPDATE forest_collection_states SET updated_at = now() WHERE source = 'krforest_recreation_forests'"))
                     await other.execute(text(
-                        "INSERT INTO forest_collection_states (source, updated_at) VALUES ('krex_rest_area_fuel', now())"))
+                        "INSERT INTO forest_collection_states (source, updated_at) VALUES ('krmount_courses', now())"))
                     await other.commit()
             finally:
                 await holder.rollback()
@@ -56,7 +56,7 @@ def test_other_collectors_state_write_does_not_wait_for_an_open_state_transactio
                     "AND tgname LIKE 'kt_places_revision_%'"))
                 # 상태 표는 revision을 쓰지 않으므로 카운터 행도 없다(0001이 넣지 않는다).
                 component = await check.scalar(text(
-                    "SELECT count(*) FROM reference_export_input_revisions "
+                    "SELECT count(*) FROM input_revisions "
                     "WHERE component = 'places.forest_collection_states'"))
                 others = (await check.execute(text(
                     "SELECT c.relname, t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid "

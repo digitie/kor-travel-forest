@@ -25,7 +25,7 @@ for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.route("**/api/forest/forest/fuel/statistics?*", async (route) => {
       const url = new URL(route.request().url());
-      const label = url.searchParams.get("scope") === "highway_direction" ? "경부선 · 상행" : "전국";
+      const label = url.searchParams.get("scope") === "sigungu" ? "서울 강남구" : "전국";
       const products = url.searchParams.get("product_code") === "ALL" ? ["B027", "D047", "B034", "K015", "C004"] : [url.searchParams.get("product_code") ?? "B027"];
       await route.fulfill({ json: { generated_at: metrics.generated_at, update_pending: false,
         history_scope_key: "all", items: products.map(product_code => ({ ...metrics, product_code, scope_key: "all", label })),
@@ -38,9 +38,9 @@ for (const width of [390, 1440]) {
     await expect(page.getByLabel("주유량(L)", { exact: true })).not.toBeVisible();
     await page.locator(".fuel-driving-details > summary").click();
     await expect(page.getByLabel("주유량(L)", { exact: true })).toBeVisible();
-    await page.getByLabel("범위", { exact: true }).selectOption("highway_direction");
+    await page.getByLabel("범위", { exact: true }).selectOption("sigungu");
     await page.getByLabel("유종", { exact: true }).selectOption("D047");
-    await expect(page.getByRole("heading", { name: "최근 30일 평균 유가 · 경부선 · 상행" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "최근 30일 평균 유가 · 서울 강남구" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "경유 · 최저가 주유소", exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });

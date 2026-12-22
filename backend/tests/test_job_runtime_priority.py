@@ -9,11 +9,10 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
 from sqlalchemy import select
 
 from app.core.time_utils import now_utc, serialize_utc
@@ -24,7 +23,6 @@ from app.models import ForestCollectionState
 from app.services.forest_collection import (
     HIGHWAY_FETCH_TIMEOUT_SECONDS, HIGHWAY_TICK_SLACK, INCIDENT_SOURCE, TRAFFIC_SOURCE, ForestCollectionService,
 )
-from app.services.reference_export_preparation import COLLECTION_TAIL_PREPARE_BUDGET_SECONDS
 from test_forest_collection import FakeForestProvider, build_settings
 
 FIVE_MINUTES = 300
@@ -60,12 +58,12 @@ def test_realtime_ops_never_squeeze_each_other() -> None:
     run = defs.job_max_runtime_seconds(defs.REALTIME_COLLECTION_JOB)
     margin = defs.RUN_DEADLINE_MARGIN_SECONDS
     ops = sum(cap - margin for cap in defs.OP_MAX_RUNTIME_SECONDS.values())
-    assert ops + COLLECTION_TAIL_PREPARE_BUDGET_SECONDS + STEP_START_ALLOWANCE_SECONDS + margin <= run
+    assert ops + STEP_START_ALLOWANCE_SECONDS + margin <= run
 
 
 def test_highway_runs_first_with_its_full_deadline_and_prepare_after_it() -> None:
     order = [node.name for node in defs.realtime_collection_job.graph.nodes]
-    assert set(order) == {"collect_highway_forest", "prepare_reference_exports"}
+    assert set(order) == {"collect_highway_forest"}
     run = str(defs.job_max_runtime_seconds(defs.REALTIME_COLLECTION_JOB))
     highway = defs.OP_MAX_RUNTIME_SECONDS["collect_highway_forest"]
     margin = defs.RUN_DEADLINE_MARGIN_SECONDS
@@ -77,7 +75,6 @@ def test_highway_runs_first_with_its_full_deadline_and_prepare_after_it() -> Non
 
 def test_long_period_jobs_keep_the_four_hour_cap() -> None:
     assert _tags("fuel_collection_job")["dagster/max_runtime"] == str(defs.MAX_RUNTIME_SECONDS)
-    assert _tags("reference_export_prepare_job")["dagster/max_runtime"] == "180"
 
 
 def test_priorities_put_realtime_first_and_never_push_forest_behind_other_tenants() -> None:
@@ -88,7 +85,7 @@ def test_priorities_put_realtime_first_and_never_push_forest_behind_other_tenant
         priorities[job.name] = int(job.tags["dagster/priority"])
     top = max(priorities.values())
     assert {name for name, value in priorities.items() if value == top} == {defs.REALTIME_COLLECTION_JOB}
-    assert priorities["fuel_collection_job"] > priorities["bus_reference_collection_job"] == 0
+    assert priorities["fuel_collection_job"] > priorities["recreation_forest_collection_job"] == 0
     # 공용 큐에서 다른 테넌트(기본 0)보다 뒤로 미는 음수는 두지 않는다.
     assert min(priorities.values()) == 0
 

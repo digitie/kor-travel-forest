@@ -65,15 +65,15 @@ fi
 unset dagster_url
 write_token="$(grep -E '^FOREST_ADMIN_WRITE_TOKEN=' "${REMOTE_APP_DIR}/${REMOTE_ENV_FILE}" | tail -n 1 | cut -d= -f2-)"
 [[ ${#write_token} -ge 32 ]] || { echo "FOREST_ADMIN_WRITE_TOKEN은 32자 이상이어야 합니다." >&2; exit 2; }
-capability="$(curl --fail --silent --show-error --max-time 5 -H @- http://127.0.0.1:12402/v1/forest/admin/place-locations/capability <<<"X-Forest-Admin-Token: ${write_token}
+admin_check="$(curl --fail --silent --show-error --max-time 5 -H @- http://127.0.0.1:12402/v1/forest/admin/address-refresh <<<"X-Forest-Admin-Token: ${write_token}
 X-Forest-Admin-Roles: viewer")" || {
-  echo "좌표 보정 기능이 있는 backend를 먼저 배포해야 합니다." >&2; exit 2;
+  echo "관리자 토큰이 맞는 backend를 먼저 배포해야 합니다." >&2; exit 2;
 }
 unset write_token
-grep -Fq '"contract":"coordinate-write-v1"' <<<"${capability}" || {
-  echo "backend 좌표 보정 계약이 일치하지 않습니다." >&2; exit 2;
+grep -Fq '"refresh_months":' <<<"${admin_check}" || {
+  echo "backend 관리자 API 응답 계약이 일치하지 않습니다." >&2; exit 2;
 }
-unset capability
+unset admin_check
 port_from_env() {
   local key="$1" fallback="$2" line value
   line="$(grep -E "^${key}=" "${REMOTE_APP_DIR}/${REMOTE_ENV_FILE}" || true)"

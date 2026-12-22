@@ -278,7 +278,7 @@ def _two_phase_items():
         (LOC, "forest", "schedule", "airport"): {"stored": None, "default": "RUNNING", "cron": "1-59/5 * * * *"},
         (LOC, "forest", "schedule", "highway"): {"stored": "RUNNING", "default": "RUNNING", "cron": "3-59/5 * * * *"},
         (LOC, "forest", "schedule", "fuel"): {"stored": None, "default": "RUNNING", "cron": "0 */8 * * *"},
-        (LOC, "forest", "schedule", "kric_hourly"): {"stored": None, "default": "RUNNING", "cron": "0 * * * *"},
+        (LOC, "forest", "schedule", "hourly_reference"): {"stored": None, "default": "RUNNING", "cron": "0 * * * *"},
         # definitions.py의 실제 모양: run을 내지 않는 회수 sensor, 5분 job의 infra 재시도, 긴 job의 infra 재시도.
         (LOC, "forest", "sensor", "recovery"): {"stored": "RUNNING", "default": "STOPPED"},
         (LOC, "forest", "sensor", "infra_retry_airport"): {"stored": None, "default": "RUNNING", "targets": ["airport_job"]},
@@ -329,7 +329,7 @@ def test_two_phase_keeps_short_schedules_running_while_long_runs_drain(tmp_path)
     assert _run(fake, "snapshot", "--out", str(snap)) == 0
 
     assert _run(fake, "pause-long", "--snapshot", str(snap)) == 0
-    assert sorted(name for _, name in fake.mutations) == ["address_refresh", "fuel", "infra_retry_rest_area", "kric_hourly"]
+    assert sorted(name for _, name in fake.mutations) == ["address_refresh", "fuel", "hourly_reference", "infra_retry_rest_area"]
     for name in ("airport", "highway"):
         assert fake.status((LOC, "forest", "schedule", name)) == "RUNNING"
     # 5분 수집을 지키는 sensor(회수·그 job의 infra 재시도)는 1단계에도 돈다.
@@ -404,7 +404,7 @@ def test_pause_long_keep_validation_and_threshold(tmp_path, capsys):
     assert "manual_only: 이미 STOPPED" in capsys.readouterr().err
     # 60분 이하 간격이면 매시 schedule도 남는다.
     assert sorted(name for _, name in fake.mutations) == ["address_refresh", "fuel", "fuel", "infra_retry_rest_area"]
-    assert fake.status((LOC, "forest", "schedule", "kric_hourly")) == "RUNNING"
+    assert fake.status((LOC, "forest", "schedule", "hourly_reference")) == "RUNNING"
 
 
 def test_drain_long_refuses_drift(tmp_path):

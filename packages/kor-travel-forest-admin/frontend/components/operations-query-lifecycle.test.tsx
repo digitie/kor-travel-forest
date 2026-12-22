@@ -11,7 +11,7 @@ vi.mock("@/lib/journey", async (original) => ({ ...await original<typeof import(
 vi.mock("@/lib/dagster", async (original) => ({ ...await original<typeof import("@/lib/dagster")>(), getDagsterOverview: vi.fn() }));
 function deferred<T>() { let resolve!: (value: T) => void; return { promise: new Promise<T>(done => { resolve = done; }), resolve: (value: T) => resolve(value) }; }
 const provider = { source: "sample", name: "검증 수집원", enabled: true, mode: "scheduled", status: "ok", last_success_at: null, next_due_at: null, error_code: null, job_name: null, interval_seconds: null, last_started_at: null };
-const providers = { generated_at: "2026-11-11T00:00:00Z", items: [provider], ferry_window_start: "2026-11-11", ferry_window_end: "2026-11-12", ferry_expected_snapshots: 0, ferry_stored_snapshots: 0 };
+const providers = { generated_at: "2026-11-11T00:00:00Z", items: [provider] };
 let host: HTMLDivElement, root: Root;
 beforeEach(() => { Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); host = document.createElement("div"); document.body.append(host); root = createRoot(host); vi.mocked(forestGet).mockReset(); vi.mocked(getDagsterOverview).mockReset(); });
 afterEach(async () => { vi.unstubAllGlobals(); await act(async () => root.unmount()); host.remove(); });

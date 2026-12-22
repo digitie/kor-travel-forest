@@ -49,7 +49,7 @@ from app.schemas import (
     RestAreaFuelPriceExportPage,
     RestAreaHours,
 )
-from app.services.export_addresses import export_admin_addresses
+from app.services.export_addresses import build_admin_addresses, fetch_admin_address_rows
 from app.services.rest_area_collection import REST_AREA_FUEL_SOURCE, REST_AREA_SOURCE
 from app.services.forest_collection import INCIDENT_SOURCE, OPINET_SOURCE, upsert_latest_fuel_prices
 from incident_fixtures import seed_incident_history
@@ -120,7 +120,7 @@ def _legacy_router() -> APIRouter:
                     observed_at=serialize_utc(row.observed_at),
                     collected_at=serialize_utc(row.collected_at),
                 ))
-        addresses = await export_admin_addresses(session, "fuel_station", page)
+        addresses = build_admin_addresses(await fetch_admin_address_rows(session, "fuel_station", page))
         items = [ExportFuelStation(
             natural_key=row.source_station_id, source=row.source, name=row.name,
             brand_code=row.brand_code, brand_name=row.brand_name, phone=row.phone, address=row.address,
@@ -150,7 +150,7 @@ def _legacy_router() -> APIRouter:
         )
         rows = list((await session.scalars(se._current_set(query, RestAreaReference.last_seen_at, state))).all())
         page, has_more = rows[:limit], len(rows) > limit
-        addresses = await export_admin_addresses(session, "rest_area", page)
+        addresses = build_admin_addresses(await fetch_admin_address_rows(session, "rest_area", page))
         items = [ExportRestArea(
             natural_key=row.identity_key, source=row.source, name=row.name, route_name=row.route_name,
             direction=row.direction, longitude=row.longitude, latitude=row.latitude,
