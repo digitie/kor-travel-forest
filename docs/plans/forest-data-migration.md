@@ -164,7 +164,8 @@ Map의 첫 수집은 2026-12-22에 공공데이터 서버의 HTTP 504가 4번 �
 - [ ] compose 기본 포트를 `12400`번대로 바꾼다. API gateway `12401`, 백엔드 `12402`, Valkey `12404`, 관리 웹 `12405`, Dagster 코드 서버 `12406`, 공개 웹 gateway `12407`, 공개 웹 `12408`이다. 지금은 transport의 값이 남아 있다.
 - [ ] odroid와 arm64를 전제로 한 배포 스크립트와 문서를 n150(amd64)에 맞춘다.
 - [ ] DB 이름과 역할, 상태 확인, 지표 주소를 Manager에 알린다.
-- [ ] 코드의 공개 도메인 기본값 `forest-public`, `forest-public-api`를 `forest`, `forest-api`로 바꾼다(소유자 결정 2026-12-22). 포트 변경과 같은 PR에서 한다. 실행 이름 `forest-public-web`은 관리 화면과 구분하는 이름이라 그대로 둔다.
+- [ ] 코드의 공개 웹 도메인 기본값 `forest-public`, `forest-public-api`를 `fr`, `fr-api`로 바꾼다(소유자 결정 2026-12-22). 관리 화면의 기본값 `forest`, `forest-api`는 지금 그대로 맞다. 포트 변경과 같은 PR에서 한다. 실행 이름 `forest-public-web`은 관리 화면과 구분하는 이름이라 그대로 둔다.
+- [ ] 관리 화면의 Dagster 링크를 `forest-dagster`로 바꾼다. 지금은 공용 주소 `dagster.digitie.mywire.org`가 코드 상수로 들어 있다.
 - [ ] arm64 전용으로만 쓰던 이미지를 amd64로 실제 실행해 본다. #3에서는 빌드까지만 확인했다.
 
 ## 4. Map이 forest에서 받기
@@ -218,4 +219,4 @@ transport와 같은 방식이다. forest가 서비스용 내보내기를 제공�
 3. **국립공원 경계 계산**은 PinVi가 지도와 검색을 직접 읽기 전까지 Map에 둔다. 그동안 Map은 경계를 forest에서 받는다.
 4. **유가 화면**은 공개하지 않는다. transport가 이미 공개하고 있다.
 5. **첫 배포**는 숲·산 수집기가 하나 이상 동작한 뒤에 한다. 포트는 `12400-12499`를 쓰고 transport의 끝자리 규칙을 유지한다.
-6. **공개 도메인**은 `forest`와 `forest-api`를 쓴다. 산림 화면이 준비된 뒤에 연결한다.
+6. **도메인**: 공개 웹은 `fr`, `fr-api`, 관리 화면은 `forest`, `forest-api`, `forest-dagster`를 쓴다. 공개 웹은 산림 화면이 준비된 뒤에 연결한다.
