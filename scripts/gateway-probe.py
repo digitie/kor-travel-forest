@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""API gateway(12401)의 실제 nginx 동작 probe.
+"""API gateway(12401)와 공개 지도 nginx(12407, 12408)의 실제 동작 probe.
 
 compose의 `nginx:1.30-alpine@sha256:…`(아래 NGINX_IMAGE와 같은 값)에 template과 `19-export-allowlist.sh`를 같은 위치로
 mount하고 운영과 같은 메모리 한도로 띄운다. 공식 entrypoint(20-envsubst-on-templates.sh)가 렌더링한 결과가 template에서
@@ -7,7 +7,7 @@ port 변수만 바꾼 문자열과 같은지 확인한다(nginx 변수가 env로
 127.0.0.1:12402에 띄운 stub upstream으로 동작을 확인한다.
 
 stub과 gateway는 운영처럼 host network를 쓴다(Linux Docker 엔진 필요: CI runner·WSL). 네트워크는 이미지 pull만 쓴다.
-실행: `python3 scripts/gateway-probe.py` (12401·12402가 비어 있어야 한다).
+실행: `python3 scripts/gateway-probe.py` (12401·12402·12407·12408이 비어 있어야 한다).
 환경 문제(port 사용 중·pull·기동 실패)는 `SETUP FAIL`, 동작 불일치는 `FAIL`로 표시하고 둘 다 exit 1이다.
 확인 항목은 docs/runbooks/request-timing-logs.md "CI 검증"과 같다.
 """
@@ -23,6 +23,7 @@ import re
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -35,6 +36,10 @@ ROOT = Path(__file__).resolve().parents[1]
 ADMIN_TEMPLATE = ROOT / "deploy/forest-admin/api-gateway.conf.template"
 ADMIN_ALLOWLIST = ROOT / "deploy/forest-admin/19-export-allowlist.sh"
 ADMIN_COMPOSE = ROOT / "docker-compose.forest-admin.yml"
+PUBLIC_TEMPLATE = ROOT / "deploy/forest-public/nginx.conf.template"
+PUBLIC_DOCKERFILE = ROOT / "deploy/forest-public/Dockerfile"
+PUBLIC_WEB_PORT, PUBLIC_API_PORT = 12407, 12408
+PUBLIC_ORIGIN = "https://map.example.test"
 UPSTREAM_PORT = 12402
 TEMP_FILE_WARNING = "buffered to a temporary file"
 # compose가 쓰는 것과 같은 tag@digest다(common 권장안 nginx 안정 줄,
@@ -108,6 +113,8 @@ class Stub(BaseHTTPRequestHandler):
             "path": parts.path,
             "query": parts.query,
             "xff": self.headers.get_all("X-Forwarded-For") or [],
+            "secrets": [name for name in ("Cookie", "Authorization") if self.headers.get(name)],
+            "method": self.command,
         }
         if parts.path == "/v1/ops/live":
             seen.update({
@@ -294,8 +301,8 @@ def check_access_log(gw: Gateway) -> None:
     lines = [line for line in stdout.splitlines() if line and not line.startswith("/docker-entrypoint")
              and "Configuration complete" not in line and not re.match(r"^\d\d-", line)]
     pattern = re.compile(
-        r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d \S+ "(GET|HEAD|OPTIONS|POST) [^"? ]*" \d{3} \d+ '
-        r"rt=\d+\.\d{3} uct=\S+ uht=\S+ urt=\S+ ust=\S+" + "$")
+        r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d \S+ "([A-Z]+) [^"? ]*" \d{3} \d+ '
+        r"rt=\d+\.\d{3} (uct=\S+ uht=\S+ )?urt=\S+ ust=\S+" + "$")
     bad = [line for line in lines if not pattern.match(line)]
     check(f"{gw.name}: access log 모든 줄이 timing 형식", bool(lines) and not bad, bad[:3] or "로그 없음")
     check(f"{gw.name}: access log에 query·cursor 값 없음", not any("SECRET" in line or "?" in line for line in lines),
@@ -375,6 +382,56 @@ def probe_admin(gw: Gateway) -> None:
     check_no_temp_file(gw)
 
 
+def probe_public(gw: Gateway) -> None:
+    """공개 지도의 API 쪽. 적힌 경로만 열리고, 비밀 헤더가 지워지고, 주소마다 속도를 제한한다."""
+    client = [("X-Forwarded-For", "203.0.113.1")]
+    map_path = "/v1/public/map?bbox=SECRET&zoom=9"
+    status, headers, _, seen = upstream_after(gw.port, map_path, [
+        *client, ("Origin", PUBLIC_ORIGIN), ("Cookie", "session=1"), ("Authorization", "Bearer 1")])
+    check("public: 지도 전달, 비밀 헤더와 클라이언트 주소 제거", status == 200 and seen and seen["secrets"] == []
+          and seen["xff"] in ([], [""]) and seen["query"] == "bbox=SECRET&zoom=9", seen)
+    check("public: 공개 웹만 CORS 허용, 내부 계측 숨김", headers.get("access-control-allow-origin") == [PUBLIC_ORIGIN]
+          and "server-timing" not in headers, headers)
+    _, headers, _ = request(gw.port, map_path, [*client, ("Origin", "https://evil.example.test")])
+    check("public: 다른 출처에는 CORS를 주지 않음", "access-control-allow-origin" not in headers, headers)
+    trail = "/v1/public/trails/%EB%B6%81%ED%95%9C%EC%82%B0"
+    status, _, _, seen = upstream_after(gw.port, trail, client)
+    check("public: 한글 산 이름을 받은 그대로 전달", status == 200 and seen and seen["path"] == trail, seen)
+    status, _, _, seen = upstream_after(gw.port, "/v1/public/sources", client)
+    check("public: 출처 열림", status == 200 and seen, status)
+    for path in ("/", "/docs", "/openapi.json", "/metrics", "/v1/admin/me", "/v1/public/", "/v1/public/map/", "/v1/public/other",
+                 "/v1/public/../admin/me", "/v1/public/places/%2e%2e%2f%2e%2e%2fadmin%2fme", "/v1/service/exports/places",
+                 "/v1/forest/source-features/krmount_courses", "/v1/ops/live", "/mcp"):
+        status, _, _, seen = upstream_after(gw.port, path, client)
+        check(f"public: 열지 않은 경로 {path} 거절", status in (400, 404) and seen is None, status)
+    for method in ("POST", "PUT", "DELETE", "PATCH"):
+        before = RECORDER.count()
+        status, _, _ = request(gw.port, "/v1/public/map", client, method)
+        check(f"public: {method} 거절", status in (403, 405) and RECORDER.count() == before, status)
+    status, headers, _ = request(gw.port, map_path, [*client, ("Origin", PUBLIC_ORIGIN), ("Access-Control-Request-Method", "GET")], "OPTIONS")
+    check("public: preflight 204", status == 204 and headers.get("access-control-allow-origin") == [PUBLIC_ORIGIN], (status, headers))
+    status, _, body = request(gw.port, map_path, client, "HEAD")
+    check("public: HEAD는 본문 없이 200", status == 200 and not body, status)
+
+    with ThreadPoolExecutor(max_workers=60) as pool:
+        flood = list(pool.map(lambda _: request(gw.port, map_path, [("X-Forwarded-For", "203.0.113.2"), ("Origin", PUBLIC_ORIGIN)]), range(60)))
+    busy = [(headers, body) for status, headers, body in flood if status == 429]
+    check("public: 한 주소의 60건 가운데 일부만 429", 5 <= len(busy) <= 20, len(busy))
+    for headers, body in busy[:1]:
+        check("public: 429는 Retry-After와 CORS가 있는 problem+json", headers.get("retry-after") == ["2"]
+              and headers.get("access-control-allow-origin") == [PUBLIC_ORIGIN]
+              and headers["content-type"][0].startswith("application/problem+json") and problem_of(body).get("status") == 429, (headers, body))
+    check("public: 다른 주소는 영향 없음", request(gw.port, map_path, [("X-Forwarded-For", "203.0.113.3")])[0] == 200)
+
+    status, headers, body = request(PUBLIC_WEB_PORT, "/")
+    check("public: 웹 첫 화면과 보안 헤더", status == 200 and b"<html" in body and headers.get("cache-control") == ["no-cache"]
+          and "frame-ancestors 'none'" in headers.get("content-security-policy", [""])[0], (status, headers))
+    check("public: 웹에서 API 경로는 404", request(PUBLIC_WEB_PORT, "/v1/public/map")[0] == 404)
+    check("public: 웹 POST 거절", request(PUBLIC_WEB_PORT, "/", method="POST")[0] in (403, 405))
+    check_access_log(gw)
+    check_no_temp_file(gw)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--admin-port", type=int, default=12401)
@@ -385,12 +442,13 @@ def main() -> int:
     stub = None
     gateways: list[Gateway] = []
     try:
-        for port in (UPSTREAM_PORT, args.admin_port):
+        for port in (UPSTREAM_PORT, args.admin_port, PUBLIC_WEB_PORT, PUBLIC_API_PORT):
             if not port_free(port):
                 raise SetupFailure(f"port {port} 사용 중: 비어 있는 환경(CI runner 등)에서 실행한다")
         admin_image = compose_image()
         check(f"compose gateway가 probe 고정 이미지와 같은 tag@digest({NGINX_IMAGE})",
               admin_image == NGINX_IMAGE, admin_image)
+        check("공개 지도 이미지도 같은 nginx", f"FROM {NGINX_IMAGE}\n" in PUBLIC_DOCKERFILE.read_text(encoding="utf-8"))
         if FAILURES:
             return 1
         pull(NGINX_IMAGE)
@@ -408,6 +466,21 @@ def main() -> int:
             gateways.append(admin)
             admin.start()
             probe_admin(admin)
+        page = tempfile.TemporaryDirectory()
+        (Path(page.name) / "index.html").write_text("<html></html>", encoding="utf-8")
+        os.chmod(page.name, 0o755)
+        public = Gateway("public", NGINX_IMAGE, PUBLIC_API_PORT, "FOREST_MAP_API_PORT", PUBLIC_TEMPLATE, [
+            "-e", f"FOREST_MAP_WEB_PORT={PUBLIC_WEB_PORT}", "-e", f"FOREST_MAP_WEB_ORIGIN={PUBLIC_ORIGIN}",
+            "-e", "FOREST_MAP_API_ORIGIN=https://api.example.test", "-e", "FOREST_MAP_TRUSTED_PROXY=127.0.0.1",
+            "--memory", MEMORY, "--memory-swap", MEMORY_SWAP, "--read-only",
+            "--tmpfs", "/etc/nginx/conf.d", "--tmpfs", "/var/cache/nginx", "--tmpfs", "/run",
+            "-v", f"{PUBLIC_TEMPLATE}:/etc/nginx/templates/default.conf.template:ro", "-v", f"{page.name}:/usr/share/nginx/html:ro"])
+        result = public.nginx_t()
+        check("public: nginx -t", result.returncode == 0 and "test is successful" in result.stderr, result.stderr[-800:])
+        if result.returncode == 0:
+            gateways.append(public)
+            public.start()
+            probe_public(public)
     except SetupFailure as error:
         print(f"SETUP FAIL {error}", flush=True)
         return 1

@@ -1,0 +1,199 @@
+"use client";
+
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import * as maplibregl from "maplibre-gl";
+import { Marker, Popup, useMap, VWorldMapView, type MapLibreMap } from "vworld-map-web";
+import { MapStatusOverlay, createMapStatusFallback, useMapBasemap } from "@kor-travel/ui/map-engine";
+import { MapMarkerSkipLink, MapMarkerSkipTarget } from "@kor-travel/ui/map-marker-skip";
+import { clusterCountLabel, clusterFlyZoom } from "@kor-travel/ui/map-markers";
+import { focusClusterCanvas, MapOverlapPicker } from "@kor-travel/ui/map-presentation";
+import { NEUTRAL_TILE_DATA_URI, parseVWorldBrowserKey } from "@kor-travel/ui/vworld-key";
+
+import type { Cluster, Course, MapData, MapItem, Place, Trail } from "@/lib/api";
+import { KINDS, kindColor } from "@/lib/format";
+import { KindIcon } from "./kind-icon";
+
+maplibregl.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
+
+const VWORLD_KEY = parseVWorldBrowserKey(process.env.NEXT_PUBLIC_VWORLD_API_KEY).key;
+const UNSUPPORTED_TILE = { imageUrl: NEUTRAL_TILE_DATA_URI };
+const errorFallback = createMapStatusFallback({
+  copy: {
+    "missing-api-key": { hint: "지도 배경을 열 수 없습니다. 검색으로 장소를 찾을 수 있습니다." },
+    "webgl-unsupported": { hint: "브라우저의 그래픽 가속을 켜거나 다른 브라우저로 열어 주세요. 검색으로 장소를 찾을 수 있습니다." },
+  },
+});
+/** 이 확대 단계부터 산 이름을 적는다. 그보다 넓으면 글자가 서로 겹친다. */
+const LABEL_ZOOM = 9.3;
+
+export type Seen = { bbox: string; zoom: number; center: { longitude: number; latitude: number } };
+export type Camera = { id: string } & ({ center: [number, number]; minZoom: number } | { bounds: [number, number, number, number] });
+
+/** 지도에서 시트에 가리지 않은 부분. 목록의 수와 지도에 보이는 수가 여기서 같아진다. */
+function seen(map: MapLibreMap, bottom: number): Seen {
+  const { clientWidth: width, clientHeight: height } = map.getContainer();
+  const shown = Math.max(80, height - bottom);
+  const northWest = map.unproject([0, 0]), southEast = map.unproject([width, shown]), center = map.unproject([width / 2, shown / 2]);
+  return {
+    bbox: [northWest.lng, southEast.lat, southEast.lng, northWest.lat].map(value => value.toFixed(4)).join(","),
+    zoom: map.getZoom(), center: { longitude: center.lng, latitude: center.lat },
+  };
+}
+
+/** 보이는 범위를 알리고 카메라 요청을 처리한다. 같은 요청은 한 번만 옮긴다. */
+function MapLink({ listInset, coverInset, camera, onSeen }: { listInset: number; coverInset: number; camera: Camera | null; onSeen: (seen: Seen) => void }) {
+  const map = useMap();
+  const done = useRef<string | null>(null);
+  useEffect(() => {
+    if (!map) return;
+    const report = () => onSeen(seen(map, listInset));
+    report();
+    map.on("moveend", report); map.on("resize", report);
+    return () => { map.off("moveend", report); map.off("resize", report); };
+  }, [map, listInset, onSeen]);
+  useEffect(() => {
+    if (!map || !camera || done.current === camera.id) return;
+    const first = done.current === null;
+    done.current = camera.id;
+    const animate = !first && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if ("bounds" in camera) {
+      const [west, south, east, north] = camera.bounds;
+      const side = map.getContainer().clientWidth < 700 ? 24 : 60;
+      map.fitBounds([[west, south], [east, north]], { animate, maxZoom: 15, padding: { top: side === 24 ? 80 : 60, left: side, right: side, bottom: coverInset + side } });
+    } else {
+      map.easeTo({ center: camera.center, zoom: Math.max(map.getZoom(), camera.minZoom), offset: [0, -coverInset / 2], animate });
+    }
+  }, [map, camera, coverInset]);
+  useEffect(() => {
+    if (!map) return;
+    // 배경의 채도를 낮춰 표식과 산길이 먼저 보이게 한다. 스타일이 바뀔 때마다 다시 적용한다.
+    const soften = () => { for (const layer of map.getStyle()?.layers ?? []) if (layer.type === "raster") map.setPaintProperty(layer.id, "raster-saturation", -0.35); };
+    map.on("style.load", soften); soften();
+    // 화면 시험이 카메라를 확인할 수 있게 지도를 컨테이너에 매단다.
+    const container = map.getContainer() as HTMLElement & { _maplibreMap?: MapLibreMap };
+    container._maplibreMap = map;
+    return () => { map.off("style.load", soften); delete container._maplibreMap; };
+  }, [map]);
+  return null;
+}
+
+const SOURCE = "trail-lines";
+const LAYERS = [
+  { id: "trail-halo", filter: ["!", ["get", "chosen"]], color: "#ffffff", width: 4, faded: .5, clear: .8 },
+  { id: "trail-line", filter: ["!", ["get", "chosen"]], color: "#8a4b12", width: 2, faded: .35, clear: .75 },
+  { id: "chosen-halo", filter: ["get", "chosen"], color: "#ffffff", width: 9, faded: 1, clear: 1 },
+  { id: "chosen-line", filter: ["get", "chosen"], color: "#2d5a08", width: 5, faded: 1, clear: 1 },
+  // 가는 선을 손가락으로도 누를 수 있게 넓고 투명한 선을 겹친다.
+  { id: "trail-hit", filter: ["!", ["get", "chosen"]], color: "#8a4b12", width: 18, faded: 0, clear: 0 },
+] as const;
+
+/** 산의 모든 길. 고른 길은 굵은 초록이다. 끊긴 조각은 원본대로 떨어져 보인다. */
+function TrailLines({ courses, chosen, onCourse }: { courses: Course[]; chosen: string | null; onCourse: (id: string) => void }) {
+  const map = useMap();
+  const data = useMemo(() => ({ type: "FeatureCollection" as const, features: courses.map(course => ({
+    type: "Feature" as const, properties: { id: course.id, chosen: course.id === chosen },
+    geometry: { type: "MultiLineString" as const, coordinates: course.lines } })) }), [courses, chosen]);
+  useEffect(() => {
+    if (!map) return;
+    const install = () => {
+      if (!map.isStyleLoaded() || map.getSource(SOURCE)) return;
+      map.addSource(SOURCE, { type: "geojson", data });
+      for (const layer of LAYERS) map.addLayer({
+        id: layer.id, type: "line", source: SOURCE, filter: layer.filter as unknown as maplibregl.FilterSpecification,
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": layer.color, "line-width": layer.width, "line-opacity": chosen ? layer.faded : layer.clear },
+      });
+    };
+    const click = (event: maplibregl.MapLayerMouseEvent) => { const id = event.features?.[0]?.properties?.id; if (typeof id === "string") onCourse(id); };
+    const over = () => { map.getCanvas().style.cursor = "pointer"; };
+    const out = () => { map.getCanvas().style.cursor = ""; };
+    map.on("style.load", install); map.on("idle", install); install();
+    map.on("click", "trail-hit", click); map.on("mouseenter", "trail-hit", over); map.on("mouseleave", "trail-hit", out);
+    return () => {
+      map.off("style.load", install); map.off("idle", install);
+      map.off("click", "trail-hit", click); map.off("mouseenter", "trail-hit", over); map.off("mouseleave", "trail-hit", out);
+      out();
+      if (!map.getStyle()) return;
+      for (const { id } of LAYERS) if (map.getLayer(id)) map.removeLayer(id);
+      if (map.getSource(SOURCE)) map.removeSource(SOURCE);
+    };
+  }, [map, data, chosen, onCourse]);
+  return null;
+}
+
+const kindName = (place: Place) => KINDS.find(({ kind }) => kind === place.kind)?.name ?? "";
+
+function Pin({ place, label = false, chosen = false, onSelect }: { place: Place; label?: boolean; chosen?: boolean; onSelect?: (place: Place) => void }) {
+  return <Marker lngLat={[place.longitude, place.latitude]} ariaLabel={`${place.name}, ${kindName(place)}`} interactionId={`place:${place.id}`}
+    className={chosen ? "pin chosen" : "pin"} zIndex={chosen ? 4 : undefined} onClick={onSelect && (() => onSelect(place))}>
+    <span className="marker" style={kindColor(place.kind)} title={place.name}>
+      <span className="vis"><KindIcon icon={place.icon} /></span>
+      {label ? <span className="marker-label" aria-hidden="true">{place.name}</span> : null}
+    </span>
+  </Marker>;
+}
+
+const bunchSize = (count: number) => ({ "--size": `${count > 99 ? 46 : count > 19 ? 40 : count > 5 ? 34 : 30}px` }) as React.CSSProperties;
+
+export type ForestMapProps = {
+  data: MapData | null; zoom: number; trail: Trail | null; course: Course | null; chosen: Place | null; me: [number, number] | null;
+  /** 아래에서 목록 시트와 상세 시트가 가린 높이. */
+  listInset: number; coverInset: number; camera: Camera | null; initial: { center: [number, number]; zoom: number };
+  onSeen: (seen: Seen) => void; onSelect: (place: Place) => void; onCourse: (id: string) => void; children?: ReactNode;
+};
+
+export default function ForestMap({ data, zoom, trail, course, chosen, me, listInset, coverInset, camera, initial, onSeen, onSelect, onCourse, children }: ForestMapProps) {
+  const basemap = useMapBasemap();
+  const skipId = useId();
+  const container = useRef<HTMLDivElement>(null);
+  const picker = useRef<HTMLDivElement>(null);
+  const [expand, setExpand] = useState<Camera | null>(null);
+  const [overlap, setOverlap] = useState<{ center: [number, number]; items: MapItem[]; opener: HTMLElement } | null>(null);
+  const closeOverlap = () => { if (overlap?.opener.isConnected) overlap.opener.focus(); setOverlap(null); };
+  const pick = (place: Place) => { setOverlap(null); setExpand(null); onSelect(place); };
+
+  const open = (cluster: Cluster, index: number, element: HTMLElement) => {
+    const center: [number, number] = [cluster.longitude, cluster.latitude];
+    const items = data?.items.filter(item => item.cluster === index) ?? [];
+    if (cluster.same_spot && items.length) {
+      setOverlap({ center, items, opener: element });
+      requestAnimationFrame(() => picker.current?.querySelector("button")?.focus());
+      return;
+    }
+    focusClusterCanvas(element, container.current?.querySelector<HTMLCanvasElement>("canvas.maplibregl-canvas") ?? null);
+    setExpand({ id: `cluster:${center}:${zoom}`, center, minZoom: clusterFlyZoom(zoom) });
+  };
+
+  return <div ref={container} className="map" role="region" aria-label="숲·산 지도" tabIndex={-1}>
+    <MapMarkerSkipLink targetId={skipId} label="지도 건너뛰기" />
+    <VWorldMapView apiKey={VWORLD_KEY} center={initial.center} zoom={initial.zoom} minZoom={5} maxZoom={18} className="map-canvas" {...basemap.mapProps}
+      navigation={false} geolocate={false} scale={false} loadTimeoutMs={15_000} loadingSkeleton={<MapStatusOverlay state="loading" />}
+      errorFallback={errorFallback} unsupportedTileFallback={UNSUPPORTED_TILE}>
+      <MapLink listInset={listInset} coverInset={coverInset} camera={expand ?? camera} onSeen={onSeen} />
+      {trail ? <>
+        <TrailLines courses={trail.courses} chosen={course?.id ?? null} onCourse={onCourse} />
+        {trail.facilities.map(place => <Pin key={place.id} place={place} onSelect={pick} />)}
+        {course ? <Marker lngLat={course.lines[0][0]} zIndex={5}><span className="start-mark"><span>출발</span></span></Marker> : null}
+      </> : <>
+        {data?.items.map(item => item.cluster === null && item.id !== chosen?.id
+          ? <Pin key={item.id} place={item} label={item.kind === "trail" && zoom > LABEL_ZOOM} onSelect={pick} /> : null)}
+        {data?.clusters.map((cluster, index) => <Marker key={`${cluster.longitude},${cluster.latitude}`} lngLat={[cluster.longitude, cluster.latitude]} isCluster zIndex={3}
+          className="bunch" interactionId={`cluster:${index}`} ariaLabel={`${clusterCountLabel(cluster.count)} 묶음, ${cluster.same_spot ? "눌러 고르기" : "눌러 확대"}`}
+          onClick={(_event, _context, marker) => open(cluster, index, marker.getElement())}>
+          <span className="marker"><span className="vis" style={bunchSize(cluster.count)}>{cluster.count.toLocaleString()}</span></span>
+        </Marker>)}
+        {chosen ? <Pin place={chosen} chosen /> : null}
+      </>}
+      {me ? <Marker lngLat={me} zIndex={2}><span className="me" role="img" aria-label="내 위치" /></Marker> : null}
+      {overlap ? <Popup lngLat={overlap.center} closeButton closeOnClick={false} maxWidth="260px" onClose={closeOverlap}>
+        <section aria-label="겹친 장소 고르기">
+          <MapOverlapPicker items={overlap.items} itemKey={item => item.id} onSelect={pick} onDismiss={closeOverlap} listRef={picker}
+            popupRoot={panel => panel.closest<HTMLElement>(".maplibregl-popup")} renderItem={item => item.name} />
+        </section>
+      </Popup> : null}
+    </VWorldMapView>
+    <MapMarkerSkipTarget id={skipId} />
+    {children}
+    {basemap.notice}
+  </div>;
+}

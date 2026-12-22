@@ -1,0 +1,42 @@
+name: kor-travel-forest-public
+
+# 숲·산 공개 지도. 관리 화면, 수집과 따로 켜고 끈다. 이 파일만 내리면 공개가 멈춘다.
+# DB 비밀번호, 관리 토큰, 운영 env 파일을 넣지 않는다.
+services:
+  forest-public:
+    image: "${FOREST_MAP_IMAGE:-kor-travel-forest-public}"
+    build:
+      context: .
+      dockerfile: deploy/forest-public/Dockerfile
+      args:
+        RELEASE_SHA: "${FOREST_MAP_RELEASE_SHA:-unknown}"
+        NEXT_PUBLIC_FOREST_API_URL: "${FOREST_MAP_API_ORIGIN:-https://fr-api.digitie.mywire.org}"
+        NEXT_PUBLIC_VWORLD_API_KEY: "${FOREST_MAP_VWORLD_API_KEY:-}"
+    restart: unless-stopped
+    network_mode: host
+    mem_limit: 64m
+    memswap_limit: 65m
+    read_only: true
+    tmpfs:
+      - /etc/nginx/conf.d
+      - /var/cache/nginx
+      - /run
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      FOREST_MAP_WEB_PORT: "${FOREST_MAP_WEB_PORT:-12407}"
+      FOREST_MAP_API_PORT: "${FOREST_MAP_API_PORT:-12408}"
+      FOREST_MAP_WEB_ORIGIN: "${FOREST_MAP_WEB_ORIGIN:-https://fr.digitie.mywire.org}"
+      FOREST_MAP_API_ORIGIN: "${FOREST_MAP_API_ORIGIN:-https://fr-api.digitie.mywire.org}"
+      # 앞단 HTTPS 프록시의 주소. 저장소에 적지 않는다.
+      FOREST_MAP_TRUSTED_PROXY: "${FOREST_MAP_TRUSTED_PROXY:?set the ingress address}"
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
+    healthcheck:
+      test: ["CMD", "curl", "-q", "--silent", "--fail", "--max-time", "4", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:${FOREST_MAP_WEB_PORT:-12407}/"]
+      interval: 45s
+      timeout: 5s
+      retries: 5

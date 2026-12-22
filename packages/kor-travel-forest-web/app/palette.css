@@ -1,0 +1,28 @@
+/* 공개 지도의 색. 다른 파일은 이 토큰만 쓴다. */
+:root {
+  --kt-surface-page: #f7f9f5;
+  --kt-surface-subtle: #f1f3ee;
+  --kt-surface-muted: #e6ebe1;
+  --kt-surface-card: #ffffff;
+  --kt-text-primary: #1f2a1c;
+  --kt-text-secondary: #55614f;
+  --kt-text-tertiary: #66725f;
+  --kt-border: #dde3d8;
+  --kt-control-line: #7f8b77;
+
+  --kt-brand: #2d5a08;
+  --kt-brand-hover: #1f4005;
+  --kt-brand-tint: #edf3e6;
+  --kt-brand-foreground: #ffffff;
+  --kt-focus: #1f4005;
+
+  /* 종류별 색. 지도 표식, 칩, 목록의 점이 같은 색을 쓴다. */
+  --kind-trail: #8a4b12;
+  --kind-forest: #2d5a08;
+  --kind-park: #1f5f8b;
+  --kind-geosite: #6d5a86;
+  --kind-restroom: #55614f;
+
+  --profile-fill: #c9d8b8;
+  --profile-line: #2d5a08;
+}
