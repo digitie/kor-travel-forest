@@ -11,11 +11,12 @@
   중복 규칙도 함께 가져온다. 자연휴양림과 숲길은 끝났다.
 - [ ] **FOREST-SCRIPT-PAGE / P3 / Forest** — HTTP 200으로 `<script>`만 오는 응답도 일시 오류로 다룰지 정한다. 지금은 `<html>`이나 `<!doctype html>`로 시작하는
   본문만 다시 받고, 나머지는 원천 형식 변경으로 멈춘다. 실제로 온 응답을 보고 정한다.
-- [ ] **FOREST-ALERTS / P2 / Forest·Manager** — 일정을 켤 때 데이터셋이 45일 넘게 갱신되지 않으면 알리는 경보를 더한다. 지금은 일정이 정지라 넣지 않았다.
+- [ ] **FOREST-SCHEDULES / P1 / Forest** — 수집 일정 세 개와 재실행 센서를 함께 켠다. 방법은 [배포 런북](runbooks/deployment.md#수집-일정-켜기)에 있다.
+- [ ] **FOREST-ALERTS / P1 / Forest·Manager** — 데이터셋이 45일 넘게 갱신되지 않으면 알리는 경보를 더한다. 첫 정기 수집(2027-01-04) 전에 설치한다.
 
 ## Map과 PinVi
 
-- [ ] **FOREST-MAP-EXPORT / P2 / Forest·Map** — Map이 forest의 내보내기로 받게 한다. `feature_id`가 그대로인지 전부 비교한 뒤 Map의 직접 수집을 끄고 forest 일정을 켠다.
+- [ ] **FOREST-MAP-EXPORT / P2 / Forest·Map** — Map이 forest의 내보내기로 받게 한다. `feature_id`가 그대로인지 전부 비교한 뒤 Map의 직접 수집을 끈다.
 - [ ] **FOREST-PINVI-DIRECT / P2 / Forest·PinVi** — 상세부터 직접 읽고, 새 결정 기록 뒤 지도와 검색도 직접 읽는다. 저장된 여행 장소의 id 연결이 먼저다.
 - [ ] **FOREST-PUBLIC-MAP / P2 / Forest** — 숲·산 공개 지도를 새로 만든다. 포트 12407·12408과 `fr`, `fr-api`를 쓴다. 다시 쓸 수 있는 옛 코드는
   [계획](plans/forest-data-migration.md#다시-쓸-수-있는-코드)에 적었다.

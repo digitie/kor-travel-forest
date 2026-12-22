@@ -9,7 +9,8 @@
 | `krmount_courses` | 숲길 GPX 코스(100대 명산 포함) | 한국등산·트레킹지원센터 GPX 파일 6종, 서비스키 없음 | `mountain_course_collection_job` | 매월 16일 03:15, 기본 정지 |
 | `krmount_points` | 숲길 지점 | 한국등산·트레킹지원센터 OpenAPI 15097947·15098010, `DATA_GO_KR_SERVICE_KEY` | `trail_point_collection_job` | 매월 15일 03:15, 기본 정지 |
 
-일정은 정지 상태로 등록하고 전환할 때 운영자가 켠다. 첫 일정을 켤 때 센서 `forest_collection_rerun`도 켠다. 자연휴양림은 Map이 아직 같은 원천을 직접 받고 있다. 숲길 지점은 두 자료를 한 번씩 끝까지 받은 것을 확인한 뒤에 켠다. 그 전에는 운영 콘솔에서 한 번씩 실행한다.
+일정은 정지 상태로 등록하고, 세 작업을 한 번씩 끝까지 받은 것을 확인한 뒤 운영자가 센서 `forest_collection_rerun`과 함께 켠다([켜는 방법](../runbooks/deployment.md#수집-일정-켜기)).
+자연휴양림은 Map이 전환할 때까지 같은 시각에 같은 파일을 따로 받는다. 한 달에 요청 세 번이라 그대로 둔다.
 
 ## 수집 한 번의 순서
 
