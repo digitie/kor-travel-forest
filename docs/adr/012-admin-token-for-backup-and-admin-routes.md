@@ -19,7 +19,7 @@
      `collector-status` 외 `v1/admin/*`)를 대소문자 무시로 명시 거부한다. 빈·점(`.`/`..`) 세그먼트와 `/`·`\`·`%`·
      제어문자를 품은 세그먼트는 거부하고, 전달 경로는 세그먼트별 `encodeURIComponent`로 다시 만든다. `/backup`
      화면·백업 패널·API 클라이언트 함수·`BACKUP_PROXY_*` 타임아웃을 제거한다.
-  3. 관리자 앱(`packages/kor-travel-forest-admin`)은 원래 백업 기능이 없고 그 API gateway(12301)는
+  3. 관리자 앱(`packages/kor-travel-forest-admin`)은 원래 백업 기능이 없고 그 API gateway(12401)는
      `/admin/backups`를 404로 숨긴다(`test_forest_admin_contract`). 바꾸지 않는다. 운영자 백업은 Manager의
      standalone 백업 또는 호스트에서 토큰 헤더를 붙인 직접 호출로 한다.
 - **근거**: 네트워크 경계 하나에 기대는 구조가 실제로 뚫렸으므로 앱에 2차 방어선이 필요하다. 이미 있는

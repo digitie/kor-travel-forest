@@ -27,13 +27,13 @@ services:
         pw=$$VALKEYCLI_AUTH
         unset VALKEYCLI_AUTH
         exec docker-entrypoint.sh valkey-server - \
-          --bind 127.0.0.1 --port 12304 --protected-mode yes --dir /data \
+          --bind 127.0.0.1 --port 12404 --protected-mode yes --dir /data \
           --maxmemory 256mb --maxmemory-policy noeviction \
           --save "900 1" --appendonly no <<CONF
         requirepass $$pw
         CONF
     healthcheck:
-      test: ["CMD-SHELL", "test \"$$(valkey-cli -e -h 127.0.0.1 -p 12304 ping)\" = PONG"]
+      test: ["CMD-SHELL", "test \"$$(valkey-cli -e -h 127.0.0.1 -p 12404 ping)\" = PONG"]
       interval: 15s
       timeout: 4s
       retries: 4

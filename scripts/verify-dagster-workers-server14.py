@@ -17,7 +17,7 @@ from urllib.request import Request, urlopen
 CONTAINER = "kor-travel-forest-dagster-code-server-1"
 # 공용 Dagster webserver(Manager ADR-54)의 loopback. 다른 테넌트의 run이 함께 있으므로 이 location으로 좁힌다.
 GRAPHQL_URL = "http://127.0.0.1:11002/graphql"
-COLLECTOR_URL = "http://127.0.0.1:12302/v1/forest/collector-status"
+COLLECTOR_URL = "http://127.0.0.1:12402/v1/forest/collector-status"
 QUERY = "{runsOrError(filter:{statuses:[STARTED,STARTING,CANCELING],tags:[{key:\"dagster/code_location\",value:\"kor-travel-forest\"}]},limit:1000){__typename ... on Runs{results{runId jobName status startTime}}}}"
 FOREST_JOBS = {
     "forest_dagster_highway": "realtime_collection_job",

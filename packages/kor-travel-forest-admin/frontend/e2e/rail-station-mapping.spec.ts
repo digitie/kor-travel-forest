@@ -22,7 +22,7 @@ const initial = {
 };
 
 async function provideMockAdminSession(page: import("@playwright/test").Page) {
-  const baseURL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:12305";
+  const baseURL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:12405";
   await page.context().addCookies([{ name: "kor_travel_forest_admin_session", value: "isolated-e2e-session",
     url: baseURL, httpOnly: true, sameSite: "Strict" }]);
 }

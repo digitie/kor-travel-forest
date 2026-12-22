@@ -1,7 +1,7 @@
 import type { OpsResources } from "@kor-travel/ui/ops";
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 
-const origin = process.env.E2E_BASE_URL ?? "http://127.0.0.1:12305";
+const origin = process.env.E2E_BASE_URL ?? "http://127.0.0.1:12405";
 const socketUrl = "ws://127.0.0.1:12552/v1/ops/live";
 const at = "2026-12-13T07:00:00+09:00";
 const runId = "f74553e4-b136-46f6-a731-42fad6543dfa";

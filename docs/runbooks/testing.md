@@ -97,7 +97,7 @@ docker compose run --rm --no-deps backend pytest -q
 ```bash
 cd packages/kor-travel-forest-admin/frontend
 NEXT_PUBLIC_VWORLD_API_KEY=e2e-dummy-key npm run build
-FOREST_UI_PASSWORD=e2e-pass FOREST_UI_SESSION_SECRET=<32자 이상 임의값> FOREST_UI_PUBLIC_ORIGIN=http://127.0.0.1:12305 \
+FOREST_UI_PASSWORD=e2e-pass FOREST_UI_SESSION_SECRET=<32자 이상 임의값> FOREST_UI_PUBLIC_ORIGIN=http://127.0.0.1:12405 \
   FOREST_API_INTERNAL_URL=http://127.0.0.1:9 BACKEND_INTERNAL_URL=http://127.0.0.1:9 FOREST_DAGSTER_INTERNAL_URL=http://127.0.0.1:9 \
   npm run start &
 E2E_FOREST_UI_PASSWORD=e2e-pass npm run test:e2e -- --project=chromium

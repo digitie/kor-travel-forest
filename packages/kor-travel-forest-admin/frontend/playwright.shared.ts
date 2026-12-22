@@ -12,7 +12,7 @@ export const shared = {
   timeout: 45_000,
   fullyParallel: false,
   reporter: [["list"], ["json", { outputFile: "test-results/forest-admin-live-e2e.json" }]],
-  use: { baseURL: process.env.E2E_BASE_URL ?? "http://127.0.0.1:12305", trace: "retain-on-failure", screenshot: "only-on-failure" },
+  use: { baseURL: process.env.E2E_BASE_URL ?? "http://127.0.0.1:12405", trace: "retain-on-failure", screenshot: "only-on-failure" },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     { name: "firefox", testMatch: "vworld-tiles.live.spec.ts", use: { ...devices["Desktop Firefox"] } },

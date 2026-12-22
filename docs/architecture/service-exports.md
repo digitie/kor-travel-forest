@@ -25,10 +25,10 @@
 - 인증: 헤더 `X-Kor-Travel-Forest-Service-Token`(설정 `FOREST_SERVICE_EXPORT_TOKEN`, 32자 이상, 상수 시간 비교)
   **그리고** 접속한 peer 주소(`request.client.host`)가 `SERVICE_EXPORT_ALLOWED_CLIENTS_CSV`(CIDR, 기본 `127.0.0.1/32,::1/128`)
   안이어야 한다. 하나라도 어긋나면 404다. 토큰이 비면 export 전체가 404다.
-- **Odroid 운영의 실제 경계(2026-10-19, 7e4e652a)**: Map(n150)은 backend에 직접 붙지 않고 API gateway(12301)의
+- **운영의 실제 경계**: Map은 backend에 직접 붙지 않고 API gateway(12401)의
   `location ^~ /v1/service/exports/`(`deploy/forest-admin/api-gateway.conf.template`)를 거친다. 이 location은
   `FOREST_EXPORT_CONSUMER_CIDR`로 만든 allowlist(`deploy/forest-admin/19-export-allowlist.sh`, 빈 값이면 모두 거부)와 GET만
-  허용하고, `127.0.0.1:12302`로 넘기며 `Host`를 `127.0.0.1`로, `X-Forwarded-For`를 빈 값으로 덮어 XFF로 peer 판정을 우회하지 못하게
+  허용하고, `127.0.0.1:12402`로 넘기며 `Host`를 `127.0.0.1`로, `X-Forwarded-For`를 빈 값으로 덮어 XFF로 peer 판정을 우회하지 못하게
   한다. 토큰 헤더는 그대로 전달된다. 그래서 backend가 보는 peer는 loopback이고(`SERVICE_EXPORT_ALLOWED_CLIENTS_CSV`는 기본 loopback
   그대로), **실제 네트워크 경계는 gateway CIDR allowlist + 토큰**이다. CIDR 거부는 403, 토큰 불일치는 404다(감사 T1-13,
   [2026-11-24 보고서](../reports/2026-11-24-map-call-performance-reliability.md)). 동시 요청 상한 거절 503은 [Map 인계](../map-service-exports-handoff.md#503-사유-code와-retry-after-2026-11-24)의 `EXPORT_BUSY` 행이다.

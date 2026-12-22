@@ -92,7 +92,7 @@ def test_total_budget_is_explicit():
 
 
 def test_batch_code_server_is_cpu_capped_and_not_weighted_up():
-    # batch run worker가 도는 code-server는 4코어 Odroid에서 2코어까지만 쓴다. 비중은 기본(1024) 그대로 —
+    # batch run worker가 도는 code-server는 4코어 운영 호스트에서 2코어까지만 쓴다. 비중은 기본(1024) 그대로 —
     # 공용 daemon·webserver(2048)가 schedule tick·StartRun에서 batch에 밀리지 않게 한다(Manager `docs/cpu-weights.md`).
     services = yaml.load((_ROOT / "docker-compose.shared.yml").read_text(), Loader=yaml.BaseLoader)["services"]
     code_server = services["dagster-code-server"]

@@ -11,12 +11,12 @@ service export 토큰(`X-Kor-Travel-Forest-Service-Token`)을 가진 내부 소�
 
 - **PinVi 서버**(이 경로의 첫 소비자, 2026-12-02 소유자 결정): 주유소 상세를 Map을 거치지 않고 forest에
   **서버 대 서버로 직접** 부른다(ADR-013의 내부 service 채널). PinVi는 주유소의 오피넷 uni_id를 알고 있다. 시트를 열 때
-  아래 두 요청을 (병렬로) 한 번씩 보낸다. 공개 유가 API(fuel-api gateway 12307)를 쓰지 않는 이유는 그 gateway의 동시 요청
+  아래 두 요청을 (병렬로) 한 번씩 보낸다. 공개 유가 API(fuel-api gateway 12407)를 쓰지 않는 이유는 그 gateway의 동시 요청
   상한이 브라우저용이고 fuel web 사용자와 나눠 쓰기 때문이다.
 - **Map**도 같은 토큰으로 같은 경로를 부를 수 있다(요청 때 프록시, 저장하지 않음). 지금 Map은 이 경로를 쓰지 않는다.
 
 인증·경계는 다른 export와 같다([생산자 운영 계약](architecture/service-exports.md) §1): 토큰이 맞고 접속 주소가 허용 대역
-안이어야 하며, 하나라도 어긋나면 code 없는 404다. 운영(odroid)에서는 API gateway(12301)의 export location이 앞단이고
+안이어야 하며, 하나라도 어긋나면 code 없는 404다. 운영(odroid)에서는 API gateway(12401)의 export location이 앞단이고
 `FOREST_EXPORT_CONSUMER_CIDR` allowlist 밖이면 403이다 — **PinVi가 직접 부르려면 PinVi 호스트(서버)가 그 allowlist에
 있어야 하고 토큰을 서버 쪽에만 둔다**(브라우저·앱에 토큰을 싣지 않는다). allowlist·토큰 배포는 이 PR이 바꾸지 않는
 운영 작업이다. gateway 동시 상한 초과는 503 problem `code=EXPORT_BUSY`, `Retry-After: 10`이다(backend에 닿지 않는다). 몫은 경로마다 다르다

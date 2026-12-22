@@ -12,7 +12,7 @@ afterEach(() => {
 describe("POST /api/auth/logout", () => {
   it("허용 origin의 세션을 지우고 현재 HTTPS origin을 보존하는 상대 redirect를 반환한다", async () => {
     process.env.FOREST_UI_PUBLIC_ORIGIN = "https://forest.test";
-    const response = await POST(new NextRequest("http://127.0.0.1:12305/api/auth/logout", {
+    const response = await POST(new NextRequest("http://127.0.0.1:12405/api/auth/logout", {
       method: "POST",
       headers: { origin: "https://forest.test" },
     }));

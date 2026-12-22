@@ -82,8 +82,7 @@ Manager 소유 bootstrap이 `kor_travel_forest`와 전용 role(`kor_travel_fores
 
 두 DB를 합치면 양쪽 Alembic이 `alembic_version` 테이블을 서로 덮어쓰므로 절대 합치지 않는다.
 
-엔진 버전은 Manager가 정한다. 운영(Odroid) 공용 instance는 2026-11-28 forest DB `version()`에서 PostgreSQL 18.6
-(Debian 빌드, aarch64)을 확인했다. n150 시절 공용 instance는 16.9였다(2026-09-28 — [배포 런북](../runbooks/deployment.md)).
+엔진 버전은 Manager가 정한다. 운영(n150) 공용 instance는 PostgreSQL 18.6 + PostGIS 3.6이다(2026-12-22 확인).
 CI는 `postgres:18`(`.github/workflows/ci.yml`)이다. 운영 기본 collation은 libc `en_US.utf8`이다. 운영 호스트 부하에서
 한글 키 230개 정렬이 `COLLATE "C"`보다 15배 이상 느렸으므로 한글 키를 대량 정렬하는 쿼리는 `COLLATE "C"`를 검토한다([성능](performance.md)).
 운영 DSN은 `127.0.0.1:11000`을 사용하며, 비밀번호·service key·RustFS key는
@@ -91,10 +90,8 @@ n150의 비추적 환경 파일에만 둔다.
 
 공용 Dagster 제어 평면 합류(아래 절) 뒤 `kor_travel_forest_dagster`는 **legacy-dagster profile만 쓰는 옛
 DB**다 — 활성 code-server는 공용 instance(`dagster_shared`)를 쓰고 이 DSN을 받지 않는다
-(`docker-compose.shared.yml:291`). 호스트 이전 결정([ADR-014](../adr/014-odroid-host-and-deploy-host-flag.md)
-accepted)에서는 odroid의 PG에 이 DB를 **만들지 않는다**(Manager db-init이 만들지 않고 backend 코드가 읽지
-않는다); `DAGSTER_POSTGRES_URL` env는 compose의 `:?` 필수 보간(`docker-compose.shared.yml:18`)과 배포 스크립트의
-모양 검사(`scripts/deploy-server14-remote.sh:81-84`) 때문에 **값만 남는다**. 그때부터 "두 DB 분리 유지"는
+(`docker-compose.shared.yml`). forest는 이 DB를 만들지 않는다. `DAGSTER_POSTGRES_URL` env는 compose의 `:?` 필수 보간과 배포 스크립트의
+모양 검사(`scripts/deploy-prod-remote.sh`) 때문에 **값만 남는다**. 그때부터 "두 DB 분리 유지"는
 "env 두 개 분리 유지, 실체는 하나"로 읽는다.
 
 ## 수집 일정과 저장 경계
@@ -127,64 +124,19 @@ XLSX를 한 번만 읽고, 인증 OpenAPI를 전국 역·열차 단위로 순회
 provider가 호출 제한을 돌려주면 전 항구 요청을
 `UPSTREAM_RATE_LIMIT_BACKOFF_SECONDS` 동안 429와 `Retry-After`로 차단한다.
 
-## 운영 실행
+## 배포 진입
 
-Manager가 공용 DB/네트워크와 전용 role·RustFS bucket을 provision한 뒤에만 전환한다. 새 DB가
-비어 있다고 바로 `DATABASE_URL`을 바꾸면 기존 수집 이력이 사라진다. 따라서
-아래 순서를 모두 통과해야 한다.
-
-1. Manager bootstrap receipt로 두 DB/전용 role/RustFS bucket이 준비됐음을 확인한다.
-2. 현재 운영 `DATABASE_URL`을 `LEGACY_DATABASE_URL`로, 기존 환경 파일을
-   `.env.server14.legacy`로 보존한다. n150 host-network에서 legacy DB에 연결할
-   `LEGACY_HOST_DATABASE_URL`도 별도로 준비한다. 현재 legacy PostgreSQL은 loopback
-   `127.0.0.1:14000`에만 노출되므로 이 DSN은 `postgresql://` scheme와 그 port를 사용한다.
-   과거 Dagster metadata DB가 있으면 같은 방식의 `LEGACY_DAGSTER_HOST_DATABASE_URL`도 준비한다.
-   runtime/host DSN은 같은 database 이름을 가리켜야 한다. 네 값은 Git에 절대 저장하지 않는다.
-3. cutover 전 WSL checkout에서 `DEPLOY_STAGE_ONLY=true ./scripts/deploy-server14.sh`를 실행해
-   reviewed candidate artifact와 full SHA manifest를 n150에 올린다. 이 단계는 컨테이너를
-   변경하지 않으며, `.env.server14.legacy`도 보존한다. 이어 n150 maintenance window에서
-   `CUTOVER_CONFIRM=MOVE_KOR_TRAVEL_FOREST_HISTORY_TO_SHARED_DB`와 함께
-   `scripts/cutover-shared-db-server14.sh`를 실행한다(완료. 스크립트는 ADR-011로 지웠고 재현은
-   `git show 07d3848:scripts/cutover-shared-db-server14.sh`).
-   one-shot은 staged artifact의 `deploy-server14-remote.sh`를 직접 호출하므로 n150의 Git checkout을
-   요구하지 않는다. 또한 n150에 PostgreSQL client 패키지를 설치하지 않고, host network의
-   일회성 `postgres:16-alpine` client container로 legacy loopback DB와 shared DB를 조회한다(n150 cutover 당시 절차. 지금 운영 서버는 18이므로 dump 등에 쓸 client는 18 이상).
-   DSN의 비밀번호는 URL percent-encoding을 유지한 채 Docker command/env가 아니라 cutover workdir의
-   mode `0600` passfile로만 전달하고, client command에는 passwordless URI만 넘긴다.
-   base dump → legacy writer quiesce → final dump/restore → public table
-   row count와 최신 observation watermark 비교를 fail-closed로 수행한다. 복원 전에는 두
-   target DSN이 정확한 Manager host/port/DB를 가리키고 모든 비시스템 schema 객체와 Alembic
-   행이 비어 있는지도 확인한다. 과거 Dagster metadata DB가 있으면
-   `LEGACY_DAGSTER_DATABASE_URL`로 별도 dump/restore하고, 없을 때만
-   `DAGSTER_METADATA_RESET_CONFIRM=START_FRESH_DAGSTER_METADATA_WITH_NO_LEGACY_STORE`를
-   명시해 fresh metadata 시작을 승인한다. 검증 결과는 mode `0600`의 receipt로 남고, 같은
-   script가 그 receipt를 staged target deploy에 전달한다. writer를 멈추기 직전 기존 backend의
-   image와 환경·backup mount, frontend image·환경을 mode `0600` rollback artifact로 보존한다.
-   artifact는 Compose label을 갖지 않는 standalone container로만 재기동하므로 candidate Compose의
-   recreate 대상이 아니다. 기존 container가 host-network이면 그 mode를, legacy bridge이면
-   `kor-travel-airport-net`(개명 전 이름, ADR-010)과 원래 `14001:8000`/`14002:3000` publish를 검증·복원한다. deploy
-   또는 health 검증이 실패하면 candidate backend endpoint를 제거하고 rollback backend에 `backend`
-   alias를 붙여 기존 frontend proxy 계약을 복원한다. API, web proxy health를 모두 확인한다.
-   rollback 실패는 성공으로 숨기지 않고 fatal로 남긴다.
-4. `scripts/deploy-server14.sh`는 target DB identity와 receipt를 함께 검증하므로, 빈 공용 DB를
-   가리키는 환경 파일만으로는 기동하지 않는다. `migrate`와 `dagster-migrate`가 각각
-   application/Dagster schema를 단독으로 처리하며, 장기 실행 컨테이너는 DDL을 실행하지 않는다.
-5. health와 live E2E가 성공할 때까지 legacy DB volume, `.env.server14.legacy`, 두 dump를
-   보존한다. 실패 시 shared compose를 내리고 legacy 환경으로 backend만 재기동해 rollback한다.
-
-전환 검증을 건너뛰는 `docker compose up`은 금지한다. 일반 배포는 receipt-gated 배포 스크립트만
-사용한다. Odroid에서는 Manager workspace가 Forest code-server를 12306에 연결하므로,
-수동 Compose 기동은 override 누락 시 기본값 14005를 적용해 location을 내릴 수 있다.
+운영에서 `docker compose up`을 직접 실행하지 않고 배포 스크립트나 Manager를 쓴다. Manager workspace가 Forest code-server를 12406에 연결한다. 수동 Compose 기동은
+`forest.override.yml`의 상태 볼륨을 빠뜨릴 수 있다.
 
 ```bash
-DEPLOY_MODE=deploy ./scripts/deploy-prod.sh --host 192.168.1.13
+DEPLOY_MODE=deploy ./scripts/deploy-prod.sh --host <n150 IPv4>
 ```
 
-배포 도구는 `forest.override.yml`을 archive에 포함하고 NVMe의
-`/opt/kor-travel-odroid/forest/forest.override.yml`에 설치한 뒤, 이 파일을 포함한 최종
-Compose 설정이 12306을 사용하는지 확인하고 서비스를 교체한다.
+배포 도구는 `forest.override.yml`을 archive에 포함하고, 이 파일을 포함한 최종
+Compose 설정이 12406을 사용하는지 확인하고 서비스를 교체한다.
 
-외부 Dagster UI는 Manager 공용 gateway(`https://dagster.digitie.mywire.org`, 11001)다. 운영 값은 최소한
+외부 Dagster UI는 Manager 공용 gateway(`https://forest-dagster.digitie.mywire.org`, 11001)다. 운영 값은 최소한
 `DATABASE_URL`, `KOR_TRAVEL_DAGSTER_SHARED_APP_PASSWORD`, 그리고 legacy-dagster 서비스의 보간을 위한
 `DAGSTER_POSTGRES_URL`·`DAGSTER_UI_PASSWORD`를 요구한다.
 KRIC 파일 수집은 `RAIL_REFERENCE_COLLECTION_ENABLED=true`와 RustFS endpoint·bucket·접근키가,
@@ -211,12 +163,12 @@ provider는 HTTPS RustFS endpoint를 기본 요구한다. 현재 Manager RustFS�
 
 forest의 schedule·queue·run monitoring·UI는 Manager가 운영하는 **공용 Dagster 제어 평면**이 맡는다 —
 공용 daemon(`kor-travel-dagster-daemon`), webserver(`127.0.0.1:11002`, 인증 없음, loopback), gateway(11001,
-Basic Auth, 공개 host `https://dagster.digitie.mywire.org`)와 공용 instance(`dagster_shared`, 공용 PostgreSQL
+Basic Auth, 공개 host `https://forest-dagster.digitie.mywire.org`)와 공용 instance(`dagster_shared`, 공용 PostgreSQL
 `:11000`, role `kor_travel_dagster_shared_app`). 이 저장소에 남는 Dagster 프로세스는 code-server 하나다.
 
 ### 계약(`backend/tests/test_shared_dagster_plane_contract.py`)
 
-- code-server는 `dagster code-server start -h 127.0.0.1 -p 14005 -m app.dagster.definitions --location-name
+- code-server는 `dagster code-server start -h 127.0.0.1 -p 12406 -m app.dagster.definitions --location-name
   kor-travel-forest`다. `api grpc`는 공용 webserver의 location reload를 무시한다. location 이름은 옛 workspace의
   이름 그대로다 — run의 `dagster/code_location` tag(공용 instance의 테넌트 상한 key)와 schedule selector id가
   이 이름에서 나온다. 포트는 literal이고 healthcheck가 같은 포트를 부른다.
@@ -228,8 +180,8 @@ Basic Auth, 공개 host `https://dagster.digitie.mywire.org`)와 공용 instance
   받고 옛 metadata DSN은 받지 않는다. `$DAGSTER_HOME/dagster.yaml`은 Manager의 공용 instance 정의
   (`/opt/kor-travel-docker-manager/config/dagster-shared/dagster.yaml`, `KOR_TRAVEL_DAGSTER_SHARED_INSTANCE_CONFIG`로
   바꿀 수 있다)로 읽기 전용으로 덮는다. compute log와 artifacts는 code-server의 `/opt/dagster/state` 아래에
-  저장한다. Odroid는 이 경로에 Forest 전용 외부 볼륨을 붙이며, compute log 보존 절차는
-  [배포 런북](../runbooks/deployment.md#odroid-forest-dagster-compute-로그-보존)을 따른다.
+  저장한다. 운영은 이 경로에 Forest 전용 외부 볼륨을 붙이며, compute log 보존 절차는
+  [배포 런북](../runbooks/deployment.md#forest-dagster-compute-로그-보존)을 따른다.
 - 옛 `dagster-webserver`·`dagster-daemon`·`dagster-gateway`와 옛 metadata DB의 `dagster-migrate`는
   `profiles: [legacy-dagster]`다. 활성 서비스는 그것에 기대지 않고 그 포트(14003·14004)를 부르지 않는다. 그
   profile로 직접 띄우지 않는다 — 공용 daemon이 같은 schedule을 이미 쏜다(이중 발화).
@@ -244,70 +196,11 @@ Basic Auth, 공개 host `https://dagster.digitie.mywire.org`)와 공용 instance
   최초 공용 전환 시 이력은 새로 시작한다(D1). 옛 metadata DB `kor_travel_forest_dagster`는 30일 보존한다(지금 지우지 않는다).
 - 운영 UI(`kor-travel-forest-admin`)는 공용 webserver에 이 location으로 좁힌 이름 붙은 query만 보낸다
   (`packages/kor-travel-forest-admin/frontend/lib/dagster-scope.ts`). 브라우저의 GraphQL 문서는 넘기지 않는다
-  — 공용 webserver에는 다른 프로젝트의 run·schedule이 있다. 옛 `forest-dagster-gateway`(12302,
-  `forest-dagster.digitie.mywire.org`)는 없어졌다(redirect 없음). Dagster UI 링크는 공용 host다.
+  — 공용 webserver에는 다른 프로젝트의 run·schedule이 있다. Dagster UI 링크는 공용 gateway의 `forest-dagster` host다.
 
-### 전환(1회) — n150
+### 현재 호스트·plane 계약
 
-Manager 쪽 전환 PR(`feat/forest-shared-dagster`의 flip)과 이 저장소의 전환 PR(`feat/shared-dagster-plane`)이
-머지된 뒤 순서대로 한다. 비밀은 출력하지 않는다.
-
-1. `.env.server14`에 `KOR_TRAVEL_DAGSTER_SHARED_APP_PASSWORD`를 더한다(값은 root만 읽는 Manager `.env`의 같은 이름 값).
-   `FOREST_DAGSTER_INTERNAL_URL`이 있으면 지우거나 `http://127.0.0.1:11002`로 바꾼다(운영 UI 배포 preflight가 그 밖의
-   값을 거부한다). 운영 DB가 이 release의 Alembic head에 있어야 한다 — 전환은 migrate를 돌리지 않는다. 합류 release에
-   새 migration이 있으면 합류 전 release로 먼저 일반 배포한다(2의 prepare가 확인하고 거부한다).
-2. WSL(머지된 main): `DEPLOY_MODE=prepare-shared-dagster-cutover ./scripts/deploy-server14.sh`. stage·이미지
-   빌드(`kor-travel-forest-backend:rel-<sha12>`)만 하고 `.env.server14.shared-dagster-cutover`(0600)를 남긴다.
-   컨테이너는 바꾸지 않는다. 이미지의 dagster가 공용 plane 호스트와 다르거나 운영 DB가 이 release의 Alembic head가
-   아니면 거부한다.
-3. n150 root: Manager 전환 release를 설치하고(`~/install-mgr.sh <sha>`) **이어서** 창 스크립트를 돈다:
-   `systemd-run --unit=dagster-cutover-forest --collect -E EXTERNAL_ENV_FILE=/home/digitie/apps/kor-travel-forest/.env.server14.shared-dagster-cutover /opt/kor-travel-docker-manager/scripts/dagster-shared-cutover.sh forest forward <manager-sha>`.
-   precheck(선언·렌더 대조, 공용 code-server 규칙, 이미지와 그 dagster 버전 = 공용 plane, 옛 instance의 schedule 상태 =
-   코드의 `default_status`, plane이 아직 이 location을 안 싣는지) → 옛 daemon·webserver·gateway 정지(펜스)
-   → 옛 DB의 진행 중 run 취소 → code-server를 공용 instance로 재생성 → 공용 daemon·webserver 재생성 → location
-   `RepositoryLocation`·RUNNING instigator 동등(10 schedule) → 옛 컨테이너 제거 → 첫 tick(5분 주기라 몇 분).
-4. WSL: `./scripts/deploy-server14.sh`(일반 배포 — backend·frontend를 같은 release로 맞춘다. 공용 plane이 location을
-   싣는지·옛 daemon이 멈췄는지 확인한 뒤에만 교체한다).
-5. WSL: `./scripts/deploy-forest-admin-server14.sh` — **3이 끝나면 바로**. 그 전까지 떠 있는 옛 운영 UI는 지워진
-   옛 webserver(14004)를 불러 Dagster 화면이 실패하고, 옛 12302 gateway도 upstream이 없다. 새 UI는 공용
-   webserver를 부르고 `--remove-orphans`가 옛 12302 gateway 컨테이너를 지운다.
-6. 5가 끝나면 바로 전환 env 파일을 지운다 — `.env.server14.shared-dagster-cutover`는 운영 비밀 전체의 사본이다:
-   `shred -u /home/digitie/apps/kor-travel-forest/.env.server14.shared-dagster-cutover`.
-
-다른 테넌트 영향: 이 합류로 공용 `dagster.yaml`이 바뀌어(forest 상한) geo·weather·map·pinvi code-server의 instance
-digest env가 달라진다. 각자 다음 compose `up`·재구축 때 한 번 다시 만들어진다(그 code-server의 진행 중 run은 끊긴다).
-전환 창이나 진행 중 run이 없는 조용한 때에 맞춘다.
-
-되돌리기는 **지원하지 않는다**(소유자 결정, 2026-10-02). 보장 없는 수동 best-effort뿐이다 — 문제가 생기면 이
-저장소의 이전 release를 다시 배포하고 옛 Dagster 서비스를 손으로 띄우는 것을 상황에 맞게 판단한다. 옛 metadata
-DB(`kor_travel_forest_dagster`)는 지우지 않고 남는다(30일). Manager 창 스크립트의 `rollback` 모드는 이 형제
-프로젝트에 대해 검증하지 않았다(이전 release의 code-server는 `--location-name`이 없어 선언과의 대조에서 멈춘다).
-
-### 현재 호스트·plane 계약(ADR-014 accepted)
-
-Forest는 Odroid의 공용 PG와 호스트 Dagster plane을 사용한다. 2026-10-19에는 5역할 healthy·
-정상 Forest location·n150 Forest 부재·양 호스트 active run0·daemon OFF를 관측했다.
-[당시 runtime 증거](../audits/2026-10-19-track2-current-runtime.json)를 보존한다.
-현재는 최신 사용자 지시대로 공용 daemon RUNNING을 유지하고 Forest instigator만 배포 때 일시 중지·복원한다.
-
-Manager 정본 §9.2②에 따라 같은 설치 SHA·workspace digest·targets validate 뒤
-dagster-plane converge --dry-run/--confirm으로 plane/workspace를 먼저 반영한다.
-공용 PG를 포함하는 옛 ensure dagster 명령을 재실행하지 않는다. 앱 배포의 location 존재
-효과 검사와 CS/plane 버전 계약은 유지한다. legacy-dagster profile을 호스트 plane으로
-재사용하지 않는다. 최초 load-error 전환 순간의 원문 미회수와 현재 정상 상태는 구분한다.
-
-### 과거 2026-10-13 호스트·plane 설계 기록
-
-[ADR-014](../adr/014-odroid-host-and-deploy-host-flag.md)·Manager ADR-58(proposed)은 forest를 odroid
-(`192.168.1.13`)로 옮기고 그 호스트에 **자체 공용 plane**(같은 Manager compose의 `dagster` target: daemon·webserver
-`127.0.0.1:11002`·gateway 11001·`dagster_shared` DB, odroid 로컬 PG 11000)을 둔다. 이 저장소의 compose 계약은 그대로다
-— code-server 명령·포트·probe·compose가 `KOR_TRAVEL_DAGSTER_SHARED_APP_PASSWORD`로 만드는 `KOR_TRAVEL_DAGSTER_SHARED_PG_URL`
-(`docker-compose.shared.yml:28`, loopback 리터럴; 비밀번호 값만 odroid Manager `.env`의 것)·`dagster.yaml` bind(`:305`,
-Manager 설치 경로)는 호스트가 바뀌어도 같은 문자열이다. 주의 셋: ① bind가 Manager **설치 경로**이므로 odroid에서 Manager를
-재설치하기 전까지 code-server는 옛 `dagster.yaml`을 읽는다(플립 PR마다 "odroid Manager 재설치 → `.env` digest 갱신 →
-`targets validate`"가 붙는 이유); ② 배포 스크립트의 plane 버전 동등 검사(`scripts/deploy-server14-remote.sh:145-150`)는
-odroid plane의 `127.0.0.1:11002`에 그대로 적용된다 — 두 plane 사이 버전 차이는 허용(통신 없음); ③ 배포 스크립트는 webserver
-workspace에 location이 없으면 거부하므로(`:222-226`) odroid 첫 배포 **전에** 플립 PR workspace로 odroid `ensure dagster`를 돌려
-location을 load error 상태로라도 실어 둔다(ADR-014 결정 10). `legacy-dagster` profile은
-"호스트 plane"이 아니라 "프로젝트 전용 plane"이므로 odroid에서도 재활용하지 않는다(설계 §6.4). 위 "되돌리기 지원 없음"은
-2026-10-02 공용 plane 합류에 대한 결정이고, ADR-014의 호스트 이전은 데이터 보존·롤백을 **검토하지 않는다**(fresh 재적재).
+Forest는 n150의 공용 PG와 공용 Dagster plane을 사용한다([ADR-021](../adr/021-n150-amd64-host.md)). 공용 daemon은 RUNNING을 유지하고
+배포 때는 Forest instigator만 일시 중지·복원한다. 배포 스크립트는 webserver workspace에 location이 없으면 거부하므로, 첫 배포 전에
+Manager가 workspace에 `kor-travel-forest`(12406)를 먼저 실어 둔다. transport가 전용 plane에서 공용 plane으로 옮긴 기록은 원본
+저장소에 있다.

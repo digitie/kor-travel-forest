@@ -139,7 +139,7 @@ PinVi 서버(직접 호출)이고 Map은 쓰지 않는다 — [공항 상세 계
 forest 앱이 `/v1/service/exports/*`에서 내는 모든 503(T1·T2·T3·T4)은 지금까지의 RFC 7807 problem
 본문(`type`/`title`/`status`/`detail`/`instance`, 한국어 `detail` 문장 그대로)에 **가산 확장 멤버 `code`**
 (UPPER_SNAKE 문자열)를 싣고 HTTP **`Retry-After: <정수 초>`**를 함께 준다. 앞단 프록시·로드밸런서가 만든 503은
-이 계약 밖이다(code 없음 → 아래 하위 호환 규칙). 단, forest 배포에 속한 export gateway(12301)가 동시 요청 상한으로
+이 계약 밖이다(code 없음 → 아래 하위 호환 규칙). 단, forest 배포에 속한 export gateway(12401)가 동시 요청 상한으로
 거절한 503은 `EXPORT_BUSY`를 싣는다. 결정 기록은
 [ADR-013 개정 2026-11-24](adr/013-internal-service-exports-for-map.md)과
 [ADR-005 사실 갱신](adr/005-versioned-rest-api-contract.md)이다(공통 표준 openapi M3, Common T-482).
@@ -155,7 +155,7 @@ forest 앱이 `/v1/service/exports/*`에서 내는 모든 503(T1·T2·T3·T4)은
 | `EXPORT_NO_PUBLISHED_STATISTICS` | 공개 유가 통계 세대가 아직 없다. `meta`가 없다(2026-12-02 가산) | 3600 | T4 가격 분포 | 일시 상태 — Retry-After 뒤 다시 묻는다(프록시는 `upstream_unavailable`) |
 | `EXPORT_INCIDENTS_NOT_CURRENT` | 돌발 활성 집합이 "지금"이 아니다(마지막 시도 실패·30분 초과). #265 뒤 0건 수집도 실패(`last_error`)로 남으므로 **운영의 0건은 이 code**다 | 300 | highway-incidents/active | 위와 같다 |
 | `EXPORT_EMPTY_SET` | 상태는 현재인데 낼 집합이 0건이다 — 돌발의 옛 "0건 성공" 같은 **안전망 분기**, T3 완결 head의 membership 0건 | 300(돌발·5분 주기), 3600(그 밖 T3) | highway-incidents/active, T3 | 위와 같다 |
-| `EXPORT_BUSY` | T2/T3 snapshot admission 경합(55P03·40P01을 한 번 새 RR로 재시도한 뒤에도, 반복된 40001·SnapshotRace, 경합 뒤 재시도가 예산을 다 씀), T1 snapshot 잠금 대기(55P03, lock_timeout 3초)·본문 구성 slot 대기 5초 초과, export gateway(12301) 동시 요청 상한 초과(Map 일괄·가격 이력 몫 6, 상세 시트 몫 8 — 공항 출도착·주차, 역 시간표, 주유소 가격 분포) | 10 | T1·T2/T3, gateway(모든 export) | 같은 요청(같은 cursor)을 Retry-After 뒤 짧게 유한 재시도, 다 쓰면 직전 세대 유지·run 색은 원천 나이로 |
+| `EXPORT_BUSY` | T2/T3 snapshot admission 경합(55P03·40P01을 한 번 새 RR로 재시도한 뒤에도, 반복된 40001·SnapshotRace, 경합 뒤 재시도가 예산을 다 씀), T1 snapshot 잠금 대기(55P03, lock_timeout 3초)·본문 구성 slot 대기 5초 초과, export gateway(12401) 동시 요청 상한 초과(Map 일괄·가격 이력 몫 6, 상세 시트 몫 8 — 공항 출도착·주차, 역 시간표, 주유소 가격 분포) | 10 | T1·T2/T3, gateway(모든 export) | 같은 요청(같은 cursor)을 Retry-After 뒤 짧게 유한 재시도, 다 쓰면 직전 세대 유지·run 색은 원천 나이로 |
 | `EXPORT_PREPARE_TIMEOUT` | T2/T3 요청 경로 본문 구성 15초 예산 초과·snapshot 안의 statement timeout(57014)·본문 구성 중 handler 상한 25초 초과, T1 문장 상한(57014, 20초)·요청 전체 상한 25초 초과 | 60 | T1·T2/T3 | 위와 같다 |
 | `EXPORT_QUERY_TIMEOUT` | T4 가격 이력 문장 상한(기본 3초)·가격 분포 문장 상한(12초)·역 시간표(5초)를 넘었다(57014). 이 503에는 `meta`가 없다 | 5 | T4 가격 이력·가격 분포, 역 시간표 | 같은 조회를 곧바로 반복하지 않고 Retry-After 뒤 유한 재시도 |
 | `TRANSIENT_DB` | pool checkout timeout·DB 접속 실패/timeout·PG 기동 중(57P03)·관리자 종료(57P01/57P02)·접속 수 초과(53300)·연결 예외(class 08, 08P01 제외)·끊긴 연결, 본문 구성 밖의 handler 상한 25초 초과(T2/T3/T4) | 15 | 모든 export | 위와 같다 |

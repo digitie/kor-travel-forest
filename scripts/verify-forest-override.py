@@ -8,7 +8,7 @@ import posixpath
 import subprocess
 import sys
 
-EXPECTED_PORT = "12306"
+EXPECTED_PORT = "12406"
 EXPECTED_LOCATION = "kor-travel-forest"
 CODE_SERVER = "dagster-code-server"
 STATE = "/opt/dagster/state"
@@ -112,7 +112,7 @@ def main() -> int:
         return 2
     if not verify(document):
         print(
-            "Refusing deployment: Dagster code-server, healthcheck, location, or gRPC port does not match Odroid (12306).",
+            "Refusing deployment: Dagster code-server, healthcheck, location, or gRPC port does not match the shared workspace (12406).",
             file=sys.stderr,
         )
         return 2

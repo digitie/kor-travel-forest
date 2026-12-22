@@ -7,7 +7,7 @@ const station = {provider_id:"역/1 &?=",station_name:"시험역",station_code:n
 const at = "2026-11-12T00:00:00Z";
 async function isolatedSession(page: Page) {
  // 모의 쿠키·API 응답은 격리된 로컬 서버에서만 사용한다. 운영 인증 수용과 구분한다.
- const origin = new URL(process.env.E2E_BASE_URL ?? "http://127.0.0.1:12305");
+ const origin = new URL(process.env.E2E_BASE_URL ?? "http://127.0.0.1:12405");
  if (!["127.0.0.1", "localhost", "[::1]"].includes(origin.hostname)) throw new Error("격리 회귀 검사는 loopback 서버에서만 실행할 수 있습니다.");
  await page.context().addCookies([{name:"kor_travel_forest_admin_session",value:"isolated-review-regression",url:origin.origin,httpOnly:true,sameSite:"Strict"}]);
 }

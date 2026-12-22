@@ -3,9 +3,9 @@
   "version": "0.1.0-dev",
   "private": true,
   "scripts": {
-    "dev": "next dev --hostname 127.0.0.1 --port 12305",
+    "dev": "next dev --hostname 127.0.0.1 --port 12405",
     "build": "next build",
-    "start": "next start --hostname 127.0.0.1 --port 12305",
+    "start": "next start --hostname 127.0.0.1 --port 12405",
     "type-check": "next typegen && tsc --noEmit",
     "lint": "eslint . --max-warnings=0",
     "test": "vitest run",

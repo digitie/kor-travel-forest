@@ -15,7 +15,7 @@ beforeEach(() => {
   vi.stubEnv("FOREST_UI_SESSION_SECRET", "s".repeat(40));
   vi.stubEnv("FOREST_UI_PUBLIC_ORIGIN", origin);
   vi.stubEnv("FOREST_UI_PUBLIC_ORIGINS", origin);
-  vi.stubEnv("FOREST_API_INTERNAL_URL", "http://127.0.0.1:12302");
+  vi.stubEnv("FOREST_API_INTERNAL_URL", "http://127.0.0.1:12402");
   vi.stubEnv("FOREST_ADMIN_WRITE_TOKEN", token);
 });
 
@@ -61,7 +61,7 @@ describe("Ops BFF", () => {
     const response = await GET(request, context("logs"));
     expect(response.status).toBe(200);
     const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
-    expect(url.href).toBe("http://127.0.0.1:12302/v1/ops/logs?source=system&page_size=10");
+    expect(url.href).toBe("http://127.0.0.1:12402/v1/ops/logs?source=system&page_size=10");
     expect(init.redirect).toBe("error");
     expect(init.cache).toBe("no-store");
     const headers = new Headers(init.headers);
@@ -96,7 +96,7 @@ describe("Ops BFF", () => {
     expect((await POST(await adminRequest(path, { method: "POST" }), context(path))).status).toBe(404);
     expect((await GET(await adminRequest(path), context(path))).status).toBe(200);
     expect(upstream).toHaveBeenCalledTimes(1);
-    expect(String(upstream.mock.calls[0][0])).toBe(`http://127.0.0.1:12302/v1/ops/${path}`);
+    expect(String(upstream.mock.calls[0][0])).toBe(`http://127.0.0.1:12402/v1/ops/${path}`);
     expect(upstream.mock.calls[0][1].headers.get("x-forest-admin-token")).toBe(token);
   });
 

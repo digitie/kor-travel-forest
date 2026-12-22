@@ -11,8 +11,8 @@
   `code`)다. 시트를 열 때 한 번 부른다.
 - 인증·경계는 다른 export와 같다([생산자 운영 계약](architecture/service-exports.md) §1): 토큰
   `X-Kor-Travel-Forest-Service-Token`과 허용 대역 peer가 모두 맞아야 하고, 어긋나면 **code 없는 404**다. 운영은 API gateway
-  (12301) export location이 앞단이며 PinVi 호스트가 `FOREST_EXPORT_CONSUMER_CIDR` allowlist에 있어야 한다(운영 작업, 이 변경 밖).
-- **gateway 동시 상한**: 상세 시트 경로(이 경로, 역 시간표, 주유소 가격 분포)는 운영 API gateway(12301)에서 Map 일괄 paging과
+  (12401) export location이 앞단이며 PinVi 호스트가 `FOREST_EXPORT_CONSUMER_CIDR` allowlist에 있어야 한다(운영 작업, 이 변경 밖).
+- **gateway 동시 상한**: 상세 시트 경로(이 경로, 역 시간표, 주유소 가격 분포)는 운영 API gateway(12401)에서 Map 일괄 paging과
   **다른 몫**(`forest_export_detail`, listener 전체 8)을 쓴다. 넘으면 gateway가 503 problem `code=EXPORT_BUSY`, `Retry-After: 10`을
   낸다(backend에 닿지 않는다). 같은 요청을 Retry-After 뒤 짧게 유한 재시도한다.
 - 응답 공통: weak ETag(`meta.generated_at` 제외 본문) — `If-None-Match` 일치 시 304, 512바이트 이상 gzip, `Cache-Control: private, no-cache`.

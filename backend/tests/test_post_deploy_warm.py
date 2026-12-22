@@ -312,7 +312,7 @@ with open(os.environ["FAKE_LOG"], "a") as log:
     log.write(json.dumps(["curl", *sys.argv[1:]]) + "\n")
 if os.environ.get("FAKE_API_DOWN"):
     sys.exit(7)
-assert sys.argv[-1] == "http://127.0.0.1:12302/health", sys.argv
+assert sys.argv[-1] == "http://127.0.0.1:12402/health", sys.argv
 body = {"status": "ok", "database": "ready", "seeded": True, "release_sha": "unknown"}
 if os.environ.get("FAKE_API_FINGERPRINT") == "null":
     body["reference_payload_fingerprint"] = None
@@ -334,7 +334,7 @@ def _wrapper(tmp_path: Path, **env: str):
     log = tmp_path / "docker.jsonl"
     log.write_text("", encoding="utf-8")
     result = subprocess.run(
-        ["bash", str(_SCRIPTS / "post-deploy-warm.sh"), "--project", "kor-travel-forest", "--api-port", "12302"],
+        ["bash", str(_SCRIPTS / "post-deploy-warm.sh"), "--project", "kor-travel-forest", "--api-port", "12402"],
         capture_output=True, text=True, timeout=60, check=False,
         env={"PATH": f"{bin_dir}:/usr/bin:/bin", "FAKE_LOG": str(log), TOKEN_ENV_NAME: TOKEN, **env},
     )
@@ -405,7 +405,7 @@ def test_deploy_scripts_do_not_warm_inside_the_deploy_lock():
 
 
 @pytest.mark.parametrize("args", [
-    ["--project"], ["--api-port", "12302", "--request-timeout"],  # 값이 없는 flag(예전에는 무한 반복)
+    ["--project"], ["--api-port", "12402", "--request-timeout"],  # 값이 없는 flag(예전에는 무한 반복)
     ["--request-timeout", "0"], ["--request-timeout", "121"], ["--prepare-timeout", "29"],
     ["--prepare-timeout", "1801"], ["--api-port", "0"], ["--api-port", "65536"], ["--project", "Bad Name"],
     ["--unknown", "x"],

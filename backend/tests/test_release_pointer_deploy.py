@@ -109,7 +109,7 @@ def test_admin_reuses_the_current_migrate_id(tmp_path: Path) -> None:
 def test_backend_deploy_verifies_before_any_change_and_publishes_only_after_health() -> None:
     remote = (_SCRIPTS / "deploy-prod-remote.sh").read_text(encoding="utf-8")
     check = remote.index("  require_release_pointer_in_sync || exit 2")
-    assert check < remote.index("\ninstall_forest_override\n")
+    assert check < remote.index("\nverify_legacy_compose compose || exit 2\n")
     assert check < remote.index("\ncompose build\n")
     assert check < remote.index("DEPLOYMENT_REPLACEMENT_STARTED=true")
     publish = remote.index('publish_release_pointer "${migrate_image_id}"')

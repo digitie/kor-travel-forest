@@ -41,11 +41,11 @@ class Memory:
 async def test_optional_local_only(test_settings):
     assert vk.open_store(test_settings) is None
     test_settings.forest_valkey_password = SecretStr("synthetic")
-    for endpoint in ("example.invalid:12304", "127.0.0.1:12304/0?db=1", "127.0.0.1:12305",
-                     "other:different@127.0.0.1:12304", ":wrong@127.0.0.1:12304"):
+    for endpoint in ("example.invalid:12404", "127.0.0.1:12404/0?db=1", "127.0.0.1:12405",
+                     "other:different@127.0.0.1:12404", ":wrong@127.0.0.1:12404"):
         test_settings.forest_valkey_url = SecretStr("redis://" + endpoint)
         assert vk.open_store(test_settings) is None
-    test_settings.forest_valkey_url = SecretStr("redis://127.0.0.1:12304/0")
+    test_settings.forest_valkey_url = SecretStr("redis://127.0.0.1:12404/0")
     store = vk.open_store(test_settings)
     assert store.available
     assert "synthetic" not in repr(test_settings)

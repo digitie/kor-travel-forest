@@ -3,7 +3,7 @@ export const DAGSTER_LOCATION_NAME = "kor-travel-forest";
 /** Name Dagster gives the single implicit repository of a `Definitions` module. */
 export const DAGSTER_REPOSITORY_NAME = "__repository__";
 /** Run tag Dagster sets on every launched run: the code location's name. */
-export const DAGSTER_UI_BASE = (process.env.NEXT_PUBLIC_FOREST_DAGSTER_URL ?? "https://dagster.digitie.mywire.org").replace(/\/+$/, "");
+export const DAGSTER_UI_BASE = (process.env.NEXT_PUBLIC_FOREST_DAGSTER_URL ?? "https://forest-dagster.digitie.mywire.org").replace(/\/+$/, "");
 
 export function dagsterLocationUrl(path = ""): string {
   return `${DAGSTER_UI_BASE}/locations/${encodeURIComponent(DAGSTER_LOCATION_NAME)}${path}`;

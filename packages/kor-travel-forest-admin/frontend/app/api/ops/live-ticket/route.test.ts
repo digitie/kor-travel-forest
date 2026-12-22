@@ -19,7 +19,7 @@ beforeEach(() => {
   vi.stubEnv("KT_OPS_LIVE_ALLOWED_ORIGINS", origin);
   vi.stubEnv("KT_OPS_LIVE_TICKET_SECRET", secret);
   vi.stubEnv("FOREST_OPS_LIVE_URL", "wss://api.test/v1/ops/live");
-  vi.stubEnv("FOREST_API_INTERNAL_URL", "http://127.0.0.1:12302");
+  vi.stubEnv("FOREST_API_INTERNAL_URL", "http://127.0.0.1:12402");
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
@@ -43,7 +43,7 @@ test("binds a one-use ticket to the internal principal, scope, audience and exac
   expect(claims.exp - claims.iat).toBe(30);
   expect([payload, version + "." + payload].map(content => createHmac("sha256", secret).update(content).digest("base64url")))
     .toContain(signature);
-  expect(String(upstream.mock.calls[0][0])).toBe("http://127.0.0.1:12302/v1/ops/live/session");
+  expect(String(upstream.mock.calls[0][0])).toBe("http://127.0.0.1:12402/v1/ops/live/session");
   expect(upstream.mock.calls[0][1].headers.get("x-forest-admin-token")).toBe(adminToken);
   expect(upstream.mock.calls[0][1].headers.get("x-forest-admin-actor")).toMatch(/^[a-f0-9]{64}$/);
 });

@@ -42,7 +42,7 @@ export async function GET(request: NextRequest) {
   const token = (process.env.FOREST_ADMIN_WRITE_TOKEN ?? "");
   if (token.length < 32) return reply("관리자 API 토큰이 설정되지 않았습니다.", 503);
   try {
-    const response = await fetch(new URL("/v1/forest/admin/address-refresh", (process.env.FOREST_API_INTERNAL_URL ?? "http://127.0.0.1:12302")), {
+    const response = await fetch(new URL("/v1/forest/admin/address-refresh", (process.env.FOREST_API_INTERNAL_URL ?? "http://127.0.0.1:12402")), {
       headers: { "x-forest-admin-token": token, [ADMIN_ROLES_HEADER]: adminRolesHeaderValue() }, cache: "no-store", signal: AbortSignal.timeout(12_000),
     });
     if (!response.ok) return reply("주소 갱신 상태를 읽지 못했습니다.", response.status);

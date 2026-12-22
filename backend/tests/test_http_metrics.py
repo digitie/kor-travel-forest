@@ -258,7 +258,7 @@ def test_metrics_compose_only_backend_opt_in():
 
 def test_scrape_needs_explicit_destination_host_even_with_bearer():
     host = "192.0.2.42"
-    headers = {**BEARER, "Host": f"{host}:12302"}
+    headers = {**BEARER, "Host": f"{host}:12402"}
     opts = {"prometheus_metrics_enabled": True, "forest_metrics_token": SCRAPE_TOKEN}
     denied = TestClient(application(**opts))
     assert denied.get(PATH, headers=headers).status_code == 400

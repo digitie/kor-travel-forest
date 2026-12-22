@@ -3,7 +3,7 @@ export function publicFuelUpstreamUrl(path: string[], search: URLSearchParams): 
   const operation = path.join("/");
   if (!/^(places|stations|statistics|statistics\/history|price-distribution|area-catalog|region-boundary|health|stations\/[1-9][0-9]*\/price-history)$/.test(operation)) return null;
   const endpoint = operation === "health" ? "/health" : `/v1/forest/fuel/${operation}`;
-  const target = new URL(endpoint, process.env.BACKEND_INTERNAL_URL ?? "http://127.0.0.1:12307");
+  const target = new URL(endpoint, process.env.BACKEND_INTERNAL_URL ?? "http://127.0.0.1:12407");
   if (!["http:", "https:"].includes(target.protocol) || target.username || target.password) return null;
   target.search = search.toString();
   return target;

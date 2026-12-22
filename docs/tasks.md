@@ -109,7 +109,7 @@ transport에서 복사해 온 것이며 FOREST-TRANSPORT-REMOVAL에서 정리한
   유가(opinet) run metadata 두 키는 12-01 확인(최근 20 run 모두 기록).
 - [ ] **ANALYTICS-REFRESH-ALERT-20261124 / P2** — #283 배포 뒤 확인(공항 run 태그·metadata, 관리 홈 경보, providers
   `airport_analytics_cache.alerting`). Manager 경보 규칙은 아래 Manager 의존 항목.
-- [ ] **FUEL-HISTORY-PUBLIC-UI-VERIFY / P2** — 1440px는 11-28 통과. 남은 것: https://forest-public.digitie.mywire.org/statistics 390px에서
+- [ ] **FUEL-HISTORY-PUBLIC-UI-VERIFY / P2** — 1440px는 11-28 통과. 남은 것: https://fr.digitie.mywire.org/statistics 390px에서
   전국·시군구·고속도로 LPG, 1년·전체 추이, "지도에서 보기"가 고른 유종으로 열리는지.
 - [ ] **FUEL-MCP-APPS-UI-VERIFY / P2** — 개인 플러그인 UI 게시·기존 공개 범위 유지, 새 API 이미지 뒤 native 목록/리소스, fuel web 이미지 뒤
   공유 상세 확인. Android/iOS 마이현대 실제 위치 수신은 실기기 후속. [구현 경계](reports/2026-11-28-fuel-mcp-app-ui.md).
@@ -155,7 +155,7 @@ transport에서 복사해 온 것이며 FOREST-TRANSPORT-REMOVAL에서 정리한
   - [ ] Map 쪽: 응답 `collection`(마지막 성공·세대)이 바뀔 때만 전수(유가 수집 하루 약 3회 대 전수 약 8회 — 수집 시각 대조 미확인).
     Map 저장소 작업이며 이 저장소 계약은 바꾸지 않는다.
   - [ ] (선택) 쪽 ETag/304. 가격이 수집 밖(refresh)에서도 바뀌므로 기준 설계가 먼저다.
-- [ ] **T-DEPLOY-03 / P2 / Manager** — code-server 정본 포트 14005→12306 정리(옛 T-DEPLOY-02 후반). Manager의 odroid override 소비 확인 뒤.
+- [ ] **T-DEPLOY-03 / P2 / Manager** — code-server 정본 포트 14005→12406 정리(옛 T-DEPLOY-02 후반). Manager의 odroid override 소비 확인 뒤.
 - [ ] **ANALYTICS-REFRESH-ALERT-MANAGER / P2 / Manager** — `cache_refresh_failed`·lock 경합 건너뜀 경보 규칙(run 태그 또는 providers 필드를
   읽기), PARKING-ARCHIVE `blocked` 경보(12-01부터 매일 schedule — `schedule_no_success`가 다음 성공까지 남는다)와 해소 절차.
 - [ ] **MAP-CALL-FOLLOWUPS-PER-CLIENT / P2 / 운영자(OPNsense)** — 공개 places per-client 제한은 운영 확인 선행(코드 보류). 확인 3가지:

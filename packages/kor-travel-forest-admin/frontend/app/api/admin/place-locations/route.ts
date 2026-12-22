@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ detail: "항구·버스터미널 좌표만 보정할 수 있습니다." }, { status: 422 });
   }
   try {
-    const target = new URL("/v1/forest/admin/place-locations", process.env.FOREST_API_INTERNAL_URL ?? "http://127.0.0.1:12302");
+    const target = new URL("/v1/forest/admin/place-locations", process.env.FOREST_API_INTERNAL_URL ?? "http://127.0.0.1:12402");
     const response = await fetchNoStore(target, { method: "POST", headers: { "content-type": "application/json", "x-forest-admin-token": token, [ADMIN_ROLES_HEADER]: adminRolesHeaderValue() }, body: raw });
     return new NextResponse(response.body, { status: response.status, headers: { "cache-control": "no-store, private", "content-type": response.headers.get("content-type") ?? "application/json" } });
   } catch {

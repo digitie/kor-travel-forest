@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const origin = process.env.E2E_BASE_URL ?? "http://127.0.0.1:12305";
+const origin = process.env.E2E_BASE_URL ?? "http://127.0.0.1:12405";
 const runId = "6a1f2b3c-4d5e-4f60-8a71-92b3c4d5e6f7";
 const partialId = "7b2a3c4d-5e6f-4071-8b82-a3c4d5e6f708";
 const base = "/api/ops/dagster";

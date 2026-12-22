@@ -11,8 +11,8 @@ MUI-11 압축)을 메운 계약이다. 세 원천 모두 **query string·본문�
 
 | 원천 | 위치 | 남는 요청 |
 |---|---|---|
-| 공개·export gateway(12301) | `deploy/forest-admin/api-gateway.conf.template` `log_format forest_timing` | `/health`를 뺀 모든 요청 |
-| 공개 유가 gateway(12307) | `deploy/forest-public/api-gateway.conf.template` `log_format fuel_timing` | `/health`를 뺀 모든 요청 |
+| 공개·export gateway(12401) | `deploy/forest-admin/api-gateway.conf.template` `log_format forest_timing` | `/health`를 뺀 모든 요청 |
+| 공개 유가 gateway(12407) | `deploy/forest-public/api-gateway.conf.template` `log_format fuel_timing` | `/health`를 뺀 모든 요청 |
 | backend 요청 로그 | `backend/app/core/read_timing.py`(구현은 `kortravelcommon.web.timing.ServerTimingMiddleware`) | `/v1/service/exports/*` 전부 + 임계 이상 모든 요청 |
 | Server-Timing 응답 header | 같은 middleware | 모든 HTTP 응답(공개 gateway는 응답에서 뺀다) |
 
@@ -31,15 +31,15 @@ MUI-11 압축)을 메운 계약이다. 세 원천 모두 **query string·본문�
 | 필드 | 뜻 |
 |---|---|
 | `$time_iso8601` | 요청이 **끝난** 시각(nginx 기록 시점) |
-| `$remote_addr` | 직전 peer. 12301 공개 경로는 앞단 HAProxy 주소일 수 있고, export는 Map(n150) 주소다. 12307에서 공개 유가 화면 요청은 같은 호스트의 forest-public-web BFF가 보내므로 `127.0.0.1`이고, 그 밖의 주소는 `fuel-api` 직접 호출이다 |
+| `$remote_addr` | 직전 peer. 12401 공개 경로는 앞단 HAProxy 주소일 수 있고, export는 Map(n150) 주소다. 12407에서 공개 유가 화면 요청은 같은 호스트의 forest-public-web BFF가 보내므로 `127.0.0.1`이고, 그 밖의 주소는 `fuel-api` 직접 호출이다 |
 | `"METHOD 경로"` | 클라이언트가 보낸 경로(디코드 전, query 제외). nginx 1.21.1+는 요청 줄의 공백을 거절하므로 이 값에는 공백이 없고 필드 위치가 고정된다. `"`·제어 문자는 nginx 기본 escape(`\x22`)로 남는다 |
 | status, bytes | 클라이언트에 보낸 상태와 본문 bytes(압축 뒤) |
 | `rt` | gateway가 요청을 받은 뒤 마지막 byte를 보낼 때까지(초). 느린 클라이언트 수신 시간이 포함된다 |
-| `uct` | backend 연결 수립(초). `-`는 upstream을 부르지 않은 응답(403·404·422 limit 거절·export 503 동시 상한·12307 places 429 동시 상한·preflight) |
+| `uct` | backend 연결 수립(초). `-`는 upstream을 부르지 않은 응답(403·404·422 limit 거절·export 503 동시 상한·12407 places 429 동시 상한·preflight) |
 | `uht` | backend 첫 응답 header까지(초). backend 처리 시간에 가장 가깝다 |
 | `urt` | backend 응답을 끝까지 받은 시점(초) |
 | `ust` | backend 상태. gateway 504/502이면 `504`·`502` 또는 연결 실패 표시가 남는다 |
-| `gz` | (12307만) gzip 압축비. `-`는 압축하지 않은 응답이다: 공개 UI BFF(identity 요청), 1KiB 미만, 이미 gzip인 가격 이력, `Accept-Encoding` 없음, 200·403·404가 아닌 상태(nginx gzip은 이 셋만 압축한다) |
+| `gz` | (12407만) gzip 압축비. `-`는 압축하지 않은 응답이다: 공개 UI BFF(identity 요청), 1KiB 미만, 이미 gzip인 가격 이력, `Accept-Encoding` 없음, 200·403·404가 아닌 상태(nginx gzip은 이 셋만 압축한다) |
 
 읽는 법:
 
@@ -49,7 +49,7 @@ MUI-11 압축)을 메운 계약이다. 세 원천 모두 **query string·본문�
   (gateway가 끊은 뒤에도 backend가 작업을 계속한 경우).
 - `uct`가 0이 아니고 커지거나 `ust=502` → backend가 연결을 받지 못했다(재기동·lifespan 대기).
 - export `503`이고 `uct=-` → gateway 동시 상한(아래 가드레일) 거절이다. `ust`가 `503`이면 backend의 503(ADR-013)이다.
-- 12307 places `429`이고 `uct=- ust=-` → gateway places 동시 상한(아래 가드레일) 거절이다. 같은 시각 error log의
+- 12407 places `429`이고 `uct=- ust=-` → gateway places 동시 상한(아래 가드레일) 거절이다. 같은 시각 error log의
   `limiting connections by zone "fuel_places_bff"`·`"fuel_places_direct"`로 어느 몫인지 본다. `ust=429`이면 backend 입장 거절이다.
 
 export 경로의 p50/p95 예(필드 위치 대신 `"GET /v1/service/exports/`와 `rt=`를 문자열로 찾는다):
@@ -74,8 +74,8 @@ docker logs --since 24h kor-travel-forest-forest-api-gateway-1 2>/dev/null \
   `slow_request` 건수는 비교할 수 없다 — export 분포는 두 종류 줄을 합쳐 본다.
 
 임계 바꾸기: 운영 호스트의 추적하지 않는 `.env.prod`에 `SLOW_REQUEST_THRESHOLD_MS=<ms>`·`SLOW_EXPORT_THRESHOLD_MS=<ms>`를 두고 backend를
-재생성한다. 값은 기동 때 한 번 읽는다. Odroid의 재생성 경로는 Manager `ktdctl service-release apply-core-candidate forest`다
-(`deployment.md` "Odroid core" 절 — 렌더된 compose를 stdin으로 받아 컨테이너 라벨 `config_files=-`). 호스트 앱 폴더 compose로 직접
+재생성한다. 값은 기동 때 한 번 읽는다. 운영의 재생성 경로는 Manager `ktdctl service-release apply-core-candidate forest`다
+(`deployment.md` "Forest Dagster compute 로그 보존" 절 — 렌더된 compose를 stdin으로 받아 컨테이너 라벨 `config_files=-`). 호스트 앱 폴더 compose로 직접
 재생성하는 절차는 런북에 없다. 2026-11-30 DEPLOY-COMPOSE-DRIFT 때 그 파일이 오래되어 직접 재생성하면 켜진 `FOREST_FUEL_MCP_ENABLED`·
 `PUBLIC_PARKING_*`가 빠질 수 있었다(같은 날 파일은 main과 같아졌지만 값 출처인 `.env.prod`는 대조하지 않았다, `docs/tasks-done.md`).
 적용 확인은 `docker exec kor-travel-forest-backend-1 printenv SLOW_REQUEST_THRESHOLD_MS`로 한다(비어 있으면 코드 기본값 1000·5000).
@@ -140,30 +140,30 @@ export_request route=/v1/service/exports/rail-stations method=GET status=200 sta
 로그 줄에서도 앱 계수는 `error=` 뒤에 `이름=값`으로 온다. 뜻은 위 표와 같고 응답 header를
 보내는 시점까지의 값이다(본문 전송 시간은 빠진다).
 
-내부 계측이므로 익명 호출자에게는 보내지 않는다. 12301은 `/health`·공개 조회·일반철도·MCP location에서,
-12307은 server 전체에서 `proxy_hide_header Server-Timing`으로 뺀다. 남는 곳은 allowlist가 있는 12301 export
-location(Map)과 backend 직접(loopback 12302, 관리 BFF·측정 스크립트)이다.
+내부 계측이므로 익명 호출자에게는 보내지 않는다. 12401은 `/health`·공개 조회·일반철도·MCP location에서,
+12407은 server 전체에서 `proxy_hide_header Server-Timing`으로 뺀다. 남는 곳은 allowlist가 있는 12401 export
+location(Map)과 backend 직접(loopback 12402, 관리 BFF·측정 스크립트)이다.
 
 ## 공개 gateway 가드레일
 
-- 공개 장소 조회의 `limit`은 두 gateway에서 900을 넘지 않는다(MUI-08). 12301 `location = /v1/forest/features/places`와
-  12307 `location = /v1/forest/fuel/places`가 `$arg_limit`을 판정해 upstream query **끝**에 `&limit=<값>`을 붙인다
+- 공개 장소 조회의 `limit`은 두 gateway에서 900을 넘지 않는다(MUI-08). 12401 `location = /v1/forest/features/places`와
+  12407 `location = /v1/forest/fuel/places`가 `$arg_limit`을 판정해 upstream query **끝**에 `&limit=<값>`을 붙인다
   (Starlette는 반복 query의 마지막 값을 쓴다).
   - 생략 → 900. backend 기본 1000이 상한을 넘으므로 gateway가 값을 정한다.
   - 1~900 → 그대로. 900 초과 정수 → 900(응답 `truncated`로 확인).
   - 적용 값은 places 200 응답 header `X-Limit-Applied`로 알린다. backend가 받은(마지막) `limit`을 붙이고 gateway는
-    통과만 시킨다 — gateway가 location에 `add_header`를 두면 12307 server 단위 CORS `add_header` 상속이 끊기므로
-    gateway에서 만들지 않는다. 12307은 server 단위 `Access-Control-Expose-Headers`에 `X-Limit-Applied`를 넣고
+    통과만 시킨다 — gateway가 location에 `add_header`를 두면 12407 server 단위 CORS `add_header` 상속이 끊기므로
+    gateway에서 만들지 않는다. 12407은 server 단위 `Access-Control-Expose-Headers`에 `X-Limit-Applied`를 넣고
     upstream의 같은 header는 숨긴다(한 줄만). 낮은 축척 요약(`clustered=true`)과 오류 응답(422·429·504)에는 없다.
   - 그 밖(0·부호·앞자리 0·소수·인코딩 숫자·문자) → 422 problem+json. backend가 같은 종류의 query 검증 오류에 쓰는
     상태·다섯 항목(`type`·`title`·`status`·`detail`·`instance`, ADR-005)과 같고, `instance`는 클라이언트가 부른 경로다.
-  - 관리 지도(최대 900)·공개 유가(300)는 영향이 없다. 관리 목록 검색(최대 5000)은 관리 BFF가 backend 12302를 직접
+  - 관리 지도(최대 900)·공개 유가(300)는 영향이 없다. 관리 목록 검색(최대 5000)은 관리 BFF가 backend 12402를 직접
     부르므로 gateway를 지나지 않는다. backend 자체 상한(5000)과 OpenAPI의 `limit` 설명에 같은 내용을 적었다.
   - backend의 다른 오류(지금의 422·503, places admission의 429·504)는 gateway가 바꾸지 않고 그대로 전달한다.
-  - `scripts/benchmark-db-reads.py`·`scripts/observe-read-baseline.py`의 `limit=5000` 표본은 backend 직접(12302)으로
-    잰다. gateway를 가리키면 900으로 낮춰져 결과가 조용히 작아진다(observe는 12301·12307에 대형 지도 표본을
+  - `scripts/benchmark-db-reads.py`·`scripts/observe-read-baseline.py`의 `limit=5000` 표본은 backend 직접(12402)으로
+    잰다. gateway를 가리키면 900으로 낮춰져 결과가 조용히 작아진다(observe는 12401·12407에 대형 지도 표본을
     요청하면 거절한다).
-- export location(12301)은 `proxy_buffers 64 32k`(요청당 최대 2MiB)와 `proxy_max_temp_file_size 0`이다.
+- export location(12401)은 `proxy_buffers 64 32k`(요청당 최대 2MiB)와 `proxy_max_temp_file_size 0`이다.
   - 주유소 500행 페이지(약 1.2MB 비압축)는 메모리 버퍼에 다 들어가 backend 연결을 바로 돌려준다. backend는
     gzip을 받는 요청(Map httpx 기본)에 T1을 gzip으로 보내므로(ADR-013 개정 2026-11-24) 실제 페이지는 더 작다.
     컨테이너 쓰기 계층의 `proxy_temp` 파일에 쓰지 않으므로 기존 `an upstream response is buffered to a temporary file`
@@ -177,7 +177,7 @@ location(Map)과 backend 직접(loopback 12302, 관리 BFF·측정 스크립트)
   - 상세 시트 경로(공항 출도착, 역 시간표, 주유소 가격 분포 — PinVi 서버 직접 호출)는 중첩 location의 별도 몫
     `limit_conn forest_export_detail 8`(요청당 버퍼 `proxy_buffers 32 16k` = 512KiB, 합 4MiB)이라 Map 일괄 paging 몫을 쓰지 않는다.
     거절은 같은 `EXPORT_BUSY` 503이다. 두 몫 버퍼 합은 16MiB 이하다.
-- 12307 공개 유가 places location(`/v1/forest/fuel/places`)은 `proxy_buffers 16 32k`(요청당 최대 512KiB)와
+- 12407 공개 유가 places location(`/v1/forest/fuel/places`)은 `proxy_buffers 16 32k`(요청당 최대 512KiB)와
   `proxy_max_temp_file_size 0`이다.
   - 전에는 팬·줌마다 오는 본문이 기본 버퍼(8×4k)를 넘어 컨테이너 쓰기 계층의 `proxy_temp` 파일에 쓰였다
     (`an upstream response is buffered to a temporary file` 경고).
@@ -186,7 +186,7 @@ location(Map)과 backend 직접(loopback 12302, 관리 BFF·측정 스크립트)
     SQLite 시험 DB에 현실적인 이름·주소를 넣어 backend 응답을 직접 잰 값이다(운영 DB 표본은 아니다).
   - 512KiB는 공개 UI 한 번(300곳)이 메모리에 다 들어가는 크기다. backend 연결은 곧바로 풀린다. 그보다 큰 본문
     (limit 300 초과 직접 호출, 생략·900 초과는 900곳 약 1.18MB)은 임시 파일 없이 클라이언트가 읽는 속도로 흘리며,
-    그동안 backend 연결과 아래 상한의 자리를 잡는다. 관리 목록 검색(`limit=5000`)은 관리 BFF가 12302를 직접 부르므로
+    그동안 backend 연결과 아래 상한의 자리를 잡는다. 관리 목록 검색(`limit=5000`)은 관리 BFF가 12402를 직접 부르므로
     여기를 지나지 않는다. gateway를 거치면 900곳(약 1.18MB > 512KiB)으로 낮춰지고 흘려 보내는 쪽이 된다.
     응답 gzip은 이 버퍼 뒤에서 하므로 크기는 평문 기준이다.
   - `send_timeout 10s`: nginx가 10초 동안 한 byte도 보내지 못하면(클라이언트가 읽지 않으면) 끊는다. **쓰기 사이 간격**
@@ -194,13 +194,13 @@ location(Map)과 backend 직접(loopback 12302, 관리 BFF·측정 스크립트)
     전체 시한이 없다). 그래서 아래처럼 호출자 몫을 나눈다.
   - 동시 상한은 두 몫이다(주소별이 아니다).
     - `fuel_places_bff` 16: `$remote_addr`가 `127.0.0.1`인 요청, 곧 같은 호스트의 공개 UI BFF(forest-public-web,
-      `BACKEND_INTERNAL_URL=http://127.0.0.1:12307`)와 healthcheck다. BFF는 loopback에서 본문을 곧바로 받아 가므로
+      `BACKEND_INTERNAL_URL=http://127.0.0.1:12407`)와 healthcheck다. BFF는 loopback에서 본문을 곧바로 받아 가므로
       자리는 대부분 backend 계산 동안만 잡힌다. 16은 backend 공개 몫(동시 계산 3·대기 8 = 11, `PLACES_MAX_RUNNING` 4 −
       관리 몫 1, `PLACES_MAX_WAITING` 8. 넘으면 backend가 바로 429)보다 크다.
-    - `fuel_places_direct` 8: 그 밖의 모든 주소, 곧 `forest-public-api.digitie.mywire.org` 직접 호출이다. OPNsense HAProxy는
+    - `fuel_places_direct` 8: 그 밖의 모든 주소, 곧 `fr-api.digitie.mywire.org` 직접 호출이다. OPNsense HAProxy는
       다른 호스트라 LAN 주소로 들어오고 127.0.0.1로는 오지 않는다(listen은 IPv4 `0.0.0.0` 하나). 직접 호출자는 HAProxy
       한 주소를 공유하므로 그 안에서 주소별로 나누지 않는다. 느린 직접 호출이 이 몫을 다 써도 공개 지도(BFF)는 막히지
-      않는다(직접 호출만 429). 같은 호스트에서 12307을 부르는 다른 프로세스는 BFF 몫으로 센다(운영자 영역).
+      않는다(직접 호출만 429). 같은 호스트에서 12407을 부르는 다른 프로세스는 BFF 몫으로 센다(운영자 영역).
   - 메모리 계산(요청당): `proxy_buffers` 512KiB + `proxy_buffer_size` 4KiB. gzip 응답(직접 호출. BFF는 identity)은
     zlib deflate 상태 약 264KiB(window 15·memLevel 8: 128KiB + 128KiB + 약 8KiB)와 `gzip_buffers` 최대 128KiB(32×4k)를
     더해 약 908KiB다. BFF 16×516KiB + 직접 8×908KiB ≈ 15.2MiB로 64MiB gateway의 1/4(export와 같은 기준) 이하다.
@@ -217,18 +217,18 @@ location(Map)과 backend 직접(loopback 12302, 관리 BFF·측정 스크립트)
     `uct=- ust=-`, error log는 `limit_conn_log_level warn`으로 다음 한 줄을 남긴다(요청 줄에 query가 들어간다).
 
     ```text
-    2026/11/25 08:30:01 [warn] 22#22: *1234 limiting connections by zone "fuel_places_direct", client: 192.168.1.1, server: _, request: "GET /v1/forest/fuel/places?... HTTP/1.1", host: "forest-public-api.digitie.mywire.org"
+    2026/11/25 08:30:01 [warn] 22#22: *1234 limiting connections by zone "fuel_places_direct", client: 192.168.1.1, server: _, request: "GET /v1/forest/fuel/places?... HTTP/1.1", host: "fr-api.digitie.mywire.org"
     ```
 
     상한은 places location에만 있어 stations·statistics 등 다른 경로는 막히지 않는다. backend의 429·504는
     가로채지 않고 그대로 전달한다(`ust=429`·`ust=504`).
-- 공개 유가 정렬 목록은 12307의 `POST /v1/forest/fuel/nearby`를 사용한다. 지도 중심과 유종, 검색 범위, 필터, 페이지 시작점은 JSON 본문(최대 1 KiB)으로 보낸다.
+- 공개 유가 정렬 목록은 12407의 `POST /v1/forest/fuel/nearby`를 사용한다. 지도 중심과 유종, 검색 범위, 필터, 페이지 시작점은 JSON 본문(최대 1 KiB)으로 보낸다.
   `search_area=radius_5km`이면 지도 중심에서 직선거리 5km 이내, `search_area=viewport`이면 `bounds` 안의 주유소를 조회한다.
   `products[0].station_count`는 조건에 맞는 전체 건수다. `ranked_stations`는 가격·반올림 전 거리·주유소 키 순으로 한 번에 최대 100곳을 반환한다.
   위도·경도·유종만 보내는 기존 호출은 10km 이내 최대 10곳을 반환한다. gateway는 GET·HEAD를 405, query가 붙은 POST를 400으로 거절하며 허용 출처의 POST preflight는 204다.
   BFF는 허용한 필드와 값만 전달하고 응답은 압축 해제 후 최대 512 KiB까지 읽는다. 지도 필터에는 `brands`, `open_24h`,
   `self_only`, `carwash`, `maintenance`, `cvs`, `kpetro`, 단일 유종의 `near_min`(10·20·30·50·70·100·150·200원)이 있다.
-  12307은 `fuel_nearby` zone으로 BFF와 직접 호출을 합해 2건, backend는 프로세스마다 직접 호출을 포함해 2건을 받는다.
+  12407은 `fuel_nearby` zone으로 BFF와 직접 호출을 합해 2건, backend는 프로세스마다 직접 호출을 포함해 2건을 받는다.
   초과 시 대기 없이 429 problem+json과 `Retry-After: 2`를 반환한다. gateway 거절은 `uct=- ust=-`, backend 거절은 `ust=429`다.
 - 장기 유가 추이(`/v1/forest/fuel/statistics/history`, 2026-11-27)는 두 공개 gateway에서 정확 일치 location이다.
   - 응답은 유종당 최대 400점(점 하나 약 230 bytes)이라 1년·모든 유종(약 1,825점)이 비압축 약 0.42MB, 상한 5유종×400점이 약 0.46MB다.
@@ -236,16 +236,16 @@ location(Map)과 backend 직접(loopback 12302, 관리 BFF·측정 스크립트)
     클라이언트 속도로 흘린다(BFF는 같은 호스트라 곧바로 읽는다). `keepalive_timeout 5s`·`reset_timedout_connection on`은 **부분 완화**다:
     응답을 커널에 다 넘기면 상한 자리는 풀리고 읽지 않는 연결의 남은 본문(gzip이면 수십 KB)은 커널 송신 버퍼에 남아 상한이 묶지 않는다.
     `reset_timedout_connection`은 `send_timeout`으로 끊는 연결만 RST로 버퍼를 바로 놓는다. 많은 읽지 않는 연결의 실제 메모리는 probe가 잰다.
-  - backend는 줄별 상한이다(`FUEL_HISTORY_MAX_RUNNING`): 공개 줄 6(= 12307 4 + 12301 2, 넘는 요청은 gateway가 먼저 거절), 내부 줄
+  - backend는 줄별 상한이다(`FUEL_HISTORY_MAX_RUNNING`): 공개 줄 6(= 12407 4 + 12401 2, 넘는 요청은 gateway가 먼저 거절), 내부 줄
     (관리 BFF) 2. 공개 부하가 관리 화면을 막지 못한다.
-  - 12307은 BFF·직접 호출을 **한 key**(`$fuel_history_slot`, zone `fuel_history`) 4건으로 센다. places와 달리 나누지 않는다: 공개 BFF
+  - 12407은 BFF·직접 호출을 **한 key**(`$fuel_history_slot`, zone `fuel_history`) 4건으로 센다. places와 달리 나누지 않는다: 공개 BFF
     (`/api/public/forest/statistics/history`)도 누구나 부를 수 있어 둘로 나누면 외부 호출자가 두 몫을 다 쓴다. places와 zone이 달라
     추이 조회가 지도 몫을, 지도가 추이 몫을 쓰지 않는다. 메모리(최악, 모두 gzip 직접 호출 + 송신 socket 버퍼 약 512KiB):
     4×(652+512)KiB ≈ 4.6MiB로 places 두 몫(≈15.2MiB)과 합쳐 ≈19.8MiB, 64MiB의 1/3 이하다.
-  - 12301은 직접 호출뿐이라 listener 전체 한 key(`$forest_fuel_history_slot`, export와 다른 map) 2건이다. 정규식 공개 읽기에서는
+  - 12401은 직접 호출뿐이라 listener 전체 한 key(`$forest_fuel_history_slot`, export와 다른 map) 2건이다. 정규식 공개 읽기에서는
     이 경로를 뺐다.
-  - 넘으면 `429` + `Retry-After: 2` problem+json(다섯 항목, `instance`=`/v1/forest/fuel/statistics/history`, 12307은 CORS 다섯 줄을
-    다시 적는다). access log `uct=- ust=-`, error log `limiting connections by zone "fuel_history"`(12301은
+  - 넘으면 `429` + `Retry-After: 2` problem+json(다섯 항목, `instance`=`/v1/forest/fuel/statistics/history`, 12407은 CORS 다섯 줄을
+    다시 적는다). access log `uct=- ust=-`, error log `limiting connections by zone "fuel_history"`(12401은
     `forest_fuel_history`). backend 응답(422·429)은 그대로 전달한다(`ust=429`).
 - 공개 유가 gateway는 JSON을 gzip level 1(1KiB 이상, `gzip_proxied any`, `Vary: Accept-Encoding`)로 압축한다(MUI-11).
   - backend가 이미 gzip으로 준 가격 이력은 다시 압축하지 않는다. 압축 효과는 access log `gz`로 본다.
@@ -256,57 +256,57 @@ location(Map)과 backend 직접(loopback 12302, 관리 BFF·측정 스크립트)
     브라우저↔Next 구간의 압축 여부는 Next 실행 설정이 정하며 이 변경 범위 밖이다.
 - IP별(주소별) `limit_req`·`limit_conn`은 공개 경로에 두지 않는다. 공개 유가 사용자는 모바일 통신사 NAT 뒤에서 같은 주소를
   공유하므로 주소별 제한은 정상 사용자를 막는다. 무거운 요청은 위 `limit` 상한과 backend places 검증의
-  `CapacityLimiter(2)`(`fuel_map_limiter`)로 묶는다. export의 `limit_conn`은 listener 전체 한 key, 12307 places는 호출자 종류별 두 key(BFF·직접 호출)이며 둘 다 주소별이 아니다(메모리 상한용).
+  `CapacityLimiter(2)`(`fuel_map_limiter`)로 묶는다. export의 `limit_conn`은 listener 전체 한 key, 12407 places는 호출자 종류별 두 key(BFF·직접 호출)이며 둘 다 주소별이 아니다(메모리 상한용).
 
 ## CI 검증 (`gateway-probe`)
 
 CI `gateway-probe` job이 `scripts/gateway-probe.py`로 위 가드레일을 실제 nginx에서 확인한다(약 30초, 네트워크는 이미지
 pull만, pull은 한 번 재시도). 이미지는 compose·fuel Dockerfile이 적은 `nginx:1.30-alpine@sha256:…`(probe의 `NGINX_IMAGE`와 같은 값이어야 한다)로
-쓴다(tag가 바뀌면 probe가 먼저 실패한다). 12301은 그 이미지에 template·`19-export-allowlist.sh`를 mount하고, 12307은
+쓴다(tag가 바뀌면 probe가 먼저 실패한다). 12401은 그 이미지에 template·`19-export-allowlist.sh`를 mount하고, 12407은
 `deploy/forest-public/Dockerfile.gateway`를 template 하나만 든 문맥으로 빌드해 `--memory 64m --memory-swap 64m`과
 worker 4개(`--cpuset-cpus 0-3`, 운영 ODROID M1S와 같다)로 띄운다. 두 경우 모두 공식 entrypoint가 렌더링하며, 결과가
 template에서 port 변수만 바꾼 문자열과 같은지 먼저 본다(다르면 unified diff를 출력한다). 그 뒤 `nginx -t`와 loopback
-12302 stub upstream으로 다음을 확인한다. 12307의 직접 호출은 source 주소 127.0.0.2로 만든다.
+12402 stub upstream으로 다음을 확인한다. 12407의 직접 호출은 source 주소 127.0.0.2로 만든다.
 
 - places `limit`: 생략·900 초과 → upstream 마지막 `limit=900`, 반복 query는 첫 값, 0·부호·앞자리 0·인코딩·소수 → 422
   problem+json 다섯 항목(upstream 미호출, `X-Limit-Applied` 없음).
 - `X-Limit-Applied`: stub이 backend처럼 받은 마지막 limit을 돌려주면 응답 header가 그 값 하나다(클라이언트가 같은 이름의
-  요청 header를 보내도). 12307은 places 200의 `Access-Control-Expose-Headers`에 `x-limit-applied`가 있고(stub이 자기
+  요청 header를 보내도). 12407은 places 200의 `Access-Control-Expose-Headers`에 `x-limit-applied`가 있고(stub이 자기
   Expose header를 보내도 한 줄), HEAD에도 header가 있으며, gateway 429에는 `X-Limit-Applied`가 없다.
-- `X-Forest-Listener`: 클라이언트가 보내도(대소문자·중복 포함) upstream은 `public` 하나만 받는다(12301 places·공개
-  조회, 12307 places·stations·statistics).
-- `Server-Timing`: 12301 `/health`·places·공개 조회·일반철도·MCP와 12307 전체에서 숨김, 12301 export에서는 유지.
+- `X-Forest-Listener`: 클라이언트가 보내도(대소문자·중복 포함) upstream은 `public` 하나만 받는다(12401 places·공개
+  조회, 12407 places·stations·statistics).
+- `Server-Timing`: 12401 `/health`·places·공개 조회·일반철도·MCP와 12407 전체에서 숨김, 12401 export에서는 유지.
 - export: 클라이언트 XFF 제거, 1.3MB 본문, 동시 8건 → 200 6건·503 2건(`Retry-After: 10`, `code`=`EXPORT_BUSY`,
   `uct=-`), backend 503 그대로 전달(`ust=503`).
-- 12307 places: 0.42MB·1.25MB 본문(identity·gzip), BFF 동시 17건 → 200 16건·429 1건, 직접 호출 동시 9건 → 200 8건·429 1건
+- 12407 places: 0.42MB·1.25MB 본문(identity·gzip), BFF 동시 17건 → 200 16건·429 1건, 직접 호출 동시 9건 → 200 8건·429 1건
   (`Retry-After: 2`, problem+json, CORS). 읽지 않는 직접 호출 8건이 몫을 채운 동안 다음 직접 호출은 429, BFF places는 200.
   BFF 몫까지 채우면 17번째 BFF 429, 그동안 stations 200. 멈춘 직접 호출은 `send_timeout` 뒤 끊겨 8~16초 안에 자리가 풀린다.
   backend 429는 그대로 전달(`ust=429`), gateway 429 줄은 `uct=- ust=-`, error log에 두 zone의 `[warn] limiting connections`.
   64MiB 한도에서 OOM 없음(memory.peak 출력).
 - 주변 유가 검색은 JSON 본문과 query 없는 POST를 upstream에서 확인한다. GET·HEAD, query가 있는 POST와 1 KiB 초과 요청은
   upstream 호출 없이 끝난다. BFF·직접 동시 3건 중 2건은 200, 1건은 429이고 로그에서 시험 좌표가 검출되지 않아야 한다.
-- 장기 유가 추이: path·query 그대로 전달, 공개 표지·Server-Timing 숨김, 0.47MB 본문(12301 identity, 12307 identity·gzip).
-  12301 동시 3건 → 200 2건·429 1건(`Retry-After: 2`, problem+json), 몫이 찬 동안 stations·export 200. 12307 preflight 204/403,
+- 장기 유가 추이: path·query 그대로 전달, 공개 표지·Server-Timing 숨김, 0.47MB 본문(12401 identity, 12407 identity·gzip).
+  12401 동시 3건 → 200 2건·429 1건(`Retry-After: 2`, problem+json), 몫이 찬 동안 stations·export 200. 12407 preflight 204/403,
   HEAD는 upstream이 GET으로 받음, If-None-Match 304가 gzip 요청에도 ETag·CORS와 함께 전달, BFF·직접 호출을 섞은 동시 5건 →
   200 4건·429 1건(CORS 포함), 직접 호출이 상한을 채우면 BFF 추이도 429, 그동안 places(BFF·직접)·statistics 200, places 두 몫이
   찬 동안 추이 200. 읽지 않는 직접 호출 4건(3MB)이 상한을 채우면 다음 추이 429, `send_timeout` 뒤 8~16초 안에 풀림(메모리 INFO).
   실제 크기 본문(0.47MB)을 읽지 않는 연결 32건을 열어도(자리는 곧 풀린다) 64MiB 안이다(메모리 INFO·peak).
   backend 429 전달(`ust=429`)과 gateway 429(`uct=- ust=-`) 구분, error log의 `[warn]` 줄. PR #300 template(상한 없음)으로 돌리면
   로컬 실측 11건 FAIL이었다.
-- access log: 모든 줄이 timing 형식(12307은 `gz=` 포함), query·cursor 값 없음, `/health` 없음.
+- access log: 모든 줄이 timing 형식(12407은 `gz=` 포함), query·cursor 값 없음, `/health` 없음.
 - error log에 `buffered to a temporary file` 경고 없음. `proxy_max_temp_file_size 0`이 있으면 날 수 없는 경고라 이 검사는
   그 지시문이 빠지는 회귀를 잡는다(main의 옛 fuel template으로 돌리면 실제로 실패했다).
 
 출력은 `PASS`·`FAIL`(동작 불일치)·`SETUP FAIL`(port 사용 중·pull·build·기동 실패)·`INFO`(메모리)다. 로컬에서는
-12301·12302·12307이 비어 있는 Linux Docker(WSL 등)에서 `python3 scripts/gateway-probe.py`로 실행한다.
+12401·12402·12407이 비어 있는 Linux Docker(WSL 등)에서 `python3 scripts/gateway-probe.py`로 실행한다.
 
 ## 배포와 배포 뒤 확인
 
-- 12301(`forest-api-gateway`)은 template을 bind mount하므로 admin 배포의 `--force-recreate`로 반영된다.
-- 12307(`forest-public-api-gateway`)은 template을 이미지에 COPY하므로 **새 gateway 이미지**(`scripts/build-images.py`의
+- 12401(`forest-api-gateway`)은 template을 bind mount하므로 admin 배포의 `--force-recreate`로 반영된다.
+- 12407(`forest-public-api-gateway`)은 template을 이미지에 COPY하므로 **새 gateway 이미지**(`scripts/build-images.py`의
   `forest-public-api-gateway` 역할, `FOREST_PUBLIC_APP_GATEWAY_IMAGE`)를 만들어 바꿔야 반영된다. 컨테이너 재생성만으로는 옛
   template이 그대로다.
-- 배포 뒤 확인(12307):
+- 배포 뒤 확인(12407):
 
   ```bash
   docker logs --since 1h kor-travel-forest-public-forest-public-api-gateway-1 2>&1 | grep -c 'buffered to a temporary file'   # 0

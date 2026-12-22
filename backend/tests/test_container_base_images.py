@@ -145,7 +145,7 @@ def test_runtime_runs_as_fixed_non_root_uid_after_the_last_root_step() -> None:
     user = runtime.index("\nUSER 10001:10001\n")
     assert not re.search(r"(?m)^(RUN|COPY|ADD)\s", runtime[user:])
     # 쓰기 경로(백업·체크포인트 볼륨·공용 Dagster 로컬 쓰기·DAGSTER_HOME)만 appuser 소유다.
-    # /opt/dagster/state 루트는 root 0755다(Manager가 Odroid state volume 루트의 root 소유를 검증한다).
+    # /opt/dagster/state 루트는 root 0755다(Manager가 운영 state volume 루트의 root 소유를 검증한다).
     assert (
         "chown 10001:10001 /app/backups /app/collector-state /opt/dagster/state/artifacts "
         "/opt/dagster/state/compute_logs /app/dagster_home"

@@ -135,7 +135,7 @@ COPY docker-compose.yml /app/compose-contract/docker-compose.yml
 COPY docker-compose.forest-admin.yml /app/compose-contract/docker-compose.forest-admin.yml
 # 회귀 컨테이너에서 legacy DB와 실험 fixture의 간격을 구분해 확인한다.
 COPY docker-compose.db.yml docker-compose.live.yml /app/compose-contract/
-# Odroid code-server 포트 overlay 계약(test_forest_override_contract.py)도 같은 무비밀 계약 사본으로 둔다.
+# 운영 code-server overlay 계약(test_forest_override_contract.py)도 같은 무비밀 계약 사본으로 둔다.
 COPY forest.override.yml /app/compose-contract/forest.override.yml
 COPY deploy/forest-admin /app/compose-contract/deploy/forest-admin
 COPY docker-compose.forest-public.yml /app/compose-contract/docker-compose.forest-public.yml
@@ -145,7 +145,7 @@ COPY packages/kor-travel-forest-admin/frontend /app/compose-contract/packages/ko
 COPY backend/entrypoint.sh /entrypoint.sh
 # 쓰기 경로만 appuser 소유로 둔다 — 백업(BACKUP_DIR), Opinet 체크포인트·VadaHub 보관본(opinet-checkpoints 볼륨),
 # 공용 Dagster instance의 로컬 쓰기(공용 dagster.yaml의 /opt/dagster/state/artifacts·compute_logs), DAGSTER_HOME.
-# /opt/dagster/state 자체는 root 0755로 둔다 — Odroid는 그 자리에 Manager가 검증하는 state volume(root 소유·group/other
+# /opt/dagster/state 자체는 root 0755로 둔다 — 운영은 그 자리에 Manager가 검증하는 state volume(root 소유·group/other
 # 쓰기 없음, generation marker)을 nocopy로 붙인다. 빈 named volume은 처음 붙을 때 이 소유권을 받는다. 기존 운영 볼륨의
 # 옛 root 소유 파일은 scripts/align-runtime-volume-ownership.sh로 맞춘다. 앱 소스·venv·브라우저는 root 소유 읽기 전용이다.
 RUN chmod +x /entrypoint.sh \

@@ -3,20 +3,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { proxy } from "./proxy";
 
 function request(path: string, method = "GET") {
-  return new NextRequest(`https://forest-public.digitie.mywire.org${path}`, { method, headers: { cookie: "kor_travel_forest_admin_session=old-admin-cookie" } });
+  return new NextRequest(`https://fr.digitie.mywire.org${path}`, { method, headers: { cookie: "kor_travel_forest_admin_session=old-admin-cookie" } });
 }
 afterEach(() => vi.unstubAllEnvs());
 describe("공개 유가 전용 실행", () => {
   it("루트는 공개 지도로 rewrite하며 지도 자산과 BFF만 허용한다", () => {
     vi.stubEnv("FOREST_UI_MODE", "public");
-    expect(proxy(request("/?product=B027")).headers.get("x-middleware-rewrite")).toBe("https://forest-public.digitie.mywire.org/public/forest?product=B027");
+    expect(proxy(request("/?product=B027")).headers.get("x-middleware-rewrite")).toBe("https://fr.digitie.mywire.org/public/forest?product=B027");
     for (const path of ["/public/forest", "/api/public/forest/places", "/_next/static/test.js", "/maplibre/maplibre-gl-worker.mjs", "/fuel-brands/sk.gif", "/favicon.ico"]) {
       expect(proxy(request(path)).headers.get("x-middleware-next")).toBe("1");
     }
   });
   it("지역별 통계는 /statistics로 열고 query를 유지한다", () => {
     vi.stubEnv("FOREST_UI_MODE", "public");
-    expect(proxy(request("/statistics?scope=sido&product=D047")).headers.get("x-middleware-rewrite")).toBe("https://forest-public.digitie.mywire.org/public/forest/statistics?scope=sido&product=D047");
+    expect(proxy(request("/statistics?scope=sido&product=D047")).headers.get("x-middleware-rewrite")).toBe("https://fr.digitie.mywire.org/public/forest/statistics?scope=sido&product=D047");
     expect(proxy(request("/public/forest/statistics")).headers.get("x-middleware-next")).toBe("1");
     expect(proxy(request("/statistics", "POST")).status).toBe(405);
     for (const path of ["/statistics/x", "/fuel/statistics", "/public/forest/statistics/x"]) expect(proxy(request(path)).status).toBe(404);

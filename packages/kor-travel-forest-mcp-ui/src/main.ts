@@ -283,7 +283,7 @@ el("national").onclick = () => { void compare("nationwide"); };
 for (const view of ["list", "map"] as const)
     el(`${view}-view`).onclick = () => { preferMap=view==="map";syncView();renderMap(); };
 el("tile-retry").onclick = () => { el("tile-retry").hidden = true; el("map-message").textContent = "배경지도를 다시 불러옵니다."; map?.retry(); };
-el("full-fuel").onclick = () => { void openExternal(`https://forest-public.digitie.mywire.org/?product=${product}`); };
+el("full-fuel").onclick = () => { void openExternal(`https://fr.digitie.mywire.org/?product=${product}`); };
 el("locate").onclick = () => {
     if (!navigator.geolocation) {
         message("이 환경은 위치 요청을 지원하지 않습니다. 검색 위치에 좌표를 입력하거나 대화로 알려 주세요.", true);

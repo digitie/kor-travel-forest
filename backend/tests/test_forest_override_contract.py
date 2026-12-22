@@ -1,4 +1,4 @@
-"""Odroid 배포의 Dagster gRPC 포트 overlay 전달 계약."""
+"""n150 배포의 Dagster code-server overlay 전달 계약."""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ def _flag(command: list[str], *names: str) -> str | None:
     return None
 
 
-def test_tracked_odroid_override_matches_base_probe_and_uses_port_12306() -> None:
+def test_tracked_override_matches_base_probe_and_uses_port_12406() -> None:
     base = _load(ROOT / "docker-compose.shared.yml")
     override = _load(ROOT / "forest.override.yml")
     base_service = base["services"]["dagster-code-server"]
@@ -63,17 +63,17 @@ def test_tracked_odroid_override_matches_base_probe_and_uses_port_12306() -> Non
     command = command[len(wrapper):]
     assert command[:3] == ["dagster", "code-server", "start"]
     assert _flag(command, "-h", "--host") == "127.0.0.1"
-    assert _flag(command, "-p", "--port") == "12306"
+    assert _flag(command, "-p", "--port") == "12406"
     assert _flag(command, "--location-name", "-l") == "kor-travel-forest"
     assert health_test == base_service["healthcheck"]["test"] == [
         "CMD", "find", "/tmp/kt-heartbeat", "-mmin", "+2", "-exec", "python", "-I", "-m", "kortravelcommon.heartbeat", "check", "--max-age", "120",
     "--escalate-after", "600", "--escalate-never-healthy-after", "1800", "--hold-while-run-workers",
     "--escalate-ceiling", "7200", "--file", "{}", "+",
     ]
-    assert _flag(base_service["command"], "-p", "--port") == "14005"  # n150 기본값은 유지한다.
+    assert command == base_service["command"][len(wrapper):]  # 기본 compose도 같은 포트로 듣는다.
 
 
-def test_production_deployment_stages_installs_and_renders_the_override_before_build() -> None:
+def test_production_deployment_stages_and_renders_the_override_before_build() -> None:
     stage = (SCRIPTS / "deploy-prod.sh").read_text(encoding="utf-8")
     remote = (SCRIPTS / "deploy-prod-remote.sh").read_text(encoding="utf-8")
     release_guard = (SCRIPTS / "verify-release-stage.sh").read_text(encoding="utf-8")
@@ -84,15 +84,14 @@ def test_production_deployment_stages_installs_and_renders_the_override_before_b
     assert "forest.override.yml" in release_guard
     compose = remote[remote.index("compose() {"):remote.index("\n}\n", remote.index("compose() {"))]
     assert '-f "${FOREST_OVERRIDE_FILE}"' in compose
-    assert 'FOREST_OVERRIDE_FILE="${FOREST_OVERRIDE_DIR}/forest.override.yml"' in remote
-    assert "sudo -n install -o root -g root -m 0644" in remote
-    assert "sudo -n mv -fT" in remote
-    preflight = remote.index('FOREST_OVERRIDE_FILE="${FOREST_OVERRIDE_SOURCE}" verify_legacy_compose compose')
-    assert preflight < remote.index("\ninstall_forest_override\n") < remote.index("\ncompose build\n")
+    assert 'FOREST_OVERRIDE_FILE="${REMOTE_APP_DIR}/forest.override.yml"' in remote
+    assert "/opt/kor-travel-odroid" not in remote
+    preflight = remote.index("\nverify_legacy_compose compose || exit 2\n")
+    assert preflight < remote.index("\ncompose build\n")
     assert preflight < remote.index('strict_prebuilt_gate --overlay >') < remote.index('\nif [[ "${DEPLOY_MODE}" == "prepare-shared-dagster-cutover" ]]; then')
 
 
-def test_rendered_compose_guard_accepts_only_port_12306_for_command_and_healthcheck() -> None:
+def test_rendered_compose_guard_accepts_only_port_12406_for_command_and_healthcheck() -> None:
     verifier = SCRIPTS / "verify-forest-override.py"
     wrapper = [
         "python", "-m", "kortravelcommon.heartbeat", "run", "--file", "/tmp/kt-heartbeat",
@@ -102,7 +101,7 @@ def test_rendered_compose_guard_accepts_only_port_12306_for_command_and_healthch
         "services": {
             "dagster-code-server": {
                 "command": [
-                    *wrapper, "dagster", "code-server", "start", "-h", "127.0.0.1", "-p", "12306",
+                    *wrapper, "dagster", "code-server", "start", "-h", "127.0.0.1", "-p", "12406",
                     "-m", "app.dagster.definitions", "--location-name", "kor-travel-forest",
                     "--inject-env-vars-from-instance",
                 ],
@@ -124,7 +123,7 @@ def test_rendered_compose_guard_accepts_only_port_12306_for_command_and_healthch
         [sys.executable, str(verifier)], input=json.dumps(invalid), capture_output=True, text=True, check=False
     )
     assert rejected.returncode == 2
-    assert "12306" in rejected.stderr
+    assert "12406" in rejected.stderr
 
     duplicate_port = json.loads(json.dumps(valid))
     duplicate_port["services"]["dagster-code-server"]["command"][len(wrapper) + 6:len(wrapper) + 6] = [
@@ -136,7 +135,7 @@ def test_rendered_compose_guard_accepts_only_port_12306_for_command_and_healthch
     assert rejected_duplicate.returncode == 2
 
 
-def test_odroid_overlay_adds_one_external_nocopy_state_mount_only_to_code_server() -> None:
+def test_overlay_adds_one_external_nocopy_state_mount_only_to_code_server() -> None:
     overlay = _load(ROOT / "forest.override.yml")
     base = _load(ROOT / "docker-compose.shared.yml")
     volume = "kor-travel-forest-dagster-state"

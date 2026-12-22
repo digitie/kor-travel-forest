@@ -1,5 +1,5 @@
 # Short-lived local/live validation override. It uses PostgreSQL like the main
-# stack. Run Docker only in WSL/local or on 192.168.1.14; never on 192.168.1.13.
+# stack. Run Docker only in WSL/local; never on the production host (n150).
 name: kor-travel-forest-live
 
 services:

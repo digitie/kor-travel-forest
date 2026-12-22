@@ -32,11 +32,11 @@ def test_fuel_compose_is_separate_two_role_reader_without_database_or_secrets():
     assert all("env_file" not in service and "volumes" not in service for service in services.values())
     gateway, web = services["forest-public-api-gateway"], services["forest-public-web"]
     assert set(gateway["environment"]) == {"FOREST_PUBLIC_APP_API_PORT"}
-    assert gateway["environment"]["FOREST_PUBLIC_APP_API_PORT"].endswith(":-12307}")
+    assert gateway["environment"]["FOREST_PUBLIC_APP_API_PORT"].endswith(":-12407}")
     assert web["environment"]["FOREST_UI_MODE"] == "public"
     assert web["environment"]["BACKEND_INTERNAL_URL"].startswith("http://127.0.0.1:")
-    assert web["environment"]["BACKEND_INTERNAL_URL"].endswith(":-12307}")
-    assert web["environment"]["FOREST_PUBLIC_APP_WEB_PORT"].endswith(":-12308}")
+    assert web["environment"]["BACKEND_INTERNAL_URL"].endswith(":-12407}")
+    assert web["environment"]["FOREST_PUBLIC_APP_WEB_PORT"].endswith(":-12408}")
     assert not any(
         name in service["environment"]
         for service in services.values()
@@ -50,7 +50,7 @@ def test_gateway_uses_fixed_fuel_alias_and_rejects_other_readers_and_credentials
     text = (ROOT / "deploy/forest-public/api-gateway.conf.template").read_text()
     assert "location = /v1/forest/fuel/places" in text
     # kind와 판정한 limit을 마지막에 붙여 Starlette의 마지막 값 규칙으로 고정한다.
-    assert ("http://127.0.0.1:12302/v1/forest/features/places?$args&kind=fuel_station"
+    assert ("http://127.0.0.1:12402/v1/forest/features/places?$args&kind=fuel_station"
             "&limit=$fuel_places_limit;") in text
     assert "proxy_method GET;" in text
     assert "proxy_set_header Host 127.0.0.1;" in text
@@ -74,9 +74,9 @@ def test_gateway_uses_fixed_fuel_alias_and_rejects_other_readers_and_credentials
 
 def test_public_cors_is_exact_and_preflight_never_reaches_upstream():
     text = (ROOT / "deploy/forest-public/api-gateway.conf.template").read_text()
-    assert '"https://forest-public.digitie.mywire.org" "https://forest-public.digitie.mywire.org";' in text
-    assert '"OPTIONS:https://forest-public.digitie.mywire.org:GET" 1;' in text
-    assert '"OPTIONS:https://forest-public.digitie.mywire.org:HEAD" 1;' in text
+    assert '"https://fr.digitie.mywire.org" "https://fr.digitie.mywire.org";' in text
+    assert '"OPTIONS:https://fr.digitie.mywire.org:GET" 1;' in text
+    assert '"OPTIONS:https://fr.digitie.mywire.org:HEAD" 1;' in text
     assert "~^OPTIONS: 2;" in text
     assert text.count("if ($fuel_preflight = 1) { return 204; }") == 4
     assert text.count("if ($fuel_preflight = 2) { return 403; }") == 4
@@ -105,6 +105,6 @@ def test_nearby_gateway_accepts_only_the_bounded_body_reader():
     for directive in ('if ($request_method != POST) { return 405; }', 'if ($args != "") { return 400; }',
                       'client_max_body_size 1k;', 'proxy_method POST;', 'limit_conn fuel_nearby 2;',
                       'limit_conn_status 429;', 'error_page 429 = @fuel_nearby_busy;',
-                      'proxy_pass http://127.0.0.1:12302/v1/forest/fuel/nearby;'):
+                      'proxy_pass http://127.0.0.1:12402/v1/forest/fuel/nearby;'):
         assert directive in block
     assert "limit_conn_zone $server_port zone=fuel_nearby:1m;" in text

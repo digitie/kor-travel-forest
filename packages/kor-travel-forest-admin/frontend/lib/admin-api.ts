@@ -18,7 +18,7 @@ export async function proxyAdminApi(request: NextRequest, path: string, init: { 
   if (!actor) return adminReply("로그인이 필요합니다.", 401);
   const token = opsAdminToken();
   if (!token) return adminReply("관리 API가 설정되지 않았습니다.", 503);
-  const base = process.env.FOREST_API_INTERNAL_URL ?? "http://127.0.0.1:12302";
+  const base = process.env.FOREST_API_INTERNAL_URL ?? "http://127.0.0.1:12402";
   const target = new URL(path, base);
   request.nextUrl.searchParams.forEach((value, key) => target.searchParams.append(key, value));
   try {

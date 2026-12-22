@@ -246,14 +246,14 @@ T1의 55P03·57014·요청 상한 503은 이 경로가 직접 낸다(`Retry-Afte
 
 - **관리 판정의 진짜 문은 파생 증명이다.** 관리 BFF(`app/api/forest/[...path]/route.ts`)는 places GET에만
   `x-forest-places-lane: HMAC-SHA256(FOREST_ADMIN_WRITE_TOKEN, "places-admin-lane")`(hex)을 붙여 loopback
-  backend(:12302)로 보낸다. 쓰기 토큰(백업 복원까지 할 수 있다) 자체는 지도 조회 경로에 싣지 않는다. 토큰이 32자
+  backend(:12402)로 보낸다. 쓰기 토큰(백업 복원까지 할 수 있다) 자체는 지도 조회 경로에 싣지 않는다. 토큰이 32자
   미만이면 BFF는 아무것도 보내지 않는다(다른 관리 경로와 같은 조건). backend는 같은 값을 계산해 상수 시간으로
   비교한다. 증명은 새 env 없이 쓰기 토큰에서 만든다.
 - **함께 요구하는 조건**(공개로 내리기만 한다): ASGI peer가 loopback이고, `Forwarded`·`X-Forwarded-For` header가
   없고(gateway를 거치지 않은 직접 호출 — `fuel_manual_refresh.py`의 private access와 같은 방식), `x-forest-listener`
-  표지가 없어야 한다. 공개 forest gateway(:12301 → `X-Forwarded-For` 추가), 공개 fuel gateway(:12307)는 모두 `x-forest-listener: public`을
+  표지가 없어야 한다. 공개 forest gateway(:12401 → `X-Forwarded-For` 추가), 공개 fuel gateway(:12407)는 모두 `x-forest-listener: public`을
   덮어쓴다(nginx `proxy_set_header`). 이 표지·forwarded header는 공개로
-  내리기만 하므로 클라이언트가 꾸며도 얻는 것이 없다. 증명 없이 :12302를 직접 부르는 요청도 공개다.
+  내리기만 하므로 클라이언트가 꾸며도 얻는 것이 없다. 증명 없이 :12402를 직접 부르는 요청도 공개다.
 - **몫**: 동시 계산 전체 `PLACES_MAX_RUNNING`(4) 가운데 공개는 `PLACES_MAX_RUNNING - PLACES_ADMIN_RESERVED_RUNNING`
   (기본 3)건까지 쓴다. 관리는 공개가 기다리지 않으면 `PLACES_MAX_RUNNING - 1`(3)건까지, **공개가 기다리는 동안에는
   `PLACES_ADMIN_RESERVED_RUNNING`(1)건까지만 새로 시작한다.** 그래서 어느 쪽이 몰려도 다른 쪽은 최소 한 슬롯으로
@@ -303,7 +303,7 @@ backend 안내(`Retry-After: 10`)를 받는다. 여유를 깨뜨릴 수 있는 �
   남은 여유)는 **가장 좋은 경우**의 값이다. 끝단 전체 시간은 응답의 `Server-Timing: app;dur=`와
   `slow_request ... status=504 duration_ms=`(미들웨어 기준)로 본다.
 
-**운영 확인(읽기 전용, Odroid)** — 배포·재기동 없이 로그만 읽는다(`docs/runbooks/remote-command-safety.md`):
+**운영 확인(읽기 전용)** — 배포·재기동 없이 로그만 읽는다(`docs/runbooks/remote-command-safety.md`):
 
 ```bash
 # 최근 하루 시한 초과의 lane·경과·여유(handler 진입 기준, 가장 좋은 경우). 여유가 2000 아래면 시한·상한을 다시 본다.

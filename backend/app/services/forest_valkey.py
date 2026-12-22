@@ -24,7 +24,7 @@ def open_store(settings):
     try:
         url = urlsplit(settings.forest_valkey_url.get_secret_value())
         if (url.scheme not in ("redis", "valkey") or url.hostname != "127.0.0.1"
-                or url.port != 12304 or url.path not in ("", "/", "/0")
+                or url.port != 12404 or url.path not in ("", "/", "/0")
                 or url.query or url.fragment or url.username not in (None, "", "default")):
             return None
         password = unquote(url.password or "")

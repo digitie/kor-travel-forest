@@ -1,6 +1,6 @@
 """장소 지도 200 응답의 `X-Limit-Applied`(실제로 적용한 limit) 계약.
 
-공개 gateway(12301·12307)는 limit을 생략·초과하면 900으로 바꿔 upstream query 끝에 붙인다. backend가 받은 값이
+공개 gateway(12401·12407)는 limit을 생략·초과하면 900으로 바꿔 upstream query 끝에 붙인다. backend가 받은 값이
 곧 적용 값이므로 backend가 목록 200 응답(재사용 페이지·상세)에 같은 header를 붙인다. 낮은 축척 요약(clustered=true)은
 limit을 쓰지 않으므로 붙이지 않는다.
 gateway 쪽 통과·CORS 노출은 scripts/gateway-probe.py와 test_fuel_public_gateway_contract.py가 본다.
@@ -26,7 +26,7 @@ def applied(response):
 
 
 def test_header_reports_backend_default_when_limit_is_omitted(client):
-    # 12302 직접 호출(관리 BFF)이 limit을 생략하면 backend 기본 1000이 적용된다.
+    # 12402 직접 호출(관리 BFF)이 limit을 생략하면 backend 기본 1000이 적용된다.
     assert applied(client.get(PLACES)) == ["1000"]
 
 

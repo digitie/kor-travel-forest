@@ -11,7 +11,7 @@ export function forestTimeoutMs(target: URL) {
 
 export function forestUpstreamUrl(path: string[], search: URLSearchParams) {
   if (!isAllowedForestPath(path)) return null;
-  const base = (process.env.FOREST_API_INTERNAL_URL ?? "http://127.0.0.1:12302").replace(/\/$/, "");
+  const base = (process.env.FOREST_API_INTERNAL_URL ?? "http://127.0.0.1:12402").replace(/\/$/, "");
   const target = new URL(`${base}/v1/${path.join("/")}`);
   search.forEach((value, key) => target.searchParams.append(key, value));
   return target;

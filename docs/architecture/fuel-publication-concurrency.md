@@ -28,7 +28,7 @@
 API DTO는 변경하지 않는다. `0029_fuel_statistics_generations`는 PK와 원천/세대 인덱스를
 추가하고 lock 대기 5초를 적용한다. downgrade는 공개 세대만 남기고 구 PK를 복원한다.
 원본 이력은 삭제하지 않는다. 수집 worker를 비운 상태에서 migration과 API/code-server를 함께 배포한다.
-현재 운영 대상은 사용자 지시대로 Odroid NVMe이며 과거 n150 전용 지시보다 우선한다.
+운영 대상은 n150이다(ADR-021).
 
 ## 수용 기준·실측
 

@@ -235,7 +235,7 @@ def verify(value: dict, revision: str, run=command, request=graphql) -> None:
     tags = {"backend": LOCATION + "-backend:rel-" + revision[:12]}
     for role, tag in tags.items():
         image = run(["docker", "image", "inspect", tag])[0]
-        if image["Id"] != value["images"][role] or image["Architecture"] != "arm64":
+        if image["Id"] != value["images"][role] or image["Architecture"] != "amd64":
             raise ContractError("prebuilt image tag/id/architecture mismatch")
     schema = run(["docker", "exec", LOCATION + "-backend-1", "python", "-I", "-c", SCHEMA_PROBE])
     heads = run(["docker", "run", "--rm", "--pull", "never", "--network", "none", "--entrypoint", "python",
@@ -264,8 +264,8 @@ def admin_overlay(revision: str, admin_id: str, gateway_id: str, run=command) ->
     admin = run(["docker", "image", "inspect", LOCATION + "-forest-admin-web"])[0]
     gateway = run(["docker", "image", "inspect", gateway_id])[0]
     release = [s.split("=", 1)[1] for s in admin["Config"]["Env"] if s.startswith("FOREST_ADMIN_RELEASE_SHA=")]
-    if (admin["Id"] != admin_id or admin["Architecture"] != "arm64" or release != [revision]
-            or gateway["Id"] != gateway_id or gateway["Architecture"] != "arm64"):
+    if (admin["Id"] != admin_id or admin["Architecture"] != "amd64" or release != [revision]
+            or gateway["Id"] != gateway_id or gateway["Architecture"] != "amd64"):
         raise ContractError("admin prebuilt image ID/architecture/baked release mismatch")
     return {"services": {role: {"image": image, "labels": {
         "io.kor-travel-forest.prebuilt-release": revision}} for role, image in

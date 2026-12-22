@@ -117,33 +117,33 @@ TTL만큼 늦게 반영되고, 평균 속도는 float 합 순서 때문에 마�
 ## 운영 경로
 
 ```text
-브라우저 ── TLS ── forest.digitie.mywire.org:12305
+브라우저 ── TLS ── forest.digitie.mywire.org:12405
                          │ 서명 세션 + same-origin API
                          ▼
                  forest-admin-web
-                  ├─ 127.0.0.1:12302/v1/forest/* (backend 직접, gateway를 지나지 않는다)
+                  ├─ 127.0.0.1:12402/v1/forest/* (backend 직접, gateway를 지나지 않는다)
                   └─ 127.0.0.1:11002/graphql (공용 Dagster webserver, location 범위 query만)
 
-외부 OpenAPI ── TLS ── forest-api.digitie.mywire.org:12301
+외부 OpenAPI ── TLS ── forest-api.digitie.mywire.org:12401
                          ▼
-                   forest-api-gateway ── 127.0.0.1:12302 (공개 places limit ≤900)
+                   forest-api-gateway ── 127.0.0.1:12402 (공개 places limit ≤900)
 
-Dagster 운영 UI ── TLS ── dagster.digitie.mywire.org (Manager 공용 gateway 11001, Basic Auth)
+Dagster 운영 UI ── TLS ── forest-dagster.digitie.mywire.org (Manager 공용 gateway 11001, Basic Auth)
                          ▼
                  공용 Dagster webserver 127.0.0.1:11002 — location `kor-travel-forest`
 ```
 
-공개 API gateway(12301)는 `GET /v1/forest/features/places`의 `limit`을 900 이하로 고정한다. 생략하면 900,
+공개 API gateway(12401)는 `GET /v1/forest/features/places`의 `limit`을 900 이하로 고정한다. 생략하면 900,
 900 초과 정수는 900으로 낮추고(응답 `truncated`), 1~900 정수가 아니면 gateway가 422 problem+json으로 거절한다.
 places 목록 200 응답(`clustered=false`)의 `X-Limit-Applied`가 backend가 실제로 적용한 limit을 알린다. backend가 붙이고
-gateway는 바꾸지 않고 통과시킨다(같은 요청이라도 gateway는 900으로 바꾼 값을, 12302 직접은 받은 값·기본 1000을 말한다).
-관리 BFF와 공개 유가 BFF도 넘긴다. 12301에는 CORS가 없어 다른 출처 브라우저는 읽을 수 없다.
+gateway는 바꾸지 않고 통과시킨다(같은 요청이라도 gateway는 900으로 바꾼 값을, 12402 직접은 받은 값·기본 1000을 말한다).
+관리 BFF와 공개 유가 BFF도 넘긴다. 12401에는 CORS가 없어 다른 출처 브라우저는 읽을 수 없다.
 클라이언트가 요청 header로 보내도 응답 값에는 영향이 없다.
-backend 직접(12302) 상한은 5000 그대로라 관리 UI의 목록 검색(5000)은 영향이 없다. 내부 계측 header
+backend 직접(12402) 상한은 5000 그대로라 관리 UI의 목록 검색(5000)은 영향이 없다. 내부 계측 header
 `Server-Timing`은 공개 location에서 빼고 export location(Map)에만 남긴다.
 자세한 내용은 [요청 소요 시간 로그 읽기](../runbooks/request-timing-logs.md#공개-gateway-가드레일)를 따른다.
 
-두 listener(12301·12305)는 `docker-compose.forest-admin.yml`의 독립
+두 listener(12401·12405)는 `docker-compose.forest-admin.yml`의 독립
 `kor-travel-forest-admin` project에 속한다. host network를 쓰지만 기존
 `kor-travel-forest` 서비스의 port·network·lifecycle은 바꾸지 않는다. 두 project는 같은 앱
 디렉터리(`/home/digitie/apps/kor-travel-forest`)에서 돈다. 컨테이너 이름 접두어가 겹치므로
@@ -178,7 +178,7 @@ backend 직접(12302) 상한은 5000 그대로라 관리 UI의 목록 검색(500
 - Dagster는 Manager의 공용 제어 평면이다(ADR-54). 운영 UI의 `/api/dagster/graphql`은 브라우저의 GraphQL
   문서를 넘기지 않고, 이름 붙은 작업(`ForestDagsterOverview`)을 이 location(`kor-travel-forest`)으로 좁힌
   query로 바꿔 공용 webserver에 보낸다(`lib/dagster-scope.ts`). 외부 Dagster UI는 공용 gateway(Basic Auth,
-  same-origin POST, `/health`만 무인증 204)다. 옛 `forest-dagster-gateway`(12302)는 없어졌다(redirect 없음).
+  same-origin POST, `/health`만 무인증 204)다.
 
 ## 공용 운영 콘솔 채택 (kor-travel-common ops console, 2026-12-12)
 
@@ -218,12 +218,12 @@ backend 직접(12302) 상한은 5000 그대로라 관리 UI의 목록 검색(500
   서버의 `GET /v1/ops/resources`에는 `ops:metrics` 권한이 필요하다. 브라우저에서 쿼리나 주소를 지정할 수 없다.
   Common `read_resources`가 PostgreSQL의 `ops_monitor`, Dagster, Prometheus를 각각 조회한다.
   한 원천에서 실패해도 나머지를 표시한다. 확인할 수 없는 값과 실제 0은 구분한다.
-- **Odroid 설정**. 배포할 때 Manager의 `ktdctl ops-console env forest`에서 제공하는 `KT_OPS_PROMETHEUS_URL`을
+- **운영 설정**. 배포할 때 Manager의 `ktdctl ops-console env forest`에서 제공하는 `KT_OPS_PROMETHEUS_URL`을
   `backend` 런타임에만 주입한다. 경로나 인증 정보가 붙지 않은 조회 게이트웨이의 origin을 사용한다.
   기존 호스트 Compose를 유지하는 배포에서는 해당 변수가 실제 API 컨테이너에도 설정됐는지 값 노출 없이 확인한다.
   주소가 비면 호스트·컨테이너는 확인 불가로 나타난다. Dagster는 기존 `OPS_DAGSTER_GRAPHQL_URL`을 사용하며
   대기열 합계와 동시 실행 한도는 공용 인스턴스 기준이다. DB 원천 장애 시 Manager의 `ktdctl ops-monitor verify`로 권한을 확인한다.
-- **실측 범위**. N150과 Odroid의 `/`, Odroid의 `/mnt/media`를 구분한다.
+- **실측 범위**. n150과 odroid의 `/`를 구분한다.
   Forest API·웹·코드 서버와 관리자·Fuel 웹 및 각 게이트웨이, 공용 PostgreSQL·Dagster 데몬·웹서버까지 10개를 조회한다.
   호스트 네트워크의 RX/TX를 각 컨테이너에 중복 귀속하지 않는다. Odroid는 커널에서 PSI를 지원하지 않아
   `psi_unsupported_hosts=("odroid",)`를 지정한다. 커널이 바뀌면 네 PSI 시계열을 확인한 뒤 예외를 해제한다.
@@ -258,7 +258,7 @@ live E2E는 n150에서 다음처럼 실행한다. 비밀번호는 shell history�
 cd packages/kor-travel-forest-admin/frontend
 E2E_BASE_URL=https://forest.digitie.mywire.org \
 E2E_FOREST_API_BASE_URL=https://forest-api.digitie.mywire.org \
-E2E_FOREST_DAGSTER_BASE_URL=https://dagster.digitie.mywire.org \
+E2E_FOREST_DAGSTER_BASE_URL=https://forest-dagster.digitie.mywire.org \
 E2E_FOREST_UI_PASSWORD="$E2E_FOREST_UI_PASSWORD" \
 E2E_VWORLD_TILES=1 \
 npm run test:e2e:live

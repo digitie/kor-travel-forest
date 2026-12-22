@@ -1,13 +1,13 @@
-# Odroid의 공용 Dagster workspace/Manager registry는 forest location을 12306에 연결한다.
-# docker-compose.shared.yml은 n150 호환 기본값 14005를 유지하고, Odroid 배포가 이 파일을
-# /opt/kor-travel-odroid/forest/forest.override.yml에 설치해 명시적으로 함께 읽는다.
+# n150의 공용 Dagster workspace/Manager registry는 forest location을 12406에 연결한다.
+# docker-compose.shared.yml의 기본 포트와 같은 값이며, 이 파일은 외부 상태 볼륨을 더한다.
+# 배포는 release에 든 이 파일을 명시적으로 함께 읽는다.
 services:
   dagster-code-server:
-    command: ["python", "-m", "kortravelcommon.heartbeat", "run", "--file", "/tmp/kt-heartbeat", "--probe", "kortravelcommon.dagster_heartbeat:code_server_probe", "--", "dagster", "code-server", "start", "-h", "127.0.0.1", "-p", "12306", "-m", "app.dagster.definitions", "--location-name", "kor-travel-forest", "--inject-env-vars-from-instance"]
+    command: ["python", "-m", "kortravelcommon.heartbeat", "run", "--file", "/tmp/kt-heartbeat", "--probe", "kortravelcommon.dagster_heartbeat:code_server_probe", "--", "dagster", "code-server", "start", "-h", "127.0.0.1", "-p", "12406", "-m", "app.dagster.definitions", "--location-name", "kor-travel-forest", "--inject-env-vars-from-instance"]
     healthcheck:
       test: ["CMD", "find", "/tmp/kt-heartbeat", "-mmin", "+2", "-exec", "python", "-I", "-m", "kortravelcommon.heartbeat", "check", "--max-age", "120", "--escalate-after", "600", "--escalate-never-healthy-after", "1800", "--hold-while-run-workers", "--escalate-ceiling", "7200", "--file", "{}", "+"]
 
-    # Odroid 전용 상태 볼륨. 공용 instance bind와 Opinet 체크포인트는 base에서 그대로 상속한다.
+    # 운영 상태 볼륨(Manager가 만든다). 공용 instance bind와 Opinet 체크포인트는 base에서 그대로 상속한다.
     volumes:
       - type: volume
         source: kor-travel-forest-dagster-state

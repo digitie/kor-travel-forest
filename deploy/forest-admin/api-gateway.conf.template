@@ -16,7 +16,7 @@ log_format forest_timing '$time_iso8601 $remote_addr "$request_method $forest_lo
                             'urt=$upstream_response_time ust=$upstream_status';
 
 # 공개 장소 조회 한 번의 개수 상한. 관리 지도 최대 900(forest-map.tsx)과 공개 유가 300을 넘지 않는다.
-# 관리 UI 목록 검색(최대 5000)은 관리 BFF가 backend 12302를 직접 부르므로 이 listener를 지나지 않는다.
+# 관리 UI 목록 검색(최대 5000)은 관리 BFF가 backend 12402를 직접 부르므로 이 listener를 지나지 않는다.
 # $arg_limit은 첫 값(이름 대소문자 무시, 디코드 없음)이고 Starlette는 마지막 값을 쓰므로, 판정한 값을
 # upstream query 끝에 다시 붙여 backend가 실제로 쓰는 값을 고정한다(반복·인코딩 이름 우회 차단).
 # 생략=900(backend 기본 1000이 상한을 넘으므로), 1~900=그대로, 900 초과 정수=900으로 낮춤,
@@ -39,8 +39,8 @@ limit_conn_zone $forest_export_slot zone=forest_export:1m;
 limit_conn_zone $forest_export_slot zone=forest_export_detail:1m;
 # 공개 장기 유가 추이 동시 처리 상한. 직접 호출자(HAProxy·NAT 공유)를 주소별로 나누지 않고 listener 전체 한 key로 센다
 # (export map과 따로 둔다 — 한쪽 key를 바꿔도 다른 상한이 바뀌지 않는다).
-# 관리 UI는 관리 BFF가 backend 12302를 직접 부르므로 이 listener를 지나지 않는다. backend 공개 줄 상한(6)은 이 상한(2)과
-# 12307(4)의 합이라 넘는 요청은 gateway가 먼저 거절한다.
+# 관리 UI는 관리 BFF가 backend 12402를 직접 부르므로 이 listener를 지나지 않는다. backend 공개 줄 상한(6)은 이 상한(2)과
+# 12407(4)의 합이라 넘는 요청은 gateway가 먼저 거절한다.
 map $server_port $forest_fuel_history_slot {
     default history;
 }
@@ -73,7 +73,7 @@ server {
     location = /health {
         # Docker healthcheck(45초)가 반복 호출한다. 상태는 healthcheck로 보고 access log는 남기지 않는다.
         access_log off;
-        proxy_pass http://127.0.0.1:12302;
+        proxy_pass http://127.0.0.1:12402;
         proxy_http_version 1.1;
         # 내부 계측(app·sql·pool·cpu)은 익명 호출자에게 보내지 않는다. export만 그대로 둔다.
         proxy_hide_header Server-Timing;
@@ -96,7 +96,7 @@ server {
         if ($forest_places_limit = "") {
             return 422 '{"type":"about:blank","title":"Unprocessable Entity","status":422,"detail":"limit은 1 이상 900 이하의 정수여야 합니다(공개 gateway 상한 900).","instance":"/v1/forest/features/places"}';
         }
-        proxy_pass http://127.0.0.1:12302/v1/forest/features/places?$args&limit=$forest_places_limit;
+        proxy_pass http://127.0.0.1:12402/v1/forest/features/places?$args&limit=$forest_places_limit;
         proxy_http_version 1.1;
         proxy_hide_header Server-Timing;
         proxy_set_header Host 127.0.0.1;
@@ -112,7 +112,7 @@ server {
     # 기본 backend의 관리·백업/복원 경로를 이 listener로 전달하지 않는다.
     location ~ ^/v1/forest/(collector-status|providers|statistics|highways/traffic|highways/incidents|fuel/(stations|statistics|regions)|fuel/stations/[1-9][0-9]*/price-history|features/places|bus/(terminals|timetable)|rail/(timetables|departures|stations)|rail/stations/[1-9][0-9]*/timetable|ports/timetables|ports/[^/]+/timetable)$ {
         limit_except GET { deny all; }
-        proxy_pass http://127.0.0.1:12302;
+        proxy_pass http://127.0.0.1:12402;
         proxy_http_version 1.1;
         proxy_hide_header Server-Timing;
         proxy_set_header Host 127.0.0.1;
@@ -126,10 +126,10 @@ server {
 
     # 공개 장기 유가 추이. 응답(최대 약 0.46MB 비압축)이 기본 버퍼를 넘어 proxy_temp 파일로 내려가지 않게 요청당 최대
     # 256KiB 메모리 버퍼로 받고 임시 파일은 쓰지 않는다. 동시 2건을 넘으면 429 + Retry-After 2 problem+json이다
-    # (12307 공개 유가 gateway와 같은 거절 형식). 그 밖의 header·timeout은 위 공개 읽기 location과 같다.
+    # (12407 공개 유가 gateway와 같은 거절 형식). 그 밖의 header·timeout은 위 공개 읽기 location과 같다.
     location = /v1/forest/fuel/statistics/history {
         limit_except GET { deny all; }
-        proxy_pass http://127.0.0.1:12302;
+        proxy_pass http://127.0.0.1:12402;
         proxy_http_version 1.1;
         proxy_hide_header Server-Timing;
         proxy_set_header Host 127.0.0.1;
@@ -161,7 +161,7 @@ server {
     # 일반철도 전체 역 안내의 최초 페이지 검산·저장만 충분히 기다린다. 쓰기는 허용하지 않는다.
     location ~ ^/v1/forest/rail/general/(catalog|stations|timetable|guide)$ {
         limit_except GET { deny all; }
-        proxy_pass http://127.0.0.1:12302;
+        proxy_pass http://127.0.0.1:12402;
         proxy_http_version 1.1;
         proxy_hide_header Server-Timing;
         proxy_set_header Host 127.0.0.1;
@@ -175,7 +175,7 @@ server {
     location ^~ /v1/service/exports/ {
         include /etc/nginx/forest-export-allow.conf;
         limit_except GET { deny all; }
-        proxy_pass http://127.0.0.1:12302;
+        proxy_pass http://127.0.0.1:12402;
         proxy_http_version 1.1;
         proxy_set_header Host 127.0.0.1;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -202,7 +202,7 @@ server {
         location ~ ^/v1/service/exports/(airports/[^/]+/flights|rail-stations/.+/timetable|fuel-stations/[^/]+/price-distribution)$ {
             include /etc/nginx/forest-export-allow.conf;
             limit_except GET { deny all; }
-            proxy_pass http://127.0.0.1:12302;
+            proxy_pass http://127.0.0.1:12402;
             proxy_http_version 1.1;
             proxy_set_header Host 127.0.0.1;
             proxy_set_header X-Forwarded-Proto $scheme;
@@ -233,7 +233,7 @@ server {
         if ($forest_state_allowed = 0) { return 405; }
         client_max_body_size 16k;
         client_body_buffer_size 16k;
-        proxy_pass http://127.0.0.1:12302;
+        proxy_pass http://127.0.0.1:12402;
         proxy_http_version 1.1;
         proxy_set_header Host 127.0.0.1;
         proxy_set_header X-Forwarded-For "";
@@ -250,7 +250,7 @@ server {
     location = /mcp {
         include /etc/nginx/forest-mcp-allow.conf;
         limit_except GET POST { deny all; }
-        proxy_pass http://127.0.0.1:12302;
+        proxy_pass http://127.0.0.1:12402;
         proxy_http_version 1.1;
         proxy_set_header Host 127.0.0.1;
         proxy_set_header Connection "";
@@ -268,7 +268,7 @@ server {
     location = /v1/ops/live {
         if ($request_method != GET) { return 405; }
         if ($http_upgrade !~* "^websocket$") { return 404; }
-        proxy_pass http://127.0.0.1:12302;
+        proxy_pass http://127.0.0.1:12402;
         proxy_http_version 1.1;
         proxy_set_header Host 127.0.0.1;
         proxy_set_header Upgrade $http_upgrade;

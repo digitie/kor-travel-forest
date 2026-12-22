@@ -1,6 +1,6 @@
 # ADR-014: forest 스택을 odroid(192.168.1.13)에서 운영하고 배포 스크립트는 `--host <addr>`를 효과로 검사한다
 
-- **상태**: accepted (→ 진행: `docs/tasks.md` T-046)
+- **상태**: accepted — 호스트·아키텍처 부분은 [ADR-021](021-n150-amd64-host.md)이 대체(transport 시절 결정이다)
 - **날짜**: 2026-10-13
 - **결정자**: agent + human (교차 저장소 Track 2 설계 "geo·weather·forest를 odroid로 옮긴다" 2026-10-13 최종본;
   소유자 지시 "설계와 각 프로젝트 문서 수정해서 코딩을 할 수 있게 준비")

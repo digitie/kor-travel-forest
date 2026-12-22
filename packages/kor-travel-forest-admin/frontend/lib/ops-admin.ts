@@ -19,7 +19,7 @@ export function opsAdminToken() {
 
 export function opsApiOrigin() {
   try {
-    const base = new URL(process.env.FOREST_API_INTERNAL_URL ?? "http://127.0.0.1:12302");
+    const base = new URL(process.env.FOREST_API_INTERNAL_URL ?? "http://127.0.0.1:12402");
     return ["http:", "https:"].includes(base.protocol) && !base.username && !base.password ? base : null;
   } catch {
     return null;

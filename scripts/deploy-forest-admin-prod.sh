@@ -57,7 +57,7 @@ fi
 unset dagster_url
 write_token="$(grep -E '^FOREST_ADMIN_WRITE_TOKEN=' "${REMOTE_APP_DIR}/${REMOTE_ENV_FILE}" | tail -n 1 | cut -d= -f2-)"
 [[ ${#write_token} -ge 32 ]] || { echo "FOREST_ADMIN_WRITE_TOKEN은 32자 이상이어야 합니다." >&2; exit 2; }
-capability="$(curl --fail --silent --show-error --max-time 5 -H @- http://127.0.0.1:12302/v1/forest/admin/place-locations/capability <<<"X-Forest-Admin-Token: ${write_token}
+capability="$(curl --fail --silent --show-error --max-time 5 -H @- http://127.0.0.1:12402/v1/forest/admin/place-locations/capability <<<"X-Forest-Admin-Token: ${write_token}
 X-Forest-Admin-Roles: viewer")" || {
   echo "좌표 보정 기능이 있는 backend를 먼저 배포해야 합니다." >&2; exit 2;
 }
@@ -73,7 +73,7 @@ port_from_env() {
   printf '%s' "${value:-${fallback}}"
 }
 running="$(docker compose --project-name kor-travel-forest --env-file "${REMOTE_APP_DIR}/${REMOTE_ENV_FILE}" -f "${REMOTE_APP_DIR}/docker-compose.forest-admin.yml" ps --services --status running || true)"
-for pair in "forest-api-gateway:$(port_from_env FOREST_PUBLIC_API_PORT 12301)" "forest-admin-web:$(port_from_env FOREST_PUBLIC_WEB_PORT 12305)"; do
+for pair in "forest-api-gateway:$(port_from_env FOREST_PUBLIC_API_PORT 12401)" "forest-admin-web:$(port_from_env FOREST_PUBLIC_WEB_PORT 12405)"; do
   service="${pair%%:*}"; port="${pair##*:}"
   if ! grep -qx "${service}" <<<"${running}" && ss -lnt "( sport = :${port} )" | grep -q ":${port}"; then
     echo "${port}가 이미 사용 중입니다. 기존 listener를 중단하지 않았습니다." >&2
@@ -86,14 +86,14 @@ archive="$(mktemp -p /tmp kor-travel-forest-admin.XXXXXX.tgz)"
 remote_stage=""
 cleanup_local() {
   rm -f -- "${archive}"
-  if [[ "${remote_stage}" =~ ^/mnt/media/kor-travel/build/forest/forest-deploy\.[A-Za-z0-9_]+$ ]]; then
+  if [[ "${remote_stage}" =~ ^/home/digitie/apps/\.kor-travel-forest-build/forest-deploy\.[A-Za-z0-9_]+$ ]]; then
     ssh "${REMOTE_USER}@${REMOTE_HOST}" "rm -f -- '${remote_stage}/archive.tgz'; rmdir -- '${remote_stage}' 2>/dev/null || true" || true
   fi
 }
 trap cleanup_local EXIT
 
 remote_stage="$(ssh "${REMOTE_USER}@${REMOTE_HOST}" "python3 - --app-dir '${REMOTE_APP_DIR}'" < "${SCRIPT_DIR}/prepare-deploy-storage.py")"
-[[ "${remote_stage}" =~ ^/mnt/media/kor-travel/build/forest/forest-deploy\.[A-Za-z0-9_]+$ ]] || { echo "잘못된 NVMe staging 경로입니다." >&2; exit 2; }
+[[ "${remote_stage}" =~ ^/home/digitie/apps/\.kor-travel-forest-build/forest-deploy\.[A-Za-z0-9_]+$ ]] || { echo "잘못된 staging 경로입니다." >&2; exit 2; }
 remote_archive="${remote_stage}/archive.tgz"
 git archive --format=tar.gz --output="${archive}" HEAD
 ssh "${REMOTE_USER}@${REMOTE_HOST}" "mkdir -p '${REMOTE_APP_DIR}'"
@@ -109,7 +109,7 @@ readonly admin_deploy_mode prebuilt_admin_id prebuilt_gateway_id
 [[ "${admin_deploy_mode}" == deploy || "${admin_deploy_mode}" == deploy-prebuilt ]] || { echo "잘못된 관리자 배포 mode입니다." >&2; exit 2; }
 [[ -f "${REMOTE_APP_DIR}/${REMOTE_ENV_FILE}" && -r "${REMOTE_APP_DIR}/${REMOTE_ENV_FILE}" ]] || { echo "운영 환경 파일이 없습니다." >&2; exit 2; }
 # backend 동기화·빌드와 Dagster Compose 교체가 끝날 때까지 같은 checkout을 건드리지 않는다.
-release_lock_path="/mnt/media/kor-travel/build/forest/.kor-travel-forest-deploy.lock"
+release_lock_path="/home/digitie/apps/.kor-travel-forest-build/.kor-travel-forest-deploy.lock"
 [[ ! -L "${release_lock_path}" ]] || { echo "Refusing deployment: symlink lock." >&2; exit 2; }
 exec 9>"${release_lock_path}"
 flock -n 9 || { echo "공유 checkout을 다른 배포가 변경 중입니다." >&2; exit 2; }
@@ -119,7 +119,7 @@ port_from_env() {
   value="$(printf '%s\n' "${line}" | tail -n 1 | cut -d= -f2-)"
   printf '%s' "${value:-${fallback}}"
 }
-[[ "${REMOTE_STAGE}" =~ ^/mnt/media/kor-travel/build/forest/forest-deploy\.[A-Za-z0-9_]+$ && ! -L "${REMOTE_STAGE}" ]] || { echo "잘못된 NVMe staging 경로입니다." >&2; exit 2; }
+[[ "${REMOTE_STAGE}" =~ ^/home/digitie/apps/\.kor-travel-forest-build/forest-deploy\.[A-Za-z0-9_]+$ && ! -L "${REMOTE_STAGE}" ]] || { echo "잘못된 staging 경로입니다." >&2; exit 2; }
 [[ "${REMOTE_ARCHIVE}" == "${REMOTE_STAGE}/archive.tgz" ]] || { echo "잘못된 staging archive입니다." >&2; exit 2; }
 stage="${REMOTE_STAGE}/source"
 mkdir -m 700 "${stage}"
@@ -168,8 +168,8 @@ else
 FOREST_ADMIN_RELEASE_SHA="${CANDIDATE_SHA}" docker compose --project-name kor-travel-forest --env-file "${REMOTE_ENV_FILE}" -f docker-compose.forest-admin.yml up -d --build --force-recreate forest-api-gateway forest-admin-web
 fi
 # END admin replacement gate
-api_port="$(port_from_env FOREST_PUBLIC_API_PORT 12301)"
-web_port="$(port_from_env FOREST_PUBLIC_WEB_PORT 12305)"
+api_port="$(port_from_env FOREST_PUBLIC_API_PORT 12401)"
+web_port="$(port_from_env FOREST_PUBLIC_WEB_PORT 12405)"
 for url in "http://127.0.0.1:${api_port}/health" "http://127.0.0.1:${web_port}/login"; do
   ready=false
   for attempt in $(seq 1 20); do

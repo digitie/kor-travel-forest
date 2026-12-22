@@ -27,11 +27,11 @@ def test_forest_admin_uses_shared_project_but_separate_service_scope() -> None:
 
     assert "name: kor-travel-forest\n" in compose
     assert compose.count("network_mode: host") == 2
-    assert "FOREST_PUBLIC_API_PORT:-12301" in compose
-    assert "FOREST_PUBLIC_WEB_PORT:-12305" in compose
-    assert "http://127.0.0.1:12302" in compose
+    assert "FOREST_PUBLIC_API_PORT:-12401" in compose
+    assert "FOREST_PUBLIC_WEB_PORT:-12405" in compose
+    assert "http://127.0.0.1:12402" in compose
     # Dagster는 공용 제어 평면이다(Manager ADR-54) — 공용 webserver의 loopback을 부르고, 옛 전용
-    # webserver(14004)와 그 앞의 12302 gateway는 없다.
+    # webserver(14004)와 그 앞의 전용 gateway는 없다.
     assert 'FOREST_DAGSTER_INTERNAL_URL: "${FOREST_DAGSTER_INTERNAL_URL:-http://127.0.0.1:11002}"' in compose
     assert "127.0.0.1:14004" not in compose
     assert "\n  forest-dagster-gateway:" not in compose  # 서비스 정의가 없다(주석의 언급은 무관)
@@ -92,7 +92,7 @@ def test_forest_gateway_contract_has_bounded_upstreams() -> None:
     proxy = (ROOT / "packages/kor-travel-forest-admin/frontend/app/api/forest/[...path]/route.ts").read_text(encoding="utf-8")
     upstream = (ROOT / "packages/kor-travel-forest-admin/frontend/lib/upstream.ts").read_text(encoding="utf-8")
 
-    assert "proxy_pass http://127.0.0.1:12302" in api_gateway
+    assert "proxy_pass http://127.0.0.1:12402" in api_gateway
     assert "location ~ ^/v1/forest/" in api_gateway
     assert "features/places" in api_gateway
     assert "bus/(terminals|timetable)" in api_gateway
@@ -103,7 +103,7 @@ def test_forest_gateway_contract_has_bounded_upstreams() -> None:
     assert "proxy_set_header Host 127.0.0.1" in api_gateway
     assert "isAllowedForestPath" in upstream
     assert "fetchNoStore" in proxy
-    # 옛 전용 Dagster gateway(12302)는 공용 plane 합류로 없어졌다. 외부 Dagster UI는 공용 gateway다.
+    # 옛 전용 Dagster gateway는 공용 plane 합류로 없어졌다. 외부 Dagster UI는 공용 gateway다.
     assert not (ROOT / "deploy/forest-admin/dagster-gateway.conf.template").exists()
     assert not (ROOT / "deploy/forest-admin/Dockerfile.dagster-gateway").exists()
 
@@ -184,7 +184,7 @@ def test_forest_admin_compose_renders_public_dagster_origin(public_origin: str |
         cwd=ROOT, env=env, check=True, capture_output=True, text=True, timeout=30,
     )
     services = json.loads(result.stdout)["services"]
-    assert services["forest-admin-web"]["build"]["args"]["NEXT_PUBLIC_FOREST_DAGSTER_URL"] == (public_origin or "https://dagster.digitie.mywire.org")
+    assert services["forest-admin-web"]["build"]["args"]["NEXT_PUBLIC_FOREST_DAGSTER_URL"] == (public_origin or "https://forest-dagster.digitie.mywire.org")
 
 
 def test_new_station_and_regional_reads_are_public_but_writes_are_not() -> None:

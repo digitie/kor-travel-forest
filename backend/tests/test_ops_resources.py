@@ -99,7 +99,7 @@ def test_no_prometheus_preserves_database_and_queue_with_per_request_meta(monkey
     assert not {"cookie", "authorization", "x-forest-admin-token"}.intersection(requests[0].headers)
 
 
-def test_fixed_odroid_targets_and_isolated_failures(monkeypatch):
+def test_fixed_n150_targets_and_isolated_failures(monkeypatch):
     monkeypatch.setenv("KT_OPS_PROMETHEUS_URL", "http://metrics.invalid")
     monkeypatch.setattr(resource_snapshot, "read_database", AsyncMock(side_effect=RuntimeError("private")))
     requests = []
@@ -124,10 +124,10 @@ def test_fixed_odroid_targets_and_isolated_failures(monkeypatch):
     assert data["db"] is None and data["run_queue"] is None
     hosts = {h["host"]: h for h in data["hosts"]}
     assert hosts["odroid"]["psi"] is None and hosts["n150"]["psi"] is not None
-    assert [d["mount"] for d in hosts["odroid"]["disks"]] == ["/", "/mnt/media"]
+    assert [d["mount"] for d in hosts["odroid"]["disks"]] == ["/"]
     assert [d["mount"] for d in hosts["n150"]["disks"]] == ["/"]
     assert len(data["containers"]) == 9
-    assert all(c["host"] == "odroid" and c["shared_network"] and c["name"] in query for c in data["containers"])
+    assert all(c["host"] == "n150" and c["shared_network"] and c["name"] in query for c in data["containers"])
     assert {c["name"] for c in data["containers"]} == {
         "kor-travel-forest-backend-1", "kor-travel-forest-dagster-code-server-1",
         "kor-travel-forest-forest-api-gateway-1",

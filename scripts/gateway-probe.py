@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""공개·export gateway(12301)와 공개 유가 gateway(12307)의 실제 nginx 동작 probe.
+"""공개·export gateway(12401)와 공개 유가 gateway(12407)의 실제 nginx 동작 probe.
 
 운영 이미지와 같은 방식으로 두 template을 띄운다.
-- 12301: compose의 `nginx:1.30-alpine@sha256:…`(아래 NGINX_IMAGE와 같은 값)에 template과 `19-export-allowlist.sh`를
+- 12401: compose의 `nginx:1.30-alpine@sha256:…`(아래 NGINX_IMAGE와 같은 값)에 template과 `19-export-allowlist.sh`를
   같은 위치로 mount한다.
-- 12307: 공개 웹의 `Dockerfile.gateway`를 template 하나만 든 빌드 문맥으로 빌드한다(FROM이 같은
+- 12407: 공개 웹의 `Dockerfile.gateway`를 template 하나만 든 빌드 문맥으로 빌드한다(FROM이 같은
   tag@digest다). 운영 compose(`docker-compose.forest-public.yml` gateway `mem_limit: 64m`·`memswap_limit: 65m`)와 같은
   `--memory 64m --memory-swap 65m`(swap 1MiB — systemd cgroup driver에서 `==`은 swap 무제한으로 풀린다)으로 띄우고
   유가 시험 끝에 cgroup memory.peak를 잰다.
 두 경우 모두 공식 entrypoint(20-envsubst-on-templates.sh)가 template을 렌더링하고, 렌더링 결과가
 template에서 port 변수만 바꾼 문자열과 같은지 확인한다(nginx 변수가 env로 치환되지 않았는지).
-그 뒤 `nginx -t`를 실행하고, loopback 127.0.0.1:12302에 띄운 stub upstream으로 동작을 확인한다.
+그 뒤 `nginx -t`를 실행하고, loopback 127.0.0.1:12402에 띄운 stub upstream으로 동작을 확인한다.
 
 stub과 gateway는 운영처럼 host network를 쓴다(Linux Docker 엔진 필요: CI runner·WSL). 네트워크는
-이미지 pull만 쓴다. 실행: `python3 scripts/gateway-probe.py` (12301·12302·12307이 비어 있어야 한다).
-12307의 "직접 호출"(HAProxy를 거친 외부 주소) 대역은 source 주소를 127.0.0.2로 묶어 만든다(127.0.0.1만 BFF key다).
+이미지 pull만 쓴다. 실행: `python3 scripts/gateway-probe.py` (12401·12402·12407이 비어 있어야 한다).
+12407의 "직접 호출"(HAProxy를 거친 외부 주소) 대역은 source 주소를 127.0.0.2로 묶어 만든다(127.0.0.1만 BFF key다).
 환경 문제(port 사용 중·pull·build·기동 실패)는 `SETUP FAIL`, 동작 불일치는 `FAIL`로 표시하고 둘 다 exit 1이다.
 확인 항목은 docs/runbooks/request-timing-logs.md "공개 gateway 가드레일"·"CI 검증"과 같다.
 """
@@ -47,8 +47,8 @@ ADMIN_ALLOWLIST = ROOT / "deploy/forest-admin/19-export-allowlist.sh"
 ADMIN_COMPOSE = ROOT / "docker-compose.forest-admin.yml"
 FUEL_TEMPLATE = ROOT / "deploy/forest-public/api-gateway.conf.template"
 FUEL_DOCKERFILE = ROOT / "deploy/forest-public/Dockerfile.gateway"
-UPSTREAM_PORT = 12302
-FUEL_ORIGIN = "https://forest-public.digitie.mywire.org"
+UPSTREAM_PORT = 12402
+FUEL_ORIGIN = "https://fr.digitie.mywire.org"
 TEMP_FILE_WARNING = "buffered to a temporary file"
 # compose·fuel Dockerfile·backend/Dockerfile.dagster-gateway가 쓰는 것과 같은 tag@digest다(common 권장안 nginx 안정 줄,
 # multi-arch index digest). 셋 중 하나만 바꾸면 아래 첫 check가 실패한다.
@@ -63,7 +63,7 @@ EXPORT_DETAIL_PATHS = ("/v1/service/exports/airports/GMP/flights",
                        "/v1/service/exports/fuel-stations/A0000001/price-distribution")
 FUEL_BFF_CONN_LIMIT = 16
 FUEL_DIRECT_CONN_LIMIT = 8
-# 장기 유가 추이 동시 상한(12307은 BFF·직접 호출 합계 한 key, 12301은 listener 전체). template·backend와 같은 값이어야 한다.
+# 장기 유가 추이 동시 상한(12407은 BFF·직접 호출 합계 한 key, 12401은 listener 전체). template·backend와 같은 값이어야 한다.
 HISTORY = "/v1/forest/fuel/statistics/history"
 FUEL_HISTORY_CONN_LIMIT = 4
 ADMIN_HISTORY_CONN_LIMIT = 2
@@ -92,7 +92,7 @@ def check(name: str, condition: bool, detail: object = "") -> None:
         FAILURES.append(name)
 
 
-# ---------------------------------------------------------------- stub upstream (backend 12302 대역)
+# ---------------------------------------------------------------- stub upstream (backend 12402 대역)
 
 class Recorder:
     def __init__(self) -> None:
@@ -177,7 +177,7 @@ class Stub(BaseHTTPRequestHandler):
         # backend처럼 places 200에 실제로 받은(마지막) limit을 X-Limit-Applied로 돌려준다(main.py places route).
         if parts.path == "/v1/forest/features/places" and params.get("limit"):
             headers["X-Limit-Applied"] = params["limit"]
-            # backend CORS가 Expose를 보내게 바뀌어도 12307이 숨겨 한 줄만 나가는지 본다.
+            # backend CORS가 Expose를 보내게 바뀌어도 12407이 숨겨 한 줄만 나가는지 본다.
             headers["Access-Control-Expose-Headers"] = "X-Upstream-Only"
         if parts.path == HISTORY and self.headers.get("If-None-Match") == HISTORY_ETAG:
             # backend처럼 같은 ETag면 본문 없는 304(ETag·Cache-Control 포함)다.
@@ -866,8 +866,8 @@ def probe_fuel(gw: Gateway) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--admin-port", type=int, default=12301)
-    parser.add_argument("--fuel-port", type=int, default=12307)
+    parser.add_argument("--admin-port", type=int, default=12401)
+    parser.add_argument("--fuel-port", type=int, default=12407)
     parser.add_argument("--keep", action="store_true", help="끝난 뒤 컨테이너를 지우지 않는다(디버그)")
     args = parser.parse_args()
 
@@ -880,7 +880,7 @@ def main() -> int:
             if not port_free(port):
                 raise SetupFailure(f"port {port} 사용 중: 비어 있는 환경(CI runner 등)에서 실행한다")
         admin_image, fuel_base = compose_image(), dockerfile_image()
-        check(f"compose 12301 gateway·fuel Dockerfile이 probe 고정 이미지와 같은 tag@digest({NGINX_IMAGE})",
+        check(f"compose 12401 gateway·fuel Dockerfile이 probe 고정 이미지와 같은 tag@digest({NGINX_IMAGE})",
               admin_image == NGINX_IMAGE and fuel_base == NGINX_IMAGE, (admin_image, fuel_base))
         if FAILURES:
             return 1
@@ -901,7 +901,7 @@ def main() -> int:
             "-v", f"{ADMIN_TEMPLATE}:/etc/nginx/templates/default.conf.template:ro",
             "-v", f"{ADMIN_ALLOWLIST}:/docker-entrypoint.d/19-export-allowlist.sh:ro",
         ])
-        # 운영(ODROID M1S, 4코어 → worker_processes auto = 4)과 같은 worker 수로 띄운다.
+        # 운영(n150, 4코어 → worker_processes auto = 4)과 같은 worker 수로 띄운다.
         cpuset = ["--cpuset-cpus", "0-3"] if (os.cpu_count() or 1) >= 4 else []
         fuel = Gateway("fuel", fuel_tag, args.fuel_port, "FOREST_PUBLIC_APP_API_PORT", FUEL_TEMPLATE,
                        ["--memory", FUEL_MEMORY, "--memory-swap", FUEL_MEMORY_SWAP, *cpuset])

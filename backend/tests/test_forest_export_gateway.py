@@ -73,7 +73,7 @@ def test_export_gateway_does_not_expand_admin_or_public_contract():
     assert "include /etc/nginx/forest-export-allow.conf;" in export
     assert "limit_except GET { deny all; }" in export
     assert 'proxy_set_header X-Forwarded-For "";' in export
-    assert "proxy_pass http://127.0.0.1:12302;" in export
+    assert "proxy_pass http://127.0.0.1:12402;" in export
     assert "proxy_read_timeout 120s;" in export
     assert "location / { return 404; }" in template
     assert "/admin/" not in template

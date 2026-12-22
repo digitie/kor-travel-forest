@@ -12,8 +12,8 @@ ROOT = (
     else _BACKEND_ROOT.parent
 )
 _ROLES = [
-    ("docker-compose.forest-admin.yml", "forest-admin-web", "http://127.0.0.1:${FOREST_PUBLIC_WEB_PORT:-12305}/login", "45s", "5"),
-    ("docker-compose.forest-public.yml", "forest-public-web", "http://127.0.0.1:${FOREST_PUBLIC_APP_WEB_PORT:-12308}/", "45s", "5"),
+    ("docker-compose.forest-admin.yml", "forest-admin-web", "http://127.0.0.1:${FOREST_PUBLIC_WEB_PORT:-12405}/login", "45s", "5"),
+    ("docker-compose.forest-public.yml", "forest-public-web", "http://127.0.0.1:${FOREST_PUBLIC_APP_WEB_PORT:-12408}/", "45s", "5"),
 ]
 
 

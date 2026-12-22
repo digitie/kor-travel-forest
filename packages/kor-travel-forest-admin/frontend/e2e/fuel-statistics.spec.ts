@@ -17,7 +17,7 @@ const metrics = { station_count: 12000, average_price: 1700, minimum_price: 1600
 test.beforeEach(async ({ page }) => {
   test.skip(process.env.E2E_FUEL_STATISTICS !== "true", "격리 유가 통계 UI 테스트");
   await page.context().addCookies([{ name: "kor_travel_forest_admin_session", value: "isolated-e2e",
-    url: process.env.E2E_BASE_URL ?? "http://127.0.0.1:12305", httpOnly: true, sameSite: "Strict" }]);
+    url: process.env.E2E_BASE_URL ?? "http://127.0.0.1:12405", httpOnly: true, sameSite: "Strict" }]);
 });
 
 for (const width of [390, 1440]) {

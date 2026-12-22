@@ -38,7 +38,7 @@ python3 "${SCRIPT_DIR}/prepare-deploy-storage.py" --app-dir "${REMOTE_APP_DIR}" 
 
 # deploy-prod.sh의 자식이면 FD 9의 열린 파일 설명과 lock을 상속한다.
 # 수동 실행이면 여기서 동일 lock을 새로 잡는다. 경로가 다른 FD는 재사용하지 않는다.
-release_lock_path="/mnt/media/kor-travel/build/forest/.kor-travel-forest-deploy.lock"
+release_lock_path="/home/digitie/apps/.kor-travel-forest-build/.kor-travel-forest-deploy.lock"
 [[ ! -L "${release_lock_path}" ]] || { echo "Refusing deployment: symlink lock." >&2; exit 2; }
 if [[ "$(readlink -f "/proc/$$/fd/9" 2>/dev/null || true)" != "$(realpath -m -- "${release_lock_path}")" ]]; then
   exec 9>"${release_lock_path}"
@@ -73,7 +73,7 @@ require_exact() {
   fi
 }
 
-require_exact PUBLIC_API_PORT 12302
+require_exact PUBLIC_API_PORT 12402
 require_exact ENABLE_SCHEDULER true
 require_exact SCHEDULER_MODE dagster
 require_exact RUN_DB_MIGRATIONS true
@@ -146,9 +146,6 @@ cleanup_remote() {
   if [[ -n "${ROLLBACK_RUNTIME_ENV_FILE}" ]]; then
     rm -f -- "${ROLLBACK_RUNTIME_ENV_FILE}"
   fi
-  if [[ -n "${FOREST_OVERRIDE_TMP:-}" ]]; then
-    sudo -n rm -f -- "${FOREST_OVERRIDE_TMP}" || true
-  fi
   exit "${exit_status}"
 }
 trap cleanup_remote EXIT
@@ -165,16 +162,16 @@ export BACKEND_RUNTIME_IMAGE="kor-travel-forest-backend:rel-${CANDIDATE_SHA:0:12
 # 우선하므로 runtime env에서 그 줄을 지운 것만으로는 옛 SHA가 이긴다. 셸 env도 candidate로 덮는다.
 export RELEASE_SHA="${CANDIDATE_SHA}"
 
-# provider 자격증명 암호화 key(common AC-16)는 odroid 공용 `/opt/kor-travel-odroid/.env`(root 0600)의
+# provider 자격증명 암호화 key(common AC-16)는 n150 공용 `/opt/kor-travel-docker-manager/.env`(root 0600)의
 # `KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY` **한 줄만** 읽어 셸 env로 준다(docs/plans/credential-key-naming-alignment.md).
 # 공용 .env 전체를 --env-file로 넘기지 않는다 — `KT_OPS_*` 등 다른 이름이 forest compose에 섞인다. 셸 env는 --env-file보다
 # 우선하고, compose가 컨테이너 안 이름 `FOREST_CREDENTIAL_ENCRYPTION_KEY`로 매핑한다(없으면 옛 이름으로 대체, 릴리스 N 동안).
 # runtime env 사본에는 쓰지 않고 값은 출력하지 않는다.
-SHARED_ODROID_ENV_FILE="/opt/kor-travel-odroid/.env"
-if forest_credential_key="$(sudo -n sed -n 's/^KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY=//p'       "${SHARED_ODROID_ENV_FILE}" 2>/dev/null | tail -n 1)" && [[ -n "${forest_credential_key}" ]]; then
+SHARED_MANAGER_ENV_FILE="/opt/kor-travel-docker-manager/.env"
+if forest_credential_key="$(sudo -n sed -n 's/^KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY=//p'       "${SHARED_MANAGER_ENV_FILE}" 2>/dev/null | tail -n 1)" && [[ -n "${forest_credential_key}" ]]; then
   export KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY="${forest_credential_key}"
 else
-  echo "WARN: KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY missing in ${SHARED_ODROID_ENV_FILE}; falling back to FOREST_CREDENTIAL_ENCRYPTION_KEY from ${REMOTE_ENV_FILE}." >&2
+  echo "WARN: KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY missing in ${SHARED_MANAGER_ENV_FILE}; falling back to FOREST_CREDENTIAL_ENCRYPTION_KEY from ${REMOTE_ENV_FILE}." >&2
 fi
 unset forest_credential_key
 
@@ -195,10 +192,8 @@ if [[ "${DEPLOY_MODE}" != "deploy" && "${DEPLOY_MODE}" != "prepare-shared-dagste
   exit 2
 fi
 CUTOVER_ENV_FILE="${REMOTE_APP_DIR}/.env.prod.shared-dagster-cutover"
-FOREST_OVERRIDE_SOURCE="${REMOTE_APP_DIR}/forest.override.yml"
-FOREST_OVERRIDE_DIR="/opt/kor-travel-odroid/forest"
-FOREST_OVERRIDE_FILE="${FOREST_OVERRIDE_DIR}/forest.override.yml"
-FOREST_OVERRIDE_TMP=""
+# staged release의 추적 파일을 그대로 쓴다. 호스트에 따로 설치한 사본은 없다.
+FOREST_OVERRIDE_FILE="${REMOTE_APP_DIR}/forest.override.yml"
 
 compose() {
   local extra=()
@@ -218,35 +213,6 @@ strict_prebuilt_gate() {
     --revision "${CANDIDATE_SHA}" "$@"
 }
 
-install_forest_override() {
-  if [[ ! -d "${FOREST_OVERRIDE_DIR}" || -L "${FOREST_OVERRIDE_DIR}" ]] \
-    || ! sudo -n test -d "${FOREST_OVERRIDE_DIR}" \
-    || sudo -n test -L "${FOREST_OVERRIDE_FILE}"; then
-    echo "Refusing production deployment: the approved Odroid forest override directory/file is unavailable or unsafe." >&2
-    return 2
-  fi
-  local mount_source
-  mount_source="$(findmnt -T "${FOREST_OVERRIDE_DIR}" -n -o SOURCE)" || {
-    echo "Refusing production deployment: cannot verify the forest override storage device." >&2
-    return 2
-  }
-  if [[ "${mount_source}" != /dev/nvme* ]]; then
-    echo "Refusing production deployment: forest.override.yml must be stored on NVMe." >&2
-    return 2
-  fi
-  FOREST_OVERRIDE_TMP="${FOREST_OVERRIDE_DIR}/.forest.override.yml.${CANDIDATE_SHA:0:12}.$$"
-  if sudo -n test -e "${FOREST_OVERRIDE_TMP}" || sudo -n test -L "${FOREST_OVERRIDE_TMP}"; then
-    echo "Refusing production deployment: a forest override staging file already exists." >&2
-    return 2
-  fi
-  sudo -n install -o root -g root -m 0644 -- "${FOREST_OVERRIDE_SOURCE}" "${FOREST_OVERRIDE_TMP}" \
-    && sudo -n mv -fT -- "${FOREST_OVERRIDE_TMP}" "${FOREST_OVERRIDE_FILE}" || {
-      echo "Refusing production deployment: could not atomically install forest.override.yml." >&2
-      return 2
-    }
-  FOREST_OVERRIDE_TMP=""
-}
-
 shared_dagster_graphql_url="http://127.0.0.1:11002/graphql"
 # 이 이미지의 dagster 버전 — 컨테이너를 네트워크 없이 잠깐 띄워 묻는다(서비스를 바꾸지 않는다).
 image_dagster_version() {
@@ -262,22 +228,21 @@ database_at_release_head() {
   compose run --rm --no-deps -T migrate alembic current 2>/dev/null | grep -q '(head)'
 }
 
-# The manager workspace and registry pin this location to 12306. Validate the tracked overlay and its
-# rendered effect before any image build or container replacement; a missing overlay cannot fall back to 14005.
+# The manager workspace and registry pin this location to 12406. Validate the tracked overlay and its
+# rendered effect before any image build or container replacement.
 # Manager current release 표식(ADR-60): 실행 중 이미지가 current와 다르면 어떤 파일·컨테이너도 바꾸기 전에 멈춘다.
 # prepare 모드는 컨테이너를 바꾸지 않으므로 표식을 보지 않는다.
 source "${SCRIPT_DIR}/manager-release-pointer.sh"
 if [[ "${DEPLOY_MODE}" != "prepare-shared-dagster-cutover" ]]; then
   require_release_pointer_in_sync || exit 2
 fi
-# Check the staged model before publishing the overlay. The prepare mode hands off to
+# Check the staged model before building. The prepare mode hands off to
 # the old shared-plane cutover, so it is also limited to a mountless code server.
-if [[ ! -f "${FOREST_OVERRIDE_SOURCE}" || -L "${FOREST_OVERRIDE_SOURCE}" ]]; then
+if [[ ! -f "${FOREST_OVERRIDE_FILE}" || -L "${FOREST_OVERRIDE_FILE}" ]]; then
   echo "Refusing production deployment: staged release is missing a regular forest.override.yml." >&2
   exit 2
 fi
-FOREST_OVERRIDE_FILE="${FOREST_OVERRIDE_SOURCE}" verify_legacy_compose compose || exit 2
-install_forest_override
+verify_legacy_compose compose || exit 2
 # 이미지를 만드는 동안에는 기존 수집기를 계속 운영한다.
 if [[ "${DEPLOY_MODE}" == "deploy-prebuilt" ]]; then
   PREBUILT_COMPOSE_FILE="$(mktemp "${REMOTE_APP_DIR}/.prebuilt-compose.XXXXXX.json")"
@@ -512,7 +477,7 @@ CODE_SERVER_ROLLBACK_ELIGIBLE=false
 CODE_SERVER_ROLLBACK_BLOCKER="code-server·location 검증 뒤 backend 검증이 실패했다"
 health_payload=""
 for attempt in $(seq 1 30); do
-  if health_payload="$(curl -fsS "http://127.0.0.1:${PUBLIC_API_PORT:-12302}/health" 2>/dev/null)"; then
+  if health_payload="$(curl -fsS "http://127.0.0.1:${PUBLIC_API_PORT:-12402}/health" 2>/dev/null)"; then
     break
   fi
   if [[ "${attempt}" == "30" ]]; then

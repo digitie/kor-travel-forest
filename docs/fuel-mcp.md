@@ -1,7 +1,7 @@
 # 같은 API에서 제공하는 유가 검색 MCP
 
 `FOREST_FUEL_MCP_ENABLED=true`이면 기존 FastAPI의 `/mcp`에서 Streamable HTTP MCP를
-제공한다. API와 **같은 프로세스·호스트·포트**이며 운영 정본 API 포트는 12302다.
+제공한다. API와 **같은 프로세스·호스트·포트**이며 운영 정본 API 포트는 12402다.
 별도 서버·포트·DB·내부 HTTP 호출 계층은 추가하지 않는다. 기본값은 `false`다.
 기존 REST 경로와 SDK/provider 핀·수집·원본·영구 지역 통계는 유지한다.
 
@@ -10,7 +10,7 @@
 | 항목 | 계약 |
 |---|---|
 | 외부 주소 | `https://forest-api.digitie.mywire.org/mcp` |
-| 서버 내부 주소 | `http://127.0.0.1:12302/mcp` |
+| 서버 내부 주소 | `http://127.0.0.1:12402/mcp` |
 | 인증 | 기존 `x-kor-travel-forest-service-token` 헤더, 32자 이상 |
 | 접속 대역 | 기존 `SERVICE_EXPORT_ALLOWED_CLIENTS_CSV`, 기본 loopback |
 | 활성화 | `FOREST_FUEL_MCP_ENABLED`, API 역할에서만 사용 |
@@ -23,7 +23,7 @@
 프록시를 사용한다면 ASGI peer 생성에 관여하는 Uvicorn의 신뢰 프록시 설정도 Root가 확인해야 한다.
 서비스 토큰은 도구 인자·URL·명령행에 넣지 않는다. 실제 값은 기존 비공개 환경을 통해서만 전달한다.
 
-기존 Forest API gateway는 같은 API의 12302로 전달한다. `/mcp`에서 buffering/cache를 끄고
+기존 Forest API gateway는 같은 API의 12402로 전달한다. `/mcp`에서 buffering/cache를 끄고
 HTTP/1.1·GET 스트림·POST를 전달하며 Host는 loopback으로 고정하고 X-Forwarded-For는 비운다.
 `/mcp` 하위 임의 경로와 DELETE 등은 열지 않는다. MCP 전용 allow 파일을 사용하므로
 `FOREST_EXPORT_CONSUMER_CIDR`과 기존 raw export 허용 범위는 바뀌지 않는다.
@@ -226,7 +226,7 @@ Root가 지정한 기존 ARM64 API 기준 이미지는
 
 ## 2026-11-08 실제 API 반영
 
-제품 `a3fbb4e`/API 이미지 `857b507b`를 같은12302 `/mcp`에 반영했다. API에서만 MCP를 활성화하며 CS·웹·gateway·Weather·원47개 일정을 보존했다. DB/schema0041과 provider는 그대로다. 실제 ARM64 Python3.12.13의 기존108개 distribution·Git provider Python138파일을 보존하고 새16개 wheel만 추가했다. 격리95개/17파일과 합산하지 않는다. 원 CRLF overlay는 보존하고 같은 Git commit의 정본LF archive를 blob SHA로 검산했다.
+제품 `a3fbb4e`/API 이미지 `857b507b`를 같은12402 `/mcp`에 반영했다. API에서만 MCP를 활성화하며 CS·웹·gateway·Weather·원47개 일정을 보존했다. DB/schema0041과 provider는 그대로다. 실제 ARM64 Python3.12.13의 기존108개 distribution·Git provider Python138파일을 보존하고 새16개 wheel만 추가했다. 격리95개/17파일과 합산하지 않는다. 원 CRLF overlay는 보존하고 같은 Git commit의 정본LF archive를 blob SHA로 검산했다.
 
 공식 Client 두 프로토콜로 실제 소켓을 호출했다. 예제 좌표 서울시청 부근5km의5유종 표본은52/43/52/16/0개이며 평균·최저·동률·순서를 독립 거리/산술과 대조해 일치했다. LPG0개는 반경 미제공이다. 전국·저장 지역값·좌표 기반 서울 중구도 같은 공개 성공 세대에서 조회했으며 update_pending=false였다. 단일 호출은 반경3.125초/전국1.650초/명시 지역0.210초/좌표 지역4.230초다. p95/cold/모든 지역 보장은 아니다. 시도/시군구 값은 실제 저장된 이름일 수도 있으므로 숫자 코드로 추측하지 않는다.
 

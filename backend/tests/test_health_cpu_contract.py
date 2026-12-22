@@ -50,7 +50,7 @@ CURL_PROBE = [
 
 @pytest.mark.parametrize(
     ("filename", "port"),
-    [("docker-compose.yml", "8000"), ("docker-compose.shared.yml", "${PUBLIC_API_PORT:-12302}")],
+    [("docker-compose.yml", "8000"), ("docker-compose.shared.yml", "${PUBLIC_API_PORT:-12402}")],
 )
 def test_api_health_uses_exec_form_curl_without_an_interpreter(filename, port):
     """점검마다 Python을 띄우지 않는다(H1) — 이미지의 curl을 셸 없이 부른다."""

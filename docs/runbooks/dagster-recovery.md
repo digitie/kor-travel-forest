@@ -231,9 +231,9 @@ code-server 컨테이너가 바뀌어 `DefaultRunLauncher`가 띄운 run worker�
 - 등록: `FOREST_DAGSTER_NATIVE_RECOVERY_REPOSITORY_ORIGIN_ID`에 운영 code location의 RemoteRepositoryOrigin ID(40자 소문자
   hex)를 넣을 때만 등록되고 기본 STOPPED다. 비우면 등록하지 않고, 형식이 틀리면 값 없이 경고만 남긴다.
 - 켜기: 값을 넣어 배포한 뒤 Dagster UI에서 센서를 켜고 첫 tick이 cursor만 기록하는지, 이후 정산 건수 로그를 확인한다.
-- origin ID 구하기: 운영 workspace의 host·port·location으로 만든다(Odroid는 overlay의 12306, compose 기본 14005가 아니다).
+- origin ID 구하기: 운영 workspace의 host·port·location으로 만든다(12406).
   `python -c "from dagster._core.remote_origin import GrpcServerCodeLocationOrigin as G, RemoteRepositoryOrigin as R;
-  print(R(G(host='127.0.0.1', port=12306, location_name='kor-travel-forest'), '__repository__').get_id())"`.
+  print(R(G(host='127.0.0.1', port=12406, location_name='kor-travel-forest'), '__repository__').get_id())"`.
   workspace 항목(host·port)이 바뀌면 ID도 바뀌고 센서는 경보 없이 0건만 기록하므로 배포 때 다시 대조한다.
 - code-server heartbeat probe(`kortravelcommon.dagster_heartbeat`)도 첫 healthy 뒤 같은 location 태그의 옛 STARTED run을
   한 번, 다시 읽지 않고 실패로 만든다. 평소에는 그쪽이 먼저 닫으므로 이 센서는 보조 경로이고, 겹치면 실패 이벤트가 두 번

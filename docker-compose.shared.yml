@@ -1,4 +1,4 @@
-# kor-travel-docker-manager가 운영하는 운영 호스트(현재 Odroid, ADR-014)의 host-network 공용 PostgreSQL/RustFS를
+# kor-travel-docker-manager가 운영하는 운영 호스트(n150, ADR-014)의 host-network 공용 PostgreSQL/RustFS를
 # 소비하는 운영 overlay. 운영 런타임도 Weather 정본과 동일하게 host-network를 쓰며,
 # 공용 DB는 컨테이너별 bridge gateway가 아니라 `127.0.0.1:11000`으로 접근한다.
 # 로컬의 기존 `docker-compose.yml` + `docker-compose.db.yml` 흐름은 빠른 개발·legacy
@@ -6,7 +6,7 @@
 
 #
 # Dagster는 공용 제어 평면(kor-travel-docker-manager ADR-54)에 합류했다. 공용 daemon·webserver
-# (`127.0.0.1:11002`)·gateway(`dagster.digitie.mywire.org`)가 이 프로젝트의 code-server를 workspace
+# (`127.0.0.1:11002`)·gateway(`forest-dagster.digitie.mywire.org`)가 이 프로젝트의 code-server를 workspace
 # location `kor-travel-forest`로 싣는다. 이 파일에 남는 Dagster 프로세스는 code-server 하나다.
 # 옛 webserver·daemon·gateway와 옛 metadata DB의 migrate는 `profiles: [legacy-dagster]`에 남는다 — Manager 전환
 # 스크립트의 모양 파생(펜스할 옛 서비스)이 찾는다. 평소 `up`은 그것들을 띄우지 않는다. 되돌리기는 지원하지 않는다
@@ -136,7 +136,7 @@ services:
     networks: !reset []
     ports: !reset []
     extra_hosts: !reset []
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "${PUBLIC_API_PORT:-12302}", "--ws-ping-interval", "20", "--ws-ping-timeout", "20", "--ws-max-size", "16384"]
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "${PUBLIC_API_PORT:-12402}", "--ws-ping-interval", "20", "--ws-ping-timeout", "20", "--ws-max-size", "16384"]
     environment:
       # Map current 플래그·수집 범위는 code-server와 같은 앵커를 읽는다(export 활성·scope hash 일치).
       <<: *forest-scope-environment
@@ -214,12 +214,12 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-    # 점검마다 Python 인터프리터를 띄우지 않는다(odroid 4코어 과부하, H1). 이미지의 curl을 exec 형식으로 부르고
+    # 점검마다 Python 인터프리터를 띄우지 않는다(4코어 호스트 과부하, H1). 이미지의 curl을 exec 형식으로 부르고
     # 판정은 옛 `kortravelcommon.http_health`와 같다 — loopback GET의 strict 2xx, redirect 비추종(`--max-redirs 0`이면
     # 3xx가 실패 47), 응답 1MiB 상한, 전체 4초. 셸·하위 프로세스가 없다.
     # (1 MiB 상한은 curl ≥ 8.4이거나 응답에 Content-Length가 있을 때만 걸린다 — Debian bookworm curl 7.88은 chunked 본문에 --max-filesize를 적용하지 않아 그때 상한은 --max-time뿐이다(H1 리뷰).)
     healthcheck:
-      test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:${PUBLIC_API_PORT:-12302}/health"]
+      test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:${PUBLIC_API_PORT:-12402}/health"]
 
   # 옛 전용 Dagster instance의 run/event/schedule storage schema(application Alembic과 별개). 공용
   # instance의 schema는 Manager의 storage migrate one-shot만 만든다. 옛 DB(30일 보존)용으로 legacy-dagster에 남는다.
@@ -244,7 +244,7 @@ services:
     extra_hosts: !reset []
 
   # 이 컨테이너만 job 모듈을 import하고 run worker를 실행한다. 공용 webserver·daemon은
-  # workspace gRPC(`127.0.0.1:14005`, host network)로만 연결한다.
+  # workspace gRPC(`127.0.0.1:12406`, host network)로만 연결한다.
   #
   # 공용 plane 합류 계약(Manager ADR-54):
   # - `dagster code-server start`다(`dagster api grpc`가 아니다). 공용 webserver의 location reload가
@@ -263,7 +263,7 @@ services:
     # 상주 peak와 worker 여유를 둔 초기 한도; 실제 Opinet 수용은 별도 기록한다.
     mem_limit: 2560m
     memswap_limit: 2561m
-    # batch run worker가 이 컨테이너 안에서 돈다. 4코어 Odroid가 포화(2026-12-03 96.5%)일 때 한 location의 batch가
+    # batch run worker가 이 컨테이너 안에서 돈다. 4코어 운영 호스트가 포화(2026-12-03 96.5%)일 때 한 location의 batch가
     # 공용 daemon(schedule tick)·API 몫까지 먹지 않게 2코어로 묶는다. 비중(cpu_shares)은 기본(1024) 그대로다 —
     # 공용 daemon·webserver가 2048이다(Manager `docs/cpu-weights.md`).
     cpus: 2
@@ -288,8 +288,8 @@ services:
     # H1: heartbeat 래퍼가 같은 프로세스에서 `dagster code-server start`(proxy)를 실행한다. 래퍼의 스레드가 30초마다
     # 옛 healthcheck 판정(proxy `Check` → 자식 `ListRepositories`, 자식 장기 실패 때 PID 1 종료, 첫 healthy 뒤 고아
     # run 정리 — Common `kortravelcommon.dagster_heartbeat`, Manager 공용 probe와 같은 규칙)을 하고 성공할 때만
-    # `/tmp/kt-heartbeat`를 갱신한다. 점검마다 Python+grpc를 새로 띄우지 않는다(odroid 4코어 과부하).
-    command: ["python", "-m", "kortravelcommon.heartbeat", "run", "--file", "/tmp/kt-heartbeat", "--probe", "kortravelcommon.dagster_heartbeat:code_server_probe", "--", "dagster", "code-server", "start", "-h", "127.0.0.1", "-p", "14005", "-m", "app.dagster.definitions", "--location-name", "kor-travel-forest", "--inject-env-vars-from-instance"]
+    # `/tmp/kt-heartbeat`를 갱신한다. 점검마다 Python+grpc를 새로 띄우지 않는다(4코어 호스트 과부하).
+    command: ["python", "-m", "kortravelcommon.heartbeat", "run", "--file", "/tmp/kt-heartbeat", "--probe", "kortravelcommon.dagster_heartbeat:code_server_probe", "--", "dagster", "code-server", "start", "-h", "127.0.0.1", "-p", "12406", "-m", "app.dagster.definitions", "--location-name", "kor-travel-forest", "--inject-env-vars-from-instance"]
     # PID 1인 dagster는 healthcheck·exec가 남긴 고아를 거두지 않는다. init이 PID 1이 되어 거둔다
     # (2026-09-27 n150 Dagster 컨테이너 좀비 565개, Manager #426·Map #1284와 같은 계약).
     init: true

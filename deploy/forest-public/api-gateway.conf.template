@@ -3,7 +3,7 @@ map_hash_bucket_size 128;
 # fuel 전용 읽기 listener. 기존 backend의 저장 reader만 사용한다.
 map $http_origin $fuel_cors_origin {
     default "";
-    "https://forest-public.digitie.mywire.org" "https://forest-public.digitie.mywire.org";
+    "https://fr.digitie.mywire.org" "https://fr.digitie.mywire.org";
 }
 map "$request_method:$uri" $fuel_read_method {
     default 0;
@@ -12,13 +12,13 @@ map "$request_method:$uri" $fuel_read_method {
 }
 map "$request_method:$http_origin:$http_access_control_request_method" $fuel_preflight {
     default 0;
-    "OPTIONS:https://forest-public.digitie.mywire.org:GET" 1;
-    "OPTIONS:https://forest-public.digitie.mywire.org:HEAD" 1;
+    "OPTIONS:https://fr.digitie.mywire.org:GET" 1;
+    "OPTIONS:https://fr.digitie.mywire.org:HEAD" 1;
     ~^OPTIONS: 2;
 }
 map "$request_method:$http_origin:$http_access_control_request_method" $fuel_nearby_preflight {
     default 0;
-    "OPTIONS:https://forest-public.digitie.mywire.org:POST" 1;
+    "OPTIONS:https://fr.digitie.mywire.org:POST" 1;
     ~^OPTIONS: 2;
 }
 map $uri $fuel_cors_methods {
@@ -38,8 +38,8 @@ map $arg_limit $fuel_places_limit {
     ~^([1-9][0-9]?|[1-8][0-9][0-9]|900)$ $arg_limit;
     ~^[1-9][0-9]*$ 900;
 }
-# places 동시 처리 상한(아래 limit_conn). 같은 호스트의 공개 UI BFF(forest-public-web, BACKEND_INTERNAL_URL=127.0.0.1:12307)와
-# 그 밖의 직접 호출(forest-public-api.digitie.mywire.org → OPNsense HAProxy → LAN 주소)을 다른 key로 센다. 직접 호출이 상한을
+# places 동시 처리 상한(아래 limit_conn). 같은 호스트의 공개 UI BFF(forest-public-web, BACKEND_INTERNAL_URL=127.0.0.1:12407)와
+# 그 밖의 직접 호출(fr-api.digitie.mywire.org → OPNsense HAProxy → LAN 주소)을 다른 key로 센다. 직접 호출이 상한을
 # 다 써도 공개 지도(BFF)는 막히지 않는다. HAProxy는 다른 호스트라 외부 호출은 127.0.0.1로 오지 않는다(listen은 IPv4만).
 # 직접 호출자는 HAProxy 한 주소를 공유하고 모바일 NAT도 있으므로 그 안에서 주소별로 나누지 않는다.
 map $remote_addr $fuel_places_bff_slot {
@@ -54,7 +54,7 @@ limit_conn_zone $fuel_places_bff_slot zone=fuel_places_bff:1m;
 limit_conn_zone $fuel_places_direct_slot zone=fuel_places_direct:1m;
 # 장기 유가 추이(statistics/history) 동시 처리 상한. places와 달리 BFF·직접 호출을 **한 key**로 센다: 공개 BFF
 # (/api/public/forest/statistics/history)도 누구나 부를 수 있어 둘로 나누면 외부 호출자가 두 몫을 다 쓴다(PR #302 Popper P1).
-# backend 공개 줄 상한(6)은 이 상한(4)과 12301(2)의 합이라 넘는 요청은 gateway가 먼저 거절한다. places와 zone이 달라
+# backend 공개 줄 상한(6)은 이 상한(4)과 12401(2)의 합이라 넘는 요청은 gateway가 먼저 거절한다. places와 zone이 달라
 # 추이 조회가 지도 몫을, 지도가 추이 몫을 쓰지 않는다.
 map $server_port $fuel_history_slot {
     default history;
@@ -123,7 +123,7 @@ server {
         access_log off;
         if ($fuel_preflight = 2) { return 403; }
         if ($fuel_preflight = 1) { return 204; }
-        proxy_pass http://127.0.0.1:12302;
+        proxy_pass http://127.0.0.1:12402;
     }
 
     location = /v1/forest/fuel/places {
@@ -136,7 +136,7 @@ server {
         }
         # Starlette/FastAPI는 반복 query의 마지막 값을 사용한다.
         # kinds 혼용은 기존 reader가 422로 거절한다. 실제 zoom/bbox는 변경하지 않는다.
-        proxy_pass http://127.0.0.1:12302/v1/forest/features/places?$args&kind=fuel_station&limit=$fuel_places_limit;
+        proxy_pass http://127.0.0.1:12402/v1/forest/features/places?$args&kind=fuel_station&limit=$fuel_places_limit;
         # 팬·줌마다 오는 places 본문(공개 UI 300곳 약 0.40MB, 상한 900곳 약 1.18MB, 비압축 실측)은 기본 버퍼(8×4k)를
         # 넘어 컨테이너 쓰기 계층의 proxy_temp 파일로 내려갔다. 요청당 최대 512KiB 메모리 버퍼로 받고 임시 파일은 쓰지 않는다.
         # 공개 UI 크기(약 0.40MB)는 다 들어가 backend 연결을 바로 돌려준다. 그보다 큰 본문(limit 300 초과 직접 호출)은
@@ -185,7 +185,7 @@ server {
     location = /v1/forest/fuel/statistics/history {
         if ($fuel_preflight = 2) { return 403; }
         if ($fuel_preflight = 1) { return 204; }
-        proxy_pass http://127.0.0.1:12302;
+        proxy_pass http://127.0.0.1:12402;
         proxy_buffers 8 32k;
         proxy_max_temp_file_size 0;
         send_timeout 10s;
@@ -218,7 +218,7 @@ server {
         client_max_body_size 1k;
         client_body_buffer_size 1k;
         proxy_method POST;
-        proxy_pass http://127.0.0.1:12302/v1/forest/fuel/nearby;
+        proxy_pass http://127.0.0.1:12402/v1/forest/fuel/nearby;
         proxy_max_temp_file_size 0;
         send_timeout 10s;
         limit_conn fuel_nearby 2;
@@ -241,7 +241,7 @@ server {
     location ~ ^/v1/forest/fuel/(stations|statistics|price-distribution|area-catalog|region-boundary|stations/[1-9][0-9]*/price-history)$ {
         if ($fuel_preflight = 2) { return 403; }
         if ($fuel_preflight = 1) { return 204; }
-        proxy_pass http://127.0.0.1:12302;
+        proxy_pass http://127.0.0.1:12402;
     }
 
     location / { return 404; }

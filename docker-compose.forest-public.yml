@@ -15,9 +15,9 @@ services:
     mem_limit: 64m
     memswap_limit: 65m
     environment:
-      FOREST_PUBLIC_APP_API_PORT: "${FOREST_PUBLIC_APP_API_PORT:-12307}"
+      FOREST_PUBLIC_APP_API_PORT: "${FOREST_PUBLIC_APP_API_PORT:-12407}"
     healthcheck:
-      test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:${FOREST_PUBLIC_APP_API_PORT:-12307}/health"]
+      test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:${FOREST_PUBLIC_APP_API_PORT:-12407}/health"]
       interval: 45s
       timeout: 5s
       retries: 5
@@ -29,7 +29,7 @@ services:
       dockerfile: packages/kor-travel-forest-admin/frontend/Dockerfile
       args:
         FOREST_ADMIN_RELEASE_SHA: "${FOREST_PUBLIC_APP_RELEASE_SHA:?set the canonical source revision}"
-        NEXT_PUBLIC_FOREST_DAGSTER_URL: "${NEXT_PUBLIC_FOREST_DAGSTER_URL:-https://dagster.digitie.mywire.org}"
+        NEXT_PUBLIC_FOREST_DAGSTER_URL: "${NEXT_PUBLIC_FOREST_DAGSTER_URL:-https://forest-dagster.digitie.mywire.org}"
         NEXT_PUBLIC_VWORLD_API_KEY: "${NEXT_PUBLIC_VWORLD_API_KEY:?set the VWorld browser key}"
     restart: unless-stopped
     network_mode: host
@@ -40,15 +40,15 @@ services:
       FUEL_REFRESH_INTERNAL_URL: "${FUEL_REFRESH_INTERNAL_URL:-}"
       FUEL_REFRESH_INTERNAL_TOKEN: "${FUEL_REFRESH_INTERNAL_TOKEN:-}"
       FUEL_REFRESH_PUBLIC_ORIGIN: "${FUEL_REFRESH_PUBLIC_ORIGIN:-}"
-      BACKEND_INTERNAL_URL: "http://127.0.0.1:${FOREST_PUBLIC_APP_API_PORT:-12307}"
-      FOREST_UI_PUBLIC_ORIGIN: "https://forest-public.digitie.mywire.org"
-      FOREST_PUBLIC_APP_WEB_PORT: "${FOREST_PUBLIC_APP_WEB_PORT:-12308}"
-    command: ["sh", "-c", "npm run start -- --hostname 0.0.0.0 --port ${FOREST_PUBLIC_APP_WEB_PORT:-12308}"]
+      BACKEND_INTERNAL_URL: "http://127.0.0.1:${FOREST_PUBLIC_APP_API_PORT:-12407}"
+      FOREST_UI_PUBLIC_ORIGIN: "https://fr.digitie.mywire.org"
+      FOREST_PUBLIC_APP_WEB_PORT: "${FOREST_PUBLIC_APP_WEB_PORT:-12408}"
+    command: ["sh", "-c", "npm run start -- --hostname 0.0.0.0 --port ${FOREST_PUBLIC_APP_WEB_PORT:-12408}"]
     depends_on:
       forest-public-api-gateway:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:${FOREST_PUBLIC_APP_WEB_PORT:-12308}/"]
+      test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:${FOREST_PUBLIC_APP_WEB_PORT:-12408}/"]
       interval: 45s
       timeout: 5s
       retries: 5

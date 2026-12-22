@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET } from "./route";
 
 const context = (path: string) => ({ params: Promise.resolve({ path: path.split("/") }) });
-const request = (path: string) => new NextRequest(`https://forest-public.digitie.mywire.org/api/public/forest/${path}`, {
+const request = (path: string) => new NextRequest(`https://fr.digitie.mywire.org/api/public/forest/${path}`, {
   headers: { cookie: "admin=secret", authorization: "Bearer private", "if-none-match": '"fuel-etag"', "x-forwarded-host": "other.test" },
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
@@ -19,12 +19,12 @@ describe("공개 유가 BFF", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
   it("고정된 fuel gateway 경로·반복 query·ETag만 전달한다", async () => {
-    vi.stubEnv("FOREST_UI_MODE", "public"); vi.stubEnv("BACKEND_INTERNAL_URL", "http://127.0.0.1:12307");
+    vi.stubEnv("FOREST_UI_MODE", "public"); vi.stubEnv("BACKEND_INTERNAL_URL", "http://127.0.0.1:12407");
     const fetchMock = vi.fn().mockResolvedValue(new Response('{"items":[]}', { status: 200, headers: { "content-type": "application/json", etag: '"fuel-etag"', "x-limit-applied": "900", "set-cookie": "must-not-leak=1" } }));
     vi.stubGlobal("fetch", fetchMock);
     const result = await GET(request("places?product_codes=B027&product_codes=D047&zoom=10"), context("places"));
     const [target, init] = fetchMock.mock.calls[0];
-    expect(String(target)).toBe("http://127.0.0.1:12307/v1/forest/fuel/places?product_codes=B027&product_codes=D047&zoom=10");
+    expect(String(target)).toBe("http://127.0.0.1:12407/v1/forest/fuel/places?product_codes=B027&product_codes=D047&zoom=10");
     expect([...init.headers]).toEqual([["accept", "application/json"], ["accept-encoding", "identity"], ["if-none-match", '"fuel-etag"']]);
     expect(init.credentials).toBe("omit"); expect(init.redirect).toBe("error");
     expect(result.headers.get("set-cookie")).toBeNull(); expect(result.headers.get("etag")).toBe('"fuel-etag"');
@@ -32,21 +32,21 @@ describe("공개 유가 BFF", () => {
     expect(await result.json()).toEqual({ items: [] });
   });
   it("시군구 가격 분포는 고정 경로로만 전달한다", async () => {
-    vi.stubEnv("FOREST_UI_MODE", "public"); vi.stubEnv("BACKEND_INTERNAL_URL", "http://127.0.0.1:12307");
+    vi.stubEnv("FOREST_UI_MODE", "public"); vi.stubEnv("BACKEND_INTERNAL_URL", "http://127.0.0.1:12407");
     const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
     vi.stubGlobal("fetch", fetchMock);
     await GET(request("price-distribution?station_id=7&product_code=B027"), context("price-distribution"));
-    expect(String(fetchMock.mock.calls[0][0])).toBe("http://127.0.0.1:12307/v1/forest/fuel/price-distribution?station_id=7&product_code=B027");
+    expect(String(fetchMock.mock.calls[0][0])).toBe("http://127.0.0.1:12407/v1/forest/fuel/price-distribution?station_id=7&product_code=B027");
     for (const path of ["price-distribution/x", "price-distributions"]) {
       expect((await GET(request(path), context(path))).status).toBe(404);
     }
   });
   it("장기 유가 추이는 고정 경로로만 전달한다", async () => {
-    vi.stubEnv("FOREST_UI_MODE", "public"); vi.stubEnv("BACKEND_INTERNAL_URL", "http://127.0.0.1:12307");
+    vi.stubEnv("FOREST_UI_MODE", "public"); vi.stubEnv("BACKEND_INTERNAL_URL", "http://127.0.0.1:12407");
     const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200, headers: { "content-type": "application/json", etag: 'W/"trend"' } }));
     vi.stubGlobal("fetch", fetchMock);
     const result = await GET(request("statistics/history?scope=nationwide&bucket=auto"), context("statistics/history"));
-    expect(String(fetchMock.mock.calls[0][0])).toBe("http://127.0.0.1:12307/v1/forest/fuel/statistics/history?scope=nationwide&bucket=auto");
+    expect(String(fetchMock.mock.calls[0][0])).toBe("http://127.0.0.1:12407/v1/forest/fuel/statistics/history?scope=nationwide&bucket=auto");
     expect(result.headers.get("etag")).toBe('W/"trend"');
     for (const path of ["statistics/history/x", "statistics/histories", "statistics/"]) {
       expect((await GET(request(path), context(path))).status).toBe(404);

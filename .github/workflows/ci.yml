@@ -239,7 +239,7 @@ jobs:
           retention-days: 30
 
   gateway-probe:
-    # 공개·export gateway(12301)·공개 웹 gateway(12307) template을 운영 이미지 entrypoint로 렌더링해
+    # 공개·export gateway(12401)·공개 웹 gateway(12407) template을 운영 이미지 entrypoint로 렌더링해
     # nginx -t와 loopback stub upstream 동작 시험을 한다(scripts/gateway-probe.py). 네트워크는 이미지 pull만 쓴다.
     runs-on: ubuntu-latest
     timeout-minutes: 5

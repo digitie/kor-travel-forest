@@ -10,7 +10,7 @@
   더 한다(정본). 주체는 BFF가 싣는 `x-forest-admin-actor`(세션 사용자 이름)의 **HMAC**(`u_…`)이고 원문 이름은 남기지
   않는다(§10 — ticket payload는 base64라 proxy 로그에 보일 수 있다). 관리자 역할이 하나라 scope는 `ops:read`·`ops:logs`·
   `ops:metrics` 셋 다.
-- **WS `/v1/ops/live`**: 브라우저가 API origin에 직접 붙는다(설계 Q1 — 공개 gateway 12301의 `location = /v1/ops/live`만
+- **WS `/v1/ops/live`**: 브라우저가 API origin에 직접 붙는다(설계 Q1 — 공개 gateway 12401의 `location = /v1/ops/live`만
   열린다). HTTP 미들웨어(관리자 토큰 판정 포함)는 WebSocket scope를 지나치므로 경계는 `Origin` 허용 목록
   (`KT_OPS_LIVE_ALLOWED_ORIGINS`, accept 전 HTTP 403)과 BFF가 발급한 30초 1회용 ticket(`Sec-WebSocket-Protocol`)이다.
   ticket은 API가 발급하지 않는다(`issue_tickets=False` — 세션이 BFF에 있다).

@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 KEY = "FOREST_CREDENTIAL_ENCRYPTION_KEY"
-#: 호스트 새 이름(odroid 공용 .env) 우선, 없으면 옛 이름(forest.env), 둘 다 없으면 빈 값(키 저장 503) — 릴리스 N 매핑.
+#: 호스트 새 이름(n150 공용 .env) 우선, 없으면 옛 이름(forest.env), 둘 다 없으면 빈 값(키 저장 503) — 릴리스 N 매핑.
 PASSTHROUGH = "${KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY:-${FOREST_CREDENTIAL_ENCRYPTION_KEY:-}}"
 
 
@@ -68,7 +68,7 @@ def test_prod_env_example_documents_the_key() -> None:
 
 
 def test_deploy_script_reads_only_the_key_line_from_the_shared_env() -> None:
-    """배포 스크립트는 공용 odroid .env에서 이 키 한 줄만 `sudo -n`으로 읽어 셸 env로 준다(공용 .env 전체를 넘기지 않음)."""
+    """배포 스크립트는 n150 공용 .env에서 이 키 한 줄만 `sudo -n`으로 읽어 셸 env로 준다(공용 .env 전체를 넘기지 않음)."""
     script_path = Path(__file__).resolve().parents[2] / "scripts" / "deploy-prod-remote.sh"
     if not script_path.is_file():
         pytest.skip("저장소 checkout에서만 확인한다(이미지 compose-contract에는 배포 스크립트가 없다).")
@@ -76,8 +76,8 @@ def test_deploy_script_reads_only_the_key_line_from_the_shared_env() -> None:
     assert "sudo -n sed -n 's/^KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY=//p'" in script
     assert 'export KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY="${forest_credential_key}"' in script
     # 공용 .env 전체를 compose에 넘기지 않는다.
-    assert "--env-file /opt/kor-travel-odroid/.env" not in script
-    assert '--env-file "${SHARED_ODROID_ENV_FILE}"' not in script
+    assert "--env-file /opt/kor-travel-docker-manager/.env" not in script
+    assert '--env-file "${SHARED_MANAGER_ENV_FILE}"' not in script
     # 값은 runtime env 사본·출력에 쓰지 않는다.
     assert script.count("forest_credential_key") == 4
     assert "set -x" not in script

@@ -7,7 +7,7 @@ const password = process.env.E2E_FOREST_UI_PASSWORD;
 const expectedReleaseSha = process.env.E2E_FOREST_RELEASE_SHA;
 const webBase = process.env.E2E_BASE_URL ?? "https://forest.digitie.mywire.org";
 const apiBase = process.env.E2E_FOREST_API_BASE_URL ?? "https://forest-api.digitie.mywire.org";
-const dagsterBase = process.env.E2E_FOREST_DAGSTER_BASE_URL ?? "https://dagster.digitie.mywire.org";
+const dagsterBase = process.env.E2E_FOREST_DAGSTER_BASE_URL ?? "https://forest-dagster.digitie.mywire.org";
 
 type EndpointCase = { name: string; path: string; arrayKey: string };
 

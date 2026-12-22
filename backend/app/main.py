@@ -579,9 +579,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     # 대량 marker JSON 변환은 두 건만 병행하고 event loop를 직접 막지 않는다.
     app.state.fuel_map_limiter = CapacityLimiter(2)
-    # 12307과 같은 상한. 직접 API 호출도 같은 두 자리를 쓰며 DB 연결을 기다리는 줄을 만들지 않는다.
+    # 12407과 같은 상한. 직접 API 호출도 같은 두 자리를 쓰며 DB 연결을 기다리는 줄을 만들지 않는다.
     app.state.nearby_fuel_limiter = CapacityLimiter(2)
-    # 장기 유가 추이 동시 실행 수(PR #302). 기다리지 않고 넘치면 429 + Retry-After 2다. gateway(12301·12307) 상한과 같은 값이며
+    # 장기 유가 추이 동시 실행 수(PR #302). 기다리지 않고 넘치면 429 + Retry-After 2다. gateway(12401·12407) 상한과 같은 값이며
     # gateway를 지나지 않는 관리 BFF·공개 BFF가 한꺼번에 불러도 DB 풀을 이 경로가 다 쓰지 않는다.
     app.state.fuel_history_running = {lane: 0 for lane in FUEL_HISTORY_MAX_RUNNING}
     @app.exception_handler(HTTPException)
@@ -891,8 +891,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "목록 응답(clustered=false)에만 있고 낮은 축척 요약(clustered=true)에는 없다. 공개 gateway는 limit을 "
                     "900으로 바꿔 전달하므로(생략=기본, 900 초과=상한) 요청한 값보다 작으면 상한에 묶인 것이다. "
                     "생략하면 기본값(gateway 900, backend 직접 1000)이다. 실제로 잘렸는지는 본문 truncated·kind_totals로 본다. "
-                    "fuel-api(12307)의 /v1/forest/fuel/places도 같은 header를 주고 CORS Access-Control-Expose-Headers로 "
-                    "노출한다. forest-api(12301)에는 CORS가 없어 다른 출처 브라우저는 읽을 수 없다."
+                    "fuel-api(12407)의 /v1/forest/fuel/places도 같은 header를 주고 CORS Access-Control-Expose-Headers로 "
+                    "노출한다. forest-api(12401)에는 CORS가 없어 다른 출처 브라우저는 읽을 수 없다."
                 ),
                 "schema": {"type": "integer", "minimum": 1, "maximum": 5000},
             }
@@ -1488,7 +1488,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         kind: str | None = Query(default=None, description="fuel_station, rail_station, ferry_port, bus_terminal, airport, rest_area, highway_incident 중 하나. 돌발은 최근 24시간 최신 저장 관측"),
         kinds: str | None = Query(default=None, max_length=280, description="지도 종류를 쉼표로 구분해 한 요청으로 조회"),
         limit: int = Query(default=1000, ge=1, le=5000, description=(
-            "반환할 최대 개수(backend 기본 1000, 최대 5000). 공개 gateway(forest-api 12301, fuel-api 12307)는 "
+            "반환할 최대 개수(backend 기본 1000, 최대 5000). 공개 gateway(forest-api 12401, fuel-api 12407)는 "
             "900을 넘지 않게 고정한다: 생략하면 900, 900 초과 정수는 900으로 낮추고(truncated로 확인), "
             "1~900 정수가 아니면 gateway가 422로 거절한다."
         )),

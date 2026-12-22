@@ -59,7 +59,7 @@ export async function recordAdminAuthEvent(event: AdminAuthEvent): Promise<void>
     client: printable(event.client, 128),
   });
   try {
-    const target = new URL("/v1/admin/auth-events", process.env.FOREST_API_INTERNAL_URL ?? "http://127.0.0.1:12302");
+    const target = new URL("/v1/admin/auth-events", process.env.FOREST_API_INTERNAL_URL ?? "http://127.0.0.1:12402");
     const response = await fetch(target, {
       method: "POST",
       cache: "no-store",

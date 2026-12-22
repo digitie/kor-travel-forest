@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 # 오피넷 가격은 원천 표부터 NUMERIC(10,2)라 이 상한을 넘을 수 없다.
 STATISTICS_PRICE_LIMIT = 100_000_000
 # 장기 추이 API 동시 실행 상한(줄별)과 거절 시 Retry-After(초). 공개 줄(`X-Forest-Listener: public`, gateway가 덮어쓴다)은
-# 두 gateway 상한의 합(12307 4 + 12301 2)과 같아 gateway가 먼저 거절한다. 내부 줄(관리 BFF 등 12302 loopback 직접 호출)은
+# 두 gateway 상한의 합(12407 4 + 12401 2)과 같아 gateway가 먼저 거절한다. 내부 줄(관리 BFF 등 12402 loopback 직접 호출)은
 # 따로 세어 공개 부하가 관리 화면을 막지 못한다.
 FUEL_HISTORY_GATEWAY_LIMITS = {"fuel": 4, "forest": 2}
 FUEL_HISTORY_MAX_RUNNING = {"public": sum(FUEL_HISTORY_GATEWAY_LIMITS.values()), "internal": 2}

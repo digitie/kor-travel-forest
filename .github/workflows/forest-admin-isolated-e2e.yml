@@ -41,8 +41,8 @@ jobs:
       run:
         working-directory: packages/kor-travel-forest-admin/frontend
     env:
-      E2E_BASE_URL: http://127.0.0.1:12305
-      FOREST_UI_PUBLIC_ORIGIN: http://127.0.0.1:12305
+      E2E_BASE_URL: http://127.0.0.1:12405
+      FOREST_UI_PUBLIC_ORIGIN: http://127.0.0.1:12405
       # 모의하지 않은 BFF 호출은 닫힌 loopback 포트에서 즉시 실패한다(운영·외부 backend로 나가지 않음).
       FOREST_API_INTERNAL_URL: http://127.0.0.1:9
       FOREST_DAGSTER_INTERNAL_URL: http://127.0.0.1:9

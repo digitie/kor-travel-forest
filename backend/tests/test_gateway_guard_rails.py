@@ -77,9 +77,9 @@ def _returned_json(block: str, status: int) -> dict:
 
 @pytest.mark.parametrize(("name", "location", "upstream"), [
     ("admin", "/v1/forest/features/places",
-     "proxy_pass http://127.0.0.1:12302/v1/forest/features/places?$args&limit=$forest_places_limit;"),
+     "proxy_pass http://127.0.0.1:12402/v1/forest/features/places?$args&limit=$forest_places_limit;"),
     ("fuel", "/v1/forest/fuel/places",
-     "proxy_pass http://127.0.0.1:12302/v1/forest/features/places?$args&kind=fuel_station"
+     "proxy_pass http://127.0.0.1:12402/v1/forest/features/places?$args&kind=fuel_station"
      "&limit=$fuel_places_limit;"),
 ])
 def test_places_limit_is_the_last_upstream_query_value_and_invalid_is_problem_json(name, location, upstream):
@@ -210,7 +210,7 @@ def test_detail_exports_have_their_own_connection_share():
     nested = outer.split(header.group(0), 1)[1].split("\n        }", 1)[0]
     # 접근 제어·메서드·XFF·proxy 설정을 다시 적는다(중첩 location은 proxy_pass를 물려받지 않는다).
     for directive in ("include /etc/nginx/forest-export-allow.conf;", "limit_except GET { deny all; }",
-                      "proxy_pass http://127.0.0.1:12302;", 'proxy_set_header X-Forwarded-For "";',
+                      "proxy_pass http://127.0.0.1:12402;", 'proxy_set_header X-Forwarded-For "";',
                       "proxy_max_temp_file_size 0;", "limit_conn_status 503;", "error_page 503 = @forest_export_busy;"):
         assert directive in nested, directive
     limit = int(re.search(r"limit_conn forest_export_detail (\d+);", nested).group(1))
@@ -326,7 +326,7 @@ def _per_request(block: str) -> int:
 def test_public_fuel_history_has_its_own_concurrency_cap_on_both_gateways():
     """장기 유가 추이(PR #300 Popper#10): 두 공개 gateway 모두 동시 상한·429 problem+json·버퍼 상한을 둔다.
 
-    12307은 BFF·직접 호출을 한 key로 센다(공개 BFF도 누구나 부를 수 있어 둘로 나누면 외부 호출자가 두 몫을 다 쓴다, PR #302).
+    12407은 BFF·직접 호출을 한 key로 센다(공개 BFF도 누구나 부를 수 있어 둘로 나누면 외부 호출자가 두 몫을 다 쓴다, PR #302).
     상한은 backend 동시 실행 상한과 같다."""
     from app.services.fuel_statistics import FUEL_HISTORY_GATEWAY_LIMITS, FUEL_HISTORY_RETRY_AFTER_SECONDS
 
@@ -343,7 +343,7 @@ def test_public_fuel_history_has_its_own_concurrency_cap_on_both_gateways():
                       "keepalive_timeout 5s;", "reset_timedout_connection on;",
                       "limit_conn_log_level warn;", "error_page 429 = @fuel_history_busy;",
                       "if ($fuel_preflight = 2) { return 403; }", "if ($fuel_preflight = 1) { return 204; }",
-                      "proxy_pass http://127.0.0.1:12302;"):
+                      "proxy_pass http://127.0.0.1:12402;"):
         assert directive in block, directive
     assert "proxy_hide_header" not in block and "add_header" not in block  # server 단위 CORS·숨김 상속 유지
     identity = _per_request(block) + 4 * 1024
@@ -369,7 +369,7 @@ def test_public_fuel_history_has_its_own_concurrency_cap_on_both_gateways():
     for line in cors:
         assert "        " + line in busy, line
 
-    # 12301: 직접 호출뿐이라 listener 전체 한 key. 다른 공개 읽기 location과 같은 header·timeout.
+    # 12401: 직접 호출뿐이라 listener 전체 한 key. 다른 공개 읽기 location과 같은 header·timeout.
     admin = _text(ADMIN)
     block = _block(admin, f"    location = {HISTORY}")
     # export map과 다른 변수다(한쪽 key를 바꿔도 다른 상한이 바뀌지 않는다).
@@ -378,7 +378,7 @@ def test_public_fuel_history_has_its_own_concurrency_cap_on_both_gateways():
     assert "limit_conn_zone $forest_fuel_history_slot zone=forest_fuel_history:1m;" in admin
     limit = int(re.search(r"limit_conn forest_fuel_history (\d+);", block).group(1))
     assert limit == FUEL_HISTORY_GATEWAY_LIMITS["forest"] and limit * (_per_request(block) + 4 * 1024 + 512 * 1024) <= 4 * 1024 * 1024
-    for directive in ("limit_except GET { deny all; }", "proxy_pass http://127.0.0.1:12302;",
+    for directive in ("limit_except GET { deny all; }", "proxy_pass http://127.0.0.1:12402;",
                       "proxy_hide_header Server-Timing;", "proxy_set_header Host 127.0.0.1;",
                       "proxy_set_header X-Forest-Listener public;", "proxy_read_timeout 30s;",
                       "proxy_max_temp_file_size 0;", "send_timeout 10s;", "limit_conn_status 429;",

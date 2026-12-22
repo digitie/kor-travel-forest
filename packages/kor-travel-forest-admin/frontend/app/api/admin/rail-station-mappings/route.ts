@@ -15,7 +15,7 @@ async function forward(method: "GET" | "POST", body?: string) {
   const token = process.env.FOREST_ADMIN_WRITE_TOKEN ?? "";
   if (token.length < 32) return deniedConfiguration();
   try {
-    const target = new URL(API_PATH, process.env.FOREST_API_INTERNAL_URL ?? "http://127.0.0.1:12302");
+    const target = new URL(API_PATH, process.env.FOREST_API_INTERNAL_URL ?? "http://127.0.0.1:12402");
     const response = await fetchNoStore(target, {
       method,
       headers: { "x-forest-admin-token": token, [ADMIN_ROLES_HEADER]: adminRolesHeaderValue(), ...(body ? { "content-type": "application/json" } : {}) },

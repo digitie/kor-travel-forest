@@ -3,7 +3,7 @@
 # 항상 exit 0이고, 문제는 stderr의 `WARN` 줄로만 남긴다.
 #
 # 언제 부르나: 배포 lock과 Forest 배포 lease가 풀린 뒤.
-#   - Odroid 정본인 Manager v2(`ktdctl service-release apply-core-candidate forest ... --confirm`)가 게시에 성공하면
+#   - 운영 정본인 Manager v2(`ktdctl service-release apply-core-candidate forest ... --confirm`)가 게시에 성공하면
 #     승인된 `--source-sha`의 이 스크립트를 자동으로 부른다(kor-travel-docker-manager#651, 상한 600초, 결과는 JSON
 #     `post_deploy_warm`). 운영자가 일정·sensor를 아직 복원하기 전이므로, 본문 재사용(`reused`)이면 몇 초지만 지문이
 #     바뀐 배포는 최대 약 8분 실시간 수집 공백이 늘어난다 — 소유자 결정(2026-11-25)으로 자동 실행을 기본으로 받아들였다.
@@ -22,7 +22,7 @@
 #   (b) 서빙 중인 backend 컨테이너 안에서 loopback으로 Map export(T1 limit=1, 철도역·여객선 첫 페이지)를 한 번씩
 #       부른다. 토큰은 컨테이너 env에서만 읽고(argv·출력 없음) 경로·상태·problem code·지연만 출력한다.
 #
-# 사용: scripts/post-deploy-warm.sh [--project kor-travel-forest] [--api-port 12302]
+# 사용: scripts/post-deploy-warm.sh [--project kor-travel-forest] [--api-port 12402]
 #                                   [--prepare-timeout 180] [--request-timeout 20]
 set -uo pipefail
 
@@ -32,7 +32,7 @@ usage() {
 }
 
 project="kor-travel-forest"
-api_port="12302"
+api_port="12402"
 prepare_timeout="180"
 request_timeout="20"
 while [[ "$#" -gt 0 ]]; do

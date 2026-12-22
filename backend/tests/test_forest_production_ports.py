@@ -1,4 +1,4 @@
-"""Odroid 실제 포트와 공식 배포·gateway·관리 UI의 단일 계약."""
+"""n150 실제 포트와 공식 배포·gateway·관리 UI의 단일 계약."""
 import re
 from pathlib import Path
 
@@ -12,9 +12,9 @@ SCRIPTS = BACKEND / "scripts" if (BACKEND / "scripts").is_dir() else ROOT / "scr
 def test_prod_deployment_and_env_use_current_backend_port():
     remote = (SCRIPTS / "deploy-prod-remote.sh").read_text()
     env = (ROOT / ".env.prod.example").read_text()
-    assert "require_exact PUBLIC_API_PORT 12302" in remote
-    assert "PUBLIC_API_PORT=12302" in env
-    assert "FOREST_API_INTERNAL_URL=http://127.0.0.1:12302" in env
+    assert "require_exact PUBLIC_API_PORT 12402" in remote
+    assert "PUBLIC_API_PORT=12402" in env
+    assert "FOREST_API_INTERNAL_URL=http://127.0.0.1:12402" in env
 
 
 def _env_values(text: str) -> dict[str, str]:
@@ -37,7 +37,7 @@ def test_env_example_satisfies_every_remote_require_exact():
 
 
 def test_operational_tools_do_not_default_to_the_retired_api_port():
-    """#90 이후 API는 12302다. 운영 스크립트와 관리 UI 서버 코드의 기본값이 옛 14001로 가지 않는다."""
+    """API는 12402다. 운영 스크립트와 관리 UI 서버 코드의 기본값이 옛 14001로 가지 않는다."""
     admin = ROOT / "packages/kor-travel-forest-admin/frontend"
     sources = [*SCRIPTS.rglob("*"), *(admin / "lib").rglob("*"), *(admin / "app").rglob("*")]
     scanned = [path for path in sources if path.is_file() and path.suffix in {".py", ".sh", ".ts", ".tsx", ".mjs", ".js"}]
@@ -71,10 +71,10 @@ def test_gateway_and_admin_capability_use_current_api_port():
     locations.update(nested)
     for location, block in locations.items():
         # 공개 장소 조회만 같은 upstream의 고정 경로에 판정한 limit을 마지막 query로 붙인다.
-        expected = ("http://127.0.0.1:12302/v1/forest/features/places?$args&limit=$forest_places_limit"
-                    if location == "= /v1/forest/features/places" else "http://127.0.0.1:12302")
+        expected = ("http://127.0.0.1:12402/v1/forest/features/places?$args&limit=$forest_places_limit"
+                    if location == "= /v1/forest/features/places" else "http://127.0.0.1:12402")
         assert re.findall(r"^\s*proxy_pass (\S+);", block, re.MULTILINE) == [expected], location
-    assert "http://127.0.0.1:12302/v1/forest/admin/place-locations/capability" in admin
+    assert "http://127.0.0.1:12402/v1/forest/admin/place-locations/capability" in admin
     assert "127.0.0.1:14001" not in gateway + admin
 
 
@@ -82,8 +82,8 @@ def test_shared_and_admin_defaults_follow_current_role_ports():
     shared = yaml.load((ROOT / "docker-compose.shared.yml").read_text(), Loader=_ComposeLoader)["services"]
     admin = yaml.load((ROOT / "docker-compose.forest-admin.yml").read_text(), Loader=_ComposeLoader)["services"]
     backend_command = shared["backend"]["command"]
-    assert backend_command[backend_command.index("--port") + 1] == "${PUBLIC_API_PORT:-12302}"
-    assert admin["forest-admin-web"]["environment"]["FOREST_API_INTERNAL_URL"] == "${FOREST_API_INTERNAL_URL:-http://127.0.0.1:12302}"
+    assert backend_command[backend_command.index("--port") + 1] == "${PUBLIC_API_PORT:-12402}"
+    assert admin["forest-admin-web"]["environment"]["FOREST_API_INTERNAL_URL"] == "${FOREST_API_INTERNAL_URL:-http://127.0.0.1:12402}"
 
 
 def test_admin_deploy_uses_existing_project_without_removing_other_roles():

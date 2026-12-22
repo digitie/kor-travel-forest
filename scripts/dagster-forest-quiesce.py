@@ -2,7 +2,7 @@
 """Forest Dagster location을 배포 전에 멈추고(pause·drain) 배포 뒤 원래대로 되돌린다(restore).
 
 승인된 source clone의 scripts/_common/dagster_deploy_runs.py도 함께 전달한다. 단독 복사는 거절한다.
-운영(Odroid) 호스트에서 표준 라이브러리만으로 돈다. 공용 webserver의 loopback GraphQL만 쓰고
+운영(n150) 호스트에서 표준 라이브러리만으로 돈다. 공용 webserver의 loopback GraphQL만 쓰고
 공용 daemon·다른 테넌트의 instigator는 건드리지 않는다.
 
 Manager `ktdctl service-release apply-core-candidate forest`는 이 상태를 **검사만** 한다

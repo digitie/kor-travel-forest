@@ -19214,13 +19214,13 @@
             }
           },
           {
-            "description": "반환할 최대 개수(backend 기본 1000, 최대 5000). 공개 gateway(forest-api 12301, fuel-api 12307)는 900을 넘지 않게 고정한다: 생략하면 900, 900 초과 정수는 900으로 낮추고(truncated로 확인), 1~900 정수가 아니면 gateway가 422로 거절한다.",
+            "description": "반환할 최대 개수(backend 기본 1000, 최대 5000). 공개 gateway(forest-api 12401, fuel-api 12407)는 900을 넘지 않게 고정한다: 생략하면 900, 900 초과 정수는 900으로 낮추고(truncated로 확인), 1~900 정수가 아니면 gateway가 422로 거절한다.",
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
               "default": 1000,
-              "description": "반환할 최대 개수(backend 기본 1000, 최대 5000). 공개 gateway(forest-api 12301, fuel-api 12307)는 900을 넘지 않게 고정한다: 생략하면 900, 900 초과 정수는 900으로 낮추고(truncated로 확인), 1~900 정수가 아니면 gateway가 422로 거절한다.",
+              "description": "반환할 최대 개수(backend 기본 1000, 최대 5000). 공개 gateway(forest-api 12401, fuel-api 12407)는 900을 넘지 않게 고정한다: 생략하면 900, 900 초과 정수는 900으로 낮추고(truncated로 확인), 1~900 정수가 아니면 gateway가 422로 거절한다.",
               "maximum": 5000,
               "minimum": 1,
               "title": "Limit",
@@ -19618,7 +19618,7 @@
             "description": "Successful Response",
             "headers": {
               "X-Limit-Applied": {
-                "description": "이 응답의 장소 목록에 실제로 적용된 limit(합계 상한, 정수. 여러 종류면 종류마다 나눠 읽는다). 목록 응답(clustered=false)에만 있고 낮은 축척 요약(clustered=true)에는 없다. 공개 gateway는 limit을 900으로 바꿔 전달하므로(생략=기본, 900 초과=상한) 요청한 값보다 작으면 상한에 묶인 것이다. 생략하면 기본값(gateway 900, backend 직접 1000)이다. 실제로 잘렸는지는 본문 truncated·kind_totals로 본다. fuel-api(12307)의 /v1/forest/fuel/places도 같은 header를 주고 CORS Access-Control-Expose-Headers로 노출한다. forest-api(12301)에는 CORS가 없어 다른 출처 브라우저는 읽을 수 없다.",
+                "description": "이 응답의 장소 목록에 실제로 적용된 limit(합계 상한, 정수. 여러 종류면 종류마다 나눠 읽는다). 목록 응답(clustered=false)에만 있고 낮은 축척 요약(clustered=true)에는 없다. 공개 gateway는 limit을 900으로 바꿔 전달하므로(생략=기본, 900 초과=상한) 요청한 값보다 작으면 상한에 묶인 것이다. 생략하면 기본값(gateway 900, backend 직접 1000)이다. 실제로 잘렸는지는 본문 truncated·kind_totals로 본다. fuel-api(12407)의 /v1/forest/fuel/places도 같은 header를 주고 CORS Access-Control-Expose-Headers로 노출한다. forest-api(12401)에는 CORS가 없어 다른 출처 브라우저는 읽을 수 없다.",
                 "schema": {
                   "maximum": 5000,
                   "minimum": 1,

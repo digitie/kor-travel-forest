@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""운영 배포 임시 파일을 검증한 NVMe의 전용 디렉터리에만 만든다."""
+"""운영 배포 임시 파일을 검증한 checkout과 같은 디스크의 전용 디렉터리에만 만든다."""
 from __future__ import annotations
 
 import argparse
@@ -10,13 +10,12 @@ import tempfile
 import sys
 
 APP = Path("/home/digitie/apps/kor-travel-forest")
-NVME = Path("/mnt/media")
-BUILD = NVME / "kor-travel/build/forest"
+# n150은 SSD 하나(root filesystem)를 쓴다. checkout은 rsync --delete 대상이라 그 밖에 둔다.
+BUILD = Path("/home/digitie/apps/.kor-travel-forest-build")
 
 
-def validate_storage(app: Path, nvme: Path, build: Path) -> Path:
+def validate_storage(app: Path, build: Path) -> Path:
     resolved = app.resolve(strict=True)
-    root = nvme.resolve(strict=True)
     stage_root = build.resolve(strict=True)
     if not resolved.is_dir() or not stage_root.is_dir():
         raise ValueError("required directories absent")
@@ -26,19 +25,19 @@ def validate_storage(app: Path, nvme: Path, build: Path) -> Path:
     environment = (resolved / ".env.prod").resolve(strict=True)
     if not environment.is_file():
         raise ValueError("environment absent")
-    device = root.stat().st_dev
-    if any(path.stat().st_dev != device for path in (resolved, stage_root, environment)) or device == Path("/").stat().st_dev:
+    device = resolved.stat().st_dev
+    if any(path.stat().st_dev != device for path in (stage_root, environment)):
         raise ValueError("wrong storage device")
-    # bind mount는 realpath에 NVMe 경로가 드러나지 않으므로 장치와 mount를 확인한다.
-    for path in (root, resolved, stage_root, environment):
+    # tmpfs·overlay·네트워크 mount가 아니라 로컬 블록 장치인지 확인한다.
+    for path in (resolved, stage_root, environment):
         mount = subprocess.run(
             ["findmnt", "-T", str(path), "-n", "-o", "SOURCE"],
             capture_output=True, text=True, timeout=10, check=True,
         ).stdout.strip()
-        if not mount.startswith("/dev/nvme"):
-            raise ValueError("NVMe unavailable")
+        if not mount.startswith("/dev/"):
+            raise ValueError("not a local block device")
     if not os.access(stage_root, os.W_OK | os.X_OK):
-        raise ValueError("NVMe unavailable")
+        raise ValueError("staging not writable")
     return build
 
 
@@ -50,12 +49,12 @@ def main(argv=None) -> int:
     try:
         if args.app_dir != str(APP):
             raise ValueError("unapproved app directory")
-        root = validate_storage(APP, NVME, BUILD)
+        root = validate_storage(APP, BUILD)
         if not args.check_only:
             # mkdtemp는 기존 경로를 재사용하지 않으며 mode0700으로 만든다.
             print(tempfile.mkdtemp(prefix="forest-deploy.", dir=root))
     except (OSError, ValueError, subprocess.SubprocessError):
-        print("배포 거절: 승인된 checkout과 NVMe staging 효과 검증 실패.", file=sys.stderr)
+        print("배포 거절: 승인된 checkout과 staging 효과 검증 실패.", file=sys.stderr)
         return 2
     return 0
 

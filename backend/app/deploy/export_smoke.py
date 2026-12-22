@@ -2,9 +2,9 @@
 
 backend 컨테이너 안에서만 실행한다.
 
-    docker exec <backend> python -I -B -m app.deploy.export_smoke --port 12302
+    docker exec <backend> python -I -B -m app.deploy.export_smoke --port 12402
 
-- 포트: 운영 compose의 backend는 host network로 `PUBLIC_API_PORT`(기본 12302)에서 듣는다. 그래서 컨테이너 안의
+- 포트: 운영 compose의 backend는 host network로 `PUBLIC_API_PORT`(기본 12402)에서 듣는다. 그래서 컨테이너 안의
   127.0.0.1:<그 포트>가 서빙 프로세스다(허용 peer 기본값도 loopback). bridge network로 띄운 compose(기본 이미지
   포트 8000)라면 `--port 8000`을 넘긴다.
 - 토큰은 컨테이너 env(`FOREST_SERVICE_EXPORT_TOKEN`)에서만 읽는다. argv·출력·로그에 넣지 않는다.
@@ -90,7 +90,7 @@ def _call(host: str, port: int, path: str, token: str, timeout: float) -> tuple[
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="배포 직후 loopback export 확인·warm(best-effort)")
     parser.add_argument("--host", default="127.0.0.1", choices=("127.0.0.1", "::1"))
-    parser.add_argument("--port", type=int, default=12302)
+    parser.add_argument("--port", type=int, default=12402)
     parser.add_argument("--timeout-seconds", type=float, default=20.0)
     args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535 or not 1 <= args.timeout_seconds <= 120:

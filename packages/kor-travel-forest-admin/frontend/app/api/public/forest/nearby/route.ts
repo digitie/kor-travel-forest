@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
   const parsed = nearbyRequest.safeParse(input);
   if (!parsed.success) return new NextResponse(null, { status: 422 });
   try {
-    const target = new URL("/v1/forest/fuel/nearby", process.env.BACKEND_INTERNAL_URL ?? "http://127.0.0.1:12307");
+    const target = new URL("/v1/forest/fuel/nearby", process.env.BACKEND_INTERNAL_URL ?? "http://127.0.0.1:12407");
     const response = await fetch(target, {
       method: "POST", body: JSON.stringify(parsed.data), headers: { "content-type": "application/json", accept: "application/json" },
       credentials: "omit", cache: "no-store", redirect: "error",

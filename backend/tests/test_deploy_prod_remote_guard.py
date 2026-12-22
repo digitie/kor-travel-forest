@@ -100,7 +100,7 @@ def _dagster_dsn_regex() -> str:
         ("postgresql+asyncpg://dagster:pw@127.0.0.1:11000/kor_travel_forest_dagster", False),
         ("postgresql+psycopg://dagster:pw@127.0.0.1:11000/kor_travel_forest_dagster", False),
         ("postgresql+psycopg2://dagster:pw@127.0.0.2:11000/kor_travel_forest_dagster", False),
-        ("postgresql+psycopg2://dagster:pw@192.168.1.13:11000/kor_travel_forest_dagster", False),
+        ("postgresql+psycopg2://dagster:pw@192.0.2.13:11000/kor_travel_forest_dagster", False),
         ("postgresql+psycopg2://dagster:pw@127.0.0.1:11000/kor_travel_forest", False),
     ],
 )
@@ -162,7 +162,7 @@ def test_failed_code_server_release_rolls_back_only_when_mountless(tmp_path: Pat
     rollback = _function(text, "rollback_compose") + _function(text, "rollback_dagster_code_server")
     runtime_env = tmp_path / ".env.prod"
     runtime_env.write_text(
-        "RELEASE_SHA=" + _SHA + "\nBACKEND_RUNTIME_IMAGE=candidate-image\nPUBLIC_API_PORT=12302\n",
+        "RELEASE_SHA=" + _SHA + "\nBACKEND_RUNTIME_IMAGE=candidate-image\nPUBLIC_API_PORT=12402\n",
         encoding="utf-8",
     )
     bin_dir = tmp_path / "bin"
@@ -185,7 +185,7 @@ def test_failed_code_server_release_rolls_back_only_when_mountless(tmp_path: Pat
         + "ROLLBACK_RUNTIME_ENV_FILE=''\n"
         + "PREVIOUS_CODE_SERVER_TAG='" + "a" * 12 + "'\n"
         + "PREVIOUS_CODE_SERVER_IMAGE=kor-travel-forest-backend:rel-aaaaaaaaaaaa\n"
-        + "FOREST_OVERRIDE_FILE=/opt/kor-travel-odroid/forest/forest.override.yml\n"
+        + "FOREST_OVERRIDE_FILE=/home/digitie/apps/kor-travel-forest/forest.override.yml\n"
         + "KOR_TRAVEL_DAGSTER_SHARED_INSTANCE_CONFIG=/example/manager-owned.yaml\n"
         + "verify_manager_instance_config() { return 0; }\n"
         + f"verify_legacy_compose() {{ [[ $1 == rollback_compose ]] && return {2 if mounted else 0}; }}\n"
@@ -261,7 +261,7 @@ def test_exit_trap_rolls_back_only_an_unverified_replacement(
         + cleanup
         + "rollback_dagster_code_server() { printf 'rollback\\n' >> \"$FAKE_ROLLBACK_LOG\"; }\n"
         + f"RUNTIME_ENV_FILE={str(tmp_path / '.env.prod.runtime')!r}\n"
-        + "ROLLBACK_RUNTIME_ENV_FILE=''\nFOREST_OVERRIDE_TMP=''\n"
+        + "ROLLBACK_RUNTIME_ENV_FILE=''\n"
         + f"DEPLOYMENT_REPLACEMENT_STARTED={replacement_started}\n"
         + f"DEPLOYMENT_VERIFIED={deployment_verified}\n"
         + f"CODE_SERVER_ROLLBACK_ELIGIBLE={eligible}\nCODE_SERVER_ROLLBACK_BLOCKER='fixture blocker'\n"
@@ -313,10 +313,10 @@ def test_verification_failure_rolls_back_only_a_schema_unchanged_code_server_sta
         + "verify_legacy_compose() { :; }\n"
         + "compose() { :; }\nsleep() { :; }\ncurl() { return 22; }\n"
         + f"RUNTIME_ENV_FILE={str(tmp_path / '.env.prod.runtime')!r}\n"
-        + "ROLLBACK_RUNTIME_ENV_FILE=''\nFOREST_OVERRIDE_TMP=''\n"
+        + "ROLLBACK_RUNTIME_ENV_FILE=''\n"
         + "DEPLOYMENT_REPLACEMENT_STARTED=false\nDEPLOYMENT_VERIFIED=false\n"
         + "CODE_SERVER_ROLLBACK_ELIGIBLE=false\nCODE_SERVER_ROLLBACK_BLOCKER=''\nDEPLOY_MODE=deploy\n"
-        + f"dagster_location=kor-travel-forest\nCANDIDATE_SHA={_SHA}\nPUBLIC_API_PORT=12302\n"
+        + f"dagster_location=kor-travel-forest\nCANDIDATE_SHA={_SHA}\nPUBLIC_API_PORT=12402\n"
         + "trap cleanup_remote EXIT\n"
         + _post_plane_section(text)
     )
@@ -351,7 +351,7 @@ def test_rollback_eligibility_is_recorded_before_replacement_and_cleared_after_l
 
 def test_shared_dagster_runbook_uses_the_override_aware_release_entry() -> None:
     text = (_SCRIPTS.parent / "docs/architecture/shared-db-dagster.md").read_text(encoding="utf-8")
-    assert "DEPLOY_MODE=deploy ./scripts/deploy-prod.sh --host 192.168.1.13" in text
+    assert "DEPLOY_MODE=deploy ./scripts/deploy-prod.sh --host <n150 IPv4>" in text
     assert "forest.override.yml" in text
     assert "docker compose -f docker-compose.yml -f docker-compose.shared.yml up -d --build" not in text
 
@@ -530,7 +530,7 @@ def test_stage_receipt_is_invalidated_before_either_shared_checkout_sync() -> No
 
 def test_all_shared_checkout_writers_hold_the_same_release_lock() -> None:
     names = ("deploy-prod.sh", "deploy-forest-admin-prod.sh", "deploy-prod-remote.sh")
-    lock_path = "/mnt/media/kor-travel/build/forest/.kor-travel-forest-deploy.lock"
+    lock_path = "/home/digitie/apps/.kor-travel-forest-build/.kor-travel-forest-deploy.lock"
     for name in names:
         source = (_SCRIPTS / name).read_text(encoding="utf-8")
         assert lock_path in source, name

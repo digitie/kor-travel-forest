@@ -126,7 +126,7 @@ def test_prepare_checks_the_head_before_it_writes_the_cutover_env() -> None:
     ("line", "code"),
     [
         ("FOREST_DAGSTER_INTERNAL_URL=http://127.0.0.1:14004\n", 2),
-        ("FOREST_DAGSTER_INTERNAL_URL=http://127.0.0.1:12302\n", 2),
+        ("FOREST_DAGSTER_INTERNAL_URL=http://127.0.0.1:12402\n", 2),
         ("FOREST_DAGSTER_INTERNAL_URL=http://127.0.0.1:11002\n", 0),
         ('FOREST_DAGSTER_INTERNAL_URL="http://127.0.0.1:11002"\n', 0),
         ("", 0),

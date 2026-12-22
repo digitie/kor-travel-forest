@@ -2,10 +2,10 @@
 
 ## 경로와 역할
 
-공개 UI https://forest-public.digitie.mywire.org 는 12308, 읽기 gateway
-https://forest-public-api.digitie.mywire.org 는 12307을 사용한다.
+공개 UI https://fr.digitie.mywire.org 는 12408, 읽기 gateway
+https://fr-api.digitie.mywire.org 는 12407을 사용한다.
 docker-compose.forest-public.yml의 별도 프로젝트 kor-travel-forest-public에는
-forest-public-web과 forest-public-api-gateway만 둔다. 기존 Forest API 12302의 저장 reader를
+forest-public-web과 forest-public-api-gateway만 둔다. 기존 Forest API 12402의 저장 reader를
 호출하며 DB, 수집기, scheduler, migration 역할을 추가하지 않는다.
 
 gateway는 GET·HEAD·OPTIONS만 허용한다. /health, /v1/forest/fuel/places,
@@ -24,11 +24,11 @@ places는 동시 처리 상한이 있다(2026-11-25). 같은 호스트의 공개
 검증 422)의 `instance`는 upstream 경로 `/v1/forest/features/places`다. 둘은 access log `uct=-`(gateway)와
 `ust=429`(backend)로 구분한다. backend 응답은 gateway가 바꾸지 않는다. 10초 동안 읽지 않는 클라이언트는 끊는다.
 장기 유가 추이(`/v1/forest/fuel/statistics/history`)도 동시 처리 상한이 있다(2026-11-27). BFF·직접 호출을 합쳐 4건(places와 다른
-zone, backend 공개 줄 상한 6 = 12307 4 + 12301 2)이고, 넘으면 같은 `429` + `Retry-After: 2` problem+json(CORS 포함, `instance`는 같은
+zone, backend 공개 줄 상한 6 = 12407 4 + 12401 2)이고, 넘으면 같은 `429` + `Retry-After: 2` problem+json(CORS 포함, `instance`는 같은
 경로)이다. 공개 BFF는 상태·`Retry-After`를 그대로 전달하므로 공개 화면은 429를 재시도 가능한 혼잡으로 다룬다.
 HEAD도 기존 GET reader를 쓰고 nginx가 응답 body를 생략한다.
 
-CORS 허용 origin은 정확히 https://forest-public.digitie.mywire.org 이며 credentials는
+CORS 허용 origin은 정확히 https://fr.digitie.mywire.org 이며 credentials는
 허용하지 않는다. upstream으로 Cookie·Authorization·X-Forwarded-For를 전달하지
 않고 응답 Set-Cookie도 제거한다. preflight는 gateway에서 끝낸다.
 
@@ -43,7 +43,7 @@ fuel_regions를 사용하며 별도 /regions API는 만들지 않는다.
 ## UI 연동과 배포
 
 UI는 기존 admin frontend Dockerfile의 정상 빌드를 사용하되 실행 환경을
-FOREST_UI_MODE=public, BACKEND_INTERNAL_URL=http://127.0.0.1:12307로 분리한다.
+FOREST_UI_MODE=public, BACKEND_INTERNAL_URL=http://127.0.0.1:12407로 분리한다.
 공개 경로 /public/forest과 /api/public/forest BFF를 같은 통합 변경에 구현한다.
 전용 실행의 루트는 공개 지도로 rewrite하며 관리자·로그인·범용 API 경로는 열지 않는다.
 BFF는 cookie·인증 정보 없이 고정된 유가 gateway만 호출하고 본문16MiB·30초 상한,
@@ -119,7 +119,7 @@ GET·HEAD만). 지도 왼쪽 아래 "내 위치" 옆 통계 단추(아이콘+"�
   (422 등 개발자용 안내는 일반 문구), BFF 502(30초 상한·연결 실패)는 "응답이 늦거나 연결되지 않았습니다", 200인데 JSON이 아닌 본문은
   형식 오류로 알린다. 브라우저 요청 상한 40초.
 - 화면 읽기: 조회 중 문구는 알리지 않고(aria-busy), 새 값이 들어오면 "서울 강남구 휘발유 평균 …원"을 한 번 읽는다. 실패만 alert.
-- gateway·BFF·CORS는 바꾸지 않았다. `statistics`·`statistics/history`는 #300에서 12307 허용 목록과 BFF 허용 목록에 이미 있고(계약 시험
+- gateway·BFF·CORS는 바꾸지 않았다. `statistics`·`statistics/history`는 #300에서 12407 허용 목록과 BFF 허용 목록에 이미 있고(계약 시험
   `test_fuel_public_gateway_contract.py`), BFF는 `content-type`·`etag`·`retry-after`를 전달한다. 브라우저는 같은 origin BFF만 부른다.
   gateway가 추이 경로에 동시 상한을 두면 429에 `Retry-After`(5초 이하)를 붙여야 이 화면이 그 시각을 지킨다(없으면 3~6초 흩어 한 번).
   backend `GET /v1/forest/fuel/statistics`에 `include_history`(기본 true)를 더했다. 옛 backend는 이 query를 무시하고 30일 이력을 그대로 준다.

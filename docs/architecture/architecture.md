@@ -37,14 +37,14 @@
 
 - Docker Compose 기준
 - 개발 검증: WSL2 + Docker
-- 운영: `digitie@192.168.1.14`에서만 Docker/PostgreSQL 실행
+- 운영: n150(amd64). 이미지는 개발 PC에서 빌드해 옮긴다
   - PostgreSQL은 `docker-compose.db.yml`로 앱과 분리된 독립 컨테이너에서 운영(T-032)
   - Manager 공용 PostgreSQL `127.0.0.1:11000`, RustFS `127.0.0.1:12101`
-  - Dagster code-server `127.0.0.1:14005`(location `kor-travel-forest`). schedule·queue·UI는 Manager 공용 Dagster
-    제어 평면(webserver `127.0.0.1:11002`, gateway `https://dagster.digitie.mywire.org`)이 맡는다. 옛 전용 webserver
+  - Dagster code-server `127.0.0.1:12406`(location `kor-travel-forest`). schedule·queue·UI는 Manager 공용 Dagster
+    제어 평면(webserver `127.0.0.1:11002`, gateway `https://forest-dagster.digitie.mywire.org`)이 맡는다. 옛 전용 webserver
     `14004`·gateway `14003`은 `legacy-dagster` profile(되돌리기용)이다 — [shared-db-dagster.md](shared-db-dagster.md)
 - 외부 API 기준 origin: `https://forest-api.digitie.mywire.org`
-- 현재 Forest는 Manager의 Odroid 대상과 NVMe 정본을 사용한다. 과거 n150 배포는 이력이며 현재 절차는 배포 런북·ADR-014를 따른다.
+- 운영 절차와 포트·도메인은 [배포 런북](../runbooks/deployment.md)과 [ADR-021](../adr/021-n150-amd64-host.md)을 따른다.
 
 ## 수집 흐름
 

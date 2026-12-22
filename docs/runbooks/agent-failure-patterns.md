@@ -103,7 +103,7 @@
   `collected_at`처럼 운영 확인용 시각을 메인 UI에 그대로 노출하지 않는다
   (`docs/current-state.md` §5, §11).
 - **D3**: 공휴일/비행편은 조회용 데이터다. 정기 수집 스냅샷에 섞어 저장하지 않는다.
-- **D4**: Odroid 작업은 현재 배포 런북·ADR-014의 Manager 대상 승인과 NVMe 검사를 통과한다.
+- **D4**: n150 작업은 현재 배포 런북·ADR-021의 Manager 대상 승인과 저장소 검사를 통과한다.
   사용자 승인 밖의 서비스 변경이나 daemon 재개를 수행하지 않는다(`CLAUDE.md` §2, `AGENTS.md`).
 - **D5**: 무인증 backup/restore API의 네트워크 경계(`TRUSTED_HOSTS_CSV`, CORS)를 건드릴 때는
   이 결정이 [ADR-003](../adr/003-unauthenticated-backup-network-restriction.md)에
