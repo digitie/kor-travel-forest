@@ -400,6 +400,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # 이력 없음·실패·stale이면 503이다(ADR-013).
             # 일시 DB 불가(pool·접속·PG 기동 중)는 export 경로에서 503 TRANSIENT_DB다(ADR-013 개정 2026-11-24).
             ("/v1/service/exports/source-features/{dataset}", "get"): (404, 503),
+            ("/v1/service/exports/places", "get"): (404, 503),
+            ("/v1/service/exports/places/search", "get"): (404, 503),
+            ("/v1/service/exports/places/batch", "get"): (404, 503),
+            ("/v1/service/exports/places/{place_id}", "get"): (404, 503),
         }
         for path, path_item in schema.get("paths", {}).items():
             for method, operation in path_item.items():

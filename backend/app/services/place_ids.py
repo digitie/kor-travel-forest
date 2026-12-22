@@ -5,14 +5,18 @@
 
 Map 장소와 forest 항목은 원천 식별자로 잇는다. 식별자가 다르면 같은 데이터셋에서 이름이 같고 가까운 항목을 찾는다. 후보가 둘 이상이거나
 없으면 잇지 않고 이유를 보고한다. 틀린 장소로 잇는 것보다 못 찾았다고 알리는 쪽이 낫다.
+
+탐방로는 Map이 예전에 구간마다 장소를 만들었다. 저장된 여행에 그 번호가 남아 있으므로, 구간의 원천 번호와 이름이 모두 맞는 코스로 잇는다.
 """
 
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 from uuid import UUID, uuid5
 
 from sqlalchemy import exists, insert, select, update
@@ -25,6 +29,10 @@ from app.services.source_feature_identity import haversine_meters, normalize_kor
 PLACE_NAMESPACE = UUID("6f0c3d0e-5b0f-5c53-9f55-1a7f2a1d7c11")
 #: 이름이 같은 항목을 같은 장소로 보는 최대 거리(m).
 SAME_NAME_DISTANCE_M = 200.0
+#: 데이터셋마다 다른 거리(m). 경계의 대표점은 잡는 방법에 따라 크게 달라진다.
+SAME_NAME_DISTANCES_M = {"knps_protected_areas": 100_000.0}
+#: Map에만 있던 데이터셋 → 같은 장소를 담은 데이터셋.
+MAP_DATASETS = {"knps_park_boundaries": "knps_protected_areas"}
 #: 원천 식별자가 같아도 이름이 다르고 이보다 멀면 잇지 않는다. 원천이 번호를 다시 매긴 것이다.
 SAME_ID_DISTANCE_M = 2000.0
 _BATCH = 1000
@@ -66,6 +74,8 @@ class ForestPlace:
     latitude: float | None
     longitude: float | None
     active: bool
+    #: 이 항목으로 합쳐진 원천 행의 번호(탐방로 구간). 여러 항목이 같은 번호를 가질 수 있어 이름도 함께 본다.
+    former_ids: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,8 +83,13 @@ class Match:
     place: MapPlace
     #: 이은 항목. 없으면 `reason`이 이유다.
     feature_id: int | None
-    #: source_id, name / ambiguous, moved, not_found
+    #: source_id, former_id, name / ambiguous, moved, not_found
     reason: str
+
+
+def _name_key(name: str) -> str:
+    """띄어쓰기, 가운뎃점, 끝의 `일원`은 같은 이름의 다른 표기다."""
+    return re.sub(r"[\s·ㆍ]|(?:및)?\s*일원$", "", normalize_korean_text(name) or "")
 
 
 def _distance(a: MapPlace, b: ForestPlace) -> float | None:
@@ -83,22 +98,35 @@ def _distance(a: MapPlace, b: ForestPlace) -> float | None:
     return haversine_meters((a.latitude, a.longitude), (b.latitude, b.longitude))
 
 
-def match_places(places: Iterable[MapPlace], candidates: Sequence[ForestPlace]) -> list[Match]:
+def former_ids(dataset: str, raw: Mapping[str, Any]) -> frozenset[str]:
+    if dataset != "knps_trails":
+        return frozenset()
+    return frozenset(number for segment in raw["segments"] if (number := segment.get("국립공원관리번호")))
+
+
+def match_places(
+    places: Iterable[MapPlace], candidates: Sequence[ForestPlace], same_name_distance: float = SAME_NAME_DISTANCE_M,
+) -> list[Match]:
     """한 데이터셋의 Map 장소를 forest 항목과 잇는다."""
     by_id = {row.source_entity_id: row for row in candidates}
     by_name: dict[str, list[ForestPlace]] = defaultdict(list)
     for row in candidates:
-        by_name[normalize_korean_text(row.name) or ""].append(row)
+        by_name[_name_key(row.name)].append(row)
     matches = []
     for place in places:
         same = by_id.get(place.source_entity_id)
-        name = normalize_korean_text(place.name) or ""
-        moved = same is not None and same.name != name and (_distance(place, same) or 0) > SAME_ID_DISTANCE_M
+        name = _name_key(place.name)
+        moved = same is not None and _name_key(same.name) != name and (
+            _distance(place, same) or 0) > max(SAME_ID_DISTANCE_M, same_name_distance)
         if same is not None and not moved:
             matches.append(Match(place, same.id, "source_id"))
             continue
         named = by_name.get(name, [])
-        near = [row for row in named if (gap := _distance(place, row)) is not None and gap <= SAME_NAME_DISTANCE_M]
+        merged = [row for row in named if place.source_entity_id in row.former_ids]
+        if len(merged) == 1:
+            matches.append(Match(place, merged[0].id, "former_id"))
+            continue
+        near = [row for row in named if (gap := _distance(place, row)) is not None and gap <= same_name_distance]
         # 어느 한쪽에 좌표가 없으면 이름이 하나뿐일 때만 잇는다.
         found = near or [row for row in named if len(named) == 1 and _distance(place, row) is None]
         if len(found) == 1:
@@ -120,14 +148,16 @@ async def import_map_places(
     report: dict[str, Counter[str]] = defaultdict(Counter)
     grouped: dict[str, list[MapPlace]] = defaultdict(list)
     for place in places:
-        grouped[place.dataset].append(place)
+        grouped[MAP_DATASETS.get(place.dataset, place.dataset)].append(place)
     for dataset, group in sorted(grouped.items()):
         await assign_place_ids(session, dataset, now)
         rows = (await session.execute(select(
             SourceFeature.id, SourceFeature.source_entity_id, SourceFeature.name, SourceFeature.latitude,
-            SourceFeature.longitude, SourceFeature.retired_at.is_(None).label("active"),
+            SourceFeature.longitude, SourceFeature.retired_at.is_(None).label("active"), SourceFeature.raw_item_json,
         ).where(SourceFeature.source == dataset))).all()
-        matches = match_places(group, [ForestPlace(*row) for row in rows])
+        matches = match_places(
+            group, [ForestPlace(*row[:-1], former_ids(dataset, row.raw_item_json)) for row in rows],
+            SAME_NAME_DISTANCES_M.get(dataset, SAME_NAME_DISTANCE_M))
         known = set((await session.scalars(select(PlaceId.place_id).where(PlaceId.origin == "map"))).all())
         inherited = {match.feature_id for match in matches if match.place.feature_id in known}
         chosen: dict[int, MapPlace] = {}

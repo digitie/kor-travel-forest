@@ -43,6 +43,7 @@ from app.services.field_completeness import CompletenessSpec, record_field_compl
 from app.services.collection_state import get_or_create_state
 from app.services.forest_places import fetch_arboretums, fetch_welfare, select_arboretums, select_welfare
 from app.services.mountain_courses import COURSE_SUBSETS, fetch_courses, select_courses
+from app.services.national_park_routes import fetch_areas, fetch_trails, select_areas, select_trails
 from app.services.national_parks import (
     fetch_facilities,
     fetch_geosites,
@@ -215,9 +216,47 @@ GEOSITES = SourceDataset(
     select=select_geosites,
 )
 
+PARK_TRAILS = SourceDataset(
+    key="knps_trails",
+    title="국립공원 탐방로",
+    provider="python-knps-api",
+    entity_type="knps_trail_course",
+    kind="route",
+    category="01020103",
+    attribution="국립공원공단 국립공원 탐방로(2017-09-28 기준)",
+    source_url="https://www.data.go.kr/data/15003467/fileData.do",
+    job_name="park_trail_collection_job",
+    trigger="dagster_park_trail",
+    interval=timedelta(days=31),
+    cron="5 4 3 * *",
+    completeness_fields=("latitude", "longitude", "geometry_wkb"),
+    fetch=fetch_trails,
+    select=select_trails,
+)
+
+#: 국립공원 23곳과 여행에 쓰는 보호지역. 분류는 항목의 `attributes.category_code`가 앞선다.
+PROTECTED_AREAS = SourceDataset(
+    key="knps_protected_areas",
+    title="국립공원과 보호지역 경계",
+    provider="python-knps-api",
+    entity_type="knps_facility",
+    kind="area",
+    category="01020000",
+    attribution="국립공원공단 한국보호지역(2016-12-31 기준)",
+    source_url="https://www.data.go.kr/data/15127921/fileData.do",
+    job_name="protected_area_collection_job",
+    trigger="dagster_protected_area",
+    interval=timedelta(days=31),
+    cron="15 4 3 * *",
+    completeness_fields=("latitude", "longitude", "geometry_wkb"),
+    fetch=fetch_areas,
+    select=select_areas,
+)
+
 DATASETS: dict[str, SourceDataset] = {dataset.key: dataset for dataset in (
     RECREATION_FORESTS, ARBORETUMS, FOREST_WELFARE, MOUNTAIN_COURSES, TRAIL_POINTS,
-    VISITOR_CENTERS, SHELTERS, CAMPGROUNDS, RESTROOMS, GEOSITES)}
+    VISITOR_CENTERS, SHELTERS, CAMPGROUNDS, RESTROOMS, GEOSITES,
+    PARK_TRAILS, PROTECTED_AREAS)}
 
 
 def _values(record: SourceFeatureRecord) -> dict[str, Any]:

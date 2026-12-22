@@ -576,7 +576,7 @@
                 "type": "null"
               }
             ],
-            "description": "경로는 시작점이다",
+            "description": "경로는 시작점, 경계는 면 안의 한 점이다",
             "title": "Latitude"
           },
           "longitude": {
@@ -812,7 +812,7 @@
                 "type": "null"
               }
             ],
-            "description": "경로는 시작점이다",
+            "description": "경로는 시작점, 경계는 면 안의 한 점이다",
             "title": "Latitude"
           },
           "longitude": {
@@ -1170,7 +1170,7 @@
         "type": "object"
       },
       "ExportSourceGeometry": {
-        "description": "GeoJSON 도형(WGS84 경도, 위도). 구간이 여럿이면 `MultiLineString`이고 구간 사이는 이어지지 않는다.",
+        "description": "GeoJSON 도형(WGS84 경도, 위도). 경로는 선, 경계는 면이다. 떨어진 구간 사이는 이어지지 않는다.",
         "properties": {
           "coordinates": {
             "items": {},
@@ -1180,7 +1180,9 @@
           "type": {
             "enum": [
               "LineString",
-              "MultiLineString"
+              "MultiLineString",
+              "Polygon",
+              "MultiPolygon"
             ],
             "title": "Type",
             "type": "string"
@@ -9734,6 +9736,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -9753,6 +9765,25 @@
               }
             },
             "description": "애플리케이션 오류"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. 선택 확장 code와 Retry-After를 본다",
+            "headers": {
+              "Retry-After": {
+                "description": "다시 요청하기 전 기다릴 초. 본문 code가 있을 때 함께 준다.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "summary": "Places In Bounds",
@@ -9795,6 +9826,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -9814,6 +9855,25 @@
               }
             },
             "description": "애플리케이션 오류"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. 선택 확장 code와 Retry-After를 본다",
+            "headers": {
+              "Retry-After": {
+                "description": "다시 요청하기 전 기다릴 초. 본문 code가 있을 때 함께 준다.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "summary": "Places By Id",
@@ -9824,7 +9884,7 @@
     },
     "/v1/service/exports/places/search": {
       "get": {
-        "description": "이름, 주소, 산 이름으로 찾는다. 이름이 검색어로 시작하는 장소가 먼저다.",
+        "description": "이름, 주소, 산 이름으로 찾는다. 이름이 검색어로 시작하는 것, 이름에 든 것, 나머지 순서이고 짧은 이름이 먼저다.",
         "operationId": "search_places_v1_service_exports_places_search_get",
         "parameters": [
           {
@@ -9884,6 +9944,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -9903,6 +9973,25 @@
               }
             },
             "description": "애플리케이션 오류"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. 선택 확장 code와 Retry-After를 본다",
+            "headers": {
+              "Retry-After": {
+                "description": "다시 요청하기 전 기다릴 초. 본문 code가 있을 때 함께 준다.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "summary": "Search Places",
@@ -9979,6 +10068,25 @@
               }
             },
             "description": "애플리케이션 오류"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. 선택 확장 code와 Retry-After를 본다",
+            "headers": {
+              "Retry-After": {
+                "description": "다시 요청하기 전 기다릴 초. 본문 code가 있을 때 함께 준다.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "summary": "Place Detail",

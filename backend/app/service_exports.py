@@ -67,6 +67,8 @@ REFERENCE_STALE_AFTER = {key: 3 * dataset.interval for key, dataset in DATASETS.
 #: 아니면 다음 예정 + 이 시간 뒤에 새 성공을 기대한다(ADR-013 개정 2026-11-24).
 EXPECTED_RUN_DURATION = timedelta(minutes=10)
 MAX_PAGE_SIZE = 1000
+#: 한 응답에 담는 도형의 크기(WKB). 넘으면 `limit`보다 적게 내고 다음 쪽으로 넘긴다. 탐방로 전체는 14MB라 한 응답에 담지 않는다.
+MAX_PAGE_GEOMETRY_BYTES = 3_000_000
 #: keyset cursor는 int4 PK다. 범위 밖 값은 bind 단계에서 DataError(일반 500)가 되므로 422로 막는다.
 MAX_CURSOR = 2**31 - 1
 #: snapshot **문장 하나**의 서버 상한. 페이지 SQL은 PK·보조 인덱스 조회라 평소 수십 ms다. 한 요청은 문장이 최대
@@ -144,18 +146,35 @@ def build_service_export_router(
         await begin_snapshot(session)
         state = await _state(session, dataset)
         collection = _require_current(_reference_collection(dataset, state), state)
-        rows = (await session.execute(
-            select(*_SOURCE_FEATURE_COLUMNS)
+        listed = (await session.execute(
+            select(SourceFeature.id, func.length(SourceFeature.geometry_wkb))
             .where(SourceFeature.source == dataset, SourceFeature.retired_at.is_(None),
                    SourceFeature.id > _decode_cursor(cursor))
             .order_by(SourceFeature.id).limit(limit + 1)
         )).all()
+        count = _page_length([size or 0 for _, size in listed[:limit]])
+        rows = () if not count else (await session.execute(
+            select(*_SOURCE_FEATURE_COLUMNS)
+            .where(SourceFeature.source == dataset, SourceFeature.retired_at.is_(None),
+                   SourceFeature.id.between(listed[0].id, listed[count - 1].id))
+            .order_by(SourceFeature.id)
+        )).all()
         await end_snapshot(session)
         return await _render(request, session, render_limiter, partial(
-            _source_feature_page, spec, collection, rows[:limit], len(rows) > limit,
+            _source_feature_page, spec, collection, rows, len(listed) > count,
         ))
 
     return router
+
+
+def _page_length(sizes: Sequence[int]) -> int:
+    """도형 크기의 합이 상한을 넘기 전까지의 행 수. 하나가 상한보다 커도 그 하나는 낸다."""
+    total = 0
+    for index, size in enumerate(sizes):
+        total += size
+        if index and total > MAX_PAGE_GEOMETRY_BYTES:
+            return index
+    return len(sizes)
 
 
 def require_service_access(request: Request, settings: Settings) -> None:

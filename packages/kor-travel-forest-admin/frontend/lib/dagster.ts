@@ -17,6 +17,8 @@ export const JOB_LABELS: Record<string, string> = {
   campground_collection_job: "국립공원 야영장",
   restroom_collection_job: "국립공원 화장실",
   geosite_collection_job: "지질명소",
+  park_trail_collection_job: "국립공원 탐방로",
+  protected_area_collection_job: "국립공원·보호지역 경계",
 };
 export function statusLabel(value: string): string {
   const key = value.toLowerCase();

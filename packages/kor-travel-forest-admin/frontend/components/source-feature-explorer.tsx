@@ -36,7 +36,7 @@ function useSourceFeatures(path: string) {
   return { data, error, refresh: () => setReload((value) => value + 1) };
 }
 
-/** 고른 코스의 도형. 다른 항목으로 바꾸면 이전 도형을 쓰지 않는다. */
+/** 고른 코스의 선이나 경계. 다른 항목으로 바꾸면 이전 도형을 쓰지 않는다. */
 function useRoute(dataset: SourceFeatureDataset, id: number | null) {
   const [route, setRoute] = useState<{ id: number; geometry: SourceGeometry | null } | null>(null);
   const wanted = SOURCE_FEATURE_VIEWS[dataset].route ? id : null;
@@ -109,7 +109,7 @@ function Results({ dataset, data, items }: { dataset: SourceFeatureDataset; data
   return <>
     <p className="quiet" role="status">{countLabel(data, items, unit, Boolean(serverFilter))}
       {unplaced ? ` · 좌표가 없어 지도에 없는 곳 ${unplaced}곳` : ""} · 수집 {dateTime(data.last_success_at)}</p>
-    {failed ? <Alert><AlertDescription>이 코스의 선을 불러오지 못했습니다. 시작점만 표시합니다.</AlertDescription></Alert> : null}
+    {failed ? <Alert><AlertDescription>선을 불러오지 못했습니다. 위치만 표시합니다.</AlertDescription></Alert> : null}
     <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
       <SourceFeatureMap dataset={dataset} items={items} selected={selected} geometry={geometry} onSelect={(feature) => setSelectedId(feature.id)} />
       <div className="flex min-w-0 flex-col gap-3 lg:h-[70dvh]">

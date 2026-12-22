@@ -132,7 +132,7 @@ def test_bounds_and_search_filter_sort_and_report_truncation(client):
     assert names(client.get(PATH, params={**inside, "dataset": COURSES})) == ["코스 1"]
     cut = client.get(PATH, params={**inside, "limit": 2})
     assert names(cut) == ["설악 화장실", "큰설악 화장실"] and cut.json()["truncated"]
-    assert names(client.get(f"{PATH}/search", params={"q": "설악"})) == ["설악 화장실", "좌표 없는 설악", "코스 1", "큰설악 화장실"]
+    assert names(client.get(f"{PATH}/search", params={"q": "설악"})) == ["설악 화장실", "큰설악 화장실", "좌표 없는 설악", "코스 1"]
     assert names(client.get(f"{PATH}/search", params={"q": "%설악"})) == []
 
     course = client.get(PATH, params={**inside, "dataset": COURSES}).json()["items"][0]

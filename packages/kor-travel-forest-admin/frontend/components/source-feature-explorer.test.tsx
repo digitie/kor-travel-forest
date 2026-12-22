@@ -132,3 +132,25 @@ test("시설 종류를 바꾸면 그 자료를 새로 읽고 검색을 비운다
   expect(screen.getByRole("article").textContent).toContain("장애인 화장실있음");
   expect((screen.getByLabelText("이름·주소 검색") as HTMLInputElement).value).toBe("");
 });
+
+test("국립공원 경계는 테두리와 지정 정보를 보여 준다", async () => {
+  const square = [[[127.9, 37.8], [128, 37.8], [128, 37.9], [127.9, 37.8]]];
+  vi.mocked(fetch).mockImplementation(async (input) => new Response(JSON.stringify(String(input).includes("/geometry")
+    ? { type: "MultiPolygon", coordinates: [square, [[[128.1, 37.7], [128.2, 37.7], [128.2, 37.75], [128.1, 37.7]]]] }
+    : { ...list, dataset: "knps_protected_areas", total: 1, items: [feature(3, { name: "소매물도 등대섬", region_name: null, address: null,
+      attributes: { area_kind: "protected_area", designation: "명승", designation_number: "18", area_square_meters: 68_113 } })] })));
+  render(<SourceFeatureExplorer dataset="knps_protected_areas" />);
+  const row = await screen.findByRole("button", { name: /^소매물도 등대섬/ });
+  expect(row.textContent).toContain("명승");
+  fireEvent.click(row);
+  expect((await screen.findByTestId("route")).textContent).toBe("MultiPolygon");
+  expect(screen.getByTestId("bounds").textContent).toBe("127.9,37.7,128.2,37.9");
+  expect(screen.getByRole("article").textContent).toContain("지정명승 제18호");
+  expect(screen.getByRole("article").textContent).toContain("0.07㎢");
+});
+
+test("탐방로는 방향, 걷는 시간, 길 모양을 보여 준다", () => {
+  expect(sourceFeatureDetails(feature(4, { attributes: { begin_name: "중산리", end_name: "천왕봉", duration_minutes: 240, return_minutes: 180,
+    length_meters: 5400, course_shape: "network", part_count: 3 } }))).toEqual([
+    ["구간", "중산리 → 천왕봉"], ["길이", "5.4km"], ["걷는 시간", "가는 길 240분, 오는 길 180분"], ["길 모양", "갈림길이 있거나 끊어짐"]]);
+});

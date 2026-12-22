@@ -21,7 +21,7 @@ from uuid import UUID
 from app.core.config import get_settings
 from app.core.time_utils import now_utc
 from app.db.session import create_engine_and_session_factory
-from app.services.place_ids import MapPlace, assign_place_ids, import_map_places
+from app.services.place_ids import MAP_DATASETS, MapPlace, assign_place_ids, import_map_places
 from app.services.source_features import DATASETS
 
 
@@ -31,7 +31,7 @@ def read_places(path: Path) -> list[MapPlace]:
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         row = json.loads(line)
         place = MapPlace(UUID(row.pop("feature_id")), **row)
-        if place.dataset not in DATASETS:
+        if MAP_DATASETS.get(place.dataset, place.dataset) not in DATASETS:
             raise SystemExit(f"{number}번째 줄: 모르는 데이터셋 {place.dataset}")
         if places.setdefault(place.feature_id, place) is not place:
             raise SystemExit(f"{number}번째 줄: 장소 번호가 겹칩니다")

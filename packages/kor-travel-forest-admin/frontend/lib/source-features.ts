@@ -4,6 +4,7 @@
 /** 한 화면에서 골라 보는 시설 자료. 순서는 고르는 목록의 순서다. */
 export const FACILITY_DATASETS = [
   "krforest_arboretums", "krforest_welfare", "knps_visitor_centers", "knps_shelters", "knps_campgrounds", "knps_restrooms", "knps_geosites",
+  "knps_trails", "knps_protected_areas",
 ] as const;
 export const SOURCE_FEATURE_DATASETS = ["krforest_recreation_forests", "krmount_courses", "krmount_points", ...FACILITY_DATASETS] as const;
 export type SourceFeatureDataset = (typeof SOURCE_FEATURE_DATASETS)[number];
@@ -16,6 +17,7 @@ type DatasetView = {
   marker: { markerIcon: string; markerColor: string };
   /** 자료가 많아 검색과 거르기를 서버가 한다. 값은 처음 고르는 자료 번호다. */
   serverFilter?: string;
+  /** 항목을 고르면 선이나 경계를 불러온다. */
   route?: boolean;
 };
 export const SOURCE_FEATURE_VIEWS: Record<SourceFeatureDataset, DatasetView> = {
@@ -29,6 +31,8 @@ export const SOURCE_FEATURE_VIEWS: Record<SourceFeatureDataset, DatasetView> = {
   knps_campgrounds: { noun: "국립공원 야영장", unit: "곳", searchLabel: "이름·주소 검색", marker: { markerIcon: "campsite", markerColor: "P-06" } },
   knps_restrooms: { noun: "국립공원 화장실", unit: "곳", searchLabel: "이름·주소 검색", marker: { markerIcon: "toilet", markerColor: "P-06" } },
   knps_geosites: { noun: "지질명소", unit: "곳", searchLabel: "이름·주소 검색", marker: { markerIcon: "mountain", markerColor: "P-06" } },
+  knps_trails: { noun: "국립공원 탐방로", unit: "개", searchLabel: "이름 검색", marker: { markerIcon: "mountain", markerColor: "P-06" }, route: true },
+  knps_protected_areas: { noun: "국립공원·보호지역 경계", unit: "곳", searchLabel: "이름 검색", marker: { markerIcon: "park", markerColor: "P-06" }, route: true },
 };
 
 export type SourceFeature = {
@@ -43,7 +47,8 @@ export type SourceFeatureList = {
 };
 export type SourceGeometry =
   | { type: "LineString"; coordinates: [number, number][] }
-  | { type: "MultiLineString"; coordinates: [number, number][][] };
+  | { type: "MultiLineString" | "Polygon"; coordinates: [number, number][][] }
+  | { type: "MultiPolygon"; coordinates: [number, number][][][] };
 export type SourceFilter = { query: string; region: string; subset: string };
 
 const FREE = new Set(["0", "0원", "무료", "없음", "무"]);
@@ -56,16 +61,25 @@ export function lengthLabel(value: unknown): string {
   return value >= 1000 ? `${(value / 1000).toLocaleString("ko-KR", { maximumFractionDigits: 1 })}km` : meters(value);
 }
 
+const SHAPES: Record<string, string> = { loop: "출발점으로 돌아옴", network: "갈림길이 있거나 끊어짐" };
+const minutes = (value: unknown) => typeof value === "number" ? `${value.toLocaleString("ko-KR")}분` : "";
+
 /** 원천 문장을 고치지 않고 보여 준다. 값이 없으면 줄을 만들지 않는다. */
 export function sourceFeatureDetails({ attributes }: SourceFeature): [string, string][] {
   const fee = text(attributes.entrance_fee);
   const stay = text(attributes.accommodation_available).toUpperCase();
+  const area = attributes.area_kind !== undefined, number = text(attributes.designation_number);
+  const go = minutes(attributes.duration_minutes), back = minutes(attributes.return_minutes);
+  const begin = text(attributes.begin_name), end = text(attributes.end_name);
   const low = meters(attributes.elevation_min), high = meters(attributes.elevation_max);
   return ([
     ["구분", text(attributes.forest_type) || text(attributes.category) || text(attributes.facility_type)],
     ["운영 주체", text(attributes.owner_type)],
     ["지질공원", text(attributes.geopark_name)],
-    ["인증", text(attributes.designation)],
+    [area ? "지정" : "인증", `${text(attributes.designation)}${number ? ` 제${number}호` : ""}`],
+    ["지정 연도", text(attributes.designated_year)],
+    ["넓이", typeof attributes.area_square_meters === "number" ? `${(attributes.area_square_meters / 1e6).toLocaleString("ko-KR", { maximumFractionDigits: 2 })}㎢` : ""],
+    ["구간", begin && end ? `${begin} → ${end}` : ""],
     ["관리 사무소", text(attributes.park_office_name)],
     ["야영 자리", typeof attributes.site_count === "number" ? `${attributes.site_count.toLocaleString("ko-KR")}동` : ""],
     ["요금", attributes.fee_charged === true ? "있음" : attributes.fee_charged === false ? "없음" : ""],
@@ -80,7 +94,9 @@ export function sourceFeatureDetails({ attributes }: SourceFeature): [string, st
     ["산", text(attributes.mountain_name)],
     ["대표 코스", attributes.is_representative === true ? "이 산의 대표" : ""],
     ["길이", lengthLabel(attributes.length_meters)],
-    ["끊어진 구간", typeof attributes.part_count === "number" && attributes.part_count > 1 ? `${attributes.part_count}개로 나뉨` : ""],
+    ["걷는 시간", go && back ? `가는 길 ${go}, 오는 길 ${back}` : go],
+    ["길 모양", SHAPES[text(attributes.course_shape)] ?? ""],
+    ["끊어진 구간", !attributes.course_shape && typeof attributes.part_count === "number" && attributes.part_count > 1 ? `${attributes.part_count}개로 나뉨` : ""],
     ["고도", low && high ? `${low} ~ ${high}` : ""],
     ["원본 파일", text(attributes.member)],
     ["숲길", text(attributes.trail_name)],
@@ -92,7 +108,8 @@ export function sourceFeatureDetails({ attributes }: SourceFeature): [string, st
 
 /** 목록 둘째 줄. 주소가 없는 자료는 산이나 숲길 이름을 쓴다. */
 export function sourceFeatureCaption({ address, region_name, attributes }: SourceFeature): string {
-  const parts = [text(attributes.mountain_name) || text(attributes.trail_name), text(attributes.place_type), lengthLabel(attributes.length_meters)];
+  const parts = [text(attributes.mountain_name) || text(attributes.trail_name), text(attributes.place_type), lengthLabel(attributes.length_meters),
+    attributes.area_kind ? text(attributes.designation) : ""];
   return address ?? region_name ?? (parts.filter(Boolean).join(" · ") || "주소 미제공");
 }
 
@@ -112,7 +129,9 @@ export function sourceFeaturePath(dataset: SourceFeatureDataset, filter: SourceF
   return `forest/source-features/${dataset}?${params}`;
 }
 
-export const geometryLines = (geometry: SourceGeometry) => geometry.type === "LineString" ? [geometry.coordinates] : geometry.coordinates;
+/** 도형을 이루는 선. 경계는 바깥 선과 구멍의 선이다. */
+export const geometryLines = (geometry: SourceGeometry): [number, number][][] => geometry.type === "LineString" ? [geometry.coordinates]
+  : geometry.type === "MultiPolygon" ? geometry.coordinates.flat() : geometry.coordinates;
 
 /** 도형 전체의 [서, 남, 동, 북]. */
 export function geometryBounds(geometry: SourceGeometry): [number, number, number, number] {

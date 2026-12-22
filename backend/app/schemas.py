@@ -97,9 +97,9 @@ class ExportSourceDataset(BaseModel):
 
 
 class ExportSourceGeometry(BaseModel):
-    """GeoJSON 도형(WGS84 경도, 위도). 구간이 여럿이면 `MultiLineString`이고 구간 사이는 이어지지 않는다."""
+    """GeoJSON 도형(WGS84 경도, 위도). 경로는 선, 경계는 면이다. 떨어진 구간 사이는 이어지지 않는다."""
 
-    type: Literal["LineString", "MultiLineString"]
+    type: Literal["LineString", "MultiLineString", "Polygon", "MultiPolygon"]
     coordinates: list
 
 
@@ -142,7 +142,7 @@ class ExportPlace(BaseModel):
     kind: Literal["place", "route", "area", "notice"]
     category: str = Field(description="kor-travel-map 분류 코드")
     name: str
-    latitude: float | None = Field(default=None, description="경로는 시작점이다")
+    latitude: float | None = Field(default=None, description="경로는 시작점, 경계는 면 안의 한 점이다")
     longitude: float | None = None
     region_name: str | None = None
     address: str | None = None

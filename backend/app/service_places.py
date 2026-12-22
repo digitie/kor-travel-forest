@@ -13,7 +13,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import Select, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -46,7 +46,9 @@ def _active() -> Select[Any]:
 def _place(row: Any) -> dict[str, Any]:
     spec = DATASETS[row.source]
     return {
-        "place_id": row.place_id, "dataset": row.source, "subset": row.subset, "kind": spec.kind, "category": spec.category,
+        "place_id": row.place_id, "dataset": row.source, "subset": row.subset, "kind": spec.kind,
+        # 경계는 국립공원, 도립공원, 습지처럼 항목마다 분류가 다르다.
+        "category": row.attributes_json.get("category_code", spec.category),
         "name": row.name, "latitude": row.latitude, "longitude": row.longitude, "region_name": row.region_name,
         "address": row.address, "phone_number": row.phone_number, "homepage_url": row.homepage_url,
         "operating_status": row.operating_status, "attributes": row.attributes_json, "attribution": spec.attribution,
@@ -111,7 +113,7 @@ def build_service_place_router(settings: Settings, get_db: Callable[..., AsyncIt
         limit: Annotated[int, Query(ge=1, le=MAX_SEARCH)] = 20,
         session: AsyncSession = Depends(get_db),
     ) -> ExportPlaceList:
-        """이름, 주소, 산 이름으로 찾는다. 이름이 검색어로 시작하는 장소가 먼저다."""
+        """이름, 주소, 산 이름으로 찾는다. 이름이 검색어로 시작하는 것, 이름에 든 것, 나머지 순서이고 짧은 이름이 먼저다."""
         word = q.strip()
         if len(word) < 2:
             raise HTTPException(422, "검색어는 두 글자 이상입니다.")
@@ -121,7 +123,9 @@ def build_service_place_router(settings: Settings, get_db: Callable[..., AsyncIt
             SourceFeature.source.in_(sources), or_(*(column.icontains(word, autoescape=True) for column in (
                 SourceFeature.name, SourceFeature.address, SourceFeature.attributes_json["mountain_name"].as_string()))),
         ).order_by(
-            SourceFeature.name.istartswith(word, autoescape=True).desc(), SourceFeature.name, SourceFeature.id,
+            # 이름의 가나다순은 DB의 정렬 규칙에 따라 달라져 쓰지 않는다.
+            SourceFeature.name.istartswith(word, autoescape=True).desc(),
+            SourceFeature.name.icontains(word, autoescape=True).desc(), func.length(SourceFeature.name), SourceFeature.id,
         ).limit(limit + 1))).all()
         await end_snapshot(session)
         return _list(rows, limit)
