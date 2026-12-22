@@ -217,3 +217,21 @@ def test_elevation_profile_ignores_gps_noise_and_gaps():
     assert 370 <= values["ascent_meters"] <= 420 and values["descent_meters"] <= 10
     assert 8 < len(values["elevation_profile"]) <= 64
     assert elevation_profile([[(127.0, 37.0, None), (127.0, 37.1, None)]])["elevation_profile"] is None
+
+
+@pytest.mark.parametrize(("value", "shown"), [
+    ("https://www.foresttrip.go.kr/indvz/main.do?hmpgId=0192", True),
+    ("http://forest700.or.kr:10462", True),
+    (" https://숲.한국/길 ", True),
+    ("http://https/forest700.or.kr:10462", False),
+    ("https://a.kr:99999/", False),
+    ("https://a.kr:port/", False),
+    ("https://a.kr, https://b.kr", False),
+    ("https://user@a.kr/", False),
+    ("https://a.kr/<b>", False),
+    ("https:///path", False),
+    ("홈페이지없음", False),
+    (None, False),
+])
+def test_only_usable_homepages_are_published(value, shown):
+    assert public_api._homepage(value) == (value.strip() if shown else None)

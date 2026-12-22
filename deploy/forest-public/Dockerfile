@@ -18,3 +18,5 @@ ARG RELEASE_SHA=unknown
 LABEL org.opencontainers.image.revision=${RELEASE_SHA}
 COPY deploy/forest-public/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=builder /app/out /usr/share/nginx/html
+# 이미지에 들어 있는 nginx 계정. 쓰는 곳은 compose의 tmpfs뿐이다.
+USER 101:101

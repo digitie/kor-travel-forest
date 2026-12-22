@@ -25,7 +25,8 @@ const errorFallback = createMapStatusFallback({
   },
 });
 export type Seen = { bbox: string; zoom: number; center: { longitude: number; latitude: number } };
-export type Camera = { id: string } & ({ center: [number, number]; minZoom: number } | { bounds: [number, number, number, number] });
+/** 지도를 한 번 옮기라는 부탁. 부탁할 때마다 `turn`이 오른다. 같은 곳을 다시 부탁해도 옮긴다. */
+export type Camera = { turn: number } & ({ center: [number, number]; minZoom: number } | { bounds: [number, number, number, number] });
 
 /** 지도에서 시트에 가리지 않은 부분. 목록의 수와 지도에 보이는 수가 여기서 같아진다. */
 function seen(map: MapLibreMap, bottom: number): Seen {
@@ -38,10 +39,10 @@ function seen(map: MapLibreMap, bottom: number): Seen {
   };
 }
 
-/** 보이는 범위를 알리고 카메라 요청을 처리한다. 같은 요청은 한 번만 옮긴다. */
+/** 보이는 범위를 알리고 카메라 부탁을 처리한다. 부탁 하나에 한 번만 옮긴다. */
 function MapLink({ listInset, coverInset, camera, onSeen }: { listInset: number; coverInset: number; camera: Camera | null; onSeen: (seen: Seen) => void }) {
   const map = useMap();
-  const done = useRef<string | null>(null);
+  const done = useRef<number | null>(null);
   useEffect(() => {
     if (!map) return;
     const report = () => onSeen(seen(map, listInset));
@@ -50,14 +51,15 @@ function MapLink({ listInset, coverInset, camera, onSeen }: { listInset: number;
     return () => { map.off("moveend", report); map.off("resize", report); };
   }, [map, listInset, onSeen]);
   useEffect(() => {
-    if (!map || !camera || done.current === camera.id) return;
+    if (!map || !camera || done.current === camera.turn) return;
     const first = done.current === null;
-    done.current = camera.id;
+    done.current = camera.turn;
     const animate = !first && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if ("bounds" in camera) {
       const [west, south, east, north] = camera.bounds;
-      const side = map.getContainer().clientWidth < 700 ? 24 : 60;
-      map.fitBounds([[west, south], [east, north]], { animate, maxZoom: 15, padding: { top: side === 24 ? 80 : 60, left: side, right: side, bottom: coverInset + side } });
+      const small = map.getContainer().clientWidth < 700, side = small ? 24 : 60;
+      // 왼쪽에는 출발점 옆의 "출발" 글자가 들어갈 자리를 더 둔다.
+      map.fitBounds([[west, south], [east, north]], { animate, maxZoom: 15, padding: { top: small && coverInset ? 80 : side, left: Math.max(side, 56), right: side, bottom: coverInset + side } });
     } else {
       map.easeTo({ center: camera.center, zoom: Math.max(map.getZoom(), camera.minZoom), offset: [0, -coverInset / 2], animate });
     }
@@ -142,18 +144,17 @@ export type ForestMapProps = {
   data: MapData | null; zoom: number; trail: Trail | null; course: Course | null; chosen: Place | null; me: [number, number] | null;
   /** 아래에서 목록 시트와 상세 시트가 가린 높이. */
   listInset: number; coverInset: number; camera: Camera | null; initial: { center: [number, number]; zoom: number };
-  onSeen: (seen: Seen) => void; onSelect: (place: Place) => void; onCourse: (id: string) => void; children?: ReactNode;
+  onMove: (center: [number, number], minZoom: number) => void; onSeen: (seen: Seen) => void; onSelect: (place: Place) => void; onCourse: (id: string) => void; children?: ReactNode;
 };
 
-export default function ForestMap({ data, zoom, trail, course, chosen, me, listInset, coverInset, camera, initial, onSeen, onSelect, onCourse, children }: ForestMapProps) {
+export default function ForestMap({ data, zoom, trail, course, chosen, me, listInset, coverInset, camera, initial, onMove, onSeen, onSelect, onCourse, children }: ForestMapProps) {
   const basemap = useMapBasemap();
   const skipId = useId();
   const container = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLDivElement>(null);
-  const [expand, setExpand] = useState<Camera | null>(null);
   const [overlap, setOverlap] = useState<{ center: [number, number]; items: MapItem[]; opener: HTMLElement } | null>(null);
   const closeOverlap = () => { if (overlap?.opener.isConnected) overlap.opener.focus(); setOverlap(null); };
-  const pick = (place: Place) => { setOverlap(null); setExpand(null); onSelect(place); };
+  const pick = (place: Place) => { setOverlap(null); onSelect(place); };
 
   // 서버에 보낸 값과 같은 자리에서 반올림해야 묶지 않은 산과 이름이 함께 나타난다.
   const named = Number(zoom.toFixed(1)) >= TRAIL_ZOOM;
@@ -172,7 +173,7 @@ export default function ForestMap({ data, zoom, trail, course, chosen, me, listI
       return;
     }
     focusClusterCanvas(element, container.current?.querySelector<HTMLCanvasElement>("canvas.maplibregl-canvas") ?? null);
-    setExpand({ id: `cluster:${center}:${zoom}`, center, minZoom: clusterFlyZoom(zoom) });
+    onMove(center, clusterFlyZoom(zoom));
   };
 
   return <div ref={container} className="map" role="region" aria-label="숲·산 지도" tabIndex={-1}>
@@ -180,7 +181,7 @@ export default function ForestMap({ data, zoom, trail, course, chosen, me, listI
     <VWorldMapView apiKey={VWORLD_KEY} center={initial.center} zoom={initial.zoom} minZoom={5} maxZoom={18} className="map-canvas" {...basemap.mapProps}
       navigation={false} geolocate={false} scale={false} loadTimeoutMs={15_000} loadingSkeleton={<MapStatusOverlay state="loading" />}
       errorFallback={errorFallback} unsupportedTileFallback={UNSUPPORTED_TILE}>
-      <MapLink listInset={listInset} coverInset={coverInset} camera={expand ?? camera} onSeen={onSeen} />
+      <MapLink listInset={listInset} coverInset={coverInset} camera={camera} onSeen={onSeen} />
       {trail ? <>
         <TrailLines courses={trail.courses} chosen={course?.id ?? null} onCourse={onCourse} />
         {trail.facilities.map(place => <Pin key={place.id} place={place} onSelect={pick} />)}

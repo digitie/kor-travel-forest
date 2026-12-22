@@ -17,6 +17,11 @@ map $uri $web_cache {
     ~^/_next/static/ "public, max-age=31536000, immutable";
     ~^/maplibre/ "public, max-age=86400";
 }
+# 정리되지 않은 경로. nginx가 정리해 견주는 경로와 넘기는 경로가 달라지지 않게 한다.
+map $request_uri $unclean_path {
+    default 0;
+    "~*^[^?]*(//|/\.\.?(/|\?|$)|%2e|%2f|%5c)" 1;
+}
 # 요청의 query에는 보고 있는 지도의 범위가 있다. 기록에는 경로만 남긴다.
 map $request_uri $public_path {
     default "-";
@@ -48,6 +53,13 @@ server {
         limit_except GET { deny all; }
         try_files $uri $uri/index.html =404;
     }
+    # nginx의 기본 표에는 mjs가 없다. 브라우저는 JavaScript가 아닌 형식의 worker를 실행하지 않는다.
+    location ~ \.mjs$ {
+        limit_except GET { deny all; }
+        types {}
+        default_type text/javascript;
+        try_files $uri =404;
+    }
     error_page 404 /404.html;
 }
 
@@ -56,6 +68,7 @@ server {
     listen 0.0.0.0:${FOREST_MAP_API_PORT};
     server_name _;
     access_log /dev/stdout public_timing;
+    if ($unclean_path) { return 400; }
 
     add_header Access-Control-Allow-Origin $public_origin always;
     add_header Access-Control-Allow-Methods "GET, HEAD, OPTIONS" always;
@@ -91,8 +104,8 @@ server {
 
     location = /health {
         access_log off;
-        limit_except GET { deny all; }
-        proxy_pass http://127.0.0.1:12402;
+        default_type text/plain;
+        return 200 "ok\n";
     }
 
     location ~ ^/v1/public/(map|search|sources|places/[0-9a-fA-F-]+|trails/[^/]+)$ {

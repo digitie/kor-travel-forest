@@ -244,8 +244,9 @@ jobs:
       - run: npm run build
 
   forest-web:
-    # 공개 지도. 화면 시험은 빌드한 정적 파일을 열고 API와 지도 타일은 시험이 대신 답한다.
+    # 공개 지도. 화면 시험은 배포하는 이미지를 열고 API와 지도 타일은 시험이 대신 답한다. forest-admin처럼 늘 돌고 정책 결과를 먼저 본다.
     needs: common-policy
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -253,10 +254,12 @@ jobs:
     defaults:
       run:
         working-directory: packages/kor-travel-forest-web
-    env:
-      NEXT_PUBLIC_VWORLD_API_KEY: forest-layout-local-fixture
-      NEXT_PUBLIC_FOREST_API_URL: https://forest-api.invalid
     steps:
+      - name: Require common policy
+        working-directory: .
+        env:
+          POLICY: ${{ needs.common-policy.result }}
+        run: test "$POLICY" = "success"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -271,13 +274,7 @@ jobs:
       - run: npm run lint
       - run: npm run type-check
       - run: npm run test
-      - run: npm run build
       - run: npx playwright install --with-deps chromium
+      - run: npm run image:up
       - run: npm run test:e2e
-      - name: Build and open the production image
-        working-directory: .
-        run: |
-          docker build --file deploy/forest-public/Dockerfile --build-arg NEXT_PUBLIC_FOREST_API_URL --build-arg NEXT_PUBLIC_VWORLD_API_KEY --tag forest-public:ci .
-          FOREST_MAP_IMAGE=forest-public:ci FOREST_MAP_TRUSTED_PROXY=127.0.0.1 docker compose --file docker-compose.forest-public.yml up --detach --no-build --wait
-          curl --fail --silent --compressed http://127.0.0.1:12408/ | grep --quiet '숲·산 지도'
-          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:12407/v1/admin/me)" = 404
+      - run: test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:12407/v1/admin/me)" = 404

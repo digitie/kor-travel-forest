@@ -8,6 +8,18 @@ const sheet = (page: Page) => page.locator(".detail");
 const row = (page: Page, name: string) => list(page).getByRole("button", { name });
 const markers = (page: Page) => page.locator(".maplibregl-marker[role=button]");
 
+type TestMap = { getCenter(): { lng: number; lat: number }; getZoom(): number; jumpTo(to: object): void; isMoving(): boolean; queryRenderedFeatures(options: object): unknown[] };
+/** 지도에 직접 묻는다. 지도는 자기 컨테이너에 매달려 있다. */
+const onMap = async <T>(page: Page, ask: (map: TestMap) => T) => {
+  await page.waitForFunction(() => "_maplibreMap" in (document.querySelector(".maplibregl-map") ?? {}));
+  return page.evaluate(`(${ask})(document.querySelector(".maplibregl-map")._maplibreMap)`) as Promise<T>;
+};
+/** 움직임이 끝난 지도의 가운데. 휴대폰에서는 시트가 가린 만큼 위로 비켜 있어 경도만 견준다. */
+const longitude = async (page: Page) => {
+  await expect.poll(() => onMap(page, map => map.isMoving())).toBe(false);
+  return onMap(page, map => map.getCenter().lng);
+};
+
 async function open(page: Page, query = "") {
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -162,4 +174,105 @@ test("위치 권한이 없으면 까닭을 알린다", async ({ page }) => {
   await open(page);
   await page.getByRole("button", { name: "내 위치로" }).click();
   await expect(page.locator(".toast")).toContainText("내 위치를 알 수 없습니다.");
+});
+
+test("배포하는 이미지에서 산길 선이 그려진다", async ({ page }) => {
+  await mock(page);
+  const worker = page.waitForResponse(/maplibre-gl-worker\.mjs$/);
+  await open(page, "?trail=북한산");
+  expect((await worker).headers()["content-type"]).toContain("text/javascript");
+  await expect.poll(() => onMap(page, map => map.queryRenderedFeatures({ layers: ["trail-line"] }).length)).toBeGreaterThan(0);
+});
+
+test("묶음을 누른 뒤 검색으로 고르면 고른 곳으로 간다", async ({ page }) => {
+  await mock(page, data => ({ ...data, truncated: true, items: [], clusters: [{ longitude: 129, latitude: 36, count: 900, same_spot: false }] }));
+  await open(page);
+  await page.getByRole("button", { name: "900곳 묶음, 눌러 확대" }).click();
+  await expect.poll(() => longitude(page)).toBeCloseTo(129, 1);
+  await page.getByRole("searchbox").fill("가평");
+  await page.getByRole("button", { name: /가평숲자연휴양림/ }).click();
+  await expect.poll(() => longitude(page)).toBeCloseTo(127.4, 1);
+});
+
+test("닫은 곳을 다시 열면 지도가 다시 그곳으로 간다", async ({ page }) => {
+  await mock(page);
+  await open(page);
+  await page.getByRole("searchbox").fill("가평");
+  const found = page.getByRole("region", { name: "검색 결과" }).getByRole("button", { name: /가평숲자연휴양림/ });
+  await found.click();
+  await expect.poll(() => longitude(page)).toBeCloseTo(127.4, 1);
+  await sheet(page).getByRole("button", { name: "닫기" }).click();
+  await onMap(page, map => map.jumpTo({ center: [129, 35.5] }));
+  await found.click();
+  await expect.poll(() => longitude(page)).toBeCloseTo(127.4, 1);
+});
+
+test("내 위치를 쓴 뒤 상세를 닫아도 지도는 보던 자리에 있다", async ({ page, context }) => {
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ longitude: 128.5, latitude: 37 });
+  await mock(page);
+  await open(page);
+  await page.getByRole("button", { name: "내 위치로" }).click();
+  await expect.poll(() => longitude(page)).toBeCloseTo(128.5, 1);
+  await row(page, "가평숲자연휴양림").click();
+  await expect.poll(() => longitude(page)).toBeCloseTo(127.4, 1);
+  await sheet(page).getByRole("button", { name: "닫기" }).click();
+  await expect(sheet(page)).toHaveCount(0);
+  await page.waitForTimeout(600);
+  expect(await longitude(page)).toBeCloseTo(127.4, 1);
+});
+
+test("상세를 연 채 검색하면 상세를 닫고 결과를 보인다", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await mock(page);
+  await open(page);
+  await row(page, "북한산").click();
+  await expect(sheet(page)).toBeVisible();
+  await page.getByRole("searchbox").fill("가");
+  await expect(sheet(page)).toHaveCount(0);
+  const results = page.getByRole("region", { name: "검색 결과" });
+  await expect(results.getByRole("status")).toHaveText("두 글자부터 찾습니다.");
+  await page.getByRole("searchbox").fill("가평");
+  await expect(results.getByRole("button", { name: /가평숲자연휴양림/ })).toBeVisible();
+  await expect(page).not.toHaveURL(/trail=/);
+});
+
+for (const [width, height, text] of [[360, 740, 100], [375, 667, 100], [390, 844, 150], [390, 844, 200]]) for (const many of [false, true])
+  test(`${width}px, 글자 ${text}%, ${many ? "너무 많을 때" : "목록이 있을 때"} 지도 출처와 자료 출처가 보인다`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.addInitScript(size => document.addEventListener("DOMContentLoaded", () => { document.documentElement.style.fontSize = `${size}%`; }), text);
+    await mock(page, data => many ? { ...data, truncated: true, items: [], clusters: [] } : data);
+    await open(page);
+    await expect(list(page).getByRole("listitem")).toHaveCount(many ? 0 : PLACES.length);
+    const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
+    await expect.poll(async () => {
+      const [home, foot, credit, head] = [await box(".home"), await box(".foot"), await box(".maplibregl-ctrl-attrib"), await box(".home-head")];
+      return { foot: foot.y + foot.height <= height + 1, credit: credit.y + credit.height <= home.y + 1, head: head.y + head.height <= foot.y + 1, map: home.y > height * .3 };
+    }).toEqual({ foot: true, credit: true, head: true, map: true });
+    if (!many) expect((await box(".scroll")).height).toBeGreaterThan(60);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  });
+
+test("가로로 눕힌 휴대폰은 패널과 지도를 나란히 둔다", async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 375 });
+  await mock(page);
+  await open(page);
+  await expect(list(page).getByRole("listitem")).toHaveCount(PLACES.length);
+  const panel = (await page.locator(".panel").boundingBox())!, map = (await page.locator(".maplibregl-map").boundingBox())!;
+  expect(panel.x + panel.width).toBeLessThanOrEqual(map.x + 1);
+  expect(map.width).toBeGreaterThan(300);
+  expect((await page.locator(".home .scroll").boundingBox())!.height).toBeGreaterThan(80);
+  await row(page, "북한산").click();
+  await expect(sheet(page).getByRole("button", { name: /30번 길/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "내 위치로" })).toBeInViewport({ ratio: 1 });
+});
+
+test("새 자료가 늦으면 앞의 목록을 흐리게 하고 알린다", async ({ page }) => {
+  await mock(page);
+  await open(page);
+  await expect(list(page).getByRole("listitem")).toHaveCount(PLACES.length);
+  await page.route("**/v1/public/map?**", async route => { await new Promise(done => setTimeout(done, 3000)); await route.fallback(); });
+  await onMap(page, map => map.jumpTo({ center: [127.5, 36.8] }));
+  await expect(list(page).getByRole("status")).toHaveText("불러오는 중입니다.");
+  await expect(list(page).getByRole("status")).toHaveText(/산길 1/);
 });

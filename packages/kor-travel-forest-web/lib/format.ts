@@ -78,7 +78,7 @@ export const directionsUrl = (name: string, latitude: number, longitude: number)
   `https://map.kakao.com/link/to/${encodeURIComponent(name.replaceAll(",", " "))},${latitude},${longitude}`;
 
 export function bookingName(url: string): string {
-  const host = new URL(url).hostname;
+  const host = URL.canParse(url) ? new URL(url).hostname : "";
   return host === "foresttrip.go.kr" || host.endsWith(".foresttrip.go.kr") ? "숲나들e에서 예약" : "홈페이지";
 }
 

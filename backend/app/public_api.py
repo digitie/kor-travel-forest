@@ -196,11 +196,15 @@ def place_facts(source: str, attributes: dict[str, Any]) -> list[PublicFact]:
     return [PublicFact(label=label, value=str(value)) for label, value in facts.items() if value]
 
 
+HOMEPAGE = re.compile(r"https?://[\w-]+(?:\.[\w-]+)+(?::\d{1,5})?(?:[/?#][^\s<>\"\\^`{|}]*)?", re.IGNORECASE)
+
+
 def _homepage(value: str | None) -> str | None:
-    """원천의 주소는 그대로 링크가 된다. http와 https만 낸다."""
+    """원천의 주소는 그대로 링크가 된다. 브라우저가 읽을 수 있는 http와 https 주소만 낸다."""
+    value = (value or "").strip()
     try:
-        return value if value and urlsplit(value).scheme in {"http", "https"} and urlsplit(value).hostname else None
-    except ValueError:
+        return value if HOMEPAGE.fullmatch(value) and urlsplit(value).port != 0 else None
+    except ValueError:  # 65535를 넘는 포트
         return None
 
 

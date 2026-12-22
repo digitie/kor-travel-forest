@@ -14,7 +14,8 @@
 | `migrations / migration-contract` | `common-adoption.yml` | migration 규칙 위반 |
 | `docs / documentation-policy` | `common-adoption.yml` | 문서 규칙 위반, 문서에 남은 비밀값 |
 
-`isolated-e2e`도 필수로 쓸 수 있게 만들었다. ruleset에는 아직 없다. 관리 화면 시험(`isolated-e2e (1/2)`, `(2/2)`)과 실제 이미지 확인(`admin-image`)의 집계다.
+`forest-web`과 `isolated-e2e`도 필수로 쓸 수 있게 만들었다. ruleset에는 아직 없다. `forest-web`은 공개 지도의 형식·단위 시험과, 배포하는 이미지를 열어 보는
+화면 시험이다. `isolated-e2e`는 관리 화면 시험(`isolated-e2e (1/2)`, `(2/2)`)과 실제 이미지 확인(`admin-image`)의 집계다.
 어느 경로가 바뀌면 도는지는 `scripts/ci/backend_ci.py`의 `E2E_PATTERNS`가 정한다.
 
 ## 지킬 것

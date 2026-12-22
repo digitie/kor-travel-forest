@@ -36,20 +36,40 @@ const wait = (seconds: number, signal: AbortSignal) => new Promise<void>((resolv
   signal.addEventListener("abort", () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
 });
 
-/** 몰려서 거절됐으면(429, 503) 서버가 말한 시간만큼 기다렸다가 한 번만 다시 묻는다. */
-export async function read<T>(path: string, signal: AbortSignal): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    const response = await fetch(`${BASE}/v1/public/${path}`, { signal, credentials: "omit" });
-    if (response.ok) return await response.json() as T;
-    if (attempt || ![429, 503].includes(response.status)) throw new ApiError(response.status);
-    await wait(Math.min(10, Number(response.headers.get("Retry-After")) || 2), signal);
+/** 답이 오지 않는 연결을 끊는 시간. gateway가 백엔드를 기다리는 시간(15초)보다 조금 길다. */
+const TIMEOUT_MS = 20_000;
+/** 이보다 오래 걸리면 새 자료를 받는 중이라고 알린다. 지도를 옮길 때마다 깜박이지 않게 한다. */
+const LATE_MS = 700;
+
+async function ask<T>(path: string, signal: AbortSignal): Promise<{ data: T } | { status: number; after: number }> {
+  const controller = new AbortController();
+  const stop = () => controller.abort(signal.reason);
+  signal.addEventListener("abort", stop, { once: true });
+  const timer = setTimeout(() => controller.abort(new Error("공개 API가 제때 답하지 않았습니다.")), TIMEOUT_MS);
+  try {
+    const response = await fetch(`${BASE}/v1/public/${path}`, { signal: controller.signal, credentials: "omit" });
+    return response.ok ? { data: await response.json() as T } : { status: response.status, after: Number(response.headers.get("Retry-After")) || 2 };
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", stop);
   }
 }
 
-export type Loaded<T> = { data: T | null; error: ApiError | Error | null; loading: boolean; retry: () => void };
+/** 몰려서 거절됐으면(429, 503) 서버가 말한 시간만큼 기다렸다가 한 번만 다시 묻는다. */
+export async function read<T>(path: string, signal: AbortSignal): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    const answer = await ask<T>(path, signal);
+    if ("data" in answer) return answer.data;
+    if (attempt || ![429, 503].includes(answer.status)) throw new ApiError(answer.status);
+    await wait(Math.min(10, answer.after), signal);
+  }
+}
 
-type Entry<T> = { data: T | null; error: Error | null };
-const EMPTY: Entry<never> = { data: null, error: null };
+/** `late`는 새 답을 기다린 지 오래됐다는 뜻이다. 그동안 `data`는 앞의 답일 수 있다. */
+export type Loaded<T> = { data: T | null; error: ApiError | Error | null; loading: boolean; late: boolean; retry: () => void };
+
+type Entry<T> = { data: T | null; error: Error | null; late: boolean };
+const EMPTY: Entry<never> = { data: null, error: null, late: false };
 
 /** 요청 하나. 화면이 구독하는 동안만 돌고, 구독이 끝나면 멈춘다. */
 function createRequest<T>(path: string) {
@@ -58,15 +78,18 @@ function createRequest<T>(path: string) {
     snapshot: () => entry,
     subscribe(notify: () => void) {
       const controller = new AbortController();
-      const finish = (next: Entry<T>) => { if (!controller.signal.aborted) { entry = next; notify(); } };
-      if (entry === EMPTY) read<T>(path, controller.signal).then(data => finish({ data, error: null }), (error: Error) => finish({ data: null, error }));
-      return () => controller.abort();
+      if (entry.data || entry.error) return () => {};
+      const change = (next: Partial<Entry<T>>) => { if (!controller.signal.aborted) { entry = { ...EMPTY, ...next }; notify(); } };
+      const timer = setTimeout(() => change({ late: true }), LATE_MS);
+      const finish = (next: Partial<Entry<T>>) => { clearTimeout(timer); change(next); };
+      read<T>(path, controller.signal).then(data => finish({ data }), (error: Error) => finish({ error }));
+      return () => { clearTimeout(timer); controller.abort(); };
     },
   };
 }
 const idle = { snapshot: () => EMPTY, subscribe: () => () => {} };
 
-/** `path`의 응답. `path`가 없으면 묻지 않는다. `keep`이면 새 답이 올 때까지 앞의 답을 보여 준다. */
+/** `path`의 응답. `path`가 없으면 묻지 않는다. `keep`이면 새 답이 올 때까지 앞의 답을 보여 준다. 받지 못했으면 앞의 답도 내린다. */
 export function useApi<T>(path: string | null, keep = false): Loaded<T> {
   const [attempt, setAttempt] = useState(0);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 다시 시도하면 같은 주소로 새 요청을 만든다.
@@ -75,5 +98,5 @@ export function useApi<T>(path: string | null, keep = false): Loaded<T> {
   const [last, setLast] = useState<T | null>(null);
   if (keep && entry.data && entry.data !== last) setLast(entry.data);
   const retry = useCallback(() => setAttempt(value => value + 1), []);
-  return { data: entry.data ?? (path && keep ? last : null), error: entry.error, loading: Boolean(path) && !entry.data && !entry.error, retry };
+  return { data: entry.data ?? (path && keep && !entry.error ? last : null), error: entry.error, loading: Boolean(path) && !entry.data && !entry.error, late: entry.late, retry };
 }

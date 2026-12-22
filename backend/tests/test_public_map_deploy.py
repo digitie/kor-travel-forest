@@ -27,6 +27,11 @@ def test_the_public_container_has_no_secrets_and_its_own_ports():
     public = service["forest-public"]
     environment = public["environment"]
     assert "env_file" not in public and "volumes" not in public and public["read_only"] is True
+    assert public["cap_drop"] == ["ALL"] and "\nUSER 101:101" in (ROOT / "deploy/forest-public/Dockerfile").read_text(encoding="utf-8")
+    assert all(mount.endswith(":uid=101,gid=101") for mount in public["tmpfs"])
+    # 웹과 API 가운데 하나만 죽어도 알 수 있어야 한다.
+    probe = public["healthcheck"]["test"]
+    assert "--fail-early" in probe and re.search(r"WEB_PORT\S+/$", probe[-2]) and re.search(r"API_PORT\S+/health$", probe[-1])
     # Manager의 포트 표: 7번 자리가 공개 API, 8번 자리가 공개 웹이다.
     assert environment["FOREST_MAP_API_PORT"].endswith(":-12407}") and environment["FOREST_MAP_WEB_PORT"].endswith(":-12408}")
     assert set(environment) == set(re.findall(r"\$\{(FOREST_MAP_\w+)\}", TEMPLATE))

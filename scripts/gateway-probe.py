@@ -401,8 +401,12 @@ def probe_public(gw: Gateway) -> None:
     check("public: 출처 열림", status == 200 and seen, status)
     for path in ("/", "/docs", "/openapi.json", "/metrics", "/v1/admin/me", "/v1/public/", "/v1/public/map/", "/v1/public/other",
                  "/v1/public/../admin/me", "/v1/public/places/%2e%2e%2f%2e%2e%2fadmin%2fme", "/v1/service/exports/places",
-                 "/v1/forest/source-features/krmount_courses", "/v1/ops/live", "/mcp"):
+                 "/v1/forest/source-features/krmount_courses", "/v1/ops/live", "/mcp",
+                 "/v1/public/x/../map", "/v1/public/./map", "/v1/public//map", "/v1/public/x/%2E%2E/map", "/v1/admin/..%2fpublic/map", "/health"):
         status, _, _, seen = upstream_after(gw.port, path, client)
+        if path == "/health":
+            check("public: 상태 확인은 nginx가 직접 답함", status == 200 and seen is None, status)
+            continue
         check(f"public: 열지 않은 경로 {path} 거절", status in (400, 404) and seen is None, status)
     for method in ("POST", "PUT", "DELETE", "PATCH"):
         before = RECORDER.count()
@@ -427,6 +431,11 @@ def probe_public(gw: Gateway) -> None:
     check("public: 웹 첫 화면과 보안 헤더", status == 200 and b"<html" in body and headers.get("cache-control") == ["no-cache"]
           and "frame-ancestors 'none'" in headers.get("content-security-policy", [""])[0], (status, headers))
     check("public: 웹에서 API 경로는 404", request(PUBLIC_WEB_PORT, "/v1/public/map")[0] == 404)
+    status, headers, _ = request(PUBLIC_WEB_PORT, "/maplibre/worker.mjs")
+    check("public: .mjs는 JavaScript 형식, 보안 헤더 유지", status == 200 and headers.get("content-type", [""])[0].startswith("text/javascript")
+          and headers.get("cache-control") == ["public, max-age=86400"] and "content-security-policy" in headers, (status, headers))
+    check("public: .mjs POST 거절, 없는 .mjs는 404", request(PUBLIC_WEB_PORT, "/maplibre/worker.mjs", method="POST")[0] in (403, 405)
+          and request(PUBLIC_WEB_PORT, "/none.mjs")[0] == 404)
     check("public: 웹 POST 거절", request(PUBLIC_WEB_PORT, "/", method="POST")[0] in (403, 405))
     check_access_log(gw)
     check_no_temp_file(gw)
@@ -468,12 +477,15 @@ def main() -> int:
             probe_admin(admin)
         page = tempfile.TemporaryDirectory()
         (Path(page.name) / "index.html").write_text("<html></html>", encoding="utf-8")
+        (Path(page.name) / "maplibre").mkdir()
+        (Path(page.name) / "maplibre/worker.mjs").write_text("export {};", encoding="utf-8")
         os.chmod(page.name, 0o755)
         public = Gateway("public", NGINX_IMAGE, PUBLIC_API_PORT, "FOREST_MAP_API_PORT", PUBLIC_TEMPLATE, [
             "-e", f"FOREST_MAP_WEB_PORT={PUBLIC_WEB_PORT}", "-e", f"FOREST_MAP_WEB_ORIGIN={PUBLIC_ORIGIN}",
             "-e", "FOREST_MAP_API_ORIGIN=https://api.example.test", "-e", "FOREST_MAP_TRUSTED_PROXY=127.0.0.1",
             "--memory", MEMORY, "--memory-swap", MEMORY_SWAP, "--read-only",
-            "--tmpfs", "/etc/nginx/conf.d", "--tmpfs", "/var/cache/nginx", "--tmpfs", "/run",
+            "--user", "101:101", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+            *(arg for path in ("/etc/nginx/conf.d", "/var/cache/nginx", "/run") for arg in ("--tmpfs", f"{path}:uid=101,gid=101")),
             "-v", f"{PUBLIC_TEMPLATE}:/etc/nginx/templates/default.conf.template:ro", "-v", f"{page.name}:/usr/share/nginx/html:ro"])
         result = public.nginx_t()
         check("public: nginx -t", result.returncode == 0 and "test is successful" in result.stderr, result.stderr[-800:])

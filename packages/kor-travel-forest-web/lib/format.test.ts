@@ -63,6 +63,7 @@ it("밖으로 나가는 링크", () => {
   expect(directionsUrl("사찰, 숲길", 37.5, 127.1)).toBe("https://map.kakao.com/link/to/%EC%82%AC%EC%B0%B0%20%20%EC%88%B2%EA%B8%B8,37.5,127.1");
   expect(bookingName("https://www.foresttrip.go.kr/indvz")).toBe("숲나들e에서 예약");
   expect(bookingName("https://foresttrip.go.kr.evil.test/")).toBe("홈페이지");
+  expect(bookingName("https://a.kr:99999/")).toBe("홈페이지"); // 읽을 수 없는 주소로 화면이 깨지지 않는다.
 });
 
 it("주소로 같은 화면을 다시 연다", () => {

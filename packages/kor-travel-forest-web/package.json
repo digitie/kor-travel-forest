@@ -8,6 +8,8 @@
     "type-check": "next typegen && tsc --noEmit",
     "lint": "eslint . --max-warnings=0",
     "test": "vitest run",
+    "image:up": "docker compose --env-file e2e/image.env --file ../../docker-compose.forest-public.yml up --build --detach --wait",
+    "image:down": "docker compose --env-file e2e/image.env --file ../../docker-compose.forest-public.yml down",
     "test:e2e": "playwright test",
     "predev": "node node_modules/@kor-travel/ui/copy-maplibre-worker.mjs",
     "prebuild": "node node_modules/@kor-travel/ui/copy-maplibre-worker.mjs",
@@ -15,9 +17,9 @@
     "doctor": "react-doctor . --scope full --yes --no-telemetry --no-supply-chain --no-parallel --blocking warning"
   },
   "dependencies": {
-    "@kor-travel/toast": "file:vendor/kor-travel-toast-1.8.0.tgz",
-    "@kor-travel/tokens": "file:vendor/kor-travel-tokens-1.8.0.tgz",
-    "@kor-travel/ui": "file:vendor/kor-travel-ui-1.8.0.tgz",
+    "@kor-travel/toast": "file:vendor/kor-travel-toast-1.8.1.tgz",
+    "@kor-travel/tokens": "file:vendor/kor-travel-tokens-1.8.1.tgz",
+    "@kor-travel/ui": "file:vendor/kor-travel-ui-1.8.1.tgz",
     "@radix-ui/react-focus-scope": "file:vendor/radix-ui-react-focus-scope-1.3.1+kortravel.fix.2.tgz",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",

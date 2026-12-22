@@ -22,3 +22,11 @@ it("없는 장소는 다시 묻지 않는다", async () => {
   await expect(read("places/1", new AbortController().signal)).rejects.toEqual(new ApiError(404));
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+it("답이 오지 않으면 끊고 실패로 끝낸다", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", (_: string, { signal }: RequestInit) => new Promise((_resolve, reject) => signal!.addEventListener("abort", () => reject(signal!.reason))));
+  const result = expect(read("map", new AbortController().signal)).rejects.toThrow("제때 답하지 않았습니다");
+  await vi.advanceTimersByTimeAsync(20_000);
+  await result;
+});
