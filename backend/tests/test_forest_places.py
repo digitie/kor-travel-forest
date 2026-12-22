@@ -296,6 +296,16 @@ def test_shifted_numbers_are_refused_even_when_places_look_alike(test_settings, 
     run_db(body)
 
 
+def test_a_corrected_position_may_be_where_another_place_was(test_settings, run_db):
+    """이름이 다른 시설이 있던 자리로 좌표를 고친 것은 번호가 밀린 것이 아니다."""
+    async def body(session):
+        listed = [center(index, f"{index}번 탐방안내소", 35.0 + index * 0.005) for index in range(4)]
+        await collect_records(session, test_settings, CENTERS, listed)
+        corrected = [center(0, "0번 탐방안내소", 35.005), *listed[1:]]
+        assert (await collect_records(session, test_settings, CENTERS, corrected))["changed"] == 1
+    run_db(body)
+
+
 def test_places_side_by_side_may_trade_numbers(test_settings, run_db):
     """50m 안에서는 번호가 바뀌어도 같은 곳을 가리킨다."""
     async def body(session):
@@ -334,11 +344,13 @@ def test_every_refused_subset_is_reported_at_once(test_settings, run_db):
         await service.collect(session)
         kept = await snapshot(session)
         answers["가"], answers["나"] = [], [center(9, "딴 곳", 37.0)]
+        answers["다"] = [center(0, "1번", 36.0), center(1, "0번", 35.0), center(2, "2번", 37.0)]
         with pytest.raises(IncompleteSourceCollectionError) as caught:
             await service.collect(session)
-        assert set(caught.value.failures) == {"가", "나"} and await snapshot(session) == kept
+        assert set(caught.value.failures) == {"가", "나", "다"} and await snapshot(session) == kept
         state = await session.scalar(select(ForestCollectionState))
         assert "저장할 항목이 없습니다" in state.last_error and "이유 없이 사라졌습니다" in state.last_error
+        assert "다른 장소를 가리킵니다" in state.last_error
     run_db(body)
 
 

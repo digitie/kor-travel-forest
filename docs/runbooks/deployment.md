@@ -1,6 +1,6 @@
 # 배포
 
-운영 서버는 n150(amd64)이다([ADR-021](../adr/021-n150-amd64-host.md)). forest는 아직 배포된 적이 없다. 서버 주소와 접속 방법은 공개 저장소에 적지
+운영 서버는 n150(amd64)이다([ADR-021](../adr/021-n150-amd64-host.md)). 첫 배포는 2026-12-23에 했다. 서버 주소와 접속 방법은 공개 저장소에 적지
 않는다. Manager 문서와 비공개 설정에서 확인한다.
 
 ## 구성
@@ -247,20 +247,27 @@ q restore --snapshot <파일>        # 적어 둔 상태로 되돌린다
 `restroom_collection_job`, `geosite_collection_job`, `park_trail_collection_job`, `protected_area_collection_job`, `mountain_trail_collection_job`,
 `dulle_trail_collection_job`, `landslide_forecast_collection_job`
 
+배포 스크립트의 Dagster 버전 검사를 바꾼 #37은 이미지에 들어가는 것이 없다. 둘을 모두 병합한 커밋 하나로 이미지를 만들어 한 번에 배포한다. 공용 Dagster host를 올리는 작업과는
+겹치지 않게 한다. forest의 Dagster는 host보다 낮은 같은 minor라 어느 쪽을 먼저 해도 된다. 한쪽이 끝나고 공용 Dagster가 `healthy`인 것을 본 뒤 다른 쪽을 시작한다.
+
 Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 늘 때마다 Manager를 고치고 다시 설치해야 한다. 새 이미지가 자기 일정과 센서 목록을 파일로 내고, Manager가
 "사라진 것이 없고, 늘어난 것은 모두 그 목록에 있으며, 늘어난 일정은 정지 상태"인지만 확인하면 설치를 되풀이하지 않아도 된다. 이 변경은 Manager의 일이고
 아직 하지 않았다.
 
 1. 첫 배포를 끝내고 [배포 기록](#스키마) PR을 병합한다. 그 뒤에 이 PR을 병합한다. 기록이 먼저 없으면 CI가 막는다.
-2. Manager에서 늘어나는 이름을 허용하는 변경을 먼저 병합하고 설치한다. transport에 쓰는 방법과 같다. 이름은 `backend/tests/test_dagster_definitions.py`의 목록과
+2. Manager에서 늘어나는 이름을 허용하는 변경(Manager #773)을 먼저 병합하고 설치한다. 이름은 `backend/tests/test_dagster_definitions.py`의 목록과
    글자까지 같아야 한다. 이 변경이 없으면 여기서 멈춘다.
 3. 새 이미지를 만들고 DB를 백업한다.
 4. 위의 `snapshot`, `pause`, `drain`으로 일정과 센서를 멈추고 도는 실행이 끝나기를 기다린다.
-5. 새 이미지로 `migrate`를 한 번 돌리고 [장소 번호](#장소-번호)를 채운다. 도는 백엔드는 계속 동작하지만 다시 시작하면 뜨지 않는다. 이전 이미지는
+5. 새 이미지로 `migrate`를 한 번 돌린다. 도는 백엔드는 계속 동작하지만 다시 시작하면 뜨지 않는다. 이전 이미지는
    스키마 판이 자기 것과 같을 때만 기동하기 때문이다. 그래서 6을 바로 이어서 한다.
 6. `apply-core-candidate`를 `--dry-run`, `--confirm` 순서로 실행한다. 실행 상태 기록의 `schema_revisions`는 `0002_place_ids`다.
 7. 공용 Dagster에서 forest의 일정 15개와 센서 17개가 보이는지 확인하고 `restore`로 전에 있던 것을 되돌린다. 새 일정은 정지, 새 재시도 센서는 켜짐이어야 한다.
-8. 배포한 날 `0002_place_ids`를 배포 기록에 적는다. 새 작업을 하나씩 실행해 본다.
+   새 백엔드 컨테이너에서 [장소 번호](#장소-번호)를 채운다. 이전 이미지에는 이 명령이 없으므로 교체한 뒤에 한다.
+8. 배포한 날 `0002_place_ids`를 배포 기록에 적는다.
+9. 관리 화면을 배포한다. [로그인 제한](#로그인-제한을-주소별로-바꾸기)도 이때 함께 바꾼다.
+10. 새 작업을 [첫 배포](#첫-배포)의 순서대로 하나씩 실행한다. 산사태 예보는 소유자 확인을 받은 뒤에 실행한다.
+11. Map 번호를 이어받고 [공개 지도](#공개-지도)를 띄운다. 이 앞까지는 바깥에서 보이는 것이 달라지지 않는다.
 
 6이 거절되면 이전 이미지로 되돌리기 전에 새 이미지로 `alembic downgrade 0001_initial`을 먼저 실행한다. 장소 번호 표가 지워지지만 Map 번호를 이어받기 전이면
 잃는 것이 없다. forest 번호는 다시 만들어도 같다. Map 번호를 이어받은 뒤에는 되돌리지 말고 고친 새 이미지로 나아간다.
@@ -301,16 +308,20 @@ Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 �
 | `FOREST_MAP_WEB_ORIGIN`, `FOREST_MAP_API_ORIGIN` | 두 공개 주소. API 주소는 이미지에도 들어가므로 바꾸면 다시 빌드한다 |
 | `FOREST_MAP_IMAGE`, `FOREST_MAP_RELEASE_SHA` | 이미지 이름과 소스 커밋 |
 
-이미지는 개발 PC에서 만들어 파일로 옮긴다. 서버에서는 만들지 않는다.
+**이미지를 만든다.** 개발 PC의 WSL에서, 배포할 커밋만 담긴 깨끗한 폴더에서 한다. 서버에서는 만들지 않는다. `BUILD_ENV`는 저장소 밖에 권한 600으로 만든 파일이다.
+`FOREST_MAP_IMAGE=kor-travel-forest-public:rel-<커밋 앞 12자>`, `FOREST_MAP_RELEASE_SHA`, `FOREST_MAP_API_ORIGIN`, `FOREST_MAP_VWORLD_API_KEY`를 적는다.
+`FOREST_MAP_TRUSTED_PROXY`는 빌드에 쓰지 않지만 비면 compose가 멈추므로 `127.0.0.1`을 적는다.
 
 ```bash
-docker compose -f docker-compose.forest-public.yml build                          # 개발 PC
-docker compose -f docker-compose.forest-public.yml up -d --no-build --wait        # 운영 서버
-curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:12408/                # 200
-curl -fsS 'http://127.0.0.1:12407/v1/public/sources' | head -c 200                # 자료 목록
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:12407/v1/admin/me       # 404
-docker compose -f docker-compose.forest-public.yml down                           # 끄기
+docker compose --env-file "$BUILD_ENV" -f docker-compose.forest-public.yml build
+docker image inspect -f '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}' <이미지 이름>   # 커밋이 맞는지 본다
+docker save <이미지 이름> | zstd -3 > forest-public.tar.zst     # 옮기고 불러오는 방법은 위의 "이미지"와 같다
 ```
+
+**띄우고 확인하고 되돌린다.** 운영 서버의 순서는 Manager의
+[forest 등록 문서](https://github.com/digitie/kor-travel-docker-manager/blob/main/docs/forest-onboarding.md) 6절이 정본이다. 앱 폴더와 다른 폴더
+(`kor-travel-forest-public`)에 compose 파일과 `.env`만 둔다. 앱을 배포할 때 지워지지 않고 운영 비밀값과 섞이지 않는다. 내리면 두 도메인은 503이 되고 수집과 관리 화면은
+그대로다. DB는 바뀌지 않는다.
 
 ## 되돌리기
 
