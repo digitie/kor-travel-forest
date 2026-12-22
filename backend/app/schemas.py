@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Annotated, Literal
+from uuid import UUID
 
 from kortravelcommon.settings import AuthEventOutcome, AuthEventType, SecretStatusError
 from pydantic import (
@@ -130,6 +131,50 @@ class SourceFeatureExportPage(BaseModel):
     items: list[ExportSourceFeature]
     next_cursor: str | None = None
     has_more: bool
+
+
+class ExportPlace(BaseModel):
+    """장소 하나. 데이터셋이 달라도 같은 모양이다."""
+
+    place_id: UUID = Field(description="바뀌지 않는 장소 번호. kor-travel-map에서 온 장소는 Map의 `feature_id`와 같다")
+    dataset: str
+    subset: str | None = None
+    kind: Literal["place", "route", "area", "notice"]
+    category: str = Field(description="kor-travel-map 분류 코드")
+    name: str
+    latitude: float | None = Field(default=None, description="경로는 시작점이다")
+    longitude: float | None = None
+    region_name: str | None = None
+    address: str | None = None
+    phone_number: str | None = None
+    homepage_url: str | None = None
+    operating_status: str | None = None
+    attributes: dict
+    attribution: str = Field(description="화면에 적을 출처")
+    source_url: str
+    has_geometry: bool
+    revision: int
+    changed_at: datetime
+    retired_at: datetime | None = Field(default=None, description="원천에서 사라진 것을 확인한 시각. 나머지 값은 마지막으로 받은 내용이다")
+
+
+class ExportPlaceDetail(ExportPlace):
+    aliases: list[UUID] = Field(description="같은 장소를 가리키는 다른 번호")
+    geometry: ExportSourceGeometry | None = None
+
+
+class ExportPlaceList(BaseModel):
+    items: list[ExportPlace]
+    truncated: bool = Field(description="조건에 맞는 장소가 더 있는데 `limit`에서 잘랐다")
+
+
+class ExportPlaceBatchItem(BaseModel):
+    requested_id: UUID
+    place: ExportPlace | None = None
+
+
+class ExportPlaceBatch(BaseModel):
+    items: list[ExportPlaceBatchItem]
 
 
 class SourceFeatureItem(BaseModel):

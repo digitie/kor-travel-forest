@@ -41,7 +41,16 @@ from app.services.collection_failures import (
 from app.services.fetch_pages import forget_saved_pages
 from app.services.field_completeness import CompletenessSpec, record_field_completeness
 from app.services.collection_state import get_or_create_state
+from app.services.forest_places import fetch_arboretums, fetch_welfare, select_arboretums, select_welfare
 from app.services.mountain_courses import COURSE_SUBSETS, fetch_courses, select_courses
+from app.services.national_parks import (
+    fetch_facilities,
+    fetch_geosites,
+    select_facilities,
+    select_geosites,
+    select_shelters,
+)
+from app.services.place_ids import assign_place_ids
 from app.services.recreation_forests import fetch_recreation_forests, select_recreation_forests
 from app.services.schema_drift import provider_secrets, run_error_message
 from app.services.source_feature_identity import make_payload_hash
@@ -122,8 +131,93 @@ TRAIL_POINTS = SourceDataset(
     needs_service_key=True,
 )
 
-DATASETS: dict[str, SourceDataset] = {
-    dataset.key: dataset for dataset in (RECREATION_FORESTS, MOUNTAIN_COURSES, TRAIL_POINTS)}
+ARBORETUMS = SourceDataset(
+    key="krforest_arboretums",
+    title="수목원·휴양림 위치도",
+    provider="python-krforest-api",
+    entity_type="arboretum",
+    kind="place",
+    category="01030000",
+    attribution="산림청 휴양림·수목원 위치도",
+    source_url="https://www.forest.go.kr/kfsweb/kfi/kfs/trail/huyang.do?mn=NKFS_06_08_02",
+    job_name="arboretum_collection_job",
+    trigger="dagster_arboretum",
+    interval=timedelta(days=31),
+    cron="15 4 4 * *",
+    completeness_fields=("latitude", "longitude", "region_name", "address", "phone_number"),
+    fetch=fetch_arboretums,
+    select=select_arboretums,
+)
+
+FOREST_WELFARE = SourceDataset(
+    key="krforest_welfare",
+    title="산림복지시설",
+    provider="python-krforest-api",
+    entity_type="forest_welfare",
+    kind="place",
+    category="01000000",
+    attribution="한국산림복지진흥원 소속기관 현황",
+    source_url="https://www.data.go.kr/data/15061976/fileData.do",
+    job_name="forest_welfare_collection_job",
+    trigger="dagster_forest_welfare",
+    interval=timedelta(days=31),
+    cron="15 3 10 * *",
+    completeness_fields=("latitude", "longitude", "region_name", "address", "phone_number"),
+    fetch=fetch_welfare,
+    select=select_welfare,
+)
+
+
+def _national_park(
+    name: str, title: str, category: str, minute: int, data_id: str, published: str,
+    select: Callable[..., Selection],
+) -> SourceDataset:
+    """국립공원공단 시설 자료. 같은 날 5분 간격으로 받는다. `published`는 제공기관이 파일에 적은 기준일이다."""
+    return SourceDataset(
+        key=f"knps_{name}s",
+        title=title,
+        provider="python-knps-api",
+        entity_type="knps_facility",
+        kind="place",
+        category=category,
+        attribution=f"국립공원공단 {title}({published} 기준)",
+        source_url=f"https://www.data.go.kr/data/{data_id}/fileData.do",
+        job_name=f"{name}_collection_job",
+        trigger=f"dagster_{name}",
+        interval=timedelta(days=31),
+        cron=f"{minute} 3 3 * *",
+        completeness_fields=("latitude", "longitude", "address"),
+        fetch=fetch_facilities,
+        select=select,
+    )
+
+
+VISITOR_CENTERS = _national_park("visitor_center", "국립공원 탐방안내소", "01060101", 45, "15003445", "2014-12-19", select_facilities)
+RESTROOMS = _national_park("restroom", "국립공원 화장실", "05060000", 50, "15003468", "2014-12-19", select_facilities)
+CAMPGROUNDS = _national_park("campground", "국립공원 야영장", "03060100", 55, "15003469", "2014-12-19", select_facilities)
+SHELTERS = _national_park("shelter", "국립공원 대피소", "03080100", 40, "2982556", "2023-09-28", select_shelters)
+
+GEOSITES = SourceDataset(
+    key="knps_geosites",
+    title="국가지질공원 지질명소",
+    provider="python-knps-api",
+    entity_type="geosite",
+    kind="place",
+    category="01000000",
+    attribution="국립공원공단 국가지질공원 지질명소(2024-09-23 기준)",
+    source_url="https://www.data.go.kr/data/15137890/fileData.do",
+    job_name="geosite_collection_job",
+    trigger="dagster_geosite",
+    interval=timedelta(days=31),
+    cron="15 3 11 * *",
+    completeness_fields=("latitude", "longitude", "address"),
+    fetch=fetch_geosites,
+    select=select_geosites,
+)
+
+DATASETS: dict[str, SourceDataset] = {dataset.key: dataset for dataset in (
+    RECREATION_FORESTS, ARBORETUMS, FOREST_WELFARE, MOUNTAIN_COURSES, TRAIL_POINTS,
+    VISITOR_CENTERS, SHELTERS, CAMPGROUNDS, RESTROOMS, GEOSITES)}
 
 
 def _values(record: SourceFeatureRecord) -> dict[str, Any]:
@@ -199,6 +293,7 @@ async def replace_source_features(
         counts["changed"] += len(changed)
     await session.execute(update(SourceFeature).where(*scope, SourceFeature.retired_at.is_(None)).values(
         last_seen_at=collected_at).execution_options(synchronize_session=False))
+    await assign_place_ids(session, dataset.key, collected_at)
     return {"received": selection.received, "stored": len(selection.records), **counts,
             "retired": len(absent), "retired_explained": explained}
 

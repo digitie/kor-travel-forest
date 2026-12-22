@@ -32,6 +32,7 @@ from app.services import runtime_settings
 from app.db.ops_console_restore import reset_restored_ledger
 from app.db.session import ALEMBIC_HEAD, create_engine_and_session_factory, init_database
 from app.service_exports import build_service_export_router
+from app.service_places import build_service_place_router
 from app.services.source_feature_routes import build_source_feature_router
 from app.models import ForestCollectionState
 from app.schemas import (
@@ -588,6 +589,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(build_source_feature_router(get_db), prefix="/v1")
     # 내부 서비스 일괄 export(ADR-013) — 서비스 토큰과 접속한 쪽의 주소(peer, 기본 loopback)로 닫힌다.
     app.include_router(build_service_export_router(resolved_settings, get_db), prefix="/v1")
+    app.include_router(build_service_place_router(resolved_settings, get_db), prefix="/v1")
     # 공용 운영 콘솔 `{ops}`(capabilities·WS live·polling).
     app.include_router(ops_live.build_ops_router(
         ops_runtime, not_found_detail=ADMIN_NOT_FOUND_DETAIL,

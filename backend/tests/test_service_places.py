@@ -1,0 +1,173 @@
+"""장소 번호와 PinVi용 조회: Map 번호 승계, 옛 번호와 은퇴한 장소 찾기, 범위·검색의 상한."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import timedelta
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select, update
+
+from app.core.time_utils import now_utc
+from app.deploy.place_ids import read_places
+from app.main import create_app
+from app.models import PlaceId, SourceFeature
+from app.services.place_ids import ForestPlace, MapPlace, assign_place_ids, forest_place_id, import_map_places, match_places
+from app.services.source_geometry import encode_lines
+
+TOKEN = "s" * 40
+HEADERS = {"X-Kor-Travel-Forest-Service-Token": TOKEN}
+PATH = "/v1/service/exports/places"
+PARKS, COURSES = "knps_restrooms", "krmount_courses"
+
+
+def feature(source: str, key: str, name: str, latitude: float | None, longitude: float | None, **values) -> SourceFeature:
+    now = now_utc()
+    return SourceFeature(**{
+        "source": source, "source_entity_id": key, "name": name, "latitude": latitude, "longitude": longitude,
+        "attributes_json": {}, "raw_item_json": {}, "raw_payload_hash": "0" * 32, "content_hash": "0" * 32, "revision": 1,
+        "first_seen_at": now, "last_seen_at": now, "changed_at": now, **values})
+
+
+def map_place(name: str, latitude: float | None, longitude: float | None, *, key="?", active=True, dataset=PARKS) -> MapPlace:
+    return MapPlace(uuid4(), dataset, key, name, latitude, longitude, active)
+
+
+@pytest.fixture
+def client(test_settings):
+    test_settings.forest_service_export_token = TOKEN
+    with TestClient(create_app(test_settings), client=("127.0.0.1", 50000), headers=HEADERS) as value:
+        yield value
+
+
+def run(client: TestClient, action):
+    async def wrapper():
+        async with client.app.state.session_factory() as session:
+            result = await action(session)
+            await session.commit()
+            return result
+    return asyncio.run(wrapper())
+
+
+def seed(client: TestClient, *rows: SourceFeature) -> None:
+    async def action(session):
+        session.add_all(rows)
+        await session.flush()
+        for source in {row.source for row in rows}:
+            await assign_place_ids(session, source, now_utc())
+    run(client, action)
+
+
+def test_matching_prefers_the_source_number_then_the_name_nearby():
+    candidates = [
+        ForestPlace(1, "20102010001", "갑사화장실", 36.3659, 127.1862, True),
+        ForestPlace(2, "100102010001", "입구화장실", 37.0, 128.0, True),
+        ForestPlace(3, "100102010002", "입구화장실", 37.5, 128.5, True),
+        ForestPlace(4, "100102010003", "쌍둥이", 35.0, 127.0, True),
+        ForestPlace(5, "100102010004", "쌍둥이", 35.0001, 127.0, True),
+        ForestPlace(6, "본부", "본부", None, None, True),
+    ]
+    places = [
+        map_place("다른 이름", 36.3659, 127.1862, key="20102010001"),
+        map_place("입구화장실", 37.5001, 128.5, key="1.00102E+11"),
+        map_place("쌍둥이", 35.0, 127.0),
+        map_place("본부", 36.0, 127.0),
+        map_place("입구화장실", 36.0, 127.0),
+        map_place("없는 곳", 36.0, 127.0),
+        map_place("새 이름", 34.0, 126.5, key="20102010001"),
+    ]
+    assert [(match.feature_id, match.reason) for match in match_places(places, candidates)] == [
+        (1, "source_id"), (3, "name"), (None, "ambiguous"), (6, "name"), (None, "not_found"), (None, "not_found"), (None, "moved")]
+
+
+def test_map_numbers_are_inherited_once_and_old_numbers_still_resolve(client):
+    seed(client, feature(PARKS, "1", "갑사화장실", 36.3659, 127.1862), feature(PARKS, "2", "신원사화장실", 36.3348, 127.1836))
+    live, old, lost = map_place("갑사화장실", 36.3659, 127.1862), map_place("갑사화장실", 36.366, 127.1862, active=False), \
+        map_place("사라진 곳", 36.0, 127.0)
+    places = [old, lost, live]
+    counts, unmatched = run(client, lambda session: import_map_places(session, places, now_utc()))
+    assert counts == {PARKS: {"name": 2, "not_found": 1, "inherited": 1}}
+    assert [row["feature_id"] for row in unmatched] == [str(lost.feature_id)]
+    again, _ = run(client, lambda session: import_map_places(session, places, now_utc()))
+    assert again == {PARKS: {"name": 2, "not_found": 1, "already_linked": 2, "inherited": 0}}
+
+    made = forest_place_id(PARKS, "1")
+    for asked in (live.feature_id, old.feature_id, made):
+        body = client.get(f"{PATH}/{asked}").json()
+        assert body["place_id"] == str(live.feature_id) and body["name"] == "갑사화장실"
+        assert set(body["aliases"]) == {str(old.feature_id), str(made)}
+    assert client.get(f"{PATH}/{forest_place_id(PARKS, '2')}").json()["aliases"] == []
+    # 다음 수집은 대표 번호를 되돌리지 않는다.
+    assert run(client, lambda session: assign_place_ids(session, PARKS, now_utc())) == 0
+
+
+def test_a_retired_place_keeps_its_name_and_position(client):
+    seed(client, feature(PARKS, "1", "갑사화장실", 36.3659, 127.1862))
+    place_id = str(forest_place_id(PARKS, "1"))
+    gone = now_utc() - timedelta(days=1)
+    run(client, lambda session: session.execute(update(SourceFeature).values(retired_at=gone)))
+    body = client.get(f"{PATH}/{place_id}").json()
+    assert (body["name"], body["latitude"]) == ("갑사화장실", 36.3659) and body["retired_at"]
+    unknown = str(uuid4())
+    items = client.get(f"{PATH}/batch", params={"id": [unknown, place_id, unknown]}).json()["items"]
+    assert [(item["requested_id"], bool(item["place"])) for item in items] == [(unknown, False), (place_id, True)]
+    assert client.get(PATH, params={"bbox": "127,36,128,37"}).json() == {"items": [], "truncated": False}
+    assert client.get(f"{PATH}/search", params={"q": "갑사"}).json()["items"] == []
+    assert client.get(f"{PATH}/{unknown}").status_code == 404
+
+
+def test_bounds_and_search_filter_sort_and_report_truncation(client):
+    line = encode_lines([[(127.1, 36.1), (127.2, 36.2)]])
+    seed(client,
+         feature(PARKS, "1", "설악 화장실", 36.10, 127.10), feature(PARKS, "2", "큰설악 화장실", 36.11, 127.10),
+         feature(PARKS, "3", "좌표 없는 설악", None, None), feature(PARKS, "4", "먼 곳", 38.0, 128.0),
+         feature(COURSES, "15098177:1", "코스 1", 36.10, 127.10, subset="15098177", geometry_wkb=line,
+                 attributes_json={"mountain_name": "설악산"}))
+    inside = {"bbox": "127,36,127.5,36.5"}
+    names = lambda response: [item["name"] for item in response.json()["items"]]  # noqa: E731
+    assert names(client.get(PATH, params=inside)) == ["설악 화장실", "큰설악 화장실", "코스 1"]
+    assert names(client.get(PATH, params={**inside, "dataset": COURSES})) == ["코스 1"]
+    cut = client.get(PATH, params={**inside, "limit": 2})
+    assert names(cut) == ["설악 화장실", "큰설악 화장실"] and cut.json()["truncated"]
+    assert names(client.get(f"{PATH}/search", params={"q": "설악"})) == ["설악 화장실", "좌표 없는 설악", "코스 1", "큰설악 화장실"]
+    assert names(client.get(f"{PATH}/search", params={"q": "%설악"})) == []
+
+    course = client.get(PATH, params={**inside, "dataset": COURSES}).json()["items"][0]
+    assert course["kind"] == "route" and course["has_geometry"] and "geometry" not in course
+    shape = client.get(f"{PATH}/{course['place_id']}", params={"geometry": True}).json()["geometry"]
+    assert shape == {"type": "LineString", "coordinates": [[127.1, 36.1], [127.2, 36.2]]}
+    assert client.get(f"{PATH}/{course['place_id']}").json()["geometry"] is None
+
+
+@pytest.mark.parametrize("query", [
+    "", "?bbox=1,2,3", "?bbox=a,b,c,d", "?bbox=128,36,127,37", "?bbox=0,0,1,1", "?bbox=nan,36,128,37",
+    "?bbox=127,36,128,37&dataset=unknown", "?bbox=127,36,128,37&limit=501", "/search?q=가", "/search?q=%20%20가",
+    "/batch", "/not-a-uuid", "/batch?" + "&".join(["id=6f0c3d0e-5b0f-5c53-9f55-1a7f2a1d7c11"] * 101)])
+def test_bad_requests_are_refused(client, query):
+    assert client.get(PATH + query).status_code == 422
+
+
+def test_export_and_places_only_hold_one_primary_number(client):
+    seed(client, feature(PARKS, "1", "갑사화장실", 36.3659, 127.1862))
+
+    async def add_second(session):
+        row = await session.scalar(select(SourceFeature.id))
+        session.add(PlaceId(place_id=uuid4(), source_feature_id=row, origin="map", is_primary=True, created_at=now_utc()))
+        await session.flush()
+    with pytest.raises(Exception, match="(?i)unique"):
+        run(client, add_second)
+
+
+def test_import_file_is_checked_before_anything_is_written(tmp_path):
+    row = {"feature_id": str(uuid4()), "dataset": PARKS, "source_entity_id": "1", "name": "가", "latitude": None,
+           "longitude": None, "active": True}
+    path = tmp_path / "map.jsonl"
+    path.write_text(json.dumps(row), encoding="utf-8")
+    assert read_places(path)[0].feature_id == UUID(row["feature_id"])
+    for bad in ([row, row], [{**row, "dataset": "knps_trails_unknown"}]):
+        path.write_text("\n".join(map(json.dumps, bad)), encoding="utf-8")
+        with pytest.raises(SystemExit):
+            read_places(path)

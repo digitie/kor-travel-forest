@@ -14,7 +14,7 @@ from app.main import create_app
 from app.models import ForestCollectionState, SourceFeature
 from app.service_exports import REFERENCE_STALE_AFTER
 from app.services.source_feature_identity import make_payload_hash
-from app.services.source_features import RECREATION_FORESTS
+from app.services.source_features import DATASETS, RECREATION_FORESTS
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -58,7 +58,9 @@ async def _set_state(session, source: str, **values) -> None:
 
 
 @pytest.mark.parametrize("path", [
-    EXPORT_PATH, "/v1/service/exports/source-features/krmount_courses", "/v1/service/exports/source-features/krmount_points",
+    *(f"/v1/service/exports/source-features/{dataset}" for dataset in DATASETS),
+    "/v1/service/exports/places?bbox=127,37,128,38", "/v1/service/exports/places/search?q=산림",
+    "/v1/service/exports/places/batch?id=6f0c3d0e-5b0f-5c53-9f55-1a7f2a1d7c11",
 ])
 def test_exports_hide_without_token_or_from_a_remote_peer(test_settings: Settings, path: str) -> None:
     test_settings.forest_service_export_token = TOKEN

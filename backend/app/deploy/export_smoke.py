@@ -37,8 +37,15 @@ PREFIX = "/v1/service/exports"
 #: 현재 집합 경로(limit=1).
 ROUTES = (
     "/source-features/krforest_recreation_forests?limit=1",
+    "/source-features/krforest_arboretums?limit=1",
+    "/source-features/krforest_welfare?limit=1",
     "/source-features/krmount_courses?limit=1",
     "/source-features/krmount_points?limit=1",
+    "/source-features/knps_visitor_centers?limit=1",
+    "/source-features/knps_shelters?limit=1",
+    "/source-features/knps_campgrounds?limit=1",
+    "/source-features/knps_restrooms?limit=1",
+    "/source-features/knps_geosites?limit=1",
 )
 EXIT_OK, EXIT_UNREACHABLE, EXIT_CONFIG, EXIT_SKIPPED, EXIT_UNAVAILABLE = 0, 1, 3, 4, 5
 _PROBLEM_CODE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")

@@ -71,7 +71,7 @@ def _legacy_router() -> APIRouter:
         limit: int = Query(default=500, ge=1, le=se.MAX_PAGE_SIZE),
         session: AsyncSession = Depends(get_db),
     ) -> SourceFeatureExportPage:
-        await se._begin_snapshot(session)
+        await se.begin_snapshot(session)
         spec = DATASETS[dataset]
         collection = _current(se._reference_collection(dataset, await se._state(session, dataset)))
         rows = list((await session.scalars(
@@ -449,9 +449,9 @@ def test_snapshot_is_read_only_with_bounded_timeouts_and_resets_on_return(test_s
         try:
             default = await writable_defaults()
             async with factory() as session:
-                await se._begin_snapshot(session)
+                await se.begin_snapshot(session)
                 inside = (await session.execute(settings_sql)).one()
-                await se._end_snapshot(session)
+                await se.end_snapshot(session)
                 assert not session.in_transaction()
             after = await writable_defaults()
             assert tuple(inside[:4]) == ("repeatable read", "on", "20s", "3s")
@@ -461,7 +461,7 @@ def test_snapshot_is_read_only_with_bounded_timeouts_and_resets_on_return(test_s
             # begin과 end 사이에서 HTTP 오류로 빠져나간 경우(get_db가 닫는다).
             with pytest.raises(HTTPException):
                 async with factory() as session:
-                    await se._begin_snapshot(session)
+                    await se.begin_snapshot(session)
                     await session.execute(text("SELECT 1"))
                     raise HTTPException(status_code=422)
             assert await writable_defaults() == default
@@ -469,7 +469,7 @@ def test_snapshot_is_read_only_with_bounded_timeouts_and_resets_on_return(test_s
             # 요청 deadline이 SQL 도중에 취소한 경우 — 연결은 깨끗하게 돌아오거나 교체된다.
             with pytest.raises(TimeoutError):
                 async with factory() as session:
-                    await se._begin_snapshot(session)
+                    await se.begin_snapshot(session)
                     async with asyncio.timeout(0.3):
                         await session.execute(text("SELECT pg_sleep(5)"))
             assert (await writable_defaults())[:4] == default[:4]
@@ -477,7 +477,7 @@ def test_snapshot_is_read_only_with_bounded_timeouts_and_resets_on_return(test_s
             # statement_timeout(57014)으로 transaction이 중단된 경우.
             with pytest.raises(DBAPIError) as canceled:
                 async with factory() as session:
-                    await se._begin_snapshot(session)
+                    await se.begin_snapshot(session)
                     await session.execute(text("SET LOCAL statement_timeout = '50ms'"))
                     await session.execute(text("SELECT pg_sleep(1)"))
             assert pg_error_info(canceled.value).sqlstate == "57014"
