@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 배포 직후 best-effort warm(감사 WLH-03·MC-07·RT-03·RT-11). 배포 성패를 바꾸지 않는다 — 인수 오류(exit 2)를 빼면
+# 배포 직후 best-effort warm. 배포 성패를 바꾸지 않는다 — 인수 오류(exit 2)를 빼면
 # 항상 exit 0이고, 문제는 stderr의 `WARN` 줄로만 남긴다.
 #
 # 언제 부르나: 배포 lock과 Forest 배포 lease가 풀린 뒤.

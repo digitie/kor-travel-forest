@@ -18,8 +18,8 @@ kor-travel-map이 숲·산 원천 데이터를 provider에 직접 묻지 않고 
 REPEATABLE READ 한 snapshot에서 읽는다.
 
 응답 본문(DTO 구성·JSON 직렬화·gzip)은 마지막 SQL 뒤 읽기 transaction을 닫고(연결을 pool로 반납) 전용
-worker thread에서 만든다 — 단일 uvicorn event loop를 막지 않고, snapshot을 송신 끝까지 쥐지 않는다
-(감사 T1-03·T1-04·RT-08). 본문 바이트는 FastAPI 기본 직렬화(pydantic `dump_json`)와 같다.
+worker thread에서 만든다 — 단일 uvicorn event loop를 막지 않고, snapshot을 송신 끝까지 쥐지 않는다.
+본문 바이트는 FastAPI 기본 직렬화(pydantic `dump_json`)와 같다.
 """
 
 from __future__ import annotations
@@ -67,11 +67,11 @@ REFERENCE_STALE_AFTER = {key: 3 * dataset.interval for key, dataset in DATASETS.
 #: 아니면 다음 예정 + 이 시간 뒤에 새 성공을 기대한다(ADR-013 개정 2026-11-24).
 EXPECTED_RUN_DURATION = timedelta(minutes=10)
 MAX_PAGE_SIZE = 1000
-#: keyset cursor는 int4 PK다. 범위 밖 값은 bind 단계에서 DataError(일반 500)가 되므로 422로 막는다(감사 T1-09).
+#: keyset cursor는 int4 PK다. 범위 밖 값은 bind 단계에서 DataError(일반 500)가 되므로 422로 막는다.
 MAX_CURSOR = 2**31 - 1
 #: snapshot **문장 하나**의 서버 상한. 페이지 SQL은 PK·보조 인덱스 조회라 평소 수십 ms다. 한 요청은 문장이 최대
 #: 4개라 이 값만으로는 요청 전체가 Map read timeout(30초) 안에 끝난다고 보장하지 못한다 — 요청 전체는
-#: `REQUEST_DEADLINE_SECONDS`가 묶는다(감사 RT-04, T1 timeout 예산). 넘으면 57014 → 503(`Retry-After` 60).
+#: `REQUEST_DEADLINE_SECONDS`가 묶는다(T1 timeout 예산). 넘으면 57014 → 503(`Retry-After` 60).
 SNAPSHOT_STATEMENT_TIMEOUT = "20s"
 #: AccessExclusive를 기다리는 DDL(migration) 뒤에 줄 서서 막히지 않게 한다. 넘으면 55P03 → 503(`Retry-After` 10).
 SNAPSHOT_LOCK_TIMEOUT = "3s"
@@ -87,9 +87,9 @@ BUSY_RETRY_AFTER_SECONDS = 10
 TIMEOUT_RETRY_AFTER_SECONDS = 60
 LOCK_NOT_AVAILABLE = "55P03"
 QUERY_CANCELED = "57014"
-#: 본문 구성(DTO·JSON·gzip)을 동시에 돌리는 worker thread 수 상한(감사 T1-03). 단일 프로세스의 GIL·CPU를 export가 독점하지 않게 한다.
+#: 본문 구성(DTO·JSON·gzip)을 동시에 돌리는 worker thread 수 상한. 단일 프로세스의 GIL·CPU를 export가 독점하지 않게 한다.
 RENDER_CONCURRENCY = 2
-#: 이보다 작은 본문은 압축하지 않는다(감사 T1-06).
+#: 이보다 작은 본문은 압축하지 않는다.
 GZIP_MIN_BYTES = 512
 #: 한 번의 `dump_json`으로 직렬화하는 item 수. 이 단위로 GIL을 놓아 event loop가 끼어들 틈을 둔다(합성 500행에서
 #: 묶음당 약 5ms 이하였다).
@@ -99,7 +99,7 @@ logger = logging.getLogger(__name__)
 
 
 def _raw_text(column: Any) -> Any:
-    """원본 행(JSONB)을 문자열로 받아 worker thread에서 `json.loads`한다(감사 T1-03).
+    """원본 행(JSONB)을 문자열로 받아 worker thread에서 `json.loads`한다.
 
     asyncpg는 JSONB를 fetch 중(event loop)에 `json.loads`로 푼다(합성 500행에서 약 16ms). jsonb의
     text 출력은 asyncpg가 받는 문자열과 같은 정규형이라 풀린 값도 같다(기본 deserializer = `json.loads`).
@@ -222,7 +222,7 @@ def _bounded(handler: Callable[..., Awaitable[Response]]) -> Callable[..., Await
 
 
 async def _end_snapshot(session: AsyncSession) -> None:
-    """마지막 SQL 뒤 읽기 snapshot을 닫아 pool 연결을 돌려준다(감사 T1-04·RT-08).
+    """마지막 SQL 뒤 읽기 snapshot을 닫아 pool 연결을 돌려준다.
 
     읽기 전용이라 rollback이다. rollback은 세션의 ORM 객체(`state`)를 만료시키므로 이 뒤에는 ORM 속성을
     읽지 않는다 — 만료된 속성을 읽으면 async lazy load가 `MissingGreenlet`을 낸다. 데이터 행은 Core `Row`,
@@ -242,7 +242,7 @@ async def _begin_snapshot(session: AsyncSession) -> None:
     """상태 행과 데이터 행을 한 snapshot에서 읽도록 트랜잭션을 REPEATABLE READ READ ONLY로 연다.
 
     첫 문장 전에 불러야 한다. 연결이 pool로 돌아갈 때 SQLAlchemy가 격리 수준과 READ ONLY를 되돌리고,
-    transaction 범위 설정(`set_config(..., true)` = `SET LOCAL`)은 transaction과 함께 사라진다(감사 RT-04).
+    transaction 범위 설정(`set_config(..., true)` = `SET LOCAL`)은 transaction과 함께 사라진다.
     두 상한은 한 왕복으로 건다 — 이 SELECT가 RR snapshot을 잡지만 상태·데이터 행은 그 뒤 같은 snapshot에서 읽는다.
     """
     if session.bind.dialect.name == "postgresql":
@@ -303,7 +303,7 @@ def _reference_collection(source: str, state: ForestCollectionState | None) -> E
 async def _render(
     request: Request, session: AsyncSession, limiter: CapacityLimiter, build: Callable[[], BaseModel],
 ) -> Response:
-    """`build`(DTO 구성)·JSON 직렬화·gzip을 전용 limiter 아래 worker thread에서 한다(감사 T1-03·T1-06).
+    """`build`(DTO 구성)·JSON 직렬화·gzip을 전용 limiter 아래 worker thread에서 한다.
 
     호출 전에 `_end_snapshot`으로 연결을 반납해 둔다 — `build`는 세션을 쓰지 않는다. `response_model`은
     OpenAPI 문서에 그대로 남고, 본문은 FastAPI 기본 경로(`TypeAdapter.dump_json(by_alias=True)`)와 같은 바이트다.

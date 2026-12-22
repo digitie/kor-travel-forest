@@ -1,4 +1,4 @@
-"""T1 export 본문 구성의 성능 경로(감사 T1-03·T1-04·T1-05·T1-06·T1-08·T1-09·RT-04·RT-08).
+"""T1 export 본문 구성의 성능 경로.
 
 - 응답 바이트가 바뀌기 전 구현(ORM 엔터티 → pydantic 반환 → FastAPI 직렬화)과 같다.
 - 본문은 읽기 transaction을 닫은 뒤(연결 반납) event loop 밖 worker thread에서 만든다.
@@ -232,7 +232,7 @@ def test_small_bodies_stay_uncompressed() -> None:
 def test_t1_releases_the_snapshot_before_building_off_the_event_loop(
     render_client: TestClient, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """감사 T1-04·RT-08 — 본문 구성 때는 읽기 transaction이 닫혀(연결 반납) 있고, event loop 밖 thread다.
+    """본문 구성 때는 읽기 transaction이 닫혀(연결 반납) 있고, event loop 밖 thread다.
 
     rollback이 만료시킨 ORM 객체를 그 뒤에 읽으면 async lazy load가 `MissingGreenlet`(500)을 내므로, 이 경로는
     CI PostgreSQL에서도 그대로 돈다.
@@ -271,7 +271,7 @@ def test_t1_releases_the_snapshot_before_building_off_the_event_loop(
 
 @pytest.mark.parametrize("path", PATHS)
 def test_cursor_outside_int4_is_a_client_error(render_client: TestClient, path: str) -> None:
-    """감사 T1-09 — int4 PK 범위 밖 cursor는 DB bind 오류(500) 대신 422다."""
+    """int4 PK 범위 밖 cursor는 DB bind 오류(500) 대신 422다."""
     _run(render_client, lambda session: _seed_all(session, render_client.fixed_now))
     url = f"/v1/service/exports{path}"
     assert render_client.get(url, params={"cursor": str(2**31 - 1)}, headers=HEADERS).status_code == 200
@@ -422,7 +422,7 @@ def _pg_only(test_settings: Settings) -> None:
 
 
 def test_snapshot_is_read_only_with_bounded_timeouts_and_resets_on_return(test_settings: Settings) -> None:
-    """감사 RT-04 — PostgreSQL에서 RR READ ONLY + statement 20s·lock 3s이고, pool로 돌아간 연결에는 남지 않는다.
+    """PostgreSQL에서 RR READ ONLY + statement 20s·lock 3s이고, pool로 돌아간 연결에는 남지 않는다.
 
     정상 반납뿐 아니라 begin과 end 사이에서 HTTP 오류(503/422)가 나거나, deadline 취소·57014로 끝난 뒤에도
     같은 pool 연결(연결 1개짜리 pool, NullPool 아님)에서 쓰기가 READ ONLY에 걸리지 않는다(리뷰 P3).

@@ -164,7 +164,7 @@ Map의 첫 수집은 2026-12-22에 공공데이터 서버의 HTTP 504가 4번 �
 - [x] odroid와 arm64를 전제로 한 배포 스크립트와 문서를 n150(amd64)에 맞춘다([ADR-021](../adr/021-n150-amd64-host.md)).
 - [ ] DB 이름과 역할, 환경 변수, 접속 수, 지표 주소의 바뀐 값을 Manager에 알린다.
 - [x] 공개 웹을 뺐다. `fr`, `fr-api` 도메인은 숲·산 공개 지도를 위해 예약만 한다.
-- [x] 관리 화면의 Dagster 링크를 공용 `https://dagster.digitie.mywire.org`로 바꾼다.
+- [x] 관리 화면의 Dagster 링크를 공용 Dagster 주소로 바꾼다.
 - [x] arm64 전용으로만 쓰던 이미지를 amd64로 실제 실행해 본다. 2026-12-22 개발 PC에서 백엔드, Dagster 코드 서버, 관리 웹과 gateway를 빈 DB로 띄워 모두 정상 상태를 확인했다(운영 자료 없음).
 
 ## 4. Map이 forest에서 받기

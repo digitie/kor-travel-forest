@@ -1,4 +1,4 @@
-"""배포 직후 best-effort warm(감사 WLH-03·MC-07·RT-03·RT-11).
+"""배포 직후 best-effort warm.
 
 - backend 안 loopback export 확인 모듈: 토큰은 env에서만 읽고 출력은 경로·상태·지연뿐, 토큰이 있는데 404면 3.
 - 호스트 wrapper: 어떤 결과에도 exit 0, 경고만 남긴다. legacy 배포 스크립트는 current 발행 뒤에 부른다.

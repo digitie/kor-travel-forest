@@ -457,7 +457,7 @@ def test_alert_writer_logs_stable_event_without_raw_text(caplog):
          {"timeout": 5, "command_timeout": 5,
           "server_settings": {"lock_timeout": "5s", "statement_timeout": "5s",
                               "application_name": "kor-travel-forest-collector", "jit": "off"}}),
-        # API 엔진: 접속 10초(감사 T1-07), 서버 lock_timeout 없음(관리자 저장이 수집 잠금을 기다릴 수 있다).
+        # API 엔진: 접속 10초, 서버 lock_timeout 없음(관리자 저장이 수집 잠금을 기다릴 수 있다).
         ({}, {"timeout": 10, "server_settings": {"statement_timeout": "120s",
                                                  "application_name": "kor-travel-forest-api", "jit": "off"}}),
     ],

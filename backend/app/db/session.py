@@ -26,16 +26,16 @@ COLLECTOR_STATEMENT_TIMEOUT_SECONDS = 60
 #: 관리 프록시(30초) 안에 끝난다. 120초는 이보다 넉넉한 backstop이며 취소된 요청의 문장이 서버에 남는 것만 막는다.
 API_STATEMENT_TIMEOUT_SECONDS = 120
 #: API 엔진의 asyncpg **새 접속** 상한(초). asyncpg 기본 60초는 Map read timeout(30초)보다 길어 PG가 응답하지 않는
-#: 동안 요청이 소비자보다 늦게 실패했다(감사 T1-07·RT-04). 넘으면 export 경로는 503 TRANSIENT_DB, 그 밖은 예전처럼 500이다.
+#: 동안 요청이 소비자보다 늦게 실패했다. 넘으면 export 경로는 503 TRANSIENT_DB, 그 밖은 예전처럼 500이다.
 #: 이미 pool에 있는 연결의 pre-ping·멈춘 문장은 이 상한이 덮지 않는다 — API 엔진에는 클라이언트 command_timeout이
 #: 없다. export는 handler 전체 상한(`app.service_exports`의 25초)이 끊는다.
 API_CONNECT_TIMEOUT_SECONDS = 10
 #: API 엔진 pool checkout 대기 상한(초). SQLAlchemy 기본 30초는 Map read timeout과 같아 소비자가 먼저 끊었다
-#: (감사 RT-02). 넘으면 `sqlalchemy.exc.TimeoutError`로 export 경로는 503 TRANSIENT_DB다. **엔진 전체 설정이라
+#:. 넘으면 `sqlalchemy.exc.TimeoutError`로 export 경로는 503 TRANSIENT_DB다. **엔진 전체 설정이라
 #: 공개·관리 경로도 바뀐다**: 예전에 10~30초 기다려 성공하던 요청이 이제 10초에 500으로 끝난다.
 #: (ADR-013 개정 2026-11-24).
 API_POOL_TIMEOUT_SECONDS = 10
-#: `pg_stat_activity`·`pg_locks`에서 어느 프로세스의 연결인지 가른다(감사 WLH-09). 수집 엔진은 Dagster op와
+#: `pg_stat_activity`·`pg_locks`에서 어느 프로세스의 연결인지 가른다. 수집 엔진은 Dagster op와
 #: 회수 sensor가 쓴다.
 API_APPLICATION_NAME = "kor-travel-forest-api"
 COLLECTOR_APPLICATION_NAME = "kor-travel-forest-collector"
