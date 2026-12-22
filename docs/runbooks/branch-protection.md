@@ -14,7 +14,8 @@
 | `migrations / migration-contract` | `common-adoption.yml` | migration 규칙 위반 |
 | `docs / documentation-policy` | `common-adoption.yml` | 문서 규칙 위반, 문서에 남은 비밀값 |
 
-`isolated-e2e`(관리 화면 시험의 집계)도 필수로 쓸 수 있게 만들었다. ruleset에는 아직 없다.
+`isolated-e2e`도 필수로 쓸 수 있게 만들었다. ruleset에는 아직 없다. 관리 화면 시험(`isolated-e2e (1/2)`, `(2/2)`)과 실제 이미지 확인(`admin-image`)의 집계다.
+어느 경로가 바뀌면 도는지는 `scripts/ci/backend_ci.py`의 `E2E_PATTERNS`가 정한다.
 
 ## 지킬 것
 
@@ -27,7 +28,9 @@
 - **나눠 도는 작업은 집계만 필수로 둔다.** `backend-tests (1/4)`나 `isolated-e2e (1/2)`는 건너뛸 때가 있고 개수도 바뀐다. 집계는 판정이 실패하거나 하나라도
   성공하지 못하면 실패한다.
 
-이름과 조건은 `backend/tests/test_required_checks.py`가 확인한다. 필수 검사를 더하거나 빼면 ruleset, 이 표, 이 시험을 함께 고친다.
+- **실패를 삼키지 않는다.** `continue-on-error`와 `|| true`는 쓰지 않는다. CI에서 로그인 암호가 없거나 `test.only`가 남아 있으면 관리 화면 시험은 실패한다.
+
+이름, 조건, 실행하는 단계는 `backend/tests/test_required_checks.py`가 확인한다. 필수 검사를 더하거나 빼면 ruleset, 이 표, 이 시험을 함께 고친다.
 
 ## 병합 순서
 

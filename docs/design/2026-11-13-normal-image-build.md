@@ -63,4 +63,5 @@ API gateway는 nginx 공식 이미지에 저장소의 설정 파일을 붙여 �
 docker run --rm --network none --entrypoint node <이미지 ID> /app/verify-web-runtime.cjs forest-admin-web <커밋 40자>
 ```
 
-이 확인은 파일, 권한, 빌드 도구가 남았는지, 비밀번호 모듈을 불러올 수 있는지만 본다. 로그인과 화면은 [시험 실행](../runbooks/testing.md)의 e2e로 본다.
+이 확인은 파일, 권한, 빌드 도구가 남았는지, 비밀번호 모듈을 불러올 수 있는지만 본다. CI의 `admin-image`가 관리 화면에 영향을 주는 PR마다
+이미지를 만들어 이 확인을 돌리고, 띄워서 로그인 화면이 열리는지 본다. 로그인과 화면은 [시험 실행](../runbooks/testing.md)의 e2e로 본다.
