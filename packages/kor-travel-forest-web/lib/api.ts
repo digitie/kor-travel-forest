@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 
 // 공개 API의 응답 모양. 정본은 docs/openapi.json의 Public* 스키마이고 lib/contract.test.ts가 대조한다.
 export type Kind = "trail" | "forest" | "park" | "geosite" | "restroom";
@@ -48,19 +48,32 @@ export async function read<T>(path: string, signal: AbortSignal): Promise<T> {
 
 export type Loaded<T> = { data: T | null; error: ApiError | Error | null; loading: boolean; retry: () => void };
 
+type Entry<T> = { data: T | null; error: Error | null };
+const EMPTY: Entry<never> = { data: null, error: null };
+
+/** 요청 하나. 화면이 구독하는 동안만 돌고, 구독이 끝나면 멈춘다. */
+function createRequest<T>(path: string) {
+  let entry: Entry<T> = EMPTY;
+  return {
+    snapshot: () => entry,
+    subscribe(notify: () => void) {
+      const controller = new AbortController();
+      const finish = (next: Entry<T>) => { if (!controller.signal.aborted) { entry = next; notify(); } };
+      if (entry === EMPTY) read<T>(path, controller.signal).then(data => finish({ data, error: null }), (error: Error) => finish({ data: null, error }));
+      return () => controller.abort();
+    },
+  };
+}
+const idle = { snapshot: () => EMPTY, subscribe: () => () => {} };
+
 /** `path`의 응답. `path`가 없으면 묻지 않는다. `keep`이면 새 답이 올 때까지 앞의 답을 보여 준다. */
 export function useApi<T>(path: string | null, keep = false): Loaded<T> {
-  const [state, setState] = useState<{ path: string | null; data: T | null; error: Error | null }>({ path: null, data: null, error: null });
   const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    if (!path) return;
-    const controller = new AbortController();
-    read<T>(path, controller.signal).then(
-      data => setState({ path, data, error: null }),
-      (error: Error) => { if (!controller.signal.aborted) setState(last => ({ path, data: keep ? last.data : null, error })); });
-    return () => controller.abort();
-  }, [path, attempt, keep]);
-  const retry = useCallback(() => { setState(last => ({ ...last, path: null, error: null })); setAttempt(value => value + 1); }, []);
-  const current = state.path === path;
-  return { data: path && (current || keep) ? state.data : null, error: path && current ? state.error : null, loading: Boolean(path) && !current, retry };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 다시 시도하면 같은 주소로 새 요청을 만든다.
+  const request = useMemo(() => path ? createRequest<T>(path) : idle, [path, attempt]);
+  const entry: Entry<T> = useSyncExternalStore(request.subscribe, request.snapshot, () => EMPTY);
+  const [last, setLast] = useState<T | null>(null);
+  if (keep && entry.data && entry.data !== last) setLast(entry.data);
+  const retry = useCallback(() => setAttempt(value => value + 1), []);
+  return { data: entry.data ?? (path && keep ? last : null), error: entry.error, loading: Boolean(path) && !entry.data && !entry.error, retry };
 }

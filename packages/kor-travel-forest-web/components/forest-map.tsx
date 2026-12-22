@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import * as maplibregl from "maplibre-gl";
 import { Marker, Popup, useMap, VWorldMapView, type MapLibreMap } from "vworld-map-web";
 import { MapStatusOverlay, createMapStatusFallback, useMapBasemap } from "@kor-travel/ui/map-engine";
@@ -88,6 +88,10 @@ const LAYERS = [
 /** 산의 모든 길. 고른 길은 굵은 초록이다. 끊긴 조각은 원본대로 떨어져 보인다. */
 function TrailLines({ courses, chosen, onCourse }: { courses: Course[]; chosen: string | null; onCourse: (id: string) => void }) {
   const map = useMap();
+  const pick = useEffectEvent((event: maplibregl.MapLayerMouseEvent) => {
+    const id = event.features?.[0]?.properties?.id;
+    if (typeof id === "string") onCourse(id);
+  });
   const data = useMemo(() => ({ type: "FeatureCollection" as const, features: courses.map(course => ({
     type: "Feature" as const, properties: { id: course.id, chosen: course.id === chosen },
     geometry: { type: "MultiLineString" as const, coordinates: course.lines } })) }), [courses, chosen]);
@@ -102,7 +106,7 @@ function TrailLines({ courses, chosen, onCourse }: { courses: Course[]; chosen: 
         paint: { "line-color": layer.color, "line-width": layer.width, "line-opacity": chosen ? layer.faded : layer.clear },
       });
     };
-    const click = (event: maplibregl.MapLayerMouseEvent) => { const id = event.features?.[0]?.properties?.id; if (typeof id === "string") onCourse(id); };
+    const click = (event: maplibregl.MapLayerMouseEvent) => pick(event);
     const over = () => { map.getCanvas().style.cursor = "pointer"; };
     const out = () => { map.getCanvas().style.cursor = ""; };
     map.on("style.load", install); map.on("idle", install); install();
@@ -115,7 +119,7 @@ function TrailLines({ courses, chosen, onCourse }: { courses: Course[]; chosen: 
       for (const { id } of LAYERS) if (map.getLayer(id)) map.removeLayer(id);
       if (map.getSource(SOURCE)) map.removeSource(SOURCE);
     };
-  }, [map, data, chosen, onCourse]);
+  }, [map, data, chosen]);
   return null;
 }
 
