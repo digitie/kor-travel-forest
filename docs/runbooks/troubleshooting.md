@@ -40,7 +40,8 @@ Map의 값과 같은지, `SERVICE_EXPORT_ALLOWED_CLIENTS_CSV`에 접속 주소�
 
 - `FOREST_UI_PASSWORD`를 작은따옴표로 감싸지 않으면 compose가 `$` 뒤를 지운다.
 - 브라우저 주소가 `FOREST_UI_PUBLIC_ORIGIN`과 다르면 요청을 거절한다.
-- 10분에 5번 실패하면 429다.
+- 틀린 시도가 쌓이면 429다. `FOREST_UI_TRUST_PROXY=true`면 클라이언트 주소마다 10분에 5번, 아니면 전체를 합쳐 1분에 20번이다. 응답의
+  `Retry-After`만큼 기다린다. 관리 화면을 다시 띄우면 기록이 지워진다.
 
 ## 관리 화면이 403이다
 

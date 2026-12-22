@@ -51,8 +51,7 @@ CI의 실환경 시험이 쓰는 Actions secret `FOREST_ADMIN_E2E_PASSWORD`도 �
 
 - `admin` 역할이 있는 세션만 바꿀 수 있다(`FOREST_ADMIN_SESSION_ROLES`). 허용된 Origin이 아니면 403이다.
 - 지금 비밀번호를 함께 보내야 한다. 새 비밀번호는 12자 이상이고 지금 것과 달라야 한다.
-- 10분 안에 틀린 시도가 5번이면 429다. 로그인 시도 제한은 따로 센다. 로그인 제한에는 `FOREST_UI_TRUST_PROXY=true`와,
-  `X-Forwarded-For`를 덮어쓰는 신뢰 프록시가 필요하다.
+- 10분 안에 틀린 시도가 5번이면 429다. 로그인 시도 제한은 따로 센다([관리 화면](architecture/forest-admin.md#로그인)).
 - 두 사람이 동시에 바꾸면 한쪽은 409다. 화면을 새로 고치고 다시 한다.
 - 이미 로그인한 세션은 유지된다. 모두 내보내려면 `FOREST_UI_SESSION_SECRET`을 바꾸고 다시 띄운다.
 - API는 `GET /api/auth/password`(현재 버전)와 `POST /api/auth/password`(`current_password`, `new_password`, `expected_version`)다.

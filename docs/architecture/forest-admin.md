@@ -33,7 +33,8 @@
 - 비밀번호는 저장소 파일(`FOREST_UI_PASSWORD_DB`)에서 확인한다. 파일이 없거나 손상되면 로그인을 막는다. 준비, 변경, 복구는
   [관리자 비밀번호](../admin-password-rotation.md)를 따른다.
 - 로그인과 쓰기 요청은 `FOREST_UI_PUBLIC_ORIGIN`과 같은 출처만 받는다.
-- `FOREST_UI_TRUST_PROXY=true`면 클라이언트마다 10분에 5번까지 로그인을 시도할 수 있다. 앞단 프록시가 클라이언트 주소를 다시 쓸 때만 켠다.
+- 로그인 시도는 항상 제한한다. `FOREST_UI_TRUST_PROXY=true`면 클라이언트 주소마다 10분에 실패 5번이다. 아니면 전달된 주소를 쓰지 않고 전체를
+  합쳐 1분에 실패 20번이다. 운영에서는 앞단 프록시가 `X-Forwarded-For`를 다시 쓰므로 `true`로 둔다. 기록은 프로세스 메모리에 있다.
 - 역할은 `viewer`, `operator`, `admin`이다. 세션의 역할은 `FOREST_ADMIN_SESSION_ROLES`로 정하고 백엔드가 요청마다 다시 확인한다.
 
 ## 지도
