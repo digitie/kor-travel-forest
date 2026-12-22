@@ -1,6 +1,6 @@
 # 내부 내보내기
 
-Map이 숲·산 자료를 읽는 API다. 결정의 이유는 [ADR-013](../adr/013-internal-service-exports-for-map.md), 데이터셋별 내용과 식별자는
+다른 서비스가 숲·산 자료를 읽는 API다. 전체 집합을 읽는 내보내기와 PinVi가 장소를 찾는 [장소 조회](#장소-조회)가 있다. 결정의 이유는 [ADR-013](../adr/013-internal-service-exports-for-map.md), 데이터셋별 내용과 식별자는
 [숲·산 원천 수집](forest-sources.md)에 있다. 필드의 정본은 [openapi.json](../openapi.json)이고 코드의 정본은 `backend/app/service_exports.py`다.
 
 `GET /v1/service/exports/source-features/{dataset}?limit=&cursor=`
@@ -48,6 +48,21 @@ Map이 숲·산 자료를 읽는 API다. 결정의 이유는 [ADR-013](../adr/01
 | 본문 만들기 | 동시에 2개, 자리를 기다리는 시간 5초 |
 
 본문은 마지막 조회가 끝나 DB 연결을 돌려준 뒤 별도 thread에서 만든다. 큰 본문을 만드는 동안 다른 요청과 DB 연결을 막지 않는다.
+
+## 장소 조회
+
+PinVi 서버가 쓴다. 인증과 시간 상한은 위와 같고 코드의 정본은 `backend/app/service_places.py`다. 번호의 뜻은 [ADR-023](../adr/023-forest-owns-place-identity.md)에 있다.
+
+| 경로 | 내용 | 상한 |
+|---|---|---|
+| `/v1/service/exports/places?bbox=&dataset=` | 범위 안의 장소 | 500개 |
+| `/v1/service/exports/places/search?q=&dataset=` | 이름 검색 | 2자 이상, 50개 |
+| `/v1/service/exports/places/batch?id=&id=` | 번호 여러 개를 한꺼번에 | 100개 |
+| `/v1/service/exports/places/{place_id}?geometry=true` | 상세. `geometry`를 주면 경로의 선도 낸다 | 1개 |
+
+- 이어받은 번호와 forest 번호를 모두 받는다. 응답의 `place_id`는 대표 번호다.
+- 범위 조회와 검색은 지금 있는 장소만 준다. 상한을 넘으면 자르고 `truncated`를 참으로 준다. 번호로 물으면 은퇴한 장소도 마지막 내용과 은퇴 시각을 함께 준다.
+- 수집이 오래 멈춰도 503으로 막지 않는다. 이 조회는 집합을 맞추는 데 쓰지 않으므로 빠진 장소가 삭제로 이어지지 않는다.
 
 ## 배포 뒤 확인
 

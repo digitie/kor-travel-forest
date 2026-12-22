@@ -8,8 +8,12 @@
 | `krforest_recreation_forests` | 자연휴양림 | 전국휴양림표준데이터 [15013111](https://www.data.go.kr/data/15013111/standard.do), 서비스키 없음 | `recreation_forest_collection_job` | 매월 4일 04:05, 기본 정지 |
 | `krmount_courses` | 숲길 GPX 코스(100대 명산 포함) | 한국등산·트레킹지원센터 GPX 파일 6종, 서비스키 없음 | `mountain_course_collection_job` | 매월 16일 03:15, 기본 정지 |
 | `krmount_points` | 숲길 지점 | 한국등산·트레킹지원센터 OpenAPI 15097947·15098010, `DATA_GO_KR_SERVICE_KEY` | `trail_point_collection_job` | 매월 15일 03:15, 기본 정지 |
+| `krforest_arboretums` | 수목원과 휴양림 위치도 | 산림청 파일 | `arboretum_collection_job` | 매월 4일 04:15, 기본 정지 |
+| `krforest_welfare` | 산림복지진흥원 소속 기관 | 산림청 파일 | `forest_welfare_collection_job` | 매월 10일 03:15, 기본 정지 |
+| `knps_visitor_centers`, `knps_shelters`, `knps_restrooms`, `knps_campgrounds` | 국립공원 시설 | 국립공원공단 파일 | `visitor_center_…`, `shelter_…`, `restroom_…`, `campground_collection_job` | 매월 3일 03:40~03:55, 기본 정지 |
+| `knps_geosites` | 지질명소 | 국립공원공단 파일 | `geosite_collection_job` | 매월 11일 03:15, 기본 정지 |
 
-일정은 정지 상태로 등록하고 전환할 때 운영자가 켠다. 첫 일정을 켤 때 센서 `forest_collection_rerun`도 켠다. 자연휴양림은 Map이 아직 같은 원천을 직접 받고 있다. 숲길 지점은 두 자료를 한 번씩 끝까지 받은 것을 확인한 뒤에 켠다. 그 전에는 운영 콘솔에서 한 번씩 실행한다.
+새 일곱 자료는 서비스키가 필요 없다. 일정은 정지 상태로 등록하고 전환할 때 운영자가 켠다. 첫 일정을 켤 때 센서 `forest_collection_rerun`도 켠다. 자연휴양림은 Map이 아직 같은 원천을 직접 받고 있다. 숲길 지점은 두 자료를 한 번씩 끝까지 받은 것을 확인한 뒤에 켠다. 그 전에는 운영 콘솔에서 한 번씩 실행한다.
 
 ## 수집 한 번의 순서
 
@@ -69,6 +73,26 @@ Map `d2e269f3e`의 `providers/krforest.py`와 `docs/etl/forest-feature-etl.md` �
 **원천 값 주의**
 - 면적은 ㎡와 ha로 보이는 값이 섞여 있다. `area_as_published`로 그대로 두고 비교에 쓰지 않는다.
 - 입장료 `0`은 무료로 표시한다. 문장으로 적힌 요금은 고치지 않는다.
+
+## 수목원과 산림복지
+
+Map `d2e269f3e`의 `providers/krforest.py`에서 옮겼다. 식별자는 수목원이 `이름::지역 코드`, 산림복지가 기관 이름이다.
+
+- 수목원 자료 212건은 휴양림 160, 수목원 51, 시험림 1이다. 국립휴양림 약 35곳은 휴양림 표준데이터에 없고 여기에만 있다. 겹치는 휴양림도 모두 저장하고,
+  공개 화면에서 하나만 보여 준다([설계](../design/2026-12-22-forest-public-map.md#보여-주는-규칙)).
+- 산림복지는 16곳이고 한 곳은 좌표가 없다.
+
+## 국립공원 시설과 지질명소
+
+Map `d2e269f3e`의 `providers/knps.py`에서 옮겼다. 결과는 Map과 일부러 다르다.
+
+- **반올림된 관리번호.** 원천 파일의 `국립공원관리번호`는 766행 중 367행이 `1.00102E+11`처럼 뭉개져 있다. Map은 이 때문에 서로 다른 시설을 합쳤다.
+  forest는 사무소, 분류, 일련번호로 번호를 되살린다. 온전한 번호는 그대로 쓴다. 그래서 화장실은 325곳이 아니라 600곳이다.
+- 대피소의 식별자는 `사무소::이름`, 지질명소는 `지질공원::이름`이다.
+- 사용 여부가 0이면 지우지 않고 `operating_status`에 `사용 중지`를 적는다.
+- **기준일**: 탐방안내소, 화장실, 야영장은 2014-12-19, 대피소는 2023-09-28, 지질명소는 2024-09-23이다. 화면에 기준일을 보여 준다.
+- 라이브러리의 내려받기 주소는 파일 번호로 고정되어 있다. 원천이 새 파일을 올려도 자동으로 알지 못한다.
+- 형식이 바뀌거나 빈 파일이 오면 저장하지 않고 원천 형식 변경으로 실패한다. 축소 검사와 은퇴 규칙은 다른 자료와 같다.
 
 ## 숲길 코스
 

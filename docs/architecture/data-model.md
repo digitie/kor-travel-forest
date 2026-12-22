@@ -1,12 +1,13 @@
 # 데이터 모델
 
-정본은 `backend/app/models.py`와 `backend/alembic/versions/0001_initial.py`다. PostgreSQL 18을 쓴다.
+정본은 `backend/app/models.py`와 `backend/alembic/versions/`의 파일이다. PostgreSQL 18을 쓴다.
 
 ## 표
 
 | 표 | 내용 | 쓰는 쪽 |
 |---|---|---|
 | `source_features` | 숲·산 항목. 유일 키는 `(source, source_entity_id)` | 수집 |
+| `place_ids` | 밖에 알리는 장소 번호. 항목 하나에 여럿일 수 있고 대표는 하나다 | 수집, 장소 조회 |
 | `source_fetch_pages` | 끝나지 않은 수집이 받아 둔 응답 페이지. 모두 받으면 지운다 | 수집 |
 | `forest_collection_states` | 데이터셋마다 마지막 시작, 성공, 오류 | 수집 |
 | `collection_runs` | 수집 실행 한 번 | 수집, 회수 센서 |
@@ -20,6 +21,7 @@
 - 좌표는 WGS84다. `latitude`와 `longitude`는 둘 다 있거나 둘 다 없다(CHECK).
 - 경로는 `geometry_wkb`에 2차원 WKB로 둔다. PostGIS 확장은 쓰지 않는다.
 - 사라진 항목은 `retired_at`을 적고 남긴다. 부분 인덱스 `ix_source_features_active`가 남은 항목만 찾는다.
+- 번호는 지우거나 다른 항목에 다시 쓰지 않는다. 항목마다 대표가 하나인 것은 부분 유일 인덱스가 지킨다([ADR-023](../adr/023-forest-owns-place-identity.md)).
 - `runtime_settings.ciphertext`는 암호문만 받는다(CHECK).
 
 ## 운영 콘솔 스키마 `ops_console`
@@ -29,7 +31,7 @@
 
 ## 스키마 버전
 
-- 첫 배포 전까지 버전은 `0001_initial` 하나다. 스키마를 바꾸면 이 파일을 고친다. 첫 배포 뒤에는 고치지 않고 `0002`부터 새 파일을 만든다.
+- 첫 배포는 `0001_initial`이고 `0002_place_ids`가 장소 번호와 위치 인덱스를 더한다. 배포한 파일은 고치지 않고 새 파일을 만든다.
   배포한 파일은 `backend/alembic/deployed.sha256`에 적고 CI가 수정을 막는다([배포 런북](../runbooks/deployment.md#스키마)).
 - 적용은 한 transaction이다. 실패하면 아무것도 남지 않는다.
 - 모델과 버전 파일이 같은지는 CI의 `alembic check`가 확인한다.

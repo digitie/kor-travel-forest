@@ -98,7 +98,7 @@ python3 scripts/build-images.py --repo <저장소> --revision <커밋 40자> --e
 7. **배포한 날, 다른 PR보다 먼저** 배포한 `0001_initial`을 [배포 기록](#스키마)에 적은 PR을 병합한다. 그때부터 CI가 이 파일의 수정을 막는다.
    이 PR이 들어갈 때까지 `backend/alembic`을 바꾸는 PR은 받지 않는다. 그 사이에는 이미 배포한 파일을 고쳐도 CI가 통과한다.
 
-수집 일정 세 개와 재실행 센서 `forest_collection_rerun`은 정지 상태로 올라온다. Map이 forest의 자료로 바꾼 뒤에 켠다. 첫 일정을 켤 때 재실행 센서도
+수집 일정과 재실행 센서 `forest_collection_rerun`은 정지 상태로 올라온다. Map이 forest의 자료로 바꾼 뒤에 켠다. 첫 일정을 켤 때 재실행 센서도
 켠다. 첫 배포 때는 관리 화면에서 아래 순서로 작업을 하나씩 한 번 실행해 본다. 앞의 것이 성공한 뒤에 다음을 실행한다. 상태 볼륨에 실행 기록이 하나도
 없으면 다음 배포 명령이 거절되므로 이 단계를 빼지 않는다.
 
@@ -107,6 +107,10 @@ python3 scripts/build-images.py --repo <저장소> --revision <커밋 40자> --e
 | 1 | `recreation_forest_collection_job` | 186 | 파일 하나. 제공자 키가 필요 없다. 저장과 화면을 먼저 확인한다 | 매월 4일 04:05 |
 | 2 | `mountain_course_collection_job` | 26,641 | 파일 여섯 개. 키가 필요 없다 | 매월 16일 03:15 |
 | 3 | `trail_point_collection_job` | 31,927 | `DATA_GO_KR_SERVICE_KEY`가 필요하다. 504로 실패하면 같은 날 다시 실행한다. 받은 페이지부터 이어받는다 | 매월 15일 03:15 |
+
+위의 셋 다음에 `arboretum_collection_job`(212), `forest_welfare_collection_job`(16), `visitor_center_collection_job`(112),
+`shelter_collection_job`(22), `campground_collection_job`(54), `restroom_collection_job`(600), `geosite_collection_job`(248)을 실행한다. 모두 파일이고 키가 필요 없다.
+일정 시각은 [숲·산 원천 수집](../architecture/forest-sources.md)에 있다.
 
 일정은 날짜가 이른 것부터 하나씩 켠다(휴양림, 숲길 지점, 숲길 코스). 켜기 전에 Map이 같은 원천을 받지 않는지 확인하고, 켠 일정이 예약한 날에 성공한 뒤
 다음을 켠다. 세 날짜가 달라 한 달 안에 모두 켤 수 있다.
@@ -299,6 +303,17 @@ DB까지 함께 버리는 실험은 `docker compose -f docker-compose.live.yml u
   ```
 - 아직 배포하지 않은 변경은 새 파일 하나에 모은다. 배포 기록이 없는 파일이 둘이면 CI가 실패한다. 기록을 잊은 것도 이때 드러난다.
 - 컨테이너는 스스로 스키마를 올리지 않는다. 운영에서는 `migrate`만 올린다.
+
+### 장소 번호
+
+`0002_place_ids`를 올린 뒤 백엔드 컨테이너에서 한 번 실행한다. 이미 저장된 항목에 번호를 붙인다. 다음 수집에서도 붙지만 그때까지 장소 조회에 나오지 않는다.
+
+```bash
+python -m app.deploy.place_ids
+```
+
+Map의 번호는 PinVi를 바꾸기 전에 이어받는다. 목록을 뽑는 쿼리는 [설계](../design/2026-12-22-forest-public-map.md#map-목록-뽑기)에 있다. 먼저 결과만 보고, 잇지 못한 장소를
+확인한 뒤 `--apply`를 붙인다.
 
 ## 보안 기준
 
