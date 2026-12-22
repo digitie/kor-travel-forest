@@ -2,6 +2,10 @@
 
 새것부터 적는다. 규칙은 [tasks-rule.md](tasks-rule.md)에 있다.
 
+## 2026-12-22 — 숲·산 이전 순서 변경
+
+- [x] **FOREST-MAP-EXPORT** — 취소. 소유자가 순서를 공개 지도, PinVi 직결, Map 삭제로 정했다. Map이 forest에서 받는 단계는 만들지 않는다.
+
 ## 2026-12-22 — 공용 등록부 이름
 
 - [x] **FOREST-COMMON-CONSUMER** — kor-travel-common이 forest를 소비자로 등록했다(UI 1.8.0). 채택 검사와 메뉴 색이 forest 이름을 쓴다.
