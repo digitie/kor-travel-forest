@@ -6,6 +6,8 @@ version = 1
 
 [policy]
 require_fragment = ["journal"]
+# 원본 서비스에서 복사해 온 옛 기록을 한 번 지우는 동안만 끈다. 삭제 PR 바로 다음 PR에서 이 두 줄을 지운다.
+verify_fold = false
 
 [[target]]
 name = "journal"
