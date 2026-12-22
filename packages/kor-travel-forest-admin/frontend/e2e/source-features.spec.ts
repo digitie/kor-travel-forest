@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import type { SourceFeature, SourceFeatureList } from "@/lib/source-features";
 import { ADMIN_IDENTITY } from "./admin-identity-route";
 import { requireLoopbackOrigin } from "./mobile-navigation-fixture";
@@ -23,10 +23,16 @@ const WORKER = "/maplibre/maplibre-gl-worker.mjs";
 /** 지도 worker가 죽으면 마커는 보이지만 선과 타일이 그려지지 않는다. worker 파일의 응답과 console 오류를 모은다. */
 function watchMap(page: Page) {
   const errors: string[] = [];
+  // 모의하지 않은 관리 API는 시험이 스스로 끊는다. 그 요청의 실패 알림만 오류에서 뺀다.
+  const blocked = new Set<string>();
+  const block = (route: Route) => { blocked.add(route.request().url()); return route.abort(); };
   page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => { if (message.type() === "error") errors.push(`${message.text()} ${message.location().url}`); });
+  page.on("console", (message) => {
+    const { url } = message.location();
+    if (message.type() === "error" && !blocked.has(url)) errors.push(`${message.text()} ${url}`);
+  });
   const worker = page.waitForResponse((response) => new URL(response.url()).pathname === WORKER);
-  return { errors, worker };
+  return { errors, worker, block };
 }
 
 /** 화면에 코스 선의 색(#b42318)이 몇 픽셀 있는지 센다. 선은 WebGL로 그려 DOM으로는 볼 수 없다. */
@@ -47,7 +53,7 @@ async function routePixels(map: Locator): Promise<number> {
 
 for (const width of [375, 1440]) test(`자연휴양림 지도와 목록이 같은 항목을 보여 준다 ${width}px`, async ({ page, baseURL }, info) => {
   const origin = requireLoopbackOrigin(baseURL);
-  const { errors, worker } = watchMap(page);
+  const { errors, worker, block } = watchMap(page);
   await page.route((url) => url.origin !== origin, (route) => route.request().resourceType() === "document"
     ? route.abort() : route.fulfill({ contentType: "image/png", body: PNG }));
   await page.context().addCookies([{ name: "kor_travel_forest_admin_session", value: "isolated-source-features", url: origin, httpOnly: true, sameSite: "Strict" }]);
@@ -60,7 +66,7 @@ for (const width of [375, 1440]) test(`자연휴양림 지도와 목록이 같�
   };
   await page.route((url) => url.origin === origin && url.pathname.startsWith("/api/"), (route) => {
     const json = responses[new URL(route.request().url()).pathname];
-    return json ? route.fulfill({ json }) : route.abort();
+    return json ? route.fulfill({ json }) : block(route);
   });
   await page.setViewportSize({ width, height: 900 });
   await page.goto("/forests/recreation");
@@ -95,7 +101,7 @@ for (const width of [375, 1440]) test(`자연휴양림 지도와 목록이 같�
 
 for (const width of [375, 1440]) test(`숲길 코스는 고른 코스의 끊어진 선을 그대로 그린다 ${width}px`, async ({ page, baseURL }, info) => {
   const origin = requireLoopbackOrigin(baseURL);
-  const { errors, worker } = watchMap(page);
+  const { errors, worker, block } = watchMap(page);
   await page.route((url) => url.origin !== origin, (route) => route.request().resourceType() === "document"
     ? route.abort() : route.fulfill({ contentType: "image/png", body: PNG }));
   await page.context().addCookies([{ name: "kor_travel_forest_admin_session", value: "isolated-source-features", url: origin, httpOnly: true, sameSite: "Strict" }]);
@@ -109,7 +115,7 @@ for (const width of [375, 1440]) test(`숲길 코스는 고른 코스의 끊어�
     if (url.pathname === "/api/admin/me") return route.fulfill({ json: ADMIN_IDENTITY });
     if (url.pathname === `${path}/1/geometry`) return route.fulfill({ json: { type: "MultiLineString", coordinates: [
       [start, [start[0] + 0.02, start[1] + 0.015], [start[0] + 0.03, start[1] + 0.01]], [[start[0] + 0.04, start[1] + 0.02], [start[0] + 0.06, start[1] + 0.025]]] } });
-    if (url.pathname !== path) return route.abort();
+    if (url.pathname !== path) return block(route);
     queries.push(url.search);
     const found = url.searchParams.get("q") ? [] : courses;
     return route.fulfill({ json: { dataset: "krmount_courses", title: "숲길 코스", attribution: "한국등산·트레킹지원센터 숲길 GPX", source_url: "https://example.invalid/source",
