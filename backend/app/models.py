@@ -22,6 +22,7 @@ from sqlalchemy import (
     Numeric,
     PrimaryKeyConstraint,
     String,
+    LargeBinary,
     Text,
     UniqueConstraint,
     literal,
@@ -1193,6 +1194,8 @@ class SourceFeature(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     #: 데이터셋 이름. Map의 `dataset_key`와 같다.
     source: Mapped[str] = mapped_column(String(40))
+    #: 자료가 여럿인 데이터셋의 자료 번호. 자료마다 따로 받고 따로 바꾼다.
+    subset: Mapped[str | None] = mapped_column(String(20), nullable=True)
     source_entity_id: Mapped[str] = mapped_column(Text)
     name: Mapped[str] = mapped_column(Text)
     latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -1208,12 +1211,27 @@ class SourceFeature(Base):
     raw_payload_hash: Mapped[str] = mapped_column(String(32))
     #: 제공기관이 준 행 그대로.
     provider_item_json: Mapped[dict | None] = mapped_column(JSON_TYPE, nullable=True)
+    #: 경로 도형(2차원 WGS84 WKB, `app/services/source_geometry.py`).
+    geometry_wkb: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     content_hash: Mapped[str] = mapped_column(String(32))
     revision: Mapped[int] = mapped_column(Integer)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SourceFetchPage(Base):
+    """아직 끝나지 않은 수집이 받아 둔 응답 페이지. 다음 실행이 이어서 쓰고, 모두 받으면 지운다."""
+
+    __tablename__ = "source_fetch_pages"
+
+    source: Mapped[str] = mapped_column(String(40), primary_key=True)
+    subset: Mapped[str] = mapped_column(String(20), primary_key=True)
+    page_size: Mapped[int] = mapped_column(Integer, primary_key=True)
+    page: Mapped[int] = mapped_column(Integer, primary_key=True)
+    body: Mapped[bytes] = mapped_column(LargeBinary)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class MobilityRecord(Base):

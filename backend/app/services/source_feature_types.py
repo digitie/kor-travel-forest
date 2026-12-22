@@ -1,10 +1,15 @@
-"""숲·산 원천 항목의 공통 형태. 데이터셋별 변환과 저장이 함께 쓴다."""
+"""숲·산 원천 항목의 공통 형태. 데이터셋별 받기·고르기와 저장이 함께 쓴다."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from datetime import timedelta
+from typing import Any, Literal
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import Settings
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,6 +29,9 @@ class SourceFeatureRecord:
     operating_status: str | None = None
     attributes: dict[str, Any] = field(default_factory=dict)
     provider_row: dict[str, Any] | None = None
+    geometry_wkb: bytes | None = None
+    #: 원본에서 내용과 관계없이 바뀌는 값을 뺀 것. 주면 변경 판정에 `raw`·`provider_row` 대신 쓴다.
+    stable_raw: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,3 +49,48 @@ class Selection:
             raise ValueError("받은 수와 고른 수·뺀 수의 합이 다릅니다")
         if len({row.source_entity_id for row in self.records}) != len(self.records):
             raise ValueError("원천 식별자가 겹칩니다")
+
+
+@dataclass(frozen=True, slots=True)
+class FetchContext:
+    """받기 함수에 주는 것. `retry`는 파일 하나를 통째로 다시 받는 재시도다."""
+
+    session: AsyncSession
+    settings: Settings
+    source: str
+    subset: str | None
+    retry: Callable[[Callable[[], Awaitable[Any]]], Awaitable[Any]]
+    sleep: Callable[[float], Awaitable[None]]
+
+
+@dataclass(frozen=True, slots=True)
+class SelectContext:
+    subset: str | None
+    #: 직전 집합에서 대표(`attributes.is_representative`)였던 식별자.
+    representatives: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class SourceDataset:
+    """원천 데이터셋 하나. `key`·`provider`·`entity_type`·`category`는 Map의 값과 같아야 한다(`feature_id` 입력)."""
+
+    key: str
+    title: str
+    provider: str
+    entity_type: str
+    kind: Literal["place", "route", "area", "notice"]
+    category: str
+    attribution: str
+    source_url: str
+    job_name: str
+    trigger: str
+    #: 수집 주기. 신선도 판정과 관리 화면이 쓴다. 실제 일정은 `cron`이고 기본 정지다.
+    interval: timedelta
+    cron: str
+    completeness_fields: tuple[str, ...]
+    fetch: Callable[[FetchContext], Awaitable[Any]]
+    #: 받은 것을 고른다. worker thread에서 돈다. DB와 네트워크를 쓰지 않는다.
+    select: Callable[[Any, SelectContext], Selection]
+    #: 따로 받고 따로 바꾸는 자료 번호와 이름. 하나가 실패해도 나머지는 끝까지 간다. 비면 자료 하나다.
+    subsets: Mapping[str, str] = field(default_factory=dict)
+    needs_service_key: bool = False

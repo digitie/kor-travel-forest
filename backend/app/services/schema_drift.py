@@ -49,6 +49,7 @@ __all__ = [
 OWN_MESSAGE_ERRORS = frozenset({
     "FieldCompletenessDegradedError", "ShrunkRestAreaReferenceCollectionError", "ShrunkRestAreaFoodCollectionError",
     "CollapsedRestAreaIdentityError", "ShrunkSourceFeatureSetError", "EmptySourceFeatureSetError",
+    "IncompleteSourceCollectionError", "TrailPointPageError",
 })
 
 

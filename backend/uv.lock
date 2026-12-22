@@ -783,6 +783,15 @@ wheels = [
 ]
 
 [[package]]
+name = "defusedxml"
+version = "0.7.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/0f/d5/c66da9b79e5bdb124974bfe172b4daf3c984ebd9c2a06e2b8a4dc7331c72/defusedxml-0.7.1.tar.gz", hash = "sha256:1bb3032db185915b62d7c6209c5a8792be6a32ab2fedacc84e01b52c51aa3e69", size = 75520, upload-time = "2021-03-08T10:59:26.269Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/07/6c/aa3f2f849e01cb6a001cd8554a88d4c77c5c1a31c95bdf1cf9301e6d9ef4/defusedxml-0.7.1-py2.py3-none-any.whl", hash = "sha256:a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61", size = 25604, upload-time = "2021-03-08T10:59:24.45Z" },
+]
+
+[[package]]
 name = "docstring-parser"
 version = "0.18.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1319,6 +1328,7 @@ dependencies = [
     { name = "python-krex-api" },
     { name = "python-kric-api" },
     { name = "python-krits-api" },
+    { name = "python-krmount-api" },
     { name = "python-multipart" },
     { name = "python-opinet-api", extra = ["browser"] },
     { name = "python-places-api" },
@@ -1364,6 +1374,7 @@ requires-dist = [
     { name = "python-krex-api", git = "https://github.com/digitie/python-krex-api?rev=9ef46801ecff3009082bbddf4037130820a1ab94" },
     { name = "python-kric-api", git = "https://github.com/digitie/python-kric-api?rev=51cf8f77d12467feb5aa1d9d18e815350e32a818" },
     { name = "python-krits-api", git = "https://github.com/digitie/python-krits-api?rev=417e3d5dc1a897f770e9c832eb39d8ff9c40e92a" },
+    { name = "python-krmount-api", git = "https://github.com/digitie/python-krmount-api?rev=942ff346bb3f5f1bdc816255749d927bb9fb4804" },
     { name = "python-multipart", specifier = ">=0.0.32,<1.0" },
     { name = "python-opinet-api", extras = ["browser"], git = "https://github.com/digitie/python-opinet-api?rev=f7b7c3f994ac6e44e6af5f10d66d2e8fc4883d95" },
     { name = "python-places-api", git = "https://github.com/digitie/python-places-api?rev=2863c2bc379b7b3995358b823161ae22706dc89c" },
@@ -2331,6 +2342,15 @@ version = "0.1.0"
 source = { git = "https://github.com/digitie/python-krits-api?rev=417e3d5dc1a897f770e9c832eb39d8ff9c40e92a#417e3d5dc1a897f770e9c832eb39d8ff9c40e92a" }
 dependencies = [
     { name = "playwright" },
+]
+
+[[package]]
+name = "python-krmount-api"
+version = "0.1.0"
+source = { git = "https://github.com/digitie/python-krmount-api?rev=942ff346bb3f5f1bdc816255749d927bb9fb4804#942ff346bb3f5f1bdc816255749d927bb9fb4804" }
+dependencies = [
+    { name = "defusedxml" },
+    { name = "httpx" },
 ]
 
 [[package]]

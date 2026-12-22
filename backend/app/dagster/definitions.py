@@ -55,7 +55,8 @@ from app.services.general_rail_reference import GeneralRailReferenceCollectionSe
 from app.services.kakao_place_locations import KakaoPlaceCollectionService
 from app.services.place_locations import PlaceLocationCollectionService
 from app.services.rail_maritime_collection import RailMaritimeCollectionService
-from app.services.source_features import DATASETS, SourceDataset, SourceFeatureCollectionService
+from app.services.source_features import DATASETS, SourceFeatureCollectionService
+from app.services.source_feature_types import SourceDataset
 from app.services.vadahub_collection import VadaHubCollectionService
 from app.services.rest_area_collection import REST_AREA_FUEL_SOURCE, RestAreaCollectionService
 from app.services.field_completeness import (

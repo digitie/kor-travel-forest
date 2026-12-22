@@ -30,7 +30,7 @@ LAUNCHABLE = frozenset({
     "ferry_timetable_collection_job", "bus_reference_collection_job", "kric_timetable_collection_job",
     "general_rail_timetable_collection_job", "vadahub_reference_collection_job",
     "rest_area_reference_collection_job", "rest_area_food_collection_job", "rest_area_fuel_price_collection_job",
-    "recreation_forest_collection_job",
+    "recreation_forest_collection_job", "mountain_course_collection_job", "trail_point_collection_job",
     "place_location_collection_job", "kakao_place_location_collection_job",
 })
 # 앱에서 독립적으로 재개해야 하는 실행은 공용 전체 재실행에 넘기지 않는다.

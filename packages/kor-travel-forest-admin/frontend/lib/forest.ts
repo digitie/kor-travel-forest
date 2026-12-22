@@ -33,8 +33,9 @@ export const FOREST_ENDPOINTS = [
   "flights/status",
 ] as const;
 
-export function isAllowedForestPath(path: string[]) {
+export function isAllowedForestPath(path: string[]): boolean {
   return FOREST_ENDPOINTS.includes(path.join("/") as (typeof FOREST_ENDPOINTS)[number]) || (path.length === 4 && path[0] === "forest" && path[1] === "ports" && path[3] === "timetable")
+    || (path.length === 5 && path[1] === "source-features" && isAllowedForestPath(path.slice(0, 3)) && /^[1-9][0-9]*$/.test(path[3]) && path[4] === "geometry")
     || (path.length === 5 && path[0] === "forest" && path[1] === "rail" && path[2] === "stations" && /^[1-9][0-9]*$/.test(path[3]) && path[4] === "timetable")
     || (path.length === 5 && path[0] === "forest" && path[1] === "fuel" && path[2] === "stations" && /^[1-9][0-9]*$/.test(path[3]) && path[4] === "price-history");
 }

@@ -3,5 +3,5 @@ import { PageHeader } from "@/components/admin-shell";
 import { SourceFeatureExplorer } from "@/components/source-feature-explorer";
 
 export default function RecreationForestsPage() {
-  return <><PageHeader {...PAGE_HEADINGS["/forests/recreation"]} /><SourceFeatureExplorer dataset="krforest_recreation_forests" noun="휴양림" /></>;
+  return <><PageHeader {...PAGE_HEADINGS["/forests/recreation"]} /><SourceFeatureExplorer dataset="krforest_recreation_forests" /></>;
 }

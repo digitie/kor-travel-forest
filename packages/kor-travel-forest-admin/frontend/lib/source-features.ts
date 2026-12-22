@@ -1,27 +1,55 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
 /** 숲·산 원천 자료의 관리 조회 계약(`/v1/forest/source-features/{dataset}`)과 화면 표시 규칙. */
-export const SOURCE_FEATURE_DATASETS = ["krforest_recreation_forests"] as const;
+export const SOURCE_FEATURE_DATASETS = ["krforest_recreation_forests", "krmount_courses", "krmount_points"] as const;
 export type SourceFeatureDataset = (typeof SOURCE_FEATURE_DATASETS)[number];
+/** 한 번에 받는 상한. 이보다 많은 자료는 조건을 서버에 보내 좁힌다. */
+export const SOURCE_FEATURE_LIMIT = 2000;
+
+type DatasetView = {
+  noun: string; unit: "곳" | "개"; searchLabel: string;
+  /** Map의 같은 데이터셋 마커와 같은 그림과 색(`providers/krforest.py`, `providers/travel_content.py`). */
+  marker: { markerIcon: string; markerColor: string };
+  /** 자료가 많아 검색과 거르기를 서버가 한다. 값은 처음 고르는 자료 번호다. */
+  serverFilter?: string;
+  route?: boolean;
+};
+export const SOURCE_FEATURE_VIEWS: Record<SourceFeatureDataset, DatasetView> = {
+  krforest_recreation_forests: { noun: "휴양림", unit: "곳", searchLabel: "이름·주소 검색", marker: { markerIcon: "park", markerColor: "P-05" } },
+  krmount_courses: { noun: "숲길 코스", unit: "개", searchLabel: "코스·산 이름 검색", marker: { markerIcon: "mountain", markerColor: "P-06" }, serverFilter: "15098177", route: true },
+  krmount_points: { noun: "숲길 지점", unit: "곳", searchLabel: "지점·숲길 이름 검색", marker: { markerIcon: "mountain", markerColor: "P-06" }, serverFilter: "15097947" },
+};
 
 export type SourceFeature = {
-  id: number; source_entity_id: string; name: string; latitude: number | null; longitude: number | null;
+  id: number; subset?: string | null; source_entity_id: string; name: string; latitude: number | null; longitude: number | null;
   region_name: string | null; address: string | null; phone_number: string | null; homepage_url: string | null;
   operating_status: string | null; attributes: Record<string, unknown>; revision: number;
   changed_at: string; last_seen_at: string; retired_at: string | null;
 };
 export type SourceFeatureList = {
   dataset: string; title: string; attribution: string; source_url: string; last_success_at: string | null;
-  last_attempt_failed: boolean; total: number; regions: string[]; items: SourceFeature[];
+  last_attempt_failed: boolean; total: number; regions: string[]; subsets: Record<string, string>; items: SourceFeature[];
 };
+export type SourceGeometry =
+  | { type: "LineString"; coordinates: [number, number][] }
+  | { type: "MultiLineString"; coordinates: [number, number][][] };
+export type SourceFilter = { query: string; region: string; subset: string };
 
 const FREE = new Set(["0", "0원", "무료", "없음", "무"]);
 const text = (value: unknown) => typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
+const meters = (value: unknown) => typeof value === "number" ? `${Math.round(value).toLocaleString("ko-KR")}m` : "";
+
+/** 1km 이상은 km로, 그보다 짧으면 m로 쓴다. */
+export function lengthLabel(value: unknown): string {
+  if (typeof value !== "number") return "";
+  return value >= 1000 ? `${(value / 1000).toLocaleString("ko-KR", { maximumFractionDigits: 1 })}km` : meters(value);
+}
 
 /** 원천 문장을 고치지 않고 보여 준다. 값이 없으면 줄을 만들지 않는다. */
 export function sourceFeatureDetails({ attributes }: SourceFeature): [string, string][] {
   const fee = text(attributes.entrance_fee);
   const stay = text(attributes.accommodation_available).toUpperCase();
+  const low = meters(attributes.elevation_min), high = meters(attributes.elevation_max);
   return ([
     ["구분", text(attributes.forest_type)],
     ["수용 인원", attributes.capacity ? `${text(attributes.capacity)}명` : ""],
@@ -30,7 +58,23 @@ export function sourceFeatureDetails({ attributes }: SourceFeature): [string, st
     ["주요 시설", text(attributes.main_facilities).replaceAll("+", ", ")],
     ["관리 기관", text(attributes.institution_name)],
     ["원천 기준일", text(attributes.reference_date)],
+    ["산", text(attributes.mountain_name)],
+    ["대표 코스", attributes.is_representative === true ? "이 산의 대표" : ""],
+    ["길이", lengthLabel(attributes.length_meters)],
+    ["끊어진 구간", typeof attributes.part_count === "number" && attributes.part_count > 1 ? `${attributes.part_count}개로 나뉨` : ""],
+    ["고도", low && high ? `${low} ~ ${high}` : ""],
+    ["원본 파일", text(attributes.member)],
+    ["숲길", text(attributes.trail_name)],
+    ["종류", text(attributes.place_type)],
+    ["해발", meters(attributes.altitude)],
+    ["설명", text(attributes.description)],
   ] satisfies [string, string][]).filter(([, value]) => value);
+}
+
+/** 목록 둘째 줄. 주소가 없는 자료는 산이나 숲길 이름을 쓴다. */
+export function sourceFeatureCaption({ address, region_name, attributes }: SourceFeature): string {
+  const parts = [text(attributes.mountain_name) || text(attributes.trail_name), text(attributes.place_type), lengthLabel(attributes.length_meters)];
+  return address ?? region_name ?? (parts.filter(Boolean).join(" · ") || "주소 미제공");
 }
 
 /** 이름·주소에 검색어가 모두 있고 고른 시도인 항목. */
@@ -38,6 +82,27 @@ export function filterSourceFeatures(items: SourceFeature[], query: string, regi
   const terms = query.trim().toLocaleLowerCase("ko-KR").split(/\s+/).filter(Boolean);
   return items.filter((item) => (!region || item.region_name === region)
     && terms.every((term) => `${item.name} ${item.address ?? ""}`.toLocaleLowerCase("ko-KR").includes(term)));
+}
+
+export function sourceFeaturePath(dataset: SourceFeatureDataset, filter: SourceFilter): string {
+  const params = new URLSearchParams({ limit: String(SOURCE_FEATURE_LIMIT) });
+  if (SOURCE_FEATURE_VIEWS[dataset].serverFilter) {
+    if (filter.query.trim()) params.set("q", filter.query.trim());
+    if (filter.subset) params.set("subset", filter.subset);
+  }
+  return `forest/source-features/${dataset}?${params}`;
+}
+
+export const geometryLines = (geometry: SourceGeometry) => geometry.type === "LineString" ? [geometry.coordinates] : geometry.coordinates;
+
+/** 도형 전체의 [서, 남, 동, 북]. */
+export function geometryBounds(geometry: SourceGeometry): [number, number, number, number] {
+  const bounds: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const line of geometryLines(geometry)) for (const [lng, lat] of line) {
+    bounds[0] = Math.min(bounds[0], lng); bounds[1] = Math.min(bounds[1], lat);
+    bounds[2] = Math.max(bounds[2], lng); bounds[3] = Math.max(bounds[3], lat);
+  }
+  return bounds;
 }
 
 /** 새 창으로 열 수 있는 주소만 링크로 만든다. */

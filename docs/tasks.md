@@ -11,10 +11,10 @@ tasks-done "2026-11-30 — tasks.md 정리"에 있다. 운영은 Odroid(n150 퇴
 자세한 순서와 근거는 [숲·산 데이터 이전과 교통 데이터 정리 계획](plans/forest-data-migration.md)이 정본이다. 이 절 아래의 나머지 항목은
 transport에서 복사해 온 것이며 FOREST-TRANSPORT-REMOVAL에서 정리한다.
 
-- [ ] **FOREST-SOURCES-MIGRATION / P1 / Forest·Map** — Map의 숲·산 수집(휴양림·수목원·산림복지, 등산로·둘레길·숲길, 국립공원, 산사태)을 옮긴다.
+- [ ] **FOREST-SOURCES-MIGRATION / P1 / Forest·Map** — 자연휴양림은 끝났다. 다음은 수목원, 산림복지, 국립공원, 산사태, 등산로·둘레길 순서다. Map의 숲·산 수집(휴양림·수목원·산림복지, 등산로·둘레길·숲길, 국립공원, 산사태)을 옮긴다.
   코스 계산과 중복 규칙도 함께 가져온다. 선행: 가져오기·정리 PR 병합.
-- [ ] **FOREST-TRAIL-SOURCES / P1 / Forest** — 숲길 지점과 GPX 코스를 처음부터 forest에서 수집한다(Map #1709에서 옮긴 과제). 페이지 이어받기,
-  504 대기, 주소 재조회 방지, 100대 명산 대표 코스 유지가 핵심이다. Map 운영에는 데이터가 없어 이전 작업은 없다.
+- [ ] **FOREST-TRAIL-SOURCES / P1 / Forest** — 숲길 코스와 숲길 지점 수집기를 만들었다([숲·산 원천 수집](architecture/forest-sources.md)). 남은 것:
+  배포한 뒤 두 지점 자료를 한 번씩 끝까지 받은 것을 확인하고 월간 일정을 켠다. 504가 이어지면 다음 실행이 실패한 페이지부터 받는다.
 - [ ] **FOREST-TRANSPORT-REMOVAL / P1 / Forest** — 남은 교통 데이터(항공, 철도, 고속도로, 휴게소, 유가, 버스, 여객선)를 하나씩 지운다. 유가는
   산림 공개 화면을 만든 뒤 마지막에 지운다. 선행: FOREST-SOURCES-MIGRATION의 첫 수집기.
 - [ ] **FOREST-DOCS-CLEANUP / P1 / Forest** — transport의 작업 이력과 교통 전용 문서를 코드 삭제에 맞춰 지우고, Map에서 옮겨 오는 기능의

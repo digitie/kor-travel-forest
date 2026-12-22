@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -105,11 +106,9 @@ def test_known_absences_are_explained():
 
 
 def service(settings, rows, **kwargs):
-    async def fetch():
-        if isinstance(rows, BaseException):
-            raise rows
+    async def fetch(_context):
         return rows
-    return SourceFeatureCollectionService(settings, RECREATION_FORESTS, fetch=fetch, **kwargs)
+    return SourceFeatureCollectionService(settings, replace(RECREATION_FORESTS, fetch=fetch), **kwargs)
 
 
 @pytest.fixture
@@ -190,7 +189,7 @@ def test_fetch_retries_only_transient_errors(test_settings, run_db):
     async def body(session):
         calls, waits = [], []
 
-        async def fetch():
+        async def download():
             calls.append(1)
             if len(calls) < 3:
                 raise TransportError("https://example.test/?serviceKey=secret", 504)
@@ -199,18 +198,20 @@ def test_fetch_retries_only_transient_errors(test_settings, run_db):
         async def sleep(seconds):
             waits.append(seconds)
 
-        collector = SourceFeatureCollectionService(test_settings, RECREATION_FORESTS, fetch=fetch, sleep=sleep)
+        collector = SourceFeatureCollectionService(
+            test_settings, replace(RECREATION_FORESTS, fetch=lambda context: context.retry(download)), sleep=sleep)
         assert (await collector.collect(session))["stored"] == 51
         assert len(calls) == 3 and len(waits) == 2
 
         calls.clear()
 
-        async def broken():
+        async def missing():
             calls.append(1)
             raise TransportError("https://example.test/?serviceKey=secret", 404)
 
         with pytest.raises(TransportError):
-            await SourceFeatureCollectionService(test_settings, RECREATION_FORESTS, fetch=broken, sleep=sleep).collect(session)
+            await SourceFeatureCollectionService(
+                test_settings, replace(RECREATION_FORESTS, fetch=lambda context: context.retry(missing)), sleep=sleep).collect(session)
         assert len(calls) == 1
         run = (await session.scalars(select(CollectionRun).order_by(CollectionRun.id.desc()))).first()
         assert run.status == "failed" and "secret" not in run.error_message
@@ -308,11 +309,9 @@ def test_dagster_job_is_registered_and_stopped():
 
 
 def test_dagster_job_collects(test_settings, monkeypatch):
-    from dataclasses import replace
-
     from app.dagster import definitions as module
 
-    async def fetch():
+    async def fetch(_context):
         return ROWS
 
     async def prepare():

@@ -22,6 +22,8 @@ JOB_LABELS.rest_area_fuel_price_collection_job = "휴게소 유가";
 JOB_LABELS.rest_area_food_collection_job = "휴게소 먹거리";
 JOB_LABELS.vadahub_reference_collection_job = "배편 항로·시설 기준자료";
 JOB_LABELS.recreation_forest_collection_job = "자연휴양림";
+JOB_LABELS.mountain_course_collection_job = "숲길 코스";
+JOB_LABELS.trail_point_collection_job = "숲길 지점";
 JOB_LABELS.highway_collection_job = "고속도로 소통·돌발 (옛 작업)";
 export function jobBudgetSeconds(job: string) { return ["ferry_timetable_collection_job", "kric_timetable_collection_job"].includes(job) ? 4 * 3600 : job === "fuel_collection_job" ? 2 * 3600 + 600 : job.includes("reference") ? 3600 : 600; }
 export function scheduleDescription(cron: string) {

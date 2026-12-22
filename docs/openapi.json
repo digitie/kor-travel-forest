@@ -3290,6 +3290,14 @@
             "title": "Source Url",
             "type": "string"
           },
+          "subsets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "자료 번호와 이름. 자료가 하나뿐이면 비어 있다",
+            "title": "Subsets",
+            "type": "object"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -3303,7 +3311,8 @@
           "kind",
           "category",
           "attribution",
-          "source_url"
+          "source_url",
+          "subsets"
         ],
         "title": "ExportSourceDataset",
         "type": "object"
@@ -3336,6 +3345,16 @@
             "format": "date-time",
             "title": "First Seen At",
             "type": "string"
+          },
+          "geometry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportSourceGeometry"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "homepage_url": {
             "anyOf": [
@@ -3433,6 +3452,18 @@
             "description": "원천 식별자. 안정 자연키이며 kor-travel-map의 `source_entity_id`와 같다",
             "title": "Source Entity Id",
             "type": "string"
+          },
+          "subset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "자료 번호",
+            "title": "Subset"
           }
         },
         "required": [
@@ -3447,6 +3478,30 @@
           "raw_payload_hash"
         ],
         "title": "ExportSourceFeature",
+        "type": "object"
+      },
+      "ExportSourceGeometry": {
+        "description": "GeoJSON 도형(WGS84 경도, 위도). 구간이 여럿이면 `MultiLineString`이고 구간 사이는 이어지지 않는다.",
+        "properties": {
+          "coordinates": {
+            "items": {},
+            "title": "Coordinates",
+            "type": "array"
+          },
+          "type": {
+            "enum": [
+              "LineString",
+              "MultiLineString"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "coordinates"
+        ],
+        "title": "ExportSourceGeometry",
         "type": "object"
       },
       "FerryOperationItem": {
@@ -17847,6 +17902,17 @@
           "source_entity_id": {
             "title": "Source Entity Id",
             "type": "string"
+          },
+          "subset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subset"
           }
         },
         "required": [
@@ -17905,6 +17971,13 @@
             "title": "Source Url",
             "type": "string"
           },
+          "subsets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Subsets",
+            "type": "object"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -17923,6 +17996,7 @@
           "last_attempt_failed",
           "total",
           "regions",
+          "subsets",
           "items"
         ],
         "title": "SourceFeatureList",
@@ -22088,7 +22162,7 @@
     },
     "/v1/forest/source-features/{dataset}": {
       "get": {
-        "description": "마지막으로 성공한 수집의 항목. 이름·주소로 찾고 시도로 거른다.",
+        "description": "마지막으로 성공한 수집의 항목. 이름, 주소, 숲길 이름으로 찾고 시도와 자료로 거른다.",
         "operationId": "source_features_v1_forest_source_features__dataset__get",
         "parameters": [
           {
@@ -22132,6 +22206,23 @@
                 }
               ],
               "title": "Region"
+            }
+          },
+          {
+            "in": "query",
+            "name": "subset",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 20,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Subset"
             }
           },
           {
@@ -22212,6 +22303,77 @@
           }
         },
         "summary": "Source Features"
+      }
+    },
+    "/v1/forest/source-features/{dataset}/{feature_id}/geometry": {
+      "get": {
+        "description": "경로 하나의 도형.",
+        "operationId": "source_feature_geometry_v1_forest_source_features__dataset___feature_id__geometry_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset",
+            "required": true,
+            "schema": {
+              "title": "Dataset",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "feature_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Feature Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportSourceGeometry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "요청 검증 오류"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          }
+        },
+        "summary": "Source Feature Geometry"
       }
     },
     "/v1/forest/statistics": {

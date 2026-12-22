@@ -28,7 +28,7 @@ for (const width of [375, 1440]) test(`자연휴양림 지도와 목록이 같�
   // 좌표가 같은 두 곳은 목록에서 고른다(방화동자연휴양림과 방화동가족휴가촌 같은 경우).
   items[3] = { ...items[3], name: "나란한숲", longitude: items[0].longitude, latitude: items[0].latitude };
   const list: SourceFeatureList = { dataset: "krforest_recreation_forests", title: "자연휴양림", attribution: "공공데이터포털 전국휴양림표준데이터",
-    source_url: "https://example.invalid/source", last_success_at: NOW, last_attempt_failed: false, total: items.length, regions: regions.map(([name]) => name), items };
+    source_url: "https://example.invalid/source", last_success_at: NOW, last_attempt_failed: false, total: items.length, regions: regions.map(([name]) => name), subsets: {}, items };
   const responses: Record<string, unknown> = {
     "/api/admin/me": ADMIN_IDENTITY, "/api/forest/forest/source-features/krforest_recreation_forests": list,
   };
@@ -52,13 +52,54 @@ for (const width of [375, 1440]) test(`자연휴양림 지도와 목록이 같�
   await expect(page.getByRole("article", { name: "춘천숲자연휴양림 상세" })).toContainText("숲속의집, 산림휴양관");
   await expect(map.locator('[aria-pressed="true"]')).toHaveAccessibleName("춘천숲자연휴양림");
   await page.getByRole("button", { name: "닫기", exact: true }).click();
-  await map.getByRole("button", { name: /2곳 묶음 — 겹친 장소 선택/ }).click();
-  await map.getByRole("region", { name: "겹친 장소 선택" }).getByRole("button", { name: "나란한숲" }).click();
+  await map.getByRole("button", { name: /2곳 묶음 — 겹친 항목 선택/ }).click();
+  await map.getByRole("region", { name: "겹친 항목 선택" }).getByRole("button", { name: "나란한숲" }).click();
   await expect(page.getByRole("article", { name: "나란한숲 상세" })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   await page.screenshot({ path: info.outputPath(`source-features-${width}.png`) });
   await page.getByLabel("시도", { exact: true }).selectOption("충청북도");
   await expect(listing.getByRole("listitem")).toHaveCount(13);
   await expect(page.getByRole("article")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+for (const width of [375, 1440]) test(`숲길 코스는 고른 코스의 끊어진 선을 그대로 그린다 ${width}px`, async ({ page, baseURL }, info) => {
+  const origin = requireLoopbackOrigin(baseURL);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route((url) => url.origin !== origin, (route) => route.request().resourceType() === "document"
+    ? route.abort() : route.fulfill({ contentType: "image/png", body: PNG }));
+  await page.context().addCookies([{ name: "kor_travel_forest_admin_session", value: "isolated-source-features", url: origin, httpOnly: true, sameSite: "Strict" }]);
+  const courses = items.slice(0, 12).map((item, index) => ({ ...item, subset: "15098177", name: `가리산_${index + 1}`, region_name: null, address: null, operating_status: null,
+    attributes: { mountain_name: "가리산", is_representative: index === 0, length_meters: 5400 + index, part_count: 2, member: `100대명산/가리산/가리산_${index + 1}.gpx` } }));
+  const start = [courses[0].longitude!, courses[0].latitude!] as const;
+  const path = "/api/forest/forest/source-features/krmount_courses";
+  const queries: string[] = [];
+  await page.route((url) => url.origin === origin && url.pathname.startsWith("/api/"), (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/api/admin/me") return route.fulfill({ json: ADMIN_IDENTITY });
+    if (url.pathname === `${path}/1/geometry`) return route.fulfill({ json: { type: "MultiLineString", coordinates: [
+      [start, [start[0] + 0.02, start[1] + 0.015], [start[0] + 0.03, start[1] + 0.01]], [[start[0] + 0.04, start[1] + 0.02], [start[0] + 0.06, start[1] + 0.025]]] } });
+    if (url.pathname !== path) return route.abort();
+    queries.push(url.search);
+    const found = url.searchParams.get("q") ? [] : courses;
+    return route.fulfill({ json: { dataset: "krmount_courses", title: "숲길 코스", attribution: "한국등산·트레킹지원센터 숲길 GPX", source_url: "https://example.invalid/source",
+      last_success_at: NOW, last_attempt_failed: false, total: found.length, regions: [], subsets: { "15098177": "100대 명산", "15098179": "오감만족 숲길" }, items: found } });
+  });
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto("/forests/courses");
+  const listing = page.getByRole("list", { name: "숲길 코스 목록" });
+  await expect(listing.getByRole("listitem")).toHaveCount(12);
+  await listing.getByRole("button", { name: /^가리산_1\s*대표/ }).click();
+  await expect(page.getByRole("article", { name: "가리산_1 상세" })).toContainText("2개로 나뉨");
+  const map = page.getByRole("region", { name: "숲길 코스 지도" });
+  await expect(map.locator('[aria-pressed="true"]')).toHaveAccessibleName("가리산_1");
+  await map.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: info.outputPath(`source-courses-${width}.png`) });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await page.getByLabel("코스·산 이름 검색").fill("없는 산");
+  await expect(page.getByText("검색 결과 없음")).toBeVisible();
+  expect(queries[0]).toContain("subset=15098177");
   expect(errors).toEqual([]);
 });

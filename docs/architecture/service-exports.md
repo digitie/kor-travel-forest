@@ -49,7 +49,7 @@
 | `rest-areas` | 같음 | 3일 | 같음 |
 | `rest-area-fuel-prices` | 같음 | 12시간 | 같음 |
 | `rest-area-food` | 같음 | 3일(`REFERENCE_STALE_AFTER`) | 마지막 성공 수집이 본 행 그대로(6절) |
-| `source-features/{dataset}` | 같음 | 수집 주기의 3배(자연휴양림 93일) | 마지막 성공 수집에 있던 항목 그대로([숲·산 원천](forest-sources.md)) |
+| `source-features/{dataset}` | 같음 | 수집 주기의 3배(월간 자료 93일) | 마지막 성공 수집에 있던 항목 그대로([숲·산 원천](forest-sources.md)) |
 | `highway-incidents/active` | 이력 없음, 마지막 **시도** 실패, 30분 초과 | 30분 | 마지막 성공 수집이 본 사건 전체, 페이지 없음 |
 
 - 근거 수집이 꺼진 dataset(`REST_AREA_COLLECTION_ENABLED=false`)도 이력이 없으니 503이다 — 빈 200을 주면 소비자가 전량 삭제로 읽는다.
@@ -242,5 +242,5 @@ Map 호출 감사(T1-03·T1-04·T1-05·T1-06·T1-08·T1-09·RT-04)에 따른 T1�
 | 2026-11-24 | T1 전송: gzip·cursor 422·snapshot 상한 503·끊긴 요청(8절) | 결정 1 |
 | 2026-11-24 | 유가 실패 경로도 시작 기준 예약을 보존한다는 사실 정정(4절) | — |
 | 2026-11-25 | 503 상태 코드 변경 배포 보류 해제(9절) | — |
-| 2026-12-22 | `source-features/{dataset}` 추가. 사라진 항목을 표시로 구분하므로 재관측 여유가 없다 | 결정 1·3 |
+| 2026-12-22 | `source-features/{dataset}` 추가(자연휴양림, 숲길 코스, 숲길 지점). 경로는 GeoJSON `geometry`를 낸다. 사라진 항목을 표시로 구분하므로 재관측 여유가 없다 | 결정 1·3 |
 | 2026-11-27 | `rest-area-food` 추가, 이 dataset만 재관측 여유 없음(6절) | 결정 1·3 |

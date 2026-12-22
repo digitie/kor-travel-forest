@@ -2,9 +2,10 @@
 
 ## 숲·산 원천 `source-features/{dataset}` (2026-12-22)
 
-`GET /v1/service/exports/source-features/krforest_recreation_forests`는 T1 페이지 계약(`collection`/`items`/`next_cursor`/`has_more`)을 따른다.
+데이터셋은 `krforest_recreation_forests`, `krmount_courses`, `krmount_points`다.
+`GET /v1/service/exports/source-features/{dataset}`는 T1 페이지 계약(`collection`/`items`/`next_cursor`/`has_more`)을 따른다.
 Map이 직접 수집할 때 쓰던 제공자, 데이터셋, 원천 식별자, 좌표, 원본 dict와 해시를 그대로 낸다. 법정동 코드는 Map이 지금처럼 좌표로 찾아야
-`feature_id`가 유지된다. 규칙과 확인한 값은 [숲·산 원천 수집](architecture/forest-sources.md)에 있다. 아직 운영에 배포하지 않았다.
+`feature_id`가 유지된다(숲길 코스는 법정동 코드 없이 만든다). 코스의 선은 `geometry`에 GeoJSON으로 낸다. 규칙과 확인한 값은 [숲·산 원천 수집](architecture/forest-sources.md)에 있다. 아직 운영에 배포하지 않았다.
 
 ## 돌발 사건 식별자와 시각
 

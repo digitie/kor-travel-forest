@@ -23,7 +23,7 @@ from app.services.source_feature_identity import (
     make_payload_hash,
     normalize_korean_text,
 )
-from app.services.source_feature_types import Selection, SourceFeatureRecord
+from app.services.source_feature_types import FetchContext, SelectContext, Selection, SourceFeatureRecord
 
 #: 경상남도 도청의 제공기관코드. 시군이 이미 올린 휴양림을 `이름(시군)`으로 다시 올린다.
 PROVINCE_REFILER_CODE = "6480000"
@@ -38,7 +38,11 @@ _NAME_NOISE = re.compile(r"[\s()（）]")
 _MIN_ALIAS_CHARS = 4
 
 
-async def fetch_recreation_forests() -> list[PublicRecreationForest]:
+async def fetch_recreation_forests(context: FetchContext) -> list[PublicRecreationForest]:
+    return await context.retry(_download)
+
+
+async def _download() -> list[PublicRecreationForest]:
     """공개 파일 하나를 끝까지 받는다. 라이브러리가 선언 건수·컬럼·앞뒤 메타데이터를 검사하고, 여기서 건수를 한 번 더 본다."""
     client = DataGoKrClient()
     rows: list[PublicRecreationForest] = []
@@ -139,7 +143,7 @@ def _record(item: PublicRecreationForest, key: str) -> SourceFeatureRecord:
     )
 
 
-def select_recreation_forests(items: Iterable[PublicRecreationForest]) -> Selection:
+def select_recreation_forests(items: Iterable[PublicRecreationForest], _context: SelectContext | None = None) -> Selection:
     """저장할 행을 고른다. Map `select_recreation_forest_rows`와 같은 규칙이다.
 
     1. 이름 없는 행은 뺀다.

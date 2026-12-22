@@ -11,22 +11,23 @@ import { MAP_MARKERS, clusterCountLabel, clusterFlyZoom } from "@kor-travel/ui/m
 import { focusClusterCanvas, MapOverlapPicker } from "@kor-travel/ui/map-presentation";
 import { mapErrorFallback } from "@/lib/map-error-fallback";
 import { MAP_FALLBACK_IMAGE } from "@/lib/map-fallback";
-import type { SourceFeature } from "@/lib/source-features";
+import { SOURCE_FEATURE_VIEWS, geometryBounds, type SourceFeature, type SourceFeatureDataset, type SourceGeometry } from "@/lib/source-features";
 import { vworldApiKey } from "@/lib/vworld-presentation";
-import { CameraRequest, ClusterBubble, MapMarkerButton, MarkerBadge, OverlapPopup, ZoomButtons, type CameraTarget } from "./map-overlays";
+import { SourceRouteLayer } from "./source-route-layer";
+import { CameraRequest, ClusterBubble, FitBoundsRequest, MapMarkerButton, MarkerBadge, OverlapPopup, ZoomButtons, type CameraTarget } from "./map-overlays";
 
 const VWORLD_KEY = vworldApiKey(process.env.NEXT_PUBLIC_VWORLD_API_KEY);
 setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
 
-// Map의 자연휴양림 마커와 같은 그림과 색이다(`providers/krforest.py`).
-const MARKER = { markerIcon: "park", markerColor: "P-05" } as const;
 const CENTER: [number, number] = [127.9, 36.3];
 const INITIAL_ZOOM = 6.3;
 type FeaturePoint = ClusterPoint & { feature: SourceFeature };
 
-export function SourceFeatureMap({ items, selected, noun, onSelect }: {
-  items: SourceFeature[]; selected: SourceFeature | null; noun: string; onSelect: (feature: SourceFeature) => void;
+export function SourceFeatureMap({ dataset, items, selected, geometry, onSelect }: {
+  dataset: SourceFeatureDataset; items: SourceFeature[]; selected: SourceFeature | null; geometry: SourceGeometry | null;
+  onSelect: (feature: SourceFeature) => void;
 }) {
+  const { noun, unit, marker: icon, route } = SOURCE_FEATURE_VIEWS[dataset];
   const basemap = useMapBasemap();
   const skipId = useId();
   const container = useRef<HTMLDivElement>(null);
@@ -40,8 +41,10 @@ export function SourceFeatureMap({ items, selected, noun, onSelect }: {
   const points = useMemo<FeaturePoint[]>(() => items.flatMap((feature) => feature.longitude == null || feature.latitude == null ? []
     : [{ id: String(feature.id), lngLat: [feature.longitude, feature.latitude] as [number, number], feature }]), [items]);
   // 고른 항목과 펼친 묶음 가운데 나중 요청이 카메라를 정한다. 항목을 고르면 펼침 요청을 비운다.
-  const camera: CameraTarget | undefined = expand ?? (selected?.longitude != null && selected.latitude != null
+  // 코스는 선 전체를 화면에 맞추므로 시작점으로 옮기지 않는다.
+  const camera: CameraTarget | undefined = expand ?? (!route && selected?.longitude != null && selected.latitude != null
     ? { center: [selected.longitude, selected.latitude], id: `feature:${selected.id}`, zoom: 12 } : undefined);
+  const routeBounds = useMemo(() => geometry && selected ? { bounds: geometryBounds(geometry), id: `route:${selected.id}` } : undefined, [geometry, selected]);
   const select = (feature: SourceFeature) => { setExpand(undefined); setOverlap(null); onSelect(feature); };
   const closeOverlap = () => { if (overlap?.opener.isConnected) overlap.opener.focus(); setOverlap(null); };
   // 가까운 곳은 11단계까지 묶는다. 그 뒤에는 좌표가 같은 곳만 묶어 목록으로 고르게 한다.
@@ -52,7 +55,7 @@ export function SourceFeatureMap({ items, selected, noun, onSelect }: {
     <MapMarkerButton lngLat={lngLat} ariaLabel={`${feature.name}${feature.operating_status ? `, ${feature.operating_status}` : ""}`}
       interactionId={`source-feature:${feature.id}`} className="forest-map-marker" title={feature.name} zIndex={active ? 4 : undefined}
       pressed={active} onClick={() => select(feature)}>
-      <MarkerBadge {...MARKER} incident={false} selected={active} />
+      <MarkerBadge {...icon} incident={false} selected={active} />
     </MapMarkerButton>;
 
   return <div ref={container} className="map-primary relative h-[60dvh] min-h-80 lg:h-[70dvh]" role="region" aria-label={`${noun} 지도`} tabIndex={-1}>
@@ -63,6 +66,8 @@ export function SourceFeatureMap({ items, selected, noun, onSelect }: {
       onLoad={moved} onMoveEnd={(event) => moved(event.target)}>
       <ZoomButtons position="top-right" />
       <CameraRequest target={camera} />
+      <FitBoundsRequest target={routeBounds} />
+      {geometry ? <SourceRouteLayer geometry={geometry} /> : null}
       <ClusterLayer points={points} {...grouping}
         renderMarker={(point) => {
           const { feature, lngLat } = point as FeaturePoint;
@@ -75,7 +80,7 @@ export function SourceFeatureMap({ items, selected, noun, onSelect }: {
           const features = index.getLeaves(id, count).map((leaf) => (leaf.properties as FeaturePoint).feature);
           const coincident = features.every((item) => item.longitude === features[0].longitude && item.latitude === features[0].latitude);
           return <MapMarkerButton lngLat={center} className="map-cluster" zIndex={3} isCluster interactionId={`source-cluster:${center.join(",")}`}
-            ariaLabel={`${clusterCountLabel(count, "곳")} 묶음 — ${coincident ? "겹친 장소 선택" : "눌러 확대"}`}
+            ariaLabel={`${clusterCountLabel(count, unit)} 묶음 — ${coincident ? "겹친 항목 선택" : "눌러 확대"}`}
             onClick={(element) => {
               if (coincident) {
                 setOverlap({ center, features, opener: element });
@@ -86,11 +91,11 @@ export function SourceFeatureMap({ items, selected, noun, onSelect }: {
               requests.current += 1;
               setOverlap(null);
               setExpand({ center, id: `cluster:${requests.current}`, zoom: clusterFlyZoom(zoom, index.getClusterExpansionZoom(id)) });
-            }}><ClusterBubble count={count} unit="곳" /></MapMarkerButton>;
+            }}><ClusterBubble count={count} unit={unit} /></MapMarkerButton>;
         }} />
       {selected?.longitude != null && selected.latitude != null ? marker(selected, [selected.longitude, selected.latitude], true) : null}
       {overlap ? <OverlapPopup lngLat={overlap.center} onClose={closeOverlap}>
-        <section className="min-w-62 text-text-primary" aria-label="겹친 장소 선택">
+        <section className="min-w-62 text-text-primary" aria-label="겹친 항목 선택">
           <MapOverlapPicker items={overlap.features} itemKey={(item) => item.id} onSelect={select} onDismiss={closeOverlap} listRef={picker}
             popupRoot={(panel) => panel.closest<HTMLElement>(".maplibregl-popup")}
             renderItem={(item) => <span className="min-w-0 flex-1 truncate font-semibold">{item.name}</span>} />

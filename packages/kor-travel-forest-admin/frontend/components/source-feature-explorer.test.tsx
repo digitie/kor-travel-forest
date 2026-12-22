@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { isAllowedForestPath } from "@/lib/forest";
 import { filterSourceFeatures, safeHomepage, sourceFeatureDetails, type SourceFeature } from "@/lib/source-features";
@@ -14,11 +14,14 @@ vi.mock("@kor-travel/ui/map-engine", () => ({
   createMapStatusFallback: () => () => null, MapStatusOverlay: () => null, useMapBasemap: () => ({ mapProps: {}, controls: null, notice: null }),
 }));
 vi.mock("./map-overlays", () => ({
+  FitBoundsRequest: ({ target }: { target?: { bounds: number[] } }) => <output data-testid="bounds">{target?.bounds.join(",")}</output>,
   ZoomButtons: () => null, OverlapPopup: () => null, ClusterBubble: () => null, MarkerBadge: () => null,
   CameraRequest: ({ target }: { target?: { center: number[] } }) => <output data-testid="camera">{target?.center.join(",")}</output>,
   MapMarkerButton: ({ ariaLabel, pressed, onClick }: { ariaLabel: string; pressed?: boolean; onClick: () => void }) =>
     <button aria-label={`지도 ${ariaLabel}`} aria-pressed={pressed} onClick={onClick} />,
 }));
+
+vi.mock("./source-route-layer", () => ({ SourceRouteLayer: ({ geometry }: { geometry: { type: string } }) => <output data-testid="route">{geometry.type}</output> }));
 
 import { SourceFeatureExplorer } from "./source-feature-explorer";
 
@@ -35,14 +38,14 @@ const items = [
 ];
 const respond = (body: unknown, status = 200) => vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify(body), { status }));
 const list = { dataset: "krforest_recreation_forests", title: "자연휴양림", attribution: "표준데이터", source_url: "https://example.test/source",
-  last_success_at: "2026-12-22T00:00:00Z", last_attempt_failed: false, total: 3, regions: ["강원특별자치도", "경기도"], items };
+  last_success_at: "2026-12-22T00:00:00Z", last_attempt_failed: false, total: 3, regions: ["강원특별자치도", "경기도"], subsets: {}, items };
 
 beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 test("목록과 지도에서 같은 항목을 고르고 상세를 본다", async () => {
   respond(list);
-  render(<SourceFeatureExplorer dataset="krforest_recreation_forests" noun="휴양림" />);
+  render(<SourceFeatureExplorer dataset="krforest_recreation_forests" />);
   const listing = await screen.findByRole("list", { name: "휴양림 목록" });
   expect(within(listing).getAllByRole("listitem")).toHaveLength(3);
   expect(screen.getByText(/좌표가 없어 지도에 없는 곳 1곳/)).toBeTruthy();
@@ -58,7 +61,7 @@ test("목록과 지도에서 같은 항목을 고르고 상세를 본다", async
 
 test("검색과 시도 조건이 목록과 지도에 함께 적용된다", async () => {
   respond(list);
-  render(<SourceFeatureExplorer dataset="krforest_recreation_forests" noun="휴양림" />);
+  render(<SourceFeatureExplorer dataset="krforest_recreation_forests" />);
   await screen.findByRole("list", { name: "휴양림 목록" });
   fireEvent.change(screen.getByLabelText("시도"), { target: { value: "강원특별자치도" } });
   expect(screen.getAllByRole("listitem")).toHaveLength(1);
@@ -69,12 +72,35 @@ test("검색과 시도 조건이 목록과 지도에 함께 적용된다", async
 
 test("저장한 자료가 없거나 조회에 실패하면 이유를 알린다", async () => {
   respond({ ...list, items: [], total: 0, regions: [], last_success_at: null });
-  const first = render(<SourceFeatureExplorer dataset="krforest_recreation_forests" noun="휴양림" />);
+  const first = render(<SourceFeatureExplorer dataset="krforest_recreation_forests" />);
   expect(await screen.findByText("수집 대기")).toBeTruthy();
   first.unmount();
   respond({ detail: "오류" }, 500);
-  render(<SourceFeatureExplorer dataset="krforest_recreation_forests" noun="휴양림" />);
+  render(<SourceFeatureExplorer dataset="krforest_recreation_forests" />);
   expect(await screen.findByText(/불러오지 못했습니다/)).toBeTruthy();
+});
+
+test("코스는 서버에서 거르고 고른 코스의 선을 그린다", async () => {
+  const course = feature(7, { name: "가리산_0000000001", subset: "15098177", region_name: null, address: null,
+    attributes: { mountain_name: "가리산", is_representative: true, length_meters: 5432.1, part_count: 2, elevation_min: 376, elevation_max: 1050 } });
+  const lines = [[[127.9, 37.8], [128, 37.9]], [[128.1, 37.7], [128.2, 37.75]]];
+  vi.mocked(fetch).mockImplementation(async (input) => new Response(JSON.stringify(String(input).includes("/geometry")
+    ? { type: "MultiLineString", coordinates: lines }
+    : { ...list, dataset: "krmount_courses", total: 3000, regions: [], subsets: { "15098177": "100대 명산", "15098179": "오감만족 숲길" }, items: [course] })));
+  render(<SourceFeatureExplorer dataset="krmount_courses" />);
+  const row = await screen.findByRole("button", { name: /^가리산_0000000001대표/ });
+  expect(row.textContent).toContain("가리산 · 5.4km");
+  expect(screen.getByText(/3,000개 중 앞의 1개만/)).toBeTruthy();
+  const requested = () => vi.mocked(fetch).mock.calls.map(([input]) => String(input));
+  expect(requested()[0]).toContain("subset=15098177");
+  fireEvent.click(row);
+  expect((await screen.findByTestId("route")).textContent).toBe("MultiLineString");
+  expect(screen.getByTestId("bounds").textContent).toBe("127.9,37.7,128.2,37.9");
+  expect(screen.getByTestId("camera").textContent).toBe("");
+  expect(screen.getByRole("article").textContent).toContain("2개로 나뉨");
+  fireEvent.change(screen.getByLabelText("코스·산 이름 검색"), { target: { value: "북한산" } });
+  fireEvent.change(screen.getByLabelText("자료"), { target: { value: "15098179" } });
+  await waitFor(() => expect(requested().at(-1)).toMatch(/q=%EB.*subset=15098179/));
 });
 
 test("표시 규칙과 관리 BFF 허용 경로", () => {
@@ -83,5 +109,8 @@ test("표시 규칙과 관리 BFF 허용 경로", () => {
   expect(safeHomepage("javascript:alert(1)")).toBeNull();
   expect(isAllowedForestPath(["forest", "source-features", "krforest_recreation_forests"])).toBe(true);
   expect(isAllowedForestPath(["forest", "source-features", "unknown"])).toBe(false);
+  expect(isAllowedForestPath(["forest", "source-features", "krmount_courses", "12", "geometry"])).toBe(true);
+  expect(isAllowedForestPath(["forest", "source-features", "krmount_courses", "0", "geometry"])).toBe(false);
+  expect(isAllowedForestPath(["other", "source-features", "krmount_courses", "12", "geometry"])).toBe(false);
   expect(isAllowedForestPath(["forest", "source-features"])).toBe(false);
 });

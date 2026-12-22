@@ -6,6 +6,7 @@ import {
   FuelIcon,
   HomeIcon,
   MapIcon,
+  MapPinIcon,
   PlaneIcon,
   RouteIcon,
   SettingsIcon,
@@ -33,6 +34,8 @@ export const NAV_GROUPS = [
     section: "숲·산",
     items: [
       { href: "/forests/recreation", label: "자연휴양림", icon: TreesIcon },
+      { href: "/forests/courses", label: "숲길 코스", icon: RouteIcon },
+      { href: "/forests/points", label: "숲길 지점", icon: MapPinIcon },
     ],
   },
   {
@@ -133,6 +136,8 @@ export function getActiveAdminItem(pathname: string | null | undefined) {
 export const PAGE_HEADINGS = {
   "/": { title: "운영 홈", description: "운영 상태를 한 화면에서 확인합니다." },
   "/forests/recreation": { title: "자연휴양림", description: "전국휴양림표준데이터로 받은 휴양림의 위치와 이용 정보를 확인합니다." },
+  "/forests/courses": { title: "숲길 코스", description: "한국등산·트레킹지원센터 GPX로 받은 등산·둘레길 코스의 선을 확인합니다." },
+  "/forests/points": { title: "숲길 지점", description: "숲길 주변의 전망·편의·안내 지점을 확인합니다." },
   "/map": { title: "교통 지도", description: "철도역·항구·버스 터미널·공항·휴게소·도로 돌발 위치를 확인합니다." },
   "/highways": { title: "고속도로", description: "ITS 도로별 속도 지도와 저장된 도로 돌발·통제, 운전 지표를 확인합니다." },
   "/highways/statistics": { title: "고속도로 통계", description: "노선별 최근 구간 속도와 저속 구간 분포를 비교합니다." },

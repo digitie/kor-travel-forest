@@ -1299,10 +1299,19 @@ class ExportSourceDataset(BaseModel):
     category: str = Field(description="kor-travel-map 분류 코드")
     attribution: str
     source_url: str
+    subsets: dict[str, str] = Field(description="자료 번호와 이름. 자료가 하나뿐이면 비어 있다")
+
+
+class ExportSourceGeometry(BaseModel):
+    """GeoJSON 도형(WGS84 경도, 위도). 구간이 여럿이면 `MultiLineString`이고 구간 사이는 이어지지 않는다."""
+
+    type: Literal["LineString", "MultiLineString"]
+    coordinates: list
 
 
 class ExportSourceFeature(BaseModel):
     source_entity_id: str = Field(description="원천 식별자. 안정 자연키이며 kor-travel-map의 `source_entity_id`와 같다")
+    subset: str | None = Field(default=None, description="자료 번호")
     name: str
     latitude: float | None = None
     longitude: float | None = None
@@ -1318,6 +1327,7 @@ class ExportSourceFeature(BaseModel):
     last_seen_at: datetime
     raw: dict = Field(description="kor-travel-map이 직접 수집할 때 저장하던 원본 dict와 같은 모양")
     raw_payload_hash: str = Field(description="`raw`의 해시. kor-travel-map의 `raw_payload_hash`와 같은 규칙이다")
+    geometry: ExportSourceGeometry | None = None
 
 
 class SourceFeatureExportPage(BaseModel):
@@ -1331,6 +1341,7 @@ class SourceFeatureExportPage(BaseModel):
 
 class SourceFeatureItem(BaseModel):
     id: int
+    subset: str | None = None
     source_entity_id: str
     name: str
     latitude: float | None = None
@@ -1356,6 +1367,7 @@ class SourceFeatureList(BaseModel):
     last_attempt_failed: bool
     total: int = Field(description="검색 조건에 맞는 전체 항목 수")
     regions: list[str]
+    subsets: dict[str, str]
     items: list[SourceFeatureItem]
 
 

@@ -98,7 +98,9 @@ from app.services.rest_area_collection import REST_AREA_FOOD_SOURCE, REST_AREA_F
 from app.services.rest_area_menu_store import (
     MenuCandidate, opposite_codes, recommendation_names, valid_web_name, web_name_key,
 )
-from app.services.source_features import DATASETS, SourceDataset
+from app.services.source_features import DATASETS
+from app.services.source_feature_types import SourceDataset
+from app.services.source_geometry import to_geojson
 from app.services.forest_collection import (
     FUEL_FETCH_TIMEOUT_SECONDS,
     FUEL_STALE_AFTER,
@@ -218,7 +220,7 @@ _REST_AREA_MENU_COLUMNS = (
     RestAreaFoodMenu.app_listed, RestAreaFoodMenu.menu_updated_on,
 )
 _SOURCE_FEATURE_COLUMNS = (
-    SourceFeature.id, SourceFeature.source_entity_id, SourceFeature.name, SourceFeature.latitude,
+    SourceFeature.id, SourceFeature.subset, SourceFeature.geometry_wkb, SourceFeature.source_entity_id, SourceFeature.name, SourceFeature.latitude,
     SourceFeature.longitude, SourceFeature.region_name, SourceFeature.address, SourceFeature.phone_number,
     SourceFeature.homepage_url, SourceFeature.operating_status, SourceFeature.revision, SourceFeature.changed_at,
     SourceFeature.first_seen_at, SourceFeature.last_seen_at, SourceFeature.raw_payload_hash,
@@ -781,14 +783,16 @@ def _source_feature_page(
         generated_at=now_utc(), collection=collection,
         dataset=ExportSourceDataset(
             dataset=spec.key, title=spec.title, provider=spec.provider, entity_type=spec.entity_type,
-            kind=spec.kind, category=spec.category, attribution=spec.attribution, source_url=spec.source_url),
+            kind=spec.kind, category=spec.category, attribution=spec.attribution, source_url=spec.source_url,
+            subsets=dict(spec.subsets)),
         items=[ExportSourceFeature(
-            source_entity_id=row.source_entity_id, name=row.name, latitude=row.latitude, longitude=row.longitude,
+            source_entity_id=row.source_entity_id, subset=row.subset, name=row.name, latitude=row.latitude, longitude=row.longitude,
             region_name=row.region_name, address=row.address, phone_number=row.phone_number,
             homepage_url=row.homepage_url, operating_status=row.operating_status,
             attributes=_loads(row.attributes_json), revision=row.revision, changed_at=serialize_utc(row.changed_at),
             first_seen_at=serialize_utc(row.first_seen_at), last_seen_at=serialize_utc(row.last_seen_at),
             raw=_loads(row.raw_item_json), raw_payload_hash=row.raw_payload_hash,
+            geometry=to_geojson(row.geometry_wkb) if row.geometry_wkb else None,
         ) for row in page],
         next_cursor=str(page[-1].id) if has_more else None, has_more=has_more,
     )

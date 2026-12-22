@@ -23,14 +23,14 @@ def test_mobility_inventory_and_calendar():
     defs = dag.definitions
     Definitions.validate_loadable(defs)
     names = {s.name for s in defs.schedules}
-    assert len(defs.jobs) == 22
-    assert len(names) == len(defs.schedules) == 19 + int("rest_area_menu_recommendations_job_schedule" in names)
+    assert len(defs.jobs) == 22 + len(dag.SOURCE_FEATURE_JOBS)
+    assert len(names) == len(defs.schedules) == 19 + len(dag.SOURCE_FEATURE_JOBS) + int("rest_area_menu_recommendations_job_schedule" in names)
     assert set(dag.MOBILITY_JOBS) == set(get_args(Dataset)) == {*MONTHLY, "forecast"}
     assert {n for n in names if n.startswith("mobility_")} == {
         job.name + "_schedule" for job in dag.MOBILITY_JOBS.values()
     }
     assert {s.name for s in defs.schedules if s.default_status.name == "STOPPED"} == {
-        job.name + "_schedule" for job in dag.MOBILITY_JOBS.values()
+        job.name + "_schedule" for job in (*dag.MOBILITY_JOBS.values(), *dag.SOURCE_FEATURE_JOBS.values())
     }
     for dataset, job in dag.MOBILITY_JOBS.items():
         assert job.name == f"mobility_{dataset.replace('-', '_')}_collection_job"
