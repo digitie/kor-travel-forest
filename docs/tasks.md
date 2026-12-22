@@ -15,7 +15,7 @@
   PostgreSQL과 CI에서는 통과한다. 시각을 Python에서 계산해 넣게 고친다.
 - [ ] **FOREST-SCRIPT-PAGE / P3 / Forest** — HTTP 200으로 `<script>`만 오는 응답도 일시 오류로 다룰지 정한다. 지금은 `<html>`이나 `<!doctype html>`로 시작하는
   본문만 다시 받고, 나머지는 원천 형식 변경으로 멈춘다. 실제로 온 응답을 보고 정한다.
-- [ ] **FOREST-MANAGER-NAMES / P1 / Manager** — 숲·산 이전 PR을 배포하기 전에 늘어나는 일정 9개와 센서 9개의 이름을 Manager가 허용하게 한다
+- [ ] **FOREST-MANAGER-NAMES / P1 / Manager** — 숲·산 이전 PR을 배포하기 전에 늘어나는 일정 12개와 센서 12개의 이름을 Manager가 허용하게 한다
   ([런북](runbooks/deployment.md#일정과-센서가-늘어나는-배포)).
 - [ ] **FOREST-ALERTS / P2 / Forest·Manager** — 일정을 켤 때 데이터셋이 45일 넘게 갱신되지 않으면 알리는 경보를 더한다. 지금은 일정이 정지라 넣지 않았다.
 
