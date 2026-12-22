@@ -218,11 +218,12 @@ def test_export_is_not_polluted_by_a_store_that_failed_after_writing(
     from dataclasses import replace
 
     from app.services import source_features
+    from app.services.source_feature_types import Fetched
     from test_recreation_forests import ROWS
 
     def service(rows):
         async def fetch(_context):
-            return rows
+            return Fetched(rows)
         return source_features.SourceFeatureCollectionService(
             export_client.app.state.settings, replace(RECREATION_FORESTS, fetch=fetch))
 
