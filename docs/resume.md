@@ -11,8 +11,9 @@
 
 ## 다음
 
-1. Map이 forest의 내보내기로 받게 하고, `feature_id`가 그대로인지 비교한 뒤 일정을 켠다.
-2. [이전 계획](plans/forest-data-migration.md)의 다음 수집기로 간다.
+1. 수집 일정 세 개와 재실행 센서를 함께 켜고, 45일 갱신 경보를 더한다.
+2. Map이 forest의 내보내기로 받게 한다. `feature_id`가 그대로인지 비교한 뒤 Map의 직접 수집을 끈다.
+3. [이전 계획](plans/forest-data-migration.md)의 다음 수집기로 간다.
 
 ## 막힌 것
 
