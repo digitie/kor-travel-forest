@@ -17,7 +17,7 @@ transport에서 복사해 온 것이며 FOREST-TRANSPORT-REMOVAL에서 정리한
   산림 공개 화면을 만든 뒤 마지막에 지운다. 선행: FOREST-SOURCES-MIGRATION의 첫 수집기.
 - [ ] **FOREST-DOCS-CLEANUP / P1 / Forest** — transport의 작업 이력과 교통 전용 문서를 코드 삭제에 맞춰 지우고, Map에서 옮겨 오는 기능의
   문서를 forest에 맞게 더한다. 코드와 시험이 읽는 문서를 먼저 확인한다.
-- [ ] **FOREST-N150-DEPLOY / P1 / Forest·Manager** — 포트와 배포 스크립트를 n150(amd64)에 맞추고 배포한다. 포트는 `13000-13099`. 선행: 숲·산 수집기 하나 이상, 교통 수집 중단, Manager 등록.
+- [ ] **FOREST-N150-DEPLOY / P1 / Forest·Manager** — 포트와 배포 스크립트를 n150(amd64)에 맞추고 배포한다. 포트 대역은 미정(Manager 계획의 제안). 선행: 숲·산 수집기 하나 이상, 교통 수집 중단, Manager 등록.
 - [ ] **FOREST-MAP-EXPORT / P2 / Forest·Map** — Map이 forest의 내보내기로 받게 한다. `feature_id`가 그대로인지 전부 비교한 뒤 Map의 직접 수집을 끈다.
 - [ ] **FOREST-PINVI-DIRECT / P2 / Forest·PinVi** — 상세부터 직접 읽고, 새 결정 기록 뒤 지도와 검색도 직접 읽는다. 저장된 여행 장소의 id 연결이 먼저다.
 - [ ] **FOREST-MAP-REMOVAL / P3 / Map** — PinVi 직결이 안정된 뒤 Map에서 숲·산 항목과 그 문서를 지운다.
