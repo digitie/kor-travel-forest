@@ -80,7 +80,7 @@ KST 일별 범주/유종 집계 `fuel_statistics_daily`를 분리한다. 원본 
 - `collection_runs.field_completeness`(JSON/JSONB, nullable): 그 실행이 저장한 배치의 원천별 필드 채움률 보고서(필드별
   `populated`/`total`/`ratio`, `status`, `degraded[]`, 다음 실행의 `baseline`·`streaks`). 게이트를 쓰지 않는 수집·실패 실행은 NULL이다.
 - 부분 인덱스 `ix_collection_runs_field_completeness` `(trigger, id) WHERE field_completeness IS NOT NULL`: 기준선·운영 상태가 trigger마다
-  보고서 있는 최근 실행만 거꾸로 읽는다(5분 주기 공항 실행 등 보고서 없는 실행을 훑지 않는다).
+  보고서 있는 최근 실행만 거꾸로 읽는다(5분 주기 고속도로 실행 등 보고서 없는 실행을 훑지 않는다).
   판정 규칙·선언 필드·차단 설정은 [collection.md](collection.md#필드-채움률-품질-게이트2026-12-02).
 
 ### 휴게소 먹거리 (`0051_rest_area_food`, 2026-11-27)
@@ -197,11 +197,6 @@ upsert하며, 더 오래된 배치는 기존 행을 덮지 못한다. `0018`~`00
 저장한다. Alembic의 `0001_initial`이 기준 스키마이고, 테스트와 legacy import에서만
 SQLite dialect를 허용한다.
 
-### `airports`
-
-- 공항 기본 정보
-- 예: `GMP`, `CJU`, `PUS`, `ICN`
-
 ### `collection_runs`
 
 - 수집 실행 단위 기록
@@ -272,7 +267,7 @@ SQLite dialect를 허용한다.
   예정/마지막 오류를 저장
 - 브라우저 수집의 기본 8시간(허용 8~12시간, 24시간 내 최대 3회) 재실행 정책과 고속도로 scheduler 상태를 운영 API에서
   구분해 확인하는 기준 테이블
-- 원천이 아닌 원장 행 두 개를 같은 표에 둔다(수집 상태 API의 `sources`에서는 뺀다): 공항 KAC 할당량(`airport_kac_quota`),
+- 원천이 아닌 원장 행을 같은 표에 둔다(수집 상태 API의 `sources`에서는 뺀다):
   소통 5분 통계 장기 복구 진행 위치(`krex_traffic_statistics_repair` — `next_due_at` = 다음 재대조 구간의 끝, NULL이면
   진행 중인 한 바퀴 없음, `last_started_at`·`last_success_at` = 한 바퀴 시작·완료, `last_error` = 연속 구간 실패 원인
   코드와 횟수 `<원인>;failures=<n>`, `updated_at` = 마지막 실패 시각). 자세히는 [수집 문서](collection.md#고속도로-소통-저장-transaction과-5분-통계2026-11-24-wlh-06) 7번.
@@ -318,8 +313,7 @@ SQLite dialect를 허용한다.
 경로는 `backend/app/` 기준이며 수집 서비스는 `backend/app/services/` 아래다).
 `Settings`(`core/config.py:11-184`)에 geo URL·키 필드가 없고 geo 클라이언트도 없다. 좌표는
 provider 원본(주유소는 Opinet `katec_x/y`·경위도 `services/forest_collection.py:1252-1255`, 휴게소·돌발은 provider
-값 저장 `models.py:475-476`·`:238-239`, 공항은 `airports` 테이블에 좌표 없이 krairport 번들 좌표·소재지를 export
-시점에 그대로 실음 `service_exports.py:255-259`)과 버스 터미널·항구 기준정보의 VWorld/Kakao 장소 검색·KOMSA 기항지
+값 저장 `models.py:475-476`·`:238-239`)과 버스 터미널·항구 기준정보의 VWorld/Kakao 장소 검색·KOMSA 기항지
 조회 보강(`services/place_targets.py:30-38`, `services/place_locations.py:151-154`,
 `services/kakao_place_locations.py:207-212`, `services/rail_maritime_collection.py:537-575`; 옛 항만가이드라인
 `data_go_kr_port_guideline` 좌표는 지도에서 제외하고 재적재 시 해제)으로만 채운다. 보강·보존·해제 규칙과 출처
@@ -329,11 +323,10 @@ provider 원본(주유소는 Opinet `katec_x/y`·경위도 `services/forest_coll
 주소·소재지는 provider 문자열 그대로이고(`models.py:261,403-404,510,593,638`), geo에서 유도한 행정표준코드
 (법정동·행정동·시군구)·PNU·지오코딩 시각·주소 데이터셋 버전 컬럼은 어느 테이블에도 없다(`models.py`;
 `fuel_stations.sido_*/sigungu_*/dong_*`(`:266-271`)는 Opinet 검색 문맥이다 — 위 `fuel_stations` 절). 내부 export
-응답 스키마(ADR-013, `schemas.py:748-900`의 `Export*`·`*ExportPage`·`AirportExportResponse` = `docs/openapi.json`의
+응답 스키마(ADR-013, `schemas.py:748-900`의 `Export*`·`*ExportPage` = `docs/openapi.json`의
 `/v1/service/exports/*` 응답 컴포넌트)에도 행정코드·PNU 필드는 없다(공개 유가 API `FuelStationItem`/
 `FuelStationResponse`의 `sido_value/sigungu_value/dong_value`는 위 Opinet 검색 문맥 값이다). 따라서 geo 주소
-데이터셋 릴리스는 본 서비스의 저장 데이터·API 계약에 영향을 주지 않는다. Map의 forest place asset(주유소·휴게소·
-공항)이 export 좌표를 reverse geocoder로 넘겨 만든 행정코드만 Map ADR-109·geo ADR-069(둘 다 2026-10-13 기준
+데이터셋 릴리스는 본 서비스의 저장 데이터·API 계약에 영향을 주지 않는다. Map의 forest place asset(주유소·휴게소)이 export 좌표를 reverse geocoder로 넘겨 만든 행정코드만 Map ADR-109·geo ADR-069(둘 다 2026-10-13 기준
 **proposed, 미구현**)의 재지오코딩 대상이고(price·notice asset은 reverse를 넘기지 않는다 — 어느 asset이 넘기는지의
 정본은 Map `dagster/assets.py`), 본 서비스 책임이 아니다 — 그 설계는 그 ADR이 정본이고 여기에 복제하지 않는다.
 

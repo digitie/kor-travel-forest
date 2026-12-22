@@ -108,7 +108,7 @@ Map의 첫 수집은 2026-12-22에 공공데이터 서버의 HTTP 504가 4번 �
 
 | 데이터 | 제공자 | 지울 때 확인할 것 |
 |---|---|---|
-| 항공편·공항 | `python-krairport-api` | `airports` 표와 `/v1/airports`. #3에서 주차 수집 대신 시작할 때 채우게 바꿔 두었다. `/health`의 `seeded`도 이 표를 본다 |
+| 항공편·공항 (**끝남**, 0075) | `python-krairport-api` | `airports` 표와 `/v1/airports`. #3에서 주차 수집 대신 시작할 때 채우게 바꿔 두었다. `/health`의 `seeded`도 이 표를 본다 |
 | 일반철도·도시철도 | `python-kric-api`, `python-datagokr-api` | 역 정보와 시간표 내보내기 |
 | 고속도로 소통·돌발 | `python-krex-api`, `python-krits-api` | 분할 표와 통계, 활성 돌발 내보내기 |
 | 휴게소 | `python-krex-api` | 음식·유가 연결 |

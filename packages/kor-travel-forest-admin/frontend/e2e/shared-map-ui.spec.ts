@@ -107,38 +107,3 @@ for (const width of [375, 1440]) test(`공통 지도 필터·좌표·상세 오�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: `test-results/shared-map-ui-${width}.png`, fullPage: true });
 });
-
-
-for (const width of [375, 1440]) test(`임베디드 공항 지도 상세 버튼 ${width}px`, async ({ page }) => {
-  test.setTimeout(90_000);
-  test.skip(!process.env.E2E_FOREST_UI_PASSWORD, "로그인 암호 필요");
-  await page.setViewportSize({ width, height: 1000 });
-  await page.goto("/login");
-  await page.getByLabel("비밀번호").fill(process.env.E2E_FOREST_UI_PASSWORD!);
-  await page.getByRole("button", { name: "로그인", exact: true }).click();
-  await expect(page).toHaveURL(/\/$/, { timeout: 30_000 });
-  const stamp = new Date().toISOString();
-  const item = { id: 9412, kind: "airport", source: "fixture", provider_id: "GMP",
-    name: "임베디드 시험 공항", longitude: 127.8, latitude: 36.2, line_names: [], prices: [], facilities: [], updated_at: stamp };
-  await page.route("**/forest/features/places?**", route => route.fulfill({ json: { items: [item], total: 1, truncated: false } }));
-  await page.route("**/flights/status?**", route => route.fulfill({ json: { status: "success", items: [], error_message: null } }));
-  await page.goto("/flights");
-  await expect(page.getByRole("combobox", { name: "공항", exact: true }).locator("option:checked")).toHaveText(item.name);
-  await page.getByRole("button", { name: "공항 지도", exact: true }).click();
-  const detail = page.locator(".embedded-map [data-slot=map-detail-overlay]:visible");
-  await expect(detail).toHaveCount(1);
-  await expect(detail.getByRole("heading", { name: item.name, exact: true })).toBeVisible();
-  for (const button of await detail.locator(".kt-map-detail-header > button").all()) {
-    await expect(button).toHaveCSS("width", "32px");
-    await expect(button).toHaveCSS("height", "32px");
-    await expect(button.locator("svg")).toHaveCSS("width", "16px");
-    await expect(button.locator("svg")).toHaveCSS("height", "16px");
-  }
-  await detail.getByRole("button", { name: "상세 접기", exact: true }).focus();
-  await page.keyboard.press("Enter");
-  await expect(detail.locator(".kt-map-detail-body")).toBeHidden();
-  await page.keyboard.press("Space");
-  await expect(detail.locator(".kt-map-detail-body")).toBeVisible();
-  await detail.getByRole("button", { name: "상세 닫기", exact: true }).click();
-  await expect(detail).toHaveCount(0);
-});

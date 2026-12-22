@@ -39,7 +39,7 @@ STATISTICS_BUCKET = timedelta(minutes=5)
 #: 관측 시각은 정확히 비교한다.
 SUM_RELATIVE_TOLERANCE = 1e-9
 
-#: 장기 어긋남 복구의 진행 원장. `forest_collection_states`의 전용 행이다(공항 KAC 할당량 원장과 같은 방식, migration 없음).
+#: 장기 어긋남 복구의 진행 원장. `forest_collection_states`의 전용 행이다.
 #: - `next_due_at`: 다음에 재대조할 구간의 **끝**(배타, 5분 경계). 최근 창 시작에서 과거로 걸어간다. NULL이면 진행 중인
 #:   한 바퀴(sweep)가 없다.
 #: - `last_started_at`: 지금(또는 마지막) 한 바퀴를 시작한 시각. 다음 한 바퀴는 이 시각 + `sweep_interval` 뒤에 시작한다.

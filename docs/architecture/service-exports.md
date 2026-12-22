@@ -12,14 +12,13 @@
 | T2/T3 고정 snapshot 계약 | [Map 인계](../map-service-exports-handoff.md), [T2/T3 설계](../design/map-current-reference-exports.md) |
 | T4 가격 이력 | [가격 이력 계약](../map-service-price-history.md) |
 | T4 주유소 요약·가격 등급·지역 비교·시군구 분포 | [주유소 상세 계약](../service-fuel-station-detail.md)(소비자: Map·PinVi 직접) |
-| 공항 상세: 하루 출도착(`/airports/{iata}/flights`) | [공항 상세 계약](../service-airport-detail.md)(소비자: PinVi 직접) |
 | 도시철도 역 하루 시간표·다음 열차(`/rail-stations/{identity_key}/timetable`), 일반철도 키 404 | [철도역 상세 계약](../service-rail-station-detail.md)(소비자: PinVi 직접) |
-| gateway 동시 상한 몫: Map 일괄·가격 이력(`forest_export` 6)과 상세 시트 경로(`forest_export_detail` 8) | `deploy/forest-admin/api-gateway.conf.template`, [공항 상세 계약](../service-airport-detail.md#소비자와-인증) |
+| gateway 동시 상한 몫: Map 일괄·가격 이력(`forest_export` 6)과 상세 시트 경로(`forest_export_detail` 8) | `deploy/forest-admin/api-gateway.conf.template`, [철도역 상세 계약](../service-rail-station-detail.md#소비자인증키) |
 | 503 상태 코드 변경의 배포 보류(해제됨) | [배포 런북](../runbooks/deployment.md#배포-보류해제됨-export-503-상태-코드-변경2026-11-24-pr-277) |
 
 ## 1. 표면과 인증 (ADR-013 결정 1·2)
 
-- T1 경로: `GET /v1/service/exports/{fuel-stations,rest-areas,rest-area-fuel-prices,highway-incidents/active,airports,rest-area-food,source-features/{dataset}}`.
+- T1 경로: `GET /v1/service/exports/{fuel-stations,rest-areas,rest-area-fuel-prices,highway-incidents/active,rest-area-food,source-features/{dataset}}`.
   모양은 kor-travel-concierge export와 같은 무-envelope `{items, next_cursor, has_more}` + `collection`(근거 수집의 마지막
   성공·실패·stale) + `generated_at`. cursor는 불투명 문자열이고 각 item은 안정 자연키와 원본 provider 행(`raw`)을 담는다.
 - 인증: 헤더 `X-Kor-Travel-Forest-Service-Token`(설정 `FOREST_SERVICE_EXPORT_TOKEN`, 32자 이상, 상수 시간 비교)
@@ -38,8 +37,6 @@
   외의 경로로는 export를 넘기지 않는다.
 - standalone 개발에서 Map이 docker bridge(`host.docker.internal`)로 부르면 그 bridge 대역을 `SERVICE_EXPORT_ALLOWED_CLIENTS_CSV`에
   명시해 연다. 호스트 이전 때의 allow-list 결정은 [ADR-014](../adr/014-odroid-host-and-deploy-host-flag.md) 결정 4다.
-- 공항(결정 5): `python-krairport-api` 번들의 운영 공항 전체(포항경주 KPO 포함)를 ICAO·소재지·좌표와
-  함께 낸다.
 
 ## 2. 현재 집합과 신선도 (ADR-013 결정 3)
 
@@ -201,7 +198,7 @@ export 경로의 두 가지 500 → 503, T2/T3 55P03의 즉시 503 → 한 번 �
   줄이지만, #273 없이 이 변경만 배포된 이미지에서는 장소 지도 몰림이 pool을 채워 이 500이 늘 수 있었다(배포 순서 이력).
 - 서버 `lock_timeout`은 API 엔진에 두지 않는다 — 관리자 KRIC 매핑 저장은 기준 역 수집과 같은 advisory lock을, 관리자 좌표 보정은
   수집의 행 잠금을 의도적으로 기다린다. 짧은 대기가 맞는 경로는 이미 `SET LOCAL lock_timeout`을 둔다.
-- `idle_in_transaction_session_timeout`·`transaction_timeout`은 어느 엔진에도 두지 않는다 — 공항·버스 기준정보·일반철도·KRIC
+- `idle_in_transaction_session_timeout`·`transaction_timeout`은 어느 엔진에도 두지 않는다 — 버스 기준정보·일반철도·KRIC
   시간표의 세션 advisory lease 연결은 `pg_try_advisory_lock` 뒤 commit하지 않아 run 내내 idle in transaction이다
   (`backend/app/db/session.py` 주석).
 

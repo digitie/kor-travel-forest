@@ -1,6 +1,6 @@
 # ADR-013: kor-travel-map에 OpiNet·KREX·공항 데이터를 토큰으로 닫힌 내부 export로 제공한다
 
-- **상태**: accepted
+- **상태**: accepted (공항 결정 5는 기능과 함께 제거)
 - **날짜**: 2026-10-02
 - **결정자**: agent + human
 - **보완**: [ADR-005](005-versioned-rest-api-contract.md)가 미뤘던 "외부 소비자 인증"과
@@ -50,8 +50,7 @@ OpiNet은 forest의 브라우저 수집본을 정본으로 쓴다.
 4. **새 수집**: 휴게소 기준정보(data.go.kr)와 휴게소 주유소 현재 유가(EX)를 forest가 수집·적재한다. 두 원천은 전국 집합이므로
    0건 수집은 실패다. 원천에 안정 ID가 없어 휴게소 자연키는 Map이 쓰던 이름·노선·방향 규칙을 따른다. 기본 비활성이다.
    → 세부: [service-exports §6](../architecture/service-exports.md#6-휴게소-계열-수집-adr-013-결정-4)
-5. **공항**은 주차 수집 여부와 무관하게 `python-krairport-api` 번들의 운영 공항 전체를 내고, 주차 데이터 보유 여부를 표시한다.
-   → 세부: [service-exports §1](../architecture/service-exports.md#1-표면과-인증-adr-013-결정-12)
+5. (공항 — 항공편·공항 기능과 함께 제거. 번호는 다시 쓰지 않는다.)
 6. **계약 정본**은 `docs/openapi.json`이고 CI가 `scripts/export_openapi.py --check`로 최신 여부를 검사한다(forest 자신의 drift 방지).
    이 export는 Map을 위해 있다 — Map에 필드·모양이 필요하면 이 API를 그에 맞게 바꾼다(같은 PR 쌍, 버전·호환 층·옛 모양 shim
    없음). Map은 이 파일을 pin·vendoring하지 않고 응답을 런타임에 엄격히 검증한다(2026-10-03 소유자 결정, Map ADR-106).
@@ -103,7 +102,7 @@ Map 호출 감사의 생산자 쪽 변경이다. export 503은 가산 `code`와 
 
 ### 결과 (긍정)
 
-- 같은 원천을 한 번만 호출한다. Map은 OpiNet·KREX·krairport 의존과 키를 걷어낼 수 있다.
+- 같은 원천을 한 번만 호출한다. Map은 OpiNet·KREX 의존과 키를 걷어낼 수 있다.
 - 휴게소 기준정보·유가가 forest 지도에도 쓰일 수 있는 상태가 된다(`features/places?kind=rest_area`).
 - `docs/openapi.json`이 처음으로 CI가 지키는 정본이 된다.
 
@@ -119,9 +118,7 @@ Map 호출 감사의 생산자 쪽 변경이다. export 503은 가산 `code`와 
 프록시하고 저장하지 않는다. 인증은 결정 2와 같고 새 이력 표를 만들지 않는다(휴게소 이력은 501).
 → 세부: [가격 이력 계약](../map-service-price-history.md). 같은 원칙(요청 시 프록시·저장 없음·같은 자연키와 인증)으로
 2026-12-02 주유소 가격 등급·지역 비교 경로를 더했다 → [주유소 상세 계약](../service-fuel-station-detail.md)(PinVi도 직접 호출, 2026-12-02 소유자 결정)
-같은 날 같은 원칙으로 공항 상세(하루 출도착·주차 현황·평소 대비)와 도시철도 역 하루 시간표 경로를 더했다 — 출도착은 공개 비행편
-조회의 캐시를 공유하는 요청 시 제공기관 조회다(공항·날짜 single-flight·실패 60초 보류) → [공항 상세 계약](../service-airport-detail.md),
-[철도역 상세 계약](../service-rail-station-detail.md)(Map ADR-135 / PinVi ADR-086: forest 원천 상세는 PinVi 서버가 직접 읽는다)
+같은 날 같은 원칙으로 도시철도 역 하루 시간표 경로를 더했다 → [철도역 상세 계약](../service-rail-station-detail.md)(Map ADR-135 / PinVi ADR-086: forest 원천 상세는 PinVi 서버가 직접 읽는다)
 
 ## 개정 2026-11-24 (T1 전송)
 

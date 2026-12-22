@@ -56,10 +56,9 @@ NGINX_TAG = "nginx:1.30-alpine"
 NGINX_IMAGE = NGINX_TAG + "@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce"
 # 운영 export 동시 상한·공개 유가 places 동시 상한(template과 같은 값이어야 한다).
 EXPORT_CONN_LIMIT = 6
-# 상세 시트 export(공항 출도착, 역 시간표, 주유소 가격 분포)의 별도 동시 상한.
+# 상세 시트 export(역 시간표, 주유소 가격 분포)의 별도 동시 상한.
 EXPORT_DETAIL_CONN_LIMIT = 8
-EXPORT_DETAIL_PATHS = ("/v1/service/exports/airports/GMP/flights",
-                       "/v1/service/exports/rail-stations/%EC%84%9C%EC%9A%B8%7C2%ED%98%B8%EC%84%A0%2F1/timetable",
+EXPORT_DETAIL_PATHS = ("/v1/service/exports/rail-stations/%EC%84%9C%EC%9A%B8%7C2%ED%98%B8%EC%84%A0%2F1/timetable",
                        "/v1/service/exports/fuel-stations/A0000001/price-distribution")
 FUEL_BFF_CONN_LIMIT = 16
 FUEL_DIRECT_CONN_LIMIT = 8
@@ -498,7 +497,7 @@ def probe_admin(gw: Gateway) -> None:
     check_listener(gw, [places, "/v1/forest/highways/traffic", "/v1/forest/fuel/stations", HISTORY])
     check_server_timing(gw, hidden=["/health", places, "/v1/forest/highways/traffic",
                                     "/v1/forest/rail/general/catalog", "/mcp", HISTORY],
-                        kept=["/v1/service/exports/airports"])
+                        kept=["/v1/service/exports/highway-incidents/active"])
 
     state = "/v1/service/forest/"
     check("admin: 내부 교통 상태 GET", request(gw.port, state + "status")[0] == 200)
@@ -538,7 +537,7 @@ def probe_admin(gw: Gateway) -> None:
         status, _, _ = request(gw.port, HISTORY)
         check("admin: 추이 몫이 찬 동안 다음 추이 429", status == 429, status)
         check("admin: 추이 몫이 찬 동안 stations 200", request(gw.port, "/v1/forest/fuel/stations")[0] == 200)
-        check("admin: 추이 몫이 찬 동안 export 200", request(gw.port, "/v1/service/exports/airports")[0] == 200)
+        check("admin: 추이 몫이 찬 동안 export 200", request(gw.port, "/v1/service/exports/highway-incidents/active")[0] == 200)
         held = [future.result()[0] for future in holders]
     check(f"admin: 추이 몫을 채운 {ADMIN_HISTORY_CONN_LIMIT}건 200", held == [200] * ADMIN_HISTORY_CONN_LIMIT, held)
     status, headers, body = request(gw.port, f"{HISTORY}?status=429")
@@ -546,7 +545,7 @@ def probe_admin(gw: Gateway) -> None:
           status == 429 and headers.get("retry-after") == ["7"] and b'"stub": true' in body, (status, headers))
     check_history_log(gw, 2)
 
-    status, _, _, seen = upstream_after(gw.port, "/v1/service/exports/airports?cursor=SECRET",
+    status, _, _, seen = upstream_after(gw.port, "/v1/service/exports/highway-incidents/active?cursor=SECRET",
                                         [("X-Forwarded-For", "10.0.0.1")])
     check("admin: export는 클라이언트 XFF를 지우고 전달", status == 200 and seen and seen["xff"] in ([], [""]), seen)
 

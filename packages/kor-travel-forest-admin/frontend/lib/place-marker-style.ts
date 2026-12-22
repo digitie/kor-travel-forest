@@ -9,7 +9,6 @@ import { resolveMarkerColor, type PaletteCode } from "./vendor/map-marker-react"
 // - fuel_station: providers.opinet OPINET_STATION_MARKER_ICON/COLOR
 // - rest_area: providers.krex REST_AREA_MARKER_ICON/COLOR
 // - highway_incident: providers.krex TRAFFIC_NOTICE_MARKER_ICON/COLOR
-// - airport: providers.krairport (category maki "airport", AIRPORT_MARKER_COLOR)
 // 철도역·항구·버스터미널은 Map provider가 없다. maki 이름은 Map category catalog
 // (FOREST_STOP_TRAIN "rail", TOURISM_ACTIVITY_CRUISE "ferry", FOREST_STOP_BUS "bus")에서,
 // 색은 위 넷과 겹치지 않는 팔레트 코드에서 골랐다.
@@ -17,7 +16,6 @@ export const PLACE_MARKER_STYLE: Readonly<Record<PlaceKind, { markerIcon: string
   fuel_station: { markerIcon: "fuel", markerColor: "P-08" },
   rest_area: { markerIcon: "fast-food", markerColor: "P-06" },
   highway_incident: { markerIcon: "roadblock", markerColor: "P-13" },
-  airport: { markerIcon: "airport", markerColor: "P-10" },
   rail_station: { markerIcon: "rail", markerColor: "P-01" },
   ferry_port: { markerIcon: "ferry", markerColor: "P-15" },
   bus_terminal: { markerIcon: "bus", markerColor: "P-03" },

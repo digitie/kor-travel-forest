@@ -101,7 +101,7 @@ def test_dependency_version_or_commit_change_changes_fingerprint(monkeypatch):
 
     current = {"dist": Dist("0.1.0", "a" * 40)}
     monkeypatch.setattr(fp.metadata, "distribution", lambda name: current["dist"])
-    kwargs = dict(code=(), distributions=("kor-travel-common", "python-krairport-api"))
+    kwargs = dict(code=(), distributions=("kor-travel-common", "asyncpg"))
     base = fp.payload_code_fingerprint(**kwargs)
     current["dist"] = Dist("0.1.1", "a" * 40)
     assert fp.payload_code_fingerprint(**kwargs) != base

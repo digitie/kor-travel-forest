@@ -207,21 +207,6 @@ class HighwayIncidentState(_StateModel):
     coord: StateCoordinate | None
 
 
-class AirportState(_StateModel):
-    feature_id: str
-    kind: Literal["place"] = "place"
-    category: str
-    marker_icon: str
-    marker_color: str
-    name: str
-    name_english: str
-    iata_code: str
-    icao_code: str | None = None
-    municipality: str | None = None
-    coord: StateCoordinate | None
-    address: StateAddress
-
-
 class ForestJoinStatus(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: Literal["ok", "degraded", "unavailable"]
@@ -262,10 +247,6 @@ class HighwayIncidentOut(HighwayIncidentState):
     distance_m: float | None = None
 
 
-class AirportOut(AirportState):
-    distance_m: float | None = None
-
-
 class FuelStationListData(BaseModel):
     model_config = ConfigDict(extra="forbid")
     items: list[FuelStationOut]
@@ -288,13 +269,6 @@ class HighwayIncidentListData(BaseModel):
     freshness: ForestFreshness
 
 
-class AirportListData(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    items: list[AirportOut]
-    truncated: bool
-    freshness: ForestFreshness
-
-
 class FuelStationListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     data: FuelStationListData
@@ -310,12 +284,6 @@ class RestAreaListResponse(BaseModel):
 class HighwayIncidentListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     data: HighwayIncidentListData
-    meta: Meta
-
-
-class AirportListResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    data: AirportListData
     meta: Meta
 
 
@@ -350,12 +318,6 @@ class HighwayIncidentDetailData(BaseModel):
     freshness: ForestFreshness
 
 
-class AirportDetailData(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    item: AirportOut
-    freshness: ForestFreshness
-
-
 class FuelStationDetailResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     data: FuelStationDetailData
@@ -371,12 +333,6 @@ class RestAreaDetailResponse(BaseModel):
 class HighwayIncidentDetailResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     data: HighwayIncidentDetailData
-    meta: Meta
-
-
-class AirportDetailResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    data: AirportDetailData
     meta: Meta
 
 

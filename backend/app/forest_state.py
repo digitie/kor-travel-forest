@@ -12,13 +12,12 @@ from app.models import ReferenceExportInputRevision as Revision
 from app.forest_index import Index
 from app.forest_rest import build_rest
 
-FUEL, REST, PRICES, FOOD, INCIDENTS, AIR = (
+FUEL, REST, PRICES, FOOD, INCIDENTS = (
     "fuel_stations",
     "rest_areas",
     "rest_area_fuel_prices",
     "rest_area_food",
     "highway_incidents",
-    "airports",
 )
 SOURCES = {
     FUEL: se.OPINET_SOURCE,
@@ -26,9 +25,8 @@ SOURCES = {
     PRICES: se.REST_AREA_FUEL_SOURCE,
     FOOD: se.REST_AREA_FOOD_SOURCE,
     INCIDENTS: se.INCIDENT_SOURCE,
-    AIR: None,
 }
-MAX_AGE = {FUEL: 172800, REST: 691200, PRICES: 172800, FOOD: 691200, INCIDENTS: 1800, AIR: 691200}
+MAX_AGE = {FUEL: 172800, REST: 691200, PRICES: 172800, FOOD: 691200, INCIDENTS: 1800}
 INPUTS = {
     FUEL: ("fuel_stations", "fuel_latest_prices"),
     INCIDENTS: ("highway_incidents", "highway_incident_snapshots"),
@@ -47,7 +45,7 @@ class Missing(Exception):
 class Cache:
     def __init__(self):
         self.entries = {}
-        self.locks = {k: asyncio.Lock() for k in (FUEL, REST, INCIDENTS, AIR)}
+        self.locks = {k: asyncio.Lock() for k in (FUEL, REST, INCIDENTS)}
 
     async def current(self, session):
         state = se.ForestCollectionState
@@ -86,7 +84,7 @@ class Snapshot:
         )
 
     async def index(self, k):
-        if k != AIR and self.times[k] is None:
+        if self.times[k] is None:
             raise Missing
         stamp = self.stamp(k)
         async with self.cache.locks[k]:
@@ -100,8 +98,6 @@ class Snapshot:
             return entry
 
     async def build(self, k, stamp):
-        if k == AIR:
-            return Index(k, stamp, map(records.airport, se._airport_page().items))
         if k == REST:
             stations = (await self.index(FUEL)).by_id.values() if self.times[FUEL] else ()
             result = await build_rest(self.session, list(stations))
@@ -131,9 +127,9 @@ class Snapshot:
 
     def freshness(self, k, index):
         source = self.times[k]
-        if k != AIR and source is None:
+        if source is None:
             return None
-        age = max(0, int((now_utc() - (source or index.loaded)).total_seconds()))
+        age = max(0, int((now_utc() - source).total_seconds()))
         count = len(index.keys)
         if k == PRICES:
             count = index.extra["price_count"]

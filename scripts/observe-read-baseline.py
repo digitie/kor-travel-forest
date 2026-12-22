@@ -48,7 +48,7 @@ def main():
     started_at = datetime.now(UTC).isoformat()
     deadline = monotonic()+args.seconds
     while monotonic() < deadline:
-        for path in ("/health", "/v1/airports"):
+        for path in ("/health", "/v1/forest/fuel/stations?limit=1"):
             if monotonic() < deadline:
                 sample(path)
         sleep(min(args.interval, max(0, deadline-monotonic())))

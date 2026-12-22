@@ -20,7 +20,6 @@ import pytest
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
-from krairport import KrairportClient
 from kortravelcommon.pg_errors import pg_error_info
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
@@ -39,8 +38,6 @@ from app.models import (
     RestAreaReference,
 )
 from app.schemas import (
-    AirportExportResponse,
-    ExportAirport,
     ExportFuelPrice,
     ExportFuelStation,
     ExportHighwayIncident,
@@ -60,7 +57,7 @@ from incident_fixtures import seed_incident_history
 from test_service_exports import HEADERS, LOOPBACK_CLIENT, TOKEN, _run, _set_state
 
 PATHS = (
-    "/fuel-stations", "/rest-areas", "/rest-area-fuel-prices", "/highway-incidents/active", "/airports",
+    "/fuel-stations", "/rest-areas", "/rest-area-fuel-prices", "/highway-incidents/active",
 )
 
 
@@ -233,23 +230,6 @@ def _legacy_router() -> APIRouter:
             collected_at=collected_at, items=items,
         )
 
-    @router.get("/airports", response_model=AirportExportResponse)
-    async def export_airports(session: AsyncSession = Depends(get_db)) -> AirportExportResponse:
-        client = KrairportClient()
-        try:
-            airports = client.airports(active=True)
-        finally:
-            await client.aclose()
-        items = [ExportAirport(
-            code=airport.code, icao_code=airport.icao_code, name_korean=airport.name_korean,
-            name_english=airport.name_english, municipality=airport.municipality,
-            longitude=airport.coordinate.lon if airport.coordinate else None,
-            latitude=airport.coordinate.lat if airport.coordinate else None,
-            airport_type=getattr(airport.airport_type, "value", airport.airport_type),
-            metadata_source=airport.source,
-        ) for airport in sorted(airports, key=lambda value: value.code)]
-        return AirportExportResponse(generated_at=se.now_utc(), items=items)
-
     return router
 
 
@@ -412,7 +392,7 @@ def test_t1_bodies_are_byte_identical_to_the_previous_implementation(
     monkeypatch.setattr(se, "DUMP_GROUP", group)
     _run(render_client, lambda session: _seed_all(session, render_client.fixed_now))
     for path in PATHS:
-        page_limit = None if path in {"/highway-incidents/active", "/airports"} else limit
+        page_limit = None if path == "/highway-incidents/active" else limit
         legacy = _pages(render_client, "/legacy", path, page_limit, HEADERS)
         for encoding in ("gzip", "identity"):
             current = _pages(render_client, "/v1/service/exports", path, page_limit,
@@ -496,8 +476,8 @@ def test_grouped_dump_matches_a_single_dump_json() -> None:
 
 
 def test_small_bodies_stay_uncompressed() -> None:
-    body, compressed = se._encode(lambda: ExportAirport(code="X", name_english="x"), True)
-    assert compressed is False and json.loads(body)["code"] == "X"
+    body, compressed = se._encode(_small_build, True)
+    assert compressed is False and json.loads(body)["service_area_code"] == "X"
 
 
 def test_t1_releases_the_snapshot_before_building_off_the_event_loop(
@@ -550,18 +530,6 @@ def test_cursor_outside_int4_is_a_client_error(render_client: TestClient, path: 
         response = render_client.get(url, params={"cursor": cursor}, headers=HEADERS)
         assert response.status_code == 422, (cursor, response.text)
     assert render_client.get(url, params={"cursor": "0"}, headers=HEADERS).status_code == 200
-
-
-def test_airport_export_does_not_build_a_provider_client(
-    render_client: TestClient, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """감사 T1-08 — 정적 번들 공개 함수만 쓴다(ADR-004: 라이브러리 공개 API 사용)."""
-    def forbidden(*_args, **_kwargs):
-        raise AssertionError("KrairportClient must not be constructed per request")
-
-    monkeypatch.setattr(KrairportClient, "__init__", forbidden)
-    payload = render_client.get("/v1/service/exports/airports", headers=HEADERS).json()
-    assert {"ICN", "GMP"} <= {item["code"] for item in payload["items"]}
 
 
 class _PgError(Exception):
@@ -654,8 +622,8 @@ def _request(messages: list[dict[str, Any]] | None = None) -> Request:
                     "query_string": b""}, receive)
 
 
-def _airport_build() -> ExportAirport:
-    return ExportAirport(code="X", name_english="x")
+def _small_build() -> ExportRestAreaFuelPrice:
+    return ExportRestAreaFuelPrice(service_area_code="X", source="s", service_area_name="x", observed_at=now_utc(), raw={})
 
 
 def test_render_queue_wait_is_bounded_and_disconnects_skip_the_build(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -666,9 +634,9 @@ def test_render_queue_wait_is_bounded_and_disconnects_skip_the_build(monkeypatch
     monkeypatch.setattr(se, "RENDER_QUEUE_TIMEOUT_SECONDS", 0.1)
     built: list[bool] = []
 
-    def build() -> ExportAirport:
+    def build() -> ExportRestAreaFuelPrice:
         built.append(True)
-        return _airport_build()
+        return _small_build()
 
     async def scenario() -> None:
         limiter = CapacityLimiter(1)

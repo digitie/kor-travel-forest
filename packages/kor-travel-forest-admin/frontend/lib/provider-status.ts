@@ -4,7 +4,7 @@ export function needsProviderAttention(item: {enabled: boolean; status: string; 
   return item.enabled && Boolean(item.error_code || ["failed", "upstream_error", "not_collected"].includes(status));
 }
 
-/** 무효 원천 행만 격리한 부분 성공(유효 행은 저장)이면 그 건수. 공항·고속도로 모두 같은 문구로 보인다. */
+/** 무효 원천 행만 격리한 부분 성공(유효 행은 저장)이면 그 건수. 원천과 상관없이 같은 문구로 보인다. */
 export function isolatedRows(item: {isolated_rows?: number | null}): number | null {
   return typeof item.isolated_rows === "number" && item.isolated_rows > 0 ? item.isolated_rows : null;
 }

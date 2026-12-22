@@ -11,7 +11,7 @@
 - **결정**:
   1. 오피넷 유가는 `opinet.experimental`의 브라우저 수집기(`OpinetBrowserCollector`)로 전국 지역 화면을 순회해 모은다.
      공급자 화면 해석·지연·체크포인트는 형제 라이브러리가 맡고 Forest는 저장·통계·공개만 한다
-     ([ADR-004](004-krairport-provider-library.md)와 같은 경계).
+     ([ADR-006](006-kasi-provider-library.md)와 같은 경계).
   2. 공식 API가 아니므로 사이트에 부담을 주지 않는 저빈도·throttle 수집으로 한다. 실행 간격은 provider의 throttle 정책을
      따르고 매 scheduler tick마다 재실행하지 않는다. 화면 구조 변경·자동화 차단은 실패로 기록하며 빈 성공 데이터로 덮지 않는다.
   3. 유가 수집은 고속도로 등 짧은 주기 수집과 별도 task·별도 job으로, 긴 시간 상한을 두고 실행한다

@@ -17,7 +17,6 @@ import { dateTime, forestGet, type Place, type StoredFerry } from "@/lib/journey
 import { useSeoulToday } from "@/lib/journey-hooks";
 import { collectionSourceLabel, placeKindLabel } from "@/lib/forest-presentation";
 import { FerryDepartures, PlaceDetails, PlaceIcon, type PublicFuelPriceControls } from "./journey-controls";
-import { AirportDetails } from "./airport-details";
 import { RestAreaOpeningHours } from "./place-opening-hours";
 
 // 상세 패널 안의 구획: 위 구획과 hairline으로 나누고 제목은 본문보다 한 단계 크다(Map 상세 패널과 같은 리듬).
@@ -131,7 +130,6 @@ export function PlaceInspector({ place, onClose, onSaved, onReload, onShowMap, s
       <Button type="button" variant="ghost" size="icon-sm" aria-label="장소 상세 닫기" onClick={onClose}><X aria-hidden="true" /></Button>
     </header> : null}
     {place.kind === "ferry_port" ? <PortDepartures key={place.id} place={place} /> : null}
-    {place.kind === "airport" ? <AirportDetails key={place.id} place={place} /> : null}
     <section className={SECTION} aria-label="장소 정보"><PlaceDetails place={place} load={load} publicFuel={publicFuel} showHeading={false} onShowMap={onShowMap} /></section>
     {place.kind === "rest_area" ? <section className={SECTION}>
       <h3 className={SECTION_TITLE}>운영시간</h3>

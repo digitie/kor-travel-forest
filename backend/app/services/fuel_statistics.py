@@ -20,7 +20,7 @@ from app.models import (
     FuelLatestPrice, FuelStation, FuelStatisticsDaily, FuelStatisticsHistory, FuelStatisticsPoint,
     FuelStatisticsState, FuelRegionSummary, RestAreaFuelPrice, ForestCollectionState,
 )
-from app.services.flight_status import sanitize_upstream_error
+from app.services.upstream_errors import sanitize_upstream_error
 from app.services.fuel_station_filters import SIDO_DISPLAY_NAMES, fixed_generation, sido_display_name, station_for_point
 
 if TYPE_CHECKING:

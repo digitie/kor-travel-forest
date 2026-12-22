@@ -323,9 +323,6 @@ def test_place_sources_survive_response_limit_and_empty_bounds(client):
         body = response.json()
         assert set(body["available_sources"]) == {"source_one", "source_two"}
         assert len(body["items"]) <= 1
-    airport = client.get("/v1/forest/features/places?kind=airport&query=GMP")
-    assert airport.status_code == 200
-    assert any(row["provider_id"] == "GMP" for row in airport.json()["items"])
 
 
 def test_provider_status_shows_isolation_only_runs_as_partial_success(client):

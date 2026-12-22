@@ -7,8 +7,8 @@
 
 `kor-travel-forest`는 국내 여행에 필요한 교통정보를 provider 라이브러리로 주기적으로
 수집하고 PostgreSQL에 원본과 정규화 스냅샷으로 보존한 뒤, 외부 OpenAPI와 저장 데이터
-기반 내부 통계로 즉시 제공하는 통합 라이브러리/API다. 항공편·고속도로·휴게소·철도·도시철도·
-버스·여객선·유가를 같은 수집/저장/조회 경계에 둔다. 공항 주차와 전기차 충전소 기능은 이 저장소에 없다.
+기반 내부 통계로 즉시 제공하는 통합 라이브러리/API다. 고속도로·휴게소·철도·도시철도·
+버스·여객선·유가를 같은 수집/저장/조회 경계에 둔다. 항공편·공항, 공항 주차, 전기차 충전소 기능은 이 저장소에 없다.
 
 ## 구성
 
@@ -18,7 +18,7 @@
 - SQLAlchemy 2 기반 비동기 데이터 접근
 - PostgreSQL 18 저장(운영 공용 instance, 2026-11-28 운영 forest DB에서 `version()` 18.6 aarch64 확인; CI도 18), Alembic migration
 - SQLite는 legacy import와 빠른 단위 테스트에만 사용
-- 수집, 통계, 비행편 출도착, 통합 교통정보 API 제공
+- 수집, 통계, 통합 교통정보 API 제공
 
 ### 프론트엔드
 
@@ -61,8 +61,6 @@
 4. 소스별 시작/성공/다음 예정/오류 상태는 `forest_collection_states`에 남긴다.
 5. 조회 API는 저장된 스냅샷만 읽으며 `/v1/forest/statistics`는 같은 원본 스냅샷에서
    기간별 속도·돌발·유가 통계를 계산한다.
-
-비행편 운항 정보는 정기 수집하지 않는다. `/v1/flights/status` 호출 시 공항 코드에 따라 한국공항공사 `15158625` GW 또는 인천국제공항공사 `15112968` 도착/출발 엔드포인트를 조회한다. 응답은 짧게 캐시해 교통 관리자 출도착 정보로 제공한다.
 
 ## 스케줄러
 
@@ -139,14 +137,6 @@ PostgreSQL이며 provider의 재생 가능한 로컬 체크포인트를 API·통
 
 - `backend/app/main.py`
   - FastAPI 앱과 라우트
-- `backend/app/services/flight_status.py`
-  - 한국공항공사 `15158625` / 인천공항공사 `15112968` 비행편 출도착 조회, 정규화, 캐시
-  - `KrairportFlightStatusClient`가 형제 라이브러리 `python-krairport-api`(`krairport`)를
-    통해 fetch를 수행한다(`T-029`,
-    [ADR-004](../adr/004-krairport-provider-library.md)). KAC·IIAC 모두
-    `KrairportClient.flight_status()`의 typed `Flight`를 사용한다(자체 HTTP·파서 없음). 필드·시간·페이지·
-    공동운항 관계 파싱과 검증은 provider가 담당하며 소비자는 대표 편명·방향·예정시각으로 공동운항 마커를 묶는다.
-    라이브러리 예외(구조 이탈 `KrairportParseError` 포함)는 `upstream_error`, 호출 제한은 `rate_limited`다.
 - `backend/app/services/holidays.py`
   - 한국천문연구원(KASI) 특일 정보(`15012690`) 조회, 월별 캐시
   - `KasiHolidayClient`가 형제 라이브러리 `python-kasi-api`(`kasi`)의 `KasiClient.holiday_month()`로
@@ -165,8 +155,6 @@ PostgreSQL이며 provider의 재생 가능한 로컬 체크포인트를 API·통
   - 내부망 전제의 PostgreSQL custom-format 백업 목록/생성
 - `GET /v1/admin/backups/{filename}`, `POST /v1/admin/backups/restore`
   - 백업 다운로드와 확인 후 복원
-- `GET /v1/flights/status`
-  - 선택 공항의 당일 출도착 비행편
 - `GET /v1/forest/highways/traffic`
   - PostgreSQL에 저장된 고속도로 소통 스냅샷
 - `GET /v1/forest/highways/incidents`
@@ -234,7 +222,7 @@ PostgreSQL이며 provider의 재생 가능한 로컬 체크포인트를 API·통
   `KRIC_SERVICE_KEY`, `VWORLD_API_KEY`, `KAKAO_REST_API_KEY`, `OPENAI_API_KEY`다(`app/services/runtime_settings.py`).
   모든 소비자가 `Settings` 필드를 호출 때 읽으므로 그 객체의 필드를 제자리에서 바꿔 적용한다.
   - API: 기동 때(서비스 생성 전), 30초마다, PATCH 직후 즉시. 공공데이터 키가 없다가 생기면(또는 반대) sample/실제 client를
-    생성 때 고르는 서비스(비행편·공휴일)만 다시 만든다. 가림 목록(예외 로그·운영 콘솔)에 새 값을 더한다.
+    생성 때 고르는 서비스(공휴일)만 다시 만든다. 가림 목록(예외 로그·운영 콘솔)에 새 값을 더한다.
   - Dagster: op 시작 때 `_settings()`가 읽는다(같은 프로세스 30초 캐시, PostgreSQL만, 5초 상한). 주소 갱신 sensor·추천 메뉴
     schedule의 실행 판정도 같은 값을 본다. 다만 추천 메뉴 schedule 등록 자체는 코드 서버 기동 때 env 키 기준이다.
   - 읽기 실패는 마지막 값(처음이면 env)을 유지한다.
@@ -244,7 +232,7 @@ PostgreSQL이며 provider의 재생 가능한 로컬 체크포인트를 API·통
 ## 관리 메뉴·설정 화면(공용 채택)
 
 - 메뉴: `components/admin-shell.tsx`의 `forestMenuGroups`가 공용 `buildAdminMenu`(common AC-1)로 만든다. 순서는 홈 →
-  도메인(교통·고속도로·유가·기차·버스·항공·여객선) → 수집 파이프라인 → 모니터링 → 앱 전용 링크 그룹 "교통 운영 도구"(common `extensionsLabel`) → 시스템(설정·API 점검)이다.
+  도메인(교통·고속도로·유가·기차·버스·여객선) → 수집 파이프라인 → 모니터링 → 앱 전용 링크 그룹 "교통 운영 도구"(common `extensionsLabel`) → 시스템(설정·API 점검)이다.
   운영 메뉴 조회 실패 안내 그룹은 시스템 앞에 둔다.
 - rail: `railTone="brand"`(브랜드 자홍 hue 330의 어두운 면). rail 안에는 `kt-` 토큰만 쓰고, 조정은 `--kt-rail-*`로 한다.
   `app/admin-polish.css`의 rail 열 연장 배경도 같은 식을 쓴다. 하단은 `AdminIdentity`(`/api/admin/me` → `/v1/admin/me`)와 로그아웃이다.

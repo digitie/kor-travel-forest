@@ -23,8 +23,6 @@ export function highwayRouteLabel(routeNo: string | null | undefined, routeName?
 }
 
 export function collectionSourceLabel(source: string) {
-  if (source === "kac") return "한국공항공사";
-  if (source === "incheon") return "인천국제공항공사";
   if (source.includes("krex")) return "한국도로공사 고속도로 정보";
   if (source.includes("rest_area")) return "고속도로 휴게소 기준정보";
   if (source.includes("tago")) return "국토교통부 대중교통 정보";
@@ -36,5 +34,5 @@ export function collectionSourceLabel(source: string) {
 }
 
 export function placeKindLabel(kind: string) {
-  return ({ fuel_station: "주유소", rail_station: "철도역", ferry_port: "항구", airport: "공항", rest_area: "휴게소", bus_terminal: "버스터미널", highway_incident: "도로 돌발" } as Record<string, string>)[kind] ?? kind;
+  return ({ fuel_station: "주유소", rail_station: "철도역", ferry_port: "항구", rest_area: "휴게소", bus_terminal: "버스터미널", highway_incident: "도로 돌발" } as Record<string, string>)[kind] ?? kind;
 }

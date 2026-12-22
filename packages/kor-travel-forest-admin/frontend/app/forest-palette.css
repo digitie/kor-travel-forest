@@ -56,7 +56,6 @@
   /* 지도 마커의 노선·장소 종류 색(Forest 전용) */
   --color-rail: oklch(42% .14 270);
   --color-port: oklch(40% .11 235);
-  --color-airport: oklch(40% .11 305);
   --color-rest: oklch(40% .1 135);
 
   /* 도메인 legacy 규칙이 쓰는 옛 별칭. 새 값이 아니라 위 토큰을 가리킨다.

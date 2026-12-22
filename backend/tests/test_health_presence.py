@@ -29,10 +29,11 @@ def test_health_seeded_checks_presence_without_count(tmp_path, rows):
         try:
             async with engine.begin() as connection:
                 # 실제 endpoint가 읽는 열만 있는 독립 DB다. 운영/공유 fixture를 사용하지 않는다.
-                await connection.execute(text("CREATE TABLE airports (id INTEGER PRIMARY KEY)"))
+                await connection.execute(text(
+                    "CREATE TABLE forest_collection_states (id INTEGER PRIMARY KEY, last_success_at DATETIME)"))
                 if rows:
                     await connection.execute(
-                        text("INSERT INTO airports (id) VALUES (:id)"),
+                        text("INSERT INTO forest_collection_states (id, last_success_at) VALUES (:id, '2026-12-22')"),
                         [{"id": n + 1} for n in range(rows)],
                     )
             observed = []

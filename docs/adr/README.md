@@ -56,7 +56,7 @@ ADR은 "나중에 코드를 본 사람이 **왜 이런 구조인지**(맥락과 
 |---|---|---|
 | [ADR-001](001-postgresql-as-primary-db.md) | PostgreSQL을 운영 기준 DB로 채택 | accepted (운영 DB 위치·CI 버전 범위는 ADR-018이 좁힘) |
 | [ADR-003](003-unauthenticated-backup-network-restriction.md) | 인증 없는 백업 UI의 네트워크 제한 | superseded by ADR-012 |
-| [ADR-004](004-krairport-provider-library.md) | 비행편·주차 현황·주차요금 데이터는 `python-krairport-api`를 provider 라이브러리로 사용 | accepted |
+| [ADR-004](004-krairport-provider-library.md) | ~~비행편·주차 현황·주차요금 데이터는 `python-krairport-api`를 provider 라이브러리로 사용~~ | superseded by ADR-006 (항공편·공항 기능 제거) |
 | [ADR-005](005-versioned-rest-api-contract.md) | 백엔드 REST API를 `/v1` 버저닝 + RFC7807 에러로 정식 계약화 | accepted |
 | [ADR-006](006-kasi-provider-library.md) | 공휴일 데이터는 `python-kasi-api`를 provider 라이브러리로 사용 | accepted |
 | [ADR-007](007-repo-rename-kor-travel-airport.md) | 저장소/패키지/n150 식별자를 `kor-travel-airport`로 개명, 웹앱 브랜드는 `parking-radar` 유지 | accepted (저장소 이름은 ADR-008이 대체, 브랜드 유지 범위는 ADR-011이 좁힘) |

@@ -36,7 +36,7 @@ test("320px에서 전체 운영 메뉴의 확장 링크를 키보드로 전환�
   const nav = page.getByRole("navigation", { name: "주요 메뉴" });
   const current = nav.locator('[aria-current="page"]');
   await expect(current).toHaveText("로그·요청 타임라인");
-  await expect(nav.getByRole("link")).toHaveCount(31);
+  await expect(nav.getByRole("link")).toHaveCount(30);
   // 공용 buildAdminMenu 순서: 홈 → 도메인 → 운영 콘솔(수집 파이프라인·모니터링·앱 전용 링크(교통 운영 도구)) → 시스템.
   const texts = await nav.getByRole("link").allTextContents();
   expect(texts.slice(0, 6)).toEqual(["홈", "자연휴양림", "숲길 코스", "숲길 지점", "교통 지도", "고속도로 지도"]);

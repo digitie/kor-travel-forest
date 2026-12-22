@@ -29,8 +29,6 @@ export const FOREST_ENDPOINTS = [
   "forest/rail/general/catalog", "forest/rail/general/guide",
   "forest/rail/general/stations",
   "forest/rail/general/timetable",
-  "airports",
-  "flights/status",
 ] as const;
 
 export function isAllowedForestPath(path: string[]): boolean {

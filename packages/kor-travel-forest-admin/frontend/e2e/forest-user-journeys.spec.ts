@@ -5,7 +5,6 @@ const now = () => new Date().toISOString();
 const day = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
 const stamp = (offset: number) => new Date(Date.now() + offset + 9 * 3600_000).toISOString().replace(/[-:T]/g, "").slice(0, 12);
 const metro = { id: 71, kind: "rail_station", source: "kric_public_file", name: "구성", subtitle: "지티엑스에이운영", station_type: "도시/광역철도", line_names: ["GTX-A"], address: "경기도 용인시", phone: "031-000-0000", latitude: 37.3, longitude: 127.1, prices: [], facilities: ["엘리베이터"], updated_at: "2026-10-24T00:00:00Z" };
-const airport = { ...metro, id: 1, kind: "airport", name: "김포공항", provider_id: "GMP", line_names: [], subtitle: null };
 const terminal = (id: number, name: string) => ({ id, terminal_id: `TEST${id}`, terminal_name: name, city_name: "시험 지역", latitude: 37 + id / 10, longitude: 127, updated_at: now() });
 const terminals = [terminal(1, "서울 시험터미널"), terminal(2, "부산 시험터미널"), terminal(3, "대전 시험터미널")];
 
@@ -173,15 +172,4 @@ test("버스 출발·도착 양방향 저장 연결과 이후 출발", async ({ 
   await expect.poll(() => directions).toContain("arrival");
   await page.getByRole("button", { name: "운행편 조회", exact: true }).click();
   await expect(page.getByText("45,000원", { exact: true })).toBeVisible();
-});
-
-test("공항은 항공편을 자동 조회하고 이후 편부터 표시", async ({ page }) => {
-  test.setTimeout(90_000); test.skip(!password, "로그인 암호 필요"); await login(page);
-  await page.route("**/forest/features/places?**", (route) => route.fulfill({ json: { items: [airport] } }));
-  await page.route("**/flights/status?**", (route) => route.fulfill({ json: { status: "success", items: [{ flight_number: "FUTURE101", direction: "arrival", origin_airport: "PUS", destination_airport: "GMP", scheduled_at: new Date(Date.now() + 3600_000).toISOString(), estimated_at: null }, { flight_number: "PAST999", direction: "arrival", origin_airport: "PUS", destination_airport: "GMP", scheduled_at: new Date(Date.now() - 3600_000).toISOString(), estimated_at: null }] } }));
-  await page.goto("/flights");
-  await expect(page.getByText("FUTURE101", { exact: false })).toBeVisible();
-  await expect(page.getByText("PAST999", { exact: false })).toHaveCount(0);
-  await page.getByLabel("지금 이후만").uncheck();
-  await expect(page.getByText("PAST999", { exact: false })).toBeVisible();
 });

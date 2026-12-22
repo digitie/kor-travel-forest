@@ -2,7 +2,6 @@
 from weakref import ref
 
 from fastapi import HTTPException
-from krairport import airports as airport_bundle
 from pydantic_core import to_json
 from sqlalchemy import text
 
@@ -11,7 +10,7 @@ from app.services import fuel_map_validation
 # 문장 trigger(0045)가 revision 카운터를 올리는 입력 표.
 TABLES = (
     "fuel_stations", "fuel_latest_prices", "fuel_refresh_prices", "rail_station_references", "ferry_ports",
-    "bus_terminal_references", "airports", "rest_area_references",
+    "bus_terminal_references", "rest_area_references",
     "highway_incident_snapshots", "highway_incidents",
 )
 # 수집 상태 표는 trigger 대신 같은 snapshot 안의 내용 digest로 본다(0048). 모든 수집기가 claim·성공·실패마다 쓰는 표라
@@ -87,17 +86,6 @@ async def snapshot(session, at, release, incidents, *, fuel=True):
         return None
     return (ref(session.bind), tuple(row.relations), tuple(row.trigger_ddl), release, tuple(tuple(v) for v in row.versions),
             (STATE_TABLE, row.states_digest)), row.boundary
-
-
-def provider_key(lookup):
-    # DB 밖의 고정 provider 번들도 실제 좌표/출처를 namespace에 넣는다.
-    values = []
-    for code in sorted(airport_bundle.AIRPORTS):
-        item = lookup(code)
-        coordinate = item.coordinate if item else None
-        values.append((code, item.source if item else None,
-                       float(coordinate.lon).hex() if coordinate else None, float(coordinate.lat).hex() if coordinate else None))
-    return lookup, tuple(values)
 
 
 def get(key, at):

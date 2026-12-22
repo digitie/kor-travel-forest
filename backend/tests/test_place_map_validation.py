@@ -64,7 +64,7 @@ def _digest(body):
 def test_all_kind_bytes_match_python_dto_precision_and_attributes(number):
     timestamp = datetime(2026, 11, 18, 9, 0, 1, 123456, tzinfo=UTC)
     kinds = ["fuel_station", "rail_station", "ferry_port", "bus_terminal",
-             "airport", "rest_area", "highway_incident"]
+             "rest_area", "highway_incident"]
     items = [{
         "id": i, "kind": kind, "source": "검산", "provider_id": "공급자", "city_name": "도시",
         "name": "한글 · \"이름\"\n둘째 줄", "longitude": 127.12345678901234,
@@ -126,8 +126,8 @@ def test_cached_items_read_price_changes_and_independent_metadata_immediately(cl
     asyncio.run(seed())
     cache = validation.ValidatedFuelMapItems()
     monkeypatch.setattr(validation, "_validated_items", cache)
-    # 종류마다 한 곳씩만 받는 한도(종류 7개).
-    path = "/v1/forest/features/places?limit=7"
+    # 종류마다 한 곳씩만 받는 한도(종류 6개).
+    path = "/v1/forest/features/places?limit=6"
     first = _data(client.get(path))
     first_payload = next(reversed(cache.entries.values()))[1]
     assert _data(client.get(path)) == first

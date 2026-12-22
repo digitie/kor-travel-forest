@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 from kortravelcommon.feature import GeoPoint
 from kortravelcommon.feature.dto.notice import normalize_notice_type
-from kortravelcommon.feature.markers import AIRPORT, FUEL_STATION, HIGHWAY_INCIDENT
+from kortravelcommon.feature.markers import FUEL_STATION, HIGHWAY_INCIDENT
 from sqlalchemy import select
 
 from app import service_exports as se
@@ -108,20 +108,6 @@ async def hydrate(session, selected):
         )
         result.append(item)
     return result
-
-
-def airport(row):
-    code = row.code.strip().upper()
-    return dict(
-        **AIRPORT.fields(code),
-        iata_code=code,
-        icao_code=row.icao_code,
-        coord=coordinate(row),
-        address={},
-        name=clean(row.name_korean) or row.name_english or code,
-        name_english=row.name_english,
-        municipality=clean(row.municipality),
-    )
 
 
 def occurrence(row):

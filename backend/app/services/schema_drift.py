@@ -61,7 +61,7 @@ def provider_secrets(settings: Any) -> tuple[str | None, ...]:
 
 
 def _sanitize(text: str) -> str:
-    from app.services.flight_status import sanitize_upstream_error
+    from app.services.upstream_errors import sanitize_upstream_error
 
     return sanitize_upstream_error(text, None)
 

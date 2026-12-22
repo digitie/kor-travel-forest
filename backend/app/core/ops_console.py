@@ -13,8 +13,8 @@ ADR-023. 표는 migration `0064_ops_console`(common DDL 생성기 출력을 얼�
 - **system 로그**(`ops_log` + 원장 `log.tail`): common `OpsLogHandler`(기본 WARNING 이상)를 root와 `uvicorn.error`에 단다.
   SQLAlchemy `[parameters: …]`와 설정된 원천 키 문자열을 한 번 더 지운다.
 - **호출 로그**(`ops_call_log`): provider 라이브러리(`python-kric-api`·`python-krex-api`·`python-opinet-api`·
-  `python-datagokr-api`·`python-krairport-api`·`python-kasi-api`·`python-vworld-api`·`python-places-api`)는
-  httpx client를 각자 만든다. 라이브러리마다 client 주입 방식이 달라(ADR-004 — 라이브러리 기능을 backend에 다시 만들지 않는다)
+  `python-datagokr-api`·`python-kasi-api`·`python-vworld-api`·`python-places-api`)는
+  httpx client를 각자 만든다. 라이브러리마다 client 주입 방식이 달라(ADR-006 — 라이브러리 기능을 backend에 다시 만들지 않는다)
   프로세스 안 httpx 기본 transport(`AsyncHTTPTransport`·`HTTPTransport`) 한 곳에 기록 훅을 건다. 기록 sink를 연
   프로세스(API lifespan, Dagster run worker의 op 실행 구간)에서만 기록하고, 그 밖(daemon·sensor·CLI)은 원래 함수 그대로다.
   target은 요청 host에서 정한다. 본문 읽기와 닫기까지 걸린 시간·받은 바이트를 센다. 본문은 저장하지 않는다 — 원천 응답 본문 보관은 계속 `raw_api_responses`가 맡는다.
@@ -98,8 +98,6 @@ HOST_TARGETS: tuple[tuple[str, str], ...] = (
     ("data.ex.co.kr", "krex"),
     ("ex.co.kr", "krex"),
     ("opinet.co.kr", "opinet"),
-    ("airport.co.kr", "krairport"),
-    ("airport.kr", "incheon-airport"),
     ("its.go.kr", "krits"),
     ("vworld.kr", "vworld"),
     ("dapi.kakao.com", "kakao"),

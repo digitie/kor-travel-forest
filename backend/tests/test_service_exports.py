@@ -69,13 +69,12 @@ async def _set_state(session, source: str, **values) -> None:
 
 
 @pytest.mark.parametrize("path", [
-    "/v1/service/forest/airports",
+    "/v1/service/forest/fuel-stations",
     "/v1/service/exports/mobility/shelters",
     "/v1/service/exports/fuel-stations",
     "/v1/service/exports/rest-areas",
     "/v1/service/exports/rest-area-fuel-prices",
     "/v1/service/exports/highway-incidents/active",
-    "/v1/service/exports/airports",
 ])
 def test_exports_hide_without_token_or_from_a_remote_peer(test_settings: Settings, path: str) -> None:
     test_settings.forest_service_export_token = TOKEN
@@ -106,9 +105,9 @@ def test_allowed_clients_widen_only_by_cidr(test_settings: Settings) -> None:
     test_settings.service_export_allowed_clients_csv = "127.0.0.1/32,172.16.0.0/12"
     app = create_app(test_settings)
     with TestClient(app, client=("172.18.0.5", 40000)) as bridge:
-        assert bridge.get("/v1/service/exports/airports", headers=HEADERS).status_code == 200
+        assert bridge.get("/v1/service/exports/fuel-stations", headers=HEADERS).status_code == 503
     with TestClient(app, client=("192.168.1.50", 40000)) as lan:
-        assert lan.get("/v1/service/exports/airports", headers=HEADERS).status_code == 404
+        assert lan.get("/v1/service/exports/fuel-stations", headers=HEADERS).status_code == 404
     with pytest.raises(ValueError, match="SERVICE_EXPORT_ALLOWED_CLIENTS_CSV"):
         Settings(service_export_allowed_clients_csv="127.0.0.1,not-a-network")
 
@@ -116,7 +115,7 @@ def test_allowed_clients_widen_only_by_cidr(test_settings: Settings) -> None:
 def test_exports_stay_closed_when_the_token_is_short(test_settings: Settings) -> None:
     test_settings.forest_service_export_token = "short"
     with TestClient(create_app(test_settings), client=LOOPBACK_CLIENT) as client:
-        response = client.get("/v1/service/exports/airports",
+        response = client.get("/v1/service/exports/fuel-stations",
                               headers={"X-Kor-Travel-Forest-Service-Token": "short"})
     assert response.status_code == 404
 
@@ -627,15 +626,6 @@ def test_active_incident_export_never_serves_an_empty_set_even_after_a_recorded_
     # 상태는 현재인데 행이 없는 안전망 분기만 EXPORT_EMPTY_SET이다.
     assert response.json()["code"] == "EXPORT_EMPTY_SET" and response.headers["retry-after"] == "300"
     assert response.json()["detail"] == "고속도로 돌발 활성 집합이 비었습니다(상류 이상으로 보고 내지 않습니다)."
-
-
-def test_airport_export_covers_every_active_bundled_airport(export_client: TestClient) -> None:
-    payload = export_client.get("/v1/service/exports/airports", headers=HEADERS).json()
-    by_code = {item["code"]: item for item in payload["items"]}
-    assert "KPO" in by_code and "ICN" in by_code
-    assert by_code["ICN"]["icao_code"] == "RKSI"
-    assert by_code["ICN"]["latitude"] is not None and by_code["ICN"]["municipality"]
-    assert "has_parking_data" not in by_code["GMP"]
 
 
 def test_rest_area_jobs_are_scheduled_and_running() -> None:

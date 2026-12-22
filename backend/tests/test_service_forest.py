@@ -36,12 +36,11 @@ KEY = "f_global_p_a4bf259baa088cf8"
 def test_read_gate_before_body_and_status(export_client):
     client = export_client
     assert client.post(FUEL + "/near-batch", content=b"{").status_code == 404
-    assert client.get(ROOT + "/airports").status_code == 404
+    assert client.get(ROOT + "/rest-areas").status_code == 404
     assert _log_target(FUEL + "/abc/price-history?cursor=test") == ROOT + "/{resource}"
     result = client.get(ROOT + "/status", headers=HEADERS).json()["data"]
-    assert len(result["datasets"]) == 6
-    assert not result["datasets"][0]["loaded"]
-    assert result["datasets"][-1]["freshness"]["item_count"] > 0
+    assert len(result["datasets"]) == 5
+    assert not any(dataset["loaded"] for dataset in result["datasets"])
     unloaded = client.get(FUEL, headers=HEADERS)
     assert unloaded.status_code == 503 and unloaded.json()["code"] == "FOREST_STATE_NOT_LOADED"
     assert (
@@ -52,18 +51,6 @@ def test_read_gate_before_body_and_status(export_client):
     assert invalid.status_code == 422 and invalid.json()["code"] == "VALIDATION_ERROR"
     malformed = client.post(FUEL + "/near-batch", headers=HEADERS, content=b'{"lat":NaN}')
     assert malformed.status_code == 422 and "NaN" not in malformed.text
-
-
-def test_airport_cursor_and_detail(export_client):
-    path = ROOT + "/airports"
-    first = export_client.get(path + "?limit=1", headers=HEADERS).json()
-    cursor = first["meta"]["page"]["next_cursor"]
-    assert cursor
-    second = export_client.get(path, params={"cursor": cursor}, headers=HEADERS).json()["data"]
-    item = first["data"]["items"][0]
-    assert item not in second["items"]
-    assert export_client.get(path + "/" + item["feature_id"], headers=HEADERS).json()["data"]["item"] == item
-    assert export_client.get(path + "/missing", headers=HEADERS).json()["code"] == "NOT_FOUND"
 
 
 def test_fuel_current_and_history(export_client):

@@ -4,7 +4,7 @@
 
 - 저장 데이터 기반 API의 요청부터 본문 수신 완료까지 1초 이내를 목표로 한다. 운영의
   DB·애플리케이션·응답 직렬화 시간을 함께 측정하며, 기본값뿐 아니라 허용된 큰
-  `limit`와 유종 필터도 점검한다. 외부 제공기관을 실시간 호출하는 비행편·누락
+  `limit`와 유종 필터도 점검한다. 외부 제공기관을 실시간 호출하는 누락
   배편은 별도로 계측하고 이 DB 목표 달성으로 오인하지 않는다.
 - 2026-09-30 변경 전 n150 단건 기준: `/v1/forest/fuel/stations?days=7&limit=1000`
   3.84~4.67초, 유가 지도 `limit=5000` 1.78~4.09초였다.
@@ -144,7 +144,7 @@ HTTP 인증·본문·cursor 계약을 유지하며, 본문과 snapshot의 준비
 
 ## Map T1 export 본문 구성과 연결 반납 (2026-11-24)
 
-`/v1/service/exports/{fuel-stations,rest-areas,rest-area-fuel-prices,highway-incidents/active,airports}`(T1)는
+`/v1/service/exports/{fuel-stations,rest-areas,rest-area-fuel-prices,highway-incidents/active}`(T1)는
 마지막 SQL 뒤 읽기 transaction을 rollback해 pool 연결과 RR snapshot을 먼저 돌려준다. 그다음 DTO 구성·JSON
 직렬화·gzip을 export 전용 `CapacityLimiter(2)` 아래 worker thread에서 한다. 전에는 같은 작업을 단일 uvicorn
 event loop에서 했고, request-scope `get_db`라 snapshot과 연결을 응답 송신이 끝날 때까지 쥐었다
@@ -180,8 +180,6 @@ thread로 옮겨도 GIL을 오래 쥐는 단일 호출은 event loop를 그대�
   `TimeoutError`는 예전처럼 올린다. slot을 얻었을 때 소비자가 이미 끊었으면 본문을 만들지 않는다(499).
 - rollback 실패: 행을 다 읽은 뒤 `_end_snapshot`의 rollback이 연결 오류로 실패하면 연결을 버리고(`invalidate`)
   페이지는 그대로 낸다.
-- `/airports`는 요청마다 `KrairportClient`(httpx 클라이언트 2개)를 만들지 않고 공개 `list_airports(active=True)`를
-  쓴다(T1-08, ADR-004의 공개 API 사용).
 - cursor가 int4 PK 범위(0..2^31-1) 밖이면 DB bind 오류(500) 대신 422다(T1-09).
 
 로컬 측정(Windows dev, PostgreSQL 18 container, 합성 주유소 1,000곳·유종 5개·원본 약 1.5KB, 같은 프로세스에서
@@ -195,7 +193,7 @@ T1의 55P03·57014·요청 상한 503은 이 경로가 직접 낸다(`Retry-Afte
 
 ## 장소 지도 입장 제한·시한·연결 반납 (2026-11-24 감사 MUI-02·04)
 
-`/v1/forest/features/places`(관리 `/map`·`/fuel`·`/flights` 공항 목록·역/항구 목록, 공개 유가 gateway)는
+`/v1/forest/features/places`(관리 `/map`·`/fuel`·역/항구 목록, 공개 유가 gateway)는
 `app/services/place_map_admission.py`의 `PlaceMapGate`를 거친다.
 
 - 동시에 DB 계산을 하는 요청은 `PLACES_MAX_RUNNING`(기본 4)건이다. 슬롯을 기다리는 요청은 첫 SQL 전이라 풀 연결을
@@ -224,7 +222,7 @@ T1의 55P03·57014·요청 상한 503은 이 경로가 직접 낸다(`Retry-Afte
 - OpenAPI는 places의 429·504에 `Retry-After` header를 적고, 공개 fuel gateway는 다른 출처 화면이 읽을 수 있게
   `Access-Control-Expose-Headers`에 `Retry-After`를 둔다.
 
-### 화면의 재조회 (관리 `/map`·`/fuel`·`/flights`·역/항구 목록, 공개 유가)
+### 화면의 재조회 (관리 `/map`·`/fuel`·역/항구 목록, 공개 유가)
 
 - `lib/place-retry.ts`: 429·503은 `Retry-After`가 5초 이하일 때(없으면 1초) 같은 범위·필터로 한 번만 자동
   재조회한다. 504는 `Retry-After`가 5초 이하로 있을 때만 다시 묻는다. `Retry-After` 없는 504는 BFF·gateway가 30초를
@@ -233,7 +231,7 @@ T1의 55P03·57014·요청 상한 503은 이 경로가 직접 낸다(`Retry-Afte
 - 재조회를 기다리는 동안 지도는 "조회 중"이다. **지도 이동(같은 필터)** 중이면 이전 범위 결과가 그대로 보이지만,
   필터·종류를 바꿨거나 목록 보기이면 이전 결과는 이미 비운 상태다.
 - 두 번째 실패와 시한 초과는 실패 안내에 backend의 한국어 안내(혼잡·범위를 좁히라는 안내)를 함께 보이고,
-  `Retry-After`가 지나기 전에는 "다시 조회"(공항 목록 다시 조회·저장 정보 새로고침)를 막는다.
+  `Retry-After`가 지나기 전에는 "다시 조회"(저장 정보 새로고침)를 막는다.
 
 입장 제한 값은 운영 동시성 측정 없이 풀 크기(5+5)와 다른 경로 몫을 기준으로 정한 초기값이다. 거절·시한·끊김은
 `places_admission_rejected`·`places_deadline_exceeded`·`places_client_disconnected` 로그로 남는다. 운영 적용 뒤
@@ -355,7 +353,7 @@ WLH-04):
   (membership 불일치·상한 초과·DB 오류)가 다른 종류의 준비를 막지 않는다. 결과는 종류별
   `{kind, status, duration_ms, item_count, error_type, sqlstate, reason}`이다.
 - **전체 예산 하나** — 모든 종류·경합 재시도·정리가 예산 하나를 나눠 쓴다(종류·재시도마다 새로 시작하지 않는다).
-  전용 job·배포 직후·주소 갱신 뒤는 120초, 수집 job 꼬리(5분 공항 수집 등)는 60초다 — 꼬리가 길면 run이 STARTED로
+  전용 job·배포 직후·주소 갱신 뒤는 120초, 수집 job 꼬리(5분 수집 등)는 60초다 — 꼬리가 길면 run이 STARTED로
   남아 coalescing schedule이 실시간 수집 tick을 버린다. 호출자는 run deadline(전용 job은 180−60초)보다 10초 먼저 끝나게
   더 줄인다. 남은 예산이 5초 미만이면 그 종류는 시작하지 않고 `deferred`, 예산 끝에서 난 구성 상한·statement
   timeout도 `deferred`다. 문장·잠금 상한(60초·5초)도 남은 예산보다 길지 않게 줄인다. HTTP 첫 페이지는 그대로
@@ -364,7 +362,7 @@ WLH-04):
   잠금 대기(55P03)·교착(40P01)·RR 직렬화 실패(40001)·admission/head CAS 경합(SnapshotRace)이 난다. 0.3~1초 뒤 새
   transaction으로 한 번 다시 보고(대개 그사이 끝난 본문을 재사용한다), 그래도 겹치면 그 종류는 `busy`다. busy는
   실패·부분 완료가 아니라 이월(`REFERENCE_EXPORT_BUSY`)로 남기고 run 태그 `kortravel/reference-export-busy`에 종류를
-  적는다. 같은 job에서 같은 종류가 **연속 3회** busy면(5분 공항 수집이면 약 15분) 버려진 잠금(idle in transaction 세션
+  적는다. 같은 job에서 같은 종류가 **연속 3회** busy면(5분 수집이면 약 15분) 버려진 잠금(idle in transaction 세션
   등)을 의심해 실패로 올린다.
 - **결과 표시** — Dagster metadata는 `reference_status`(최상위 `status`는 쓰지 않는다 — 관리 콘솔이 "저장 결과: 실패"로
   읽는다)와 `failed_kinds`·`busy_kinds`·`deferred_kinds`, 수, `error_code`를 남긴다. 일부 실패는 부분 완료
@@ -380,7 +378,7 @@ WLH-04):
   handle을 지우고 commit하면 `FOR UPDATE`가 40001을 내는데, 그 정리만 되돌리고 읽기·handle 발급을 잇는다.
 
 관리자 좌표 보정·KRIC 매핑 저장 뒤 영향 종류를 API 프로세스에서 즉시 준비하는 것은 하지 않는다. 본문 구성은 CPU
-작업이라 API event loop를 수 초 막고, 5분 공항 수집의 준비 step이 다음 주기에 같은 본문을 만든다.
+작업이라 API event loop를 수 초 막고, 5분 수집의 준비 step이 다음 주기에 같은 본문을 만든다.
 
 ## 기준정보 본문 코드 지문(2026-11-25)
 
@@ -403,7 +401,7 @@ ADR-016 결정 갱신. 입력 revision namespace의 배포 식별자가 `RELEASE
 - **비용** — 지문은 import 때 한 번 계산한다(소스 읽기 + schema 4개 + metadata 6개, 수십 ms). 요청 경로 비용은 그대로다
   (입력 지문 memo 키의 한 값이 바뀌었을 뿐이다).
 - **이전** — 처음 배포될 때 namespace 값(`reference-input-v2`)이 한 번 바뀌어 모든 본문을 한 번 다시 만든다(배포 직후 준비,
-  다음 공항 수집 준비, 첫 Map 페이지 중 하나). 옛 본문은
+  다음 5분 수집 준비, 첫 Map 페이지 중 하나). 옛 본문은
   남은 handle이 만료된 뒤 기존 GC가 지운다.
 - **안전장치·저하 표시** — 지문을 만들 수 없으면(소스 없는 이미지) artifact 없는 완전 구성 경로로 간다(정확하지만 느리다).
   `/health`의 `reference_artifacts: "disabled"`·`reference_payload_fingerprint: null`, 기동 WARNING 로그로 드러난다. 읽을
@@ -412,7 +410,7 @@ ADR-016 결정 갱신. 입력 revision namespace의 배포 식별자가 `RELEASE
   전체 소스(`export_references.PAYLOAD_CODE`)다. 단순 상수는 `export_references`의 source 이름·batch 크기 등 유한 float만
   (dunder 제외), page model schema는 `BusTerminalExportPage`·`FerryPortExportPage`·`RailStationExportPage`·
   `ParkingCurrentExportPage`의 `model_json_schema()`(중첩 `ExportAdminAddress`·`ServiceExportMeta` 포함)다. 의존성은
-  `kor-travel-common`·`python-krairport-api`·`pydantic`·`pydantic-core`·`sqlalchemy`·`asyncpg`의 설치 버전과 VCS commit
+  `kor-travel-common`·`pydantic`·`pydantic-core`·`sqlalchemy`·`asyncpg`의 설치 버전과 VCS commit
   (`direct_url.json`)이고, commit이 없는 경로/editable 설치(개발 환경)는 형제 라이브러리의 해당 모듈 소스를 해시한다.
   소스는 `inspect.getsource`(universal newline)로 읽어 설치 경로·줄바꿈·hash seed와 무관하다. namespace 표지는
   `reference-input-v2`, 지문 구성 방식은 `FINGERPRINT_SCHEME`(`reference-payload-code-v2`)이다.

@@ -194,13 +194,6 @@ class RestAreaHours(BaseModel):
     close: str | None = Field(default=None, description="운영 종료 시각 원문(operCloseHhmm)")
 
 
-class AirportSummary(BaseModel):
-    code: str
-    name_ko: str
-    name_en: str | None = None
-    source: str
-
-
 class HighwayTrafficItem(BaseModel):
     source: str
     identity_key: str
@@ -388,7 +381,7 @@ class ForestPlaceMapItem(BaseModel):
     """kor-travel-map·PinVi가 지도 marker로 바로 소비할 저장 장소 요약."""
 
     id: int
-    kind: Literal["fuel_station", "rail_station", "ferry_port", "bus_terminal", "airport", "rest_area", "highway_incident"]
+    kind: Literal["fuel_station", "rail_station", "ferry_port", "bus_terminal", "rest_area", "highway_incident"]
     source: str
     provider_id: str | None = None
     city_name: str | None = None
@@ -1196,31 +1189,6 @@ class ForestCollectionSummary(BaseModel):
     errors: list[str]
 
 
-class FlightStatusItem(BaseModel):
-    airport_code: str
-    direction: str
-    flight_number: str
-    codeshare_flight_numbers: list[str] = Field(default_factory=list)
-    airline: str | None = None
-    scheduled_at: datetime
-    estimated_at: datetime | None = None
-    marker_at: datetime
-    origin_airport: str
-    destination_airport: str
-    status: str | None = None
-    line_type: str | None = None
-
-
-class FlightStatusResponse(BaseModel):
-    generated_at: datetime
-    airport_code: str
-    local_date: str
-    source: str
-    status: str
-    error_message: str | None = None
-    items: list[FlightStatusItem]
-
-
 class HolidayItemSummary(BaseModel):
     local_date: str
     name: str
@@ -1242,7 +1210,7 @@ class HolidaySummaryResponse(BaseModel):
 class HealthResponse(BaseModel):
     status: str
     database: str
-    seeded: bool
+    seeded: bool = Field(description="수집에 한 번이라도 성공한 원천이 있는가")
     release_sha: str
     #: T3 기준정보 본문 코드 지문(ADR-016). 배포 직후 준비가 code-server와 API의 본문 namespace를 대조한다.
     reference_payload_fingerprint: str | None = None
@@ -1564,23 +1532,6 @@ class HighwayIncidentActiveSet(BaseModel):
     items: list[ExportHighwayIncident]
 
 
-class ExportAirport(BaseModel):
-    code: str = Field(description="IATA 공항 코드. 안정 자연키")
-    icao_code: str | None = None
-    name_korean: str | None = None
-    name_english: str
-    municipality: str | None = None
-    longitude: float | None = None
-    latitude: float | None = None
-    airport_type: str | None = None
-    metadata_source: str | None = Field(default=None, description="좌표·메타데이터 출처(krairport 번들)")
-
-
-class AirportExportResponse(BaseModel):
-    generated_at: datetime
-    items: list[ExportAirport]
-
-
 class AddressRefreshSummary(BaseModel):
     total: int
     due: int
@@ -1638,20 +1589,6 @@ class FuelPriceDistributionExport(BaseModel):
     distribution: FuelPriceDistributionResponse = Field(description=(
         "공개 GET /v1/forest/fuel/price-distribution?station_id= 와 같은 계산(필터 없음). product_code는 실제로 "
         "계산한 유종이다"))
-
-
-class AirportFlightsExport(BaseModel):
-    """공항 하루 출도착(service export). `items`는 공개 `/v1/flights/status`와 같은 schema·같은 계산·같은 캐시다."""
-
-    meta: ServiceExportMeta = Field(description=(
-        "source_collected_at = 이 출도착 목록을 제공기관에서 받은 시각(공개 응답 generated_at, 캐시 적중이면 그 캐시의 시각). "
-        "source_status는 200이면 언제나 ok. item_count = 방향 필터 뒤 items 수"))
-    airport_code: str = Field(description="요청한 IATA 공항 코드(대문자)")
-    local_date: date = Field(description="조회한 한국(KST) 날짜")
-    direction: Literal["departure", "arrival"] | None = Field(description="방향 필터. 없으면 전체(방향 미확인 편 포함)")
-    source: str = Field(description="kac_flight_status_gateway(한국공항공사) · incheon_flight_status(인천공항) · sample_*(시험·키 없음)")
-    status: Literal["success", "sample"] = Field(description="sample이면 실제 운항 정보가 아닌 예시다")
-    items: list[FlightStatusItem]
 
 
 class ExportRailDestinationGroup(BaseModel):
@@ -1906,4 +1843,3 @@ class AdminIdentity(BaseModel):
 
     actor: str = Field(description="관리 BFF가 실은 세션 사용자(`x-forest-admin-actor`). 없으면 forest-admin.")
     roles: list[AdminRoleLabel]
-

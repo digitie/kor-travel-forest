@@ -1,14 +1,21 @@
 # 철도역 상세 service export — 도시철도 역 하루 시간표·다음 열차
 
 2026-12-02 추가. 지하철(도시철도) 역 상세 시트(행선지별 다음 열차, 전체 예정 시간표, 첫차·막차)를 철도역 export 키 하나로 채우는
-service export다. [주유소 상세 계약](service-fuel-station-detail.md)·[공항 상세 계약](service-airport-detail.md)과 같은 소비자·인증·
+service export다. [주유소 상세 계약](service-fuel-station-detail.md)과 같은 소비자·인증·
 오류 봉투·ETag 관례를 따른다. 새 표·migration·원천 조회는 없다 — 공개 `/v1/forest/rail/timetables`와 같은 저장 시간표 조회
 (`stored_rail_timetables`)와 다음 열차 규칙(`upcoming_clock`)을 그대로 쓴다. **예정 시간표이며 실시간 도착 정보가 아니다.**
 
 ## 소비자·인증·키
 
-- **PinVi 서버**(첫 소비자, 2026-12-02 소유자 결정 — Map ADR-135 / PinVi ADR-086)가 서버 대 서버로 직접 부른다. 인증·allowlist·
-  code 없는 인증 404·ETag/304·gzip·`Cache-Control: private, no-cache`는 [공항 상세 계약](service-airport-detail.md#소비자와-인증)과 같다.
+- **PinVi 서버**(첫 소비자, 2026-12-02 소유자 결정 — Map ADR-135 / PinVi ADR-086)가 서버 대 서버로 직접 부른다. 시트를 열 때 한 번 부른다.
+- 인증·경계는 다른 export와 같다([생산자 운영 계약](architecture/service-exports.md) §1): 토큰
+  `X-Kor-Travel-Forest-Service-Token`과 허용 대역 peer가 모두 맞아야 하고, 어긋나면 **code 없는 404**다. 운영은 API gateway
+  (12401) export location이 앞단이며 PinVi 호스트가 `FOREST_EXPORT_CONSUMER_CIDR` allowlist에 있어야 한다.
+- **gateway 동시 상한**: 상세 시트 경로(역 시간표, 주유소 가격 분포)는 Map 일괄 paging과 **다른 몫**(`forest_export_detail`,
+  listener 전체 8)을 쓴다. 넘으면 gateway가 503 problem `code=EXPORT_BUSY`, `Retry-After: 10`을 낸다(backend에 닿지 않는다).
+- 응답 공통: weak ETag(`meta.generated_at` 제외 본문) — `If-None-Match` 일치 시 304, 512바이트 이상 gzip, `Cache-Control: private, no-cache`.
+  404 problem의 가산 `code`가 "대상 없음"을 가른다(인증 404에는 code가 없다). 503은 모두 `code`와 `Retry-After`가 있다
+  ([503 code 표](map-service-exports-handoff.md#503-사유-code와-retry-after-2026-11-24)).
 - 키는 Map이 준 forest 철도역 키 **`identity_key`**다(= `/v1/service/exports/rail-stations` item의 `natural_key` 값,
   `rail_station_references.identity_key`). 응답도 같은 이름 `identity_key`로 되돌려 준다.
   - 도시철도(KRIC 공개 파일 `kric_public_file`): `운영기관|노선|역번호|역명`, 예: `서울교통공사|2호선|222|강남`.
@@ -55,7 +62,7 @@ service export다. [주유소 상세 계약](service-fuel-station-detail.md)·[�
 | 422 | `date` 형식·범위, `direction` 길이 |
 | 503 `EXPORT_QUERY_TIMEOUT` | 문장 상한 5초 초과(Retry-After 5, `meta` 없음) |
 | 503 `TRANSIENT_DB` | 일시 DB 불가·handler 상한 25초 초과 |
-| 503 `EXPORT_BUSY` | gateway 상세 몫 동시 상한(8, 공항·주유소 상세와 공유) 초과. Retry-After 10 — 짧게 유한 재시도 |
+| 503 `EXPORT_BUSY` | gateway 상세 몫 동시 상한(8, 주유소 상세와 공유) 초과. Retry-After 10 — 짧게 유한 재시도 |
 
 - **권장 read timeout 10초**(역 1곳 유니크 인덱스 조회 + 저장 시간표 1행, 평소 수십 ms). ETag는 다음 열차가 지나가면 바뀐다.
 

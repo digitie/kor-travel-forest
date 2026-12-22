@@ -96,7 +96,7 @@ async def test_status_distinguishes_unstarted_response_from_unhandled_error(capl
 
     middleware = read_timing.ReadTimingMiddleware(endpoint)
     with caplog.at_level(logging.INFO, logger=read_timing.LOGGER_NAME), pytest.raises(error):
-        await _call(middleware, {"path": "/v1/service/exports/airports"})
+        await _call(middleware, {"path": "/v1/service/exports/fuel-stations"})
     fields = _fields(caplog)[1]
     assert fields["status"] == status
     assert fields["error"] == error.__name__
@@ -122,7 +122,7 @@ async def test_successful_request_logs_error_none(caplog):
         await Response("ok")(scope, receive, send)
 
     with caplog.at_level(logging.INFO, logger=read_timing.LOGGER_NAME):
-        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/service/exports/airports"})
+        await _call(read_timing.ReadTimingMiddleware(endpoint), {"path": "/v1/service/exports/fuel-stations"})
     assert _fields(caplog)[1]["error"] == "none"
 
 

@@ -137,7 +137,6 @@ def test_app_code_never_writes_the_ledger_directly() -> None:
     ("https://openapi.kric.go.kr/openapi/convenientInfo/stationTimetable?serviceKey=x", "kric"),
     ("https://data.ex.co.kr/openapi/restinfo/restBestfoodList?key=x", "krex"),
     ("https://www.opinet.co.kr/api/avgAllPrice.do?code=x", "opinet"),
-    ("http://openapi.airport.co.kr/service/rest/AirportParking/airportparkingRT", "krairport"),
     ("https://api.vworld.kr/req/address", "vworld"),
     ("https://dapi.kakao.com/v2/local/search/keyword.json", "kakao"),
     ("https://example.invalid/x", "example.invalid"),

@@ -1,14 +1,13 @@
 # kor-travel-forest
 
 국내 여행에 필요한 교통정보를 provider 라이브러리로 수집해 PostgreSQL에 저장하고, OpenAPI와 통계로 제공하는 서비스다.
-[`kor-travel-transport`](https://github.com/digitie/kor-travel-transport)를 `bc721730`에서 복사해 만들었고, 공항 주차와
-전기차 충전소 기능은 뺐다. 아직 배포된 적이 없다.
+[`kor-travel-transport`](https://github.com/digitie/kor-travel-transport)를 `bc721730`에서 복사해 만들었고, 공항 주차,
+전기차 충전소, 항공편·공항 기능은 뺐다. 아직 배포된 적이 없다.
 
 ## 제공하는 것
 
 | 영역 | 내용 |
 |---|---|
-| 항공 | 국내 공항 기준정보, 하루 출도착(실시간 조회) |
 | 고속도로 | 소통·돌발 수집, 5분 통계, 지도 |
 | 휴게소·졸음쉼터 | 기준정보, 유가, 음식, 추천 메뉴 |
 | 철도 | 일반철도·도시철도 역, 시간표, 역 코드 매핑 |

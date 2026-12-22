@@ -157,10 +157,7 @@ class Settings(BaseSettings):
     rustfs_region_name: str = "us-east-1"
     rustfs_raw_prefix: str = "provider-raw"
     rustfs_allow_insecure_http: bool = False
-    enable_flight_status_markers: bool = True
-    flight_status_cache_seconds: int = 300
     holiday_cache_seconds: int = 86400
-    airport_codes_csv: str = "CJJ,CJU,GMP,HIN,ICN,KUV,KWJ,MWX,PUS,RSU,TAE,USN,WJU,YNY"
     cors_origins_csv: str = "http://localhost:3000"
     trusted_hosts_csv: str = "localhost,127.0.0.1,testserver,backend"
     enable_api_docs: bool = True
@@ -267,10 +264,6 @@ class Settings(BaseSettings):
         except ValueError as exc:
             raise ValueError("SERVICE_EXPORT_ALLOWED_CLIENTS_CSV must be a comma-separated CIDR list") from exc
         return self
-
-    @property
-    def supported_airport_codes(self) -> list[str]:
-        return [code.strip().upper() for code in self.airport_codes_csv.split(",") if code.strip()]
 
     @property
     def cors_origins(self) -> list[str]:

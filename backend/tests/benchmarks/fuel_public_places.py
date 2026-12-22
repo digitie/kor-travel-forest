@@ -240,7 +240,7 @@ def main() -> None:
     asyncio.run(prepare())
 
     settings = Settings(database_url=url, enable_scheduler=False,
-                        data_go_kr_service_key=None, use_sample_client_when_no_key=True, airport_codes_csv="GMP",
+                        data_go_kr_service_key=None, use_sample_client_when_no_key=True,
                         cors_origins_csv="http://localhost:3000")
     filters = "&brands=SKE,GSC,HDO,ALT,NHO,RTX,NCO,ETC&self_only=true"
     ui = "&include_fuel_statistics=true&include_viewport_sigungu=true&center_longitude=127.8&center_latitude=36.2"

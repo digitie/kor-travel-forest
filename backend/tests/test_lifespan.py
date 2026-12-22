@@ -21,7 +21,6 @@ def build_settings(tmp_path: Path, **overrides) -> Settings:
             "enable_scheduler": False,
             "data_go_kr_service_key": None,
             "use_sample_client_when_no_key": True,
-            "airport_codes_csv": "GMP,PUS,CJU",
             "cors_origins_csv": "http://localhost:3000",
             **overrides,
         }

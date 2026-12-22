@@ -18,7 +18,6 @@ describe("Map 마커 매핑", () => {
     expect(PLACE_MARKER_STYLE.fuel_station).toEqual({ markerIcon: "fuel", markerColor: "P-08" });
     expect(PLACE_MARKER_STYLE.rest_area).toEqual({ markerIcon: "fast-food", markerColor: "P-06" });
     expect(PLACE_MARKER_STYLE.highway_incident).toEqual({ markerIcon: "roadblock", markerColor: "P-13" });
-    expect(PLACE_MARKER_STYLE.airport).toEqual({ markerIcon: "airport", markerColor: "P-10" });
   });
   it("모든 종류가 첫 글자 배지가 아닌 maki 글리프와 서로 다른 색을 받는다", () => {
     // highway_incident의 "roadblock"은 Map #1311(bcbd14c2) 전까지 글리프가 없어 "R" 배지로 떨어졌다.

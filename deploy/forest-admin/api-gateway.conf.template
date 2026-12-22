@@ -30,7 +30,7 @@ map $arg_limit $forest_places_limit {
 
 # export 동시 처리 상한(아래 limit_conn). 주소별이 아니라 listener 전체를 한 key로 센다. 몫은 둘이다.
 # - forest_export: Map 일괄 페이지(T1·T2/T3)와 가격 이력(T4, Map 프록시) — Map 순차 paging용.
-# - forest_export_detail: 상세 시트 경로(공항 출도착, 역 시간표, 주유소 가격 분포). PinVi 서버가 시트마다 두 번
+# - forest_export_detail: 상세 시트 경로(역 시간표, 주유소 가격 분포). PinVi 서버가 시트마다 두 번
 #   부르고 출도착은 제공기관 대기로 최대 약 20초 slot을 잡으므로, Map paging 몫을 굶기지 않게 따로 센다.
 map $server_port $forest_export_slot {
     default export;
@@ -199,7 +199,7 @@ server {
 
         # 상세 시트 경로는 별도 몫(forest_export_detail)이다. 정규식은 디코드된 $uri에 맞춘다(역 키의 `|`·한글·`/`).
         # 중첩 location은 proxy 설정을 물려받지 않으므로 다시 적는다. 접근 허용(allow/deny)은 같은 파일을 다시 넣는다.
-        location ~ ^/v1/service/exports/(airports/[^/]+/flights|rail-stations/.+/timetable|fuel-stations/[^/]+/price-distribution)$ {
+        location ~ ^/v1/service/exports/(rail-stations/.+/timetable|fuel-stations/[^/]+/price-distribution)$ {
             include /etc/nginx/forest-export-allow.conf;
             limit_except GET { deny all; }
             proxy_pass http://127.0.0.1:12402;

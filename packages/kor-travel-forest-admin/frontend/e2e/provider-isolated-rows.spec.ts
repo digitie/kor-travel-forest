@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { withAdminIdentity } from "./admin-identity-route";
 
-// #263 후속: 무효 원천 행만 격리한 부분 성공은 운영 상태 목록에서 공항·고속도로 모두 "부분 성공(격리 N건)"이다.
+// #263 후속: 무효 원천 행만 격리한 부분 성공은 운영 상태 목록에서 원천과 상관없이 "부분 성공(격리 N건)"이다.
 // 실패 배지(destructive)나 "수집 실패" 안내로 보이지 않는다. provider 응답은 route로 고정한다.
 // 펼친 행 본문에 같은 공동 작업의 다른 원천 이름이 보일 수 있어, 행은 summary의 원천 이름으로만 고른다.
 const providerRow = (page: Page, name: string) =>

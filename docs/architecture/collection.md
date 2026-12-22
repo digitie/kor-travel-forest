@@ -181,8 +181,8 @@ source 전체 rollback). 단계별 계측은 없었다. 아래 변경은 통계 
    구간마다 그 transaction에서 다시 잰다. 지평 안이라도 **원본이 하나도 없는 bucket**(원본 정리·부분 복원으로 가운데가 빈
    경우)의 통계 행은 지우지 않는다 — 정본에 없는 행 삭제를 원본이 있는 bucket으로 한정한다(`keep_rawless_buckets`). 원본이
    있는 bucket의 원본 없는 행(유령 노선·방향)은 지운다. 최근 창 재대조는 예전대로 둘 다 지운다.
-   - **진행 원장**: migration 없이 `forest_collection_states`의 전용 행 `krex_traffic_statistics_repair`를 쓴다(공항
-     KAC 할당량 원장과 같은 방식). `next_due_at` = 다음 구간의 끝(배타, 5분 경계, NULL이면 진행 중인 한 바퀴 없음),
+   - **진행 원장**: migration 없이 `forest_collection_states`의 전용 행 `krex_traffic_statistics_repair`를
+     쓴다. `next_due_at` = 다음 구간의 끝(배타, 5분 경계, NULL이면 진행 중인 한 바퀴 없음),
      `last_started_at` = 이번 한 바퀴 시작, `last_success_at` = 마지막 한 바퀴 완료, `last_error` = 연속 구간 실패의
      원인 코드와 횟수(`statement_timeout;failures=2`, 구간을 하나 끝내면 NULL, 마지막 실패 시각은 `updated_at`). 진행 위치는
      그 구간의 재대조와 같은 transaction에서 commit되므로 실패·취소·예산 소진 뒤 다음 실행이 마지막으로 commit한 구간

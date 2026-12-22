@@ -104,7 +104,7 @@ async def provider_status(session: AsyncSession, settings: Settings) -> Provider
             degraded_fields=degraded_fields,
             isolated_rows=own_isolated if enabled and not failed and own_isolated else None,
             job_isolated_rows=sum(isolated.values()) if isolated_only else None))
-    for source, name, enabled in [("flights", "공항 출도착", keyed and settings.enable_flight_status_markers), ("bus_timetable", "TAGO 버스 시간표", keyed), ("general_rail", "TAGO 일반철도 시간표", keyed)]:
+    for source, name, enabled in [("bus_timetable", "TAGO 버스 시간표", keyed), ("general_rail", "TAGO 일반철도 시간표", keyed)]:
         items.append(ProviderCollectionStatus(source=source, name=name, mode="on_demand", enabled=enabled, status="on_demand" if enabled else "disabled"))
     for source, name in [("seoulgokr", "서울 교통정보")]:
         items.append(ProviderCollectionStatus(source=source, name=name, mode="unconnected", enabled=False, status="unconnected"))

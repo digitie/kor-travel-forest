@@ -36,12 +36,11 @@ logger = logging.getLogger(__name__)
 
 #: 지문 구성 방식을 바꾸면 올린다(구성 규칙 자체의 변경도 다른 지문이 되게).
 FINGERPRINT_SCHEME = "reference-payload-code-v2"
-#: 본문 값·직렬화에 영향을 주는 배포판. 형제 라이브러리(주소 행정구역 DTO·공항 좌표)와 model 직렬화·DB 값 변환.
-PAYLOAD_DISTRIBUTIONS = ("kor-travel-common", "python-krairport-api", "pydantic", "pydantic-core", "sqlalchemy", "asyncpg")
+#: 본문 값·직렬화에 영향을 주는 배포판. 형제 라이브러리(주소 행정구역 DTO)와 model 직렬화·DB 값 변환.
+PAYLOAD_DISTRIBUTIONS = ("kor-travel-common", "pydantic", "pydantic-core", "sqlalchemy", "asyncpg")
 #: commit_id가 없는 설치(editable·경로)에서 버전 대신 해시할 형제 라이브러리 모듈. 운영 이미지는 git commit이 있다.
 SOURCE_FALLBACK_MODULES = {
     "kor-travel-common": ("kortravelcommon.reverse_address", "kortravelcommon.address_providers"),
-    "python-krairport-api": ("krairport",),
 }
 
 _SIMPLE = (str, int, bool, type(None))

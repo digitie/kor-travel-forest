@@ -117,10 +117,10 @@ test.each(["collections", "address-refresh"] as const)("%s 확장에서도 콘�
 });
 
 test("도메인 화면 첫 pageshow는 권한 조회를 중복하지 않고 캐시 복원 시에는 다시 확인한다", async () => {
-  route.path = "/flights";
+  route.path = "/ferry";
   const calls = advertise("logs");
   calls.mockResolvedValueOnce(Response.json({ data: { capabilities: ["overview"] } }));
-  render(<AdminShell>비행·공항</AdminShell>);
+  render(<AdminShell>배편</AdminShell>);
   await nav().findByRole("link", { name: "로그·요청 타임라인" });
   await act(async () => { window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: false })); });
   expect(calls).toHaveBeenCalledTimes(1);

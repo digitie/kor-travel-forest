@@ -15,10 +15,10 @@
 # 하는 일:
 #   (a) 새 code-server 컨테이너 안에서 Map이 읽는 기준정보 본문(ADR-016 artifact, 철도역·여객선)을 준비한다. 입력
 #       revision에는 본문 코드 지문이 들어가 본문 코드가 바뀐 배포는 본문이 모두 무효가 되므로(관계없는 배포는 그대로
-#       재사용한다 — 그때 준비는 `reused`다), 다음 공항 수집을 기다리지 않고 미리 만든다. 서빙 중인 API /health의
+#       재사용한다 — 그때 준비는 `reused`다), 다음 5분 수집을 기다리지 않고 미리 만든다. 서빙 중인 API /health의
 #       reference_payload_fingerprint를 넘기고, 컨테이너 안 모듈이 자기 지문과 대조한다 — 다르면(한쪽만 롤백 등) API가
 #       읽지 않을 revision을 만들고 head를 되돌리게 되므로 건너뛴다(exit 4). RELEASE_SHA는 보지 않는다. Dagster run
-#       밖에서 돌므로 5분 공항 수집의 준비와 겹칠 수 있다. 겹친 종류는 `busy`로 끝나고 어느 쪽도 실패하지 않는다.
+#       밖에서 돌므로 5분 수집의 준비와 겹칠 수 있다. 겹친 종류는 `busy`로 끝나고 어느 쪽도 실패하지 않는다.
 #   (b) 서빙 중인 backend 컨테이너 안에서 loopback으로 Map export(T1 limit=1, 철도역·여객선 첫 페이지)를 한 번씩
 #       부른다. 토큰은 컨테이너 env에서만 읽고(argv·출력 없음) 경로·상태·problem code·지연만 출력한다.
 #
@@ -89,7 +89,7 @@ else
     2) warn "reference prepare skipped: code-server image predates the payload fingerprint (prepare_references rejected --expect-payload-fingerprint); deploy the same image to the code-server" ;;
     6) warn "reference prepare skipped: the code-server could not compute its payload fingerprint (its reference artifacts are disabled; check the image has app sources): ${prepare_output:-no output}" ;;
     4) warn "reference prepare skipped: code-server payload fingerprint differs from the API; artifacts would be keyed to a revision the API does not read (${prepare_output:-no output})" ;;
-    5) warn "reference prepare incomplete (${elapsed}): not every Map reference body is ready yet (not_ready/busy/deferred); the next airport-job prepare or the first Map page builds it: ${prepare_output:-no output}" ;;
+    5) warn "reference prepare incomplete (${elapsed}): not every Map reference body is ready yet (not_ready/busy/deferred); the next collection-job prepare or the first Map page builds it: ${prepare_output:-no output}" ;;
     *) warn "reference prepare did not fully succeed (exit ${prepare_status}, ${elapsed}): ${prepare_output:-no output}" ;;
   esac
 fi

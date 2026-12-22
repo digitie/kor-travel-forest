@@ -44,7 +44,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from datagokr import DataGoKrClient
 from datagokr.exceptions import ApiErrorResponse
 from kric import DataGoKrMaritimeClient, KricRateLimitError, parse_station_file_facilities
-from krairport import get_airport_or_none
 
 from app.core import admin_roles, ops_console, ops_live, ops_rest
 from app.admin_settings_routes import build_admin_settings_router
@@ -61,7 +60,7 @@ from app.services import runtime_settings
 from app.services.schema_drift import provider_secrets, run_error_message
 from app.core.time_utils import now_utc, serialize_utc, to_seoul
 from app.db.ops_console_restore import reset_restored_ledger
-from app.services.current_projection import active, effective_rows, fuel_rows, price_version, projected_rows
+from app.services.current_projection import active, effective_rows, fuel_rows, price_version
 from app.services.forest_valkey import open_store
 from app.db.session import ALEMBIC_HEAD, create_engine_and_session_factory, init_database
 from app.service_exports import build_service_export_router
@@ -81,9 +80,9 @@ from app.services.fuel_station_filters import FuelStationFilters, fuel_station_f
 from app.services.fuel_manual_refresh import build_fuel_manual_refresh_router
 from app.services.fuel_refresh_prices import effective_fuel_prices, fuel_viewport_conditions, has_visible_fuel_product
 from app.models import (
-    Airport,
     BusTerminalReference,
     BusTimetableSnapshot,
+    ForestCollectionState,
     FuelStation,
     FerryPort,
     FerryTimetableSnapshot,
@@ -96,7 +95,6 @@ from app.models import (
 )
 from app.mobility import mobility_router
 from app.schemas import (
-    AirportSummary,
     BackupFile,
     BackupListResponse,
     BackupRestoreResponse,
@@ -108,7 +106,6 @@ from app.schemas import (
     FerryOperationItem,
     FerryOperationResponse,
     FerryStoredTimetableResponse,
-    FlightStatusResponse,
     FuelPriceStatistics,
     FuelRankedSearchResponse,
     FuelSearchResponse,
@@ -176,7 +173,6 @@ from app.services.rail_station_mapping import (
 from app.services.bus_timetable_storage import save_bus_timetable, stored_bus_timetable
 from app.services.rail_timetable import HOLIDAY_FALLBACK_DESCRIPTION, stored_rail_timetables
 from app.services.forest_map_clusters import (
-    cluster_cell,
     coordinate_cluster_select,
     viewport_cluster_grid_size,
 )
@@ -188,14 +184,13 @@ from app.services.backup_restore import (
     restore_backup,
     save_uploaded_backup,
 )
-from app.services.flight_status import FLIGHT_DATE_WINDOW_DAYS, FlightStatusService, sanitize_upstream_error
+from app.services.upstream_errors import sanitize_upstream_error
 from app.services.holidays import (
     HolidayService,
     WEEKDAY_LABELS as HOLIDAY_WEEKDAY_LABELS,
     collapse_holidays_by_date,
     format_holiday_sentence,
 )
-from app.services.airports import ensure_airports
 from app.services.forest_statistics import (
     ForestStatisticsPartials,
     fuel_price_statistics_rows,
@@ -413,9 +408,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # 키가 생기거나 없어졌을 때, 그리고 "읽을 수 없음"이 풀리거나 생겼을 때(표본·실 client 선택이 바뀐다) 다시 만든다.
         if ((had_public_key != bool(resolved_settings.data_go_kr_service_key) or withheld_flipped)
                 and hasattr(app.state, "holiday_service")):
-            # 진행 중인 요청은 옛 서비스로 끝낸다. 옛 비행편 서비스는 유예 뒤 닫는다.
-            retire_later(app, app.state.flight_status_service.aclose)
-            app.state.flight_status_service = FlightStatusService(resolved_settings)
+            # 진행 중인 요청은 옛 서비스로 끝낸다.
             app.state.holiday_service = HolidayService(resolved_settings)
         if ((changed & {"kex_ex_api_key", "data_go_kr_service_key"} or withheld_flipped)
                 and hasattr(app.state, "forest_collection_service")):
@@ -462,7 +455,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # 백업·복원은 한 번에 하나만 돈다.
         app.state.maintenance_lock = asyncio.Lock()
         app.state.forest_collection_service = ForestCollectionService(resolved_settings)
-        app.state.flight_status_service = FlightStatusService(resolved_settings)
         app.state.holiday_service = HolidayService(resolved_settings)
         app.state.ferry_timetable_cache: OrderedDict[
             tuple[str, date], tuple[datetime, FerryOperationResponse]
@@ -507,11 +499,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         app.state.forest_scheduler_task = None
         app.state.fuel_scheduler_task = None
-
-        # 공항은 원천 수집이 없는 정적 기준정보다(krairport 번들). 지도·공항 목록이 읽는 행을 기동 때 맞춘다.
-        async with session_factory() as session:
-            await ensure_airports(session, resolved_settings.supported_airport_codes)
-            await session.commit()
 
         if resolved_settings.enable_scheduler and resolved_settings.scheduler_mode == "in_process":
             if app.state.forest_collection_service.enabled:
@@ -566,8 +553,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     continue
                 with suppress(asyncio.CancelledError):
                     await task
-            # 기다리던 요청이 떠나도 이어 돌던 비행편 제공기관 조회(single-flight)를 끝낸다.
-            await app.state.flight_status_service.aclose()
             await app.state.forest_collection_service.close()
             await engine.dispose()
 
@@ -793,7 +778,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         documented_errors = {
             ("/v1/forest/fuel/nearby", "post"): (400, 429),
             ("/v1/holidays/summary", "get"): (400,),
-            ("/v1/flights/status", "get"): (400,),
             ("/v1/admin/backups", "get"): (404,),
             ("/v1/admin/backups", "post"): (404, 503),
             ("/v1/admin/backups/{filename}", "get"): (400, 404),
@@ -820,7 +804,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ("/v1/service/exports/rest-area-food", "get"): (404, 503),
             ("/v1/service/exports/highway-incidents/active", "get"): (404, 503),
             # 일시 DB 불가(pool·접속·PG 기동 중)는 export 경로에서 503 TRANSIENT_DB다(ADR-013 개정 2026-11-24).
-            ("/v1/service/exports/airports", "get"): (404, 503),
             ("/v1/service/exports/mobility/{dataset}", "get"): (404, 503),
             ("/v1/service/exports/source-features/{dataset}", "get"): (404, 503),
         }
@@ -915,9 +898,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 session.info["forest_store"] = app.state.forest_store
             yield session
 
-    def get_flight_status_service(request: Request) -> FlightStatusService:
-        return request.app.state.flight_status_service
-
     def get_holiday_service(request: Request) -> HolidayService:
         return request.app.state.holiday_service
 
@@ -933,7 +913,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/health", response_model=HealthResponse)
     async def health(session: AsyncSession = Depends(get_db)) -> HealthResponse:
         probe = await bounded_probe(
-            lambda: session.scalar(select(exists().select_from(Airport)))
+            lambda: session.scalar(select(exists().where(
+                ForestCollectionState.last_success_at.is_not(None))))
         )
         if isinstance(probe, ProbeFailure):
             # 기존 500 problem 응답을 유지하고 DB 원문은 전달하지 않는다.
@@ -1189,16 +1170,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             location_point_count=row.location_point_count if payload.kind == "ferry_port" else None,
             updated_at=serialize_utc(row.last_seen_at),
         )
-
-    @router.get("/airports", response_model=list[AirportSummary])
-    async def airports(session: AsyncSession = Depends(get_db)) -> list[AirportSummary]:
-        result = await session.execute(
-            select(Airport).order_by(Airport.code)
-        )
-        return [
-            AirportSummary(code=airport.code, name_ko=airport.name_ko, name_en=airport.name_en, source=airport.source)
-            for airport in result.scalars()
-        ]
 
     @router.get("/forest/highways/traffic", response_model=HighwayTrafficResponse)
     async def forest_highway_traffic(
@@ -1487,7 +1458,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @place_map_admission
     async def forest_place_features(
         request: Request,
-        kind: str | None = Query(default=None, description="fuel_station, rail_station, ferry_port, bus_terminal, airport, rest_area, highway_incident 중 하나. 돌발은 최근 24시간 최신 저장 관측"),
+        kind: str | None = Query(default=None, description="fuel_station, rail_station, ferry_port, bus_terminal, rest_area, highway_incident 중 하나. 돌발은 최근 24시간 최신 저장 관측"),
         kinds: str | None = Query(default=None, max_length=280, description="지도 종류를 쉼표로 구분해 한 요청으로 조회"),
         limit: int = Query(default=1000, ge=1, le=5000, description=(
             "반환할 최대 개수(backend 기본 1000, 최대 5000). 공개 gateway(forest-api 12401, fuel-api 12407)는 "
@@ -1519,7 +1490,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # 붙이므로 backend가 받은 값이 곧 적용 값이다. 클라이언트는 요청한 값과 비교해 상한에 묶였는지 안다.
         # 낮은 축척 요약(clustered=true)은 limit을 쓰지 않으므로 붙이지 않는다.
         applied_limit_headers = {PLACES_LIMIT_APPLIED_HEADER: str(limit)}
-        supported = {"fuel_station", "rail_station", "ferry_port", "bus_terminal", "airport", "rest_area", "highway_incident"}
+        supported = {"fuel_station", "rail_station", "ferry_port", "bus_terminal", "rest_area", "highway_incident"}
         def filter_values(single: str | None, multiple: str | None, maximum: int, length: int) -> list[str]:
             if multiple is None:
                 return [single] if single else []
@@ -1569,8 +1540,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             if proof is not None:
                 stamp, page_boundary = proof
-                page_key = (stamp, place_map_cache.provider_key(get_airport_or_none),
-                    selected_kind, requested_kinds, limit, zoom, include_sources, include_unlocated,
+                page_key = (stamp, selected_kind, requested_kinds, limit, zoom, include_sources, include_unlocated,
                     tuple(selected_sources), tuple(selected_products), query, bounds, station_filters.key())
                 cached = place_map_cache.get(page_key, read_at)
                 if cached is not None:
@@ -1734,21 +1704,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     kind_totals[row.kind] = kind_totals.get(row.kind, 0) + count
                     add_cluster(row.kind, (int(row.cell_x), int(row.cell_y)), count, float(row.longitude), float(row.latitude))
 
-            # 공항 좌표는 krairport의 검증 번들에서 오므로 소수의 점만 같은 격자에 결합한다.
-            if "airport" in requested_kinds:
-                airports = (await session.scalars(select(Airport).order_by(Airport.code))).all()
-                for airport in airports:
-                    metadata = get_airport_or_none(airport.code)
-                    coordinate = metadata.coordinate if metadata else None
-                    if coordinate is None or (selected_sources and airport.source not in selected_sources):
-                        continue
-                    if query and query.strip().casefold() not in f"{airport.name_ko} {airport.name_en or ''} {airport.code}".casefold():
-                        continue
-                    if not (min_longitude <= coordinate.lon <= max_longitude and min_latitude <= coordinate.lat <= max_latitude):
-                        continue
-                    kind_totals["airport"] = kind_totals.get("airport", 0) + 1
-                    add_cluster("airport", cluster_cell(coordinate.lon, coordinate.lat, grid_size), 1, coordinate.lon, coordinate.lat)
-
             for requested_kind in requested_kinds:
                 kind_totals.setdefault(requested_kind, 0)
             cluster_items = [
@@ -1767,7 +1722,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 source_models = {
                     "fuel_station": FuelStation, "rail_station": RailStationReference,
                     "ferry_port": FerryPort, "bus_terminal": BusTerminalReference,
-                    "airport": Airport, "rest_area": RestAreaReference,
+                    "rest_area": RestAreaReference,
                     "highway_incident": HighwayIncidentSnapshot,
                 }
                 available_sources = await place_sources(session, requested_kinds, source_models)
@@ -1948,31 +1903,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     location_source=terminal.location_source, updated_at=serialize_utc(terminal.last_seen_at),
                     manual_location_revision=((terminal.raw_item_json or {}).get("_manual_location") or {}).get("revision") if terminal.location_source == "admin_manual" else None,
                 ))
-        if "airport" in requested_kinds:
-            airports = await projected_rows(session, select(
-                Airport.id, Airport.code, Airport.source, Airport.name_ko, Airport.name_en, Airport.updated_at,
-            ).order_by(Airport.code), Airport, "airports", ("name_ko", "name_en"))
-            airport_items = []
-            for airport in airports:
-                metadata = get_airport_or_none(airport.code)
-                coordinate = metadata.coordinate if metadata else None
-                if selected_sources and airport.source not in selected_sources:
-                    continue
-                if query and query.strip().casefold() not in f"{airport.name_ko} {airport.name_en or ''} {airport.code}".casefold():
-                    continue
-                if coordinate is None and (not include_unlocated or min_longitude is not None):
-                    continue
-                if min_longitude is not None and coordinate and not (min_longitude <= coordinate.lon <= max_longitude and min_latitude <= coordinate.lat <= max_latitude):
-                    continue
-                airport_items.append(dict(id=airport.id, kind="airport", source=airport.source,
-                    provider_id=airport.code, name=airport.name_ko, longitude=coordinate.lon if coordinate else None,
-                    latitude=coordinate.lat if coordinate else None, subtitle=airport.name_en,
-                    location_source=metadata.source if metadata else None, updated_at=serialize_utc(airport.updated_at)))
-            kind_totals["airport"] = len(airport_items)
-            total += kind_totals["airport"]
-            items.extend(airport_items[:per_kind_limit])
         visible_items = items[:limit]
-        source_models = {"fuel_station": FuelStation, "rail_station": RailStationReference, "ferry_port": FerryPort, "bus_terminal": BusTerminalReference, "airport": Airport, "rest_area": RestAreaReference, "highway_incident": HighwayIncidentSnapshot}
+        source_models = {"fuel_station": FuelStation, "rail_station": RailStationReference, "ferry_port": FerryPort, "bus_terminal": BusTerminalReference, "rest_area": RestAreaReference, "highway_incident": HighwayIncidentSnapshot}
         available_sources: set[str] = set()
         if include_sources:
             available_sources = await place_sources(session, requested_kinds, source_models)
@@ -2613,26 +2545,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             items=summary_items,
         )
 
-    @router.get("/flights/status", response_model=FlightStatusResponse)
-    async def flight_status(
-        airport_code: str = Query(..., min_length=3, max_length=3),
-        local_date: str | None = Query(default=None),
-        service: FlightStatusService = Depends(get_flight_status_service),
-    ) -> FlightStatusResponse:
-        if local_date is None:
-            query_date = to_seoul(now_utc()).date()
-        else:
-            try:
-                query_date = date.fromisoformat(local_date)
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail="local_date는 YYYY-MM-DD 형식이어야 합니다.") from exc
-            # 공항 출도착 export와 같은 창(오늘 ±1일). 임의 날짜가 제공기관 호출·캐시를 늘리지 않게 한다.
-            today = to_seoul(now_utc()).date()
-            if abs((query_date - today).days) > FLIGHT_DATE_WINDOW_DAYS:
-                raise HTTPException(status_code=400, detail="local_date는 오늘(KST) 앞뒤 하루 안이어야 합니다.")
-
-        return FlightStatusResponse(**await service.get_status(airport_code, query_date))
-
     @router.get("/admin/backups", response_model=BackupListResponse, dependencies=[Depends(require_admin_token)])
     async def admin_backups() -> BackupListResponse:
         items = await list_backups(resolved_settings.backup_dir)
@@ -2705,9 +2617,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 request.app.state.forest_statistics_partials = ForestStatisticsPartials()
                 request.app.state.forest_statistics_cache.clear()
                 await reset_restored_ledger(engine)
-                async with session_factory() as session:
-                    await ensure_airports(session, resolved_settings.supported_airport_codes)
-                    await session.commit()
             except FileNotFoundError as exc:
                 raise HTTPException(status_code=404, detail="업로드한 백업 파일을 찾지 못했습니다.") from exc
             except (RuntimeError, ValueError) as exc:

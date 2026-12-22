@@ -14,7 +14,7 @@ from app import main
 from app.core.time_utils import now_utc
 from app.db.session import ALEMBIC_HEAD
 from app.models import (
-    Airport, BusTerminalReference, FerryPort, FuelLatestPrice, FuelStation,
+    BusTerminalReference, FerryPort, FuelLatestPrice, FuelStation,
     HighwayIncident, HighwayIncidentSnapshot, RailStationReference,
     ReferenceExportInputRevision, RestAreaReference, ForestCollectionState,
 )
@@ -24,7 +24,7 @@ from migration_steps import _engine, reversible_database_url  # noqa: F401
 from test_place_map_validation import _seed_places_and_prices
 
 MODELS = (FuelStation, FuelLatestPrice, RailStationReference, FerryPort,
-          BusTerminalReference, Airport, RestAreaReference,
+          BusTerminalReference, RestAreaReference,
           HighwayIncidentSnapshot, HighwayIncident, ForestCollectionState)
 PATH = "/v1/forest/features/places?limit=5000"
 
@@ -139,7 +139,6 @@ def test_all_input_tables_mutations_rebuild_before_reusing(cached, monkeypatch, 
                 "rail_station_references": ("raw_item_json", {"스크린도어 설치유무": "없음"}),
                 "ferry_ports": ("raw_item_json", {"_manual_location": {"revision": "changed"}}),
                 "bus_terminal_references": ("city_name", "수정 도시"),
-                "airports": ("name_ko", "수정 공항"),
                 "rest_area_references": ("has_gas_station", False),
                 "highway_incidents": ("last_seen_at", clock[0]),
                 "highway_incident_snapshots": ("message", "수정 돌발"),
@@ -368,17 +367,8 @@ def test_missing_vector_member_fails_closed_and_epoch_reset_invalidates(cached, 
     assert body(changed) == canonical(c, monkeypatch)
 
 
-def test_provider_bundle_and_query_namespace_do_not_alias(cached, monkeypatch):
+def test_query_namespace_does_not_alias(cached, monkeypatch):
     c, _ = cached
-    first = body(c.get(PATH))
-    original = main.get_airport_or_none
-    def changed_lookup(code):
-        value = original(code)
-        return value.model_copy(update={"source": value.source + " 수정"}) if value else None
-    monkeypatch.setattr(main, "get_airport_or_none", changed_lookup)
-    changed = c.get(PATH)
-    assert builds(changed) == 1 and body(changed) != first
-    assert body(changed) == canonical(c, monkeypatch)
     for path in (
         "/v1/forest/features/places?kind=rail_station&limit=1",
         "/v1/forest/features/places?kinds=rail_station&limit=1",
@@ -460,7 +450,7 @@ def test_independent_writer_finishes_while_fuel_transaction_is_open(cached, reco
                 await a.execute(text("UPDATE fuel_stations SET name=name WHERE id=(SELECT min(id) FROM fuel_stations)"))
                 await b.execute(text("SET LOCAL lock_timeout='200ms'"))
                 started = time.perf_counter()
-                await b.execute(text("UPDATE airports SET name_ko=name_ko WHERE id=(SELECT min(id) FROM airports)"))
+                await b.execute(text("UPDATE ferry_ports SET port_name=port_name WHERE id=(SELECT min(id) FROM ferry_ports)"))
                 record_property("independent_writer_ms", (time.perf_counter() - started) * 1000)
                 assert first.is_active
             finally:

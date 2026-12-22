@@ -39,7 +39,7 @@ def test_smoke_t1_routes_are_pinned():
     # 아래 시험들의 줄 수는 이 tuple에서 계산하므로, 경로가 실수로 빠지는 것은 여기서만 잡힌다.
     assert export_smoke.T1_ROUTES == (
         "/fuel-stations?limit=1", "/rest-areas?limit=1", "/rest-area-fuel-prices?limit=1", "/rest-area-food?limit=1",
-        "/highway-incidents/active", "/airports",
+        "/highway-incidents/active",
     )
     assert export_smoke.T3_ROUTES == ("/rail-stations?limit=1", "/ferry-ports?limit=1")
 
@@ -110,7 +110,7 @@ def test_smoke_calls_map_routes_with_the_env_token_and_prints_no_secret(server, 
 def test_smoke_reports_config_mismatch_and_other_failures(server, monkeypatch, capsys):
     _Handler.statuses = {"/v1/service/exports/rail-stations": 503}
     assert _smoke(server, monkeypatch, capsys)[0] == export_smoke.EXIT_T3_FAILED
-    _Handler.statuses = {"/v1/service/exports/rail-stations": 503, "/v1/service/exports/airports": 404}
+    _Handler.statuses = {"/v1/service/exports/rail-stations": 503, "/v1/service/exports/fuel-stations": 404}
     assert _smoke(server, monkeypatch, capsys)[0] == export_smoke.EXIT_CONFIG
 
 
@@ -300,7 +300,7 @@ if sys.argv[1] == "exec" and "app.deploy.prepare_references" in sys.argv:
     print('{"event":"reference_prepare_after_deploy","status":"success"}')
     sys.exit(int(os.environ.get("FAKE_PREPARE_EXIT", "0")))
 if sys.argv[1] == "exec" and "app.deploy.export_smoke" in sys.argv:
-    print("GET /v1/service/exports/airports 200 3ms")
+    print("GET /v1/service/exports/fuel-stations 200 3ms")
     sys.exit(int(os.environ.get("FAKE_SMOKE_EXIT", "0")))
 sys.exit(9)
 '''

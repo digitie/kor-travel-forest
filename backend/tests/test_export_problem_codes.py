@@ -653,7 +653,7 @@ def test_handler_deadline_covers_t2_t3_t4_but_not_t1(export_client) -> None:
     from app.service_exports import build_service_export_router
     assert EXPORT_HANDLER_DEADLINE_SECONDS < 30  # Map read timeout
     t1 = {"/fuel-stations", "/rest-areas", "/rest-area-fuel-prices", "/rest-area-food", "/highway-incidents/active",
-          "/airports", "/source-features/{dataset}"}
+          "/source-features/{dataset}"}
     routes = {}
 
     def walk(items):  # FastAPI 0.165는 포함한 router를 그대로(_IncludedRouter.original_router) 둔다.
@@ -994,10 +994,7 @@ def test_openapi_declares_optional_code_and_export_retry_after(tmp_path) -> None
 # 실행 중 확인: export 경로의 모든 503은 code와 Retry-After를 싣는다(정규식 대신 실제 응답, 적대적 리뷰 P1)
 
 
-_NO_DATABASE_ROUTES = {"/v1/service/exports/airports",
-                       # 공항 출도착은 DB가 아닌 제공기관 조회다(503 code는 test_service_airport_detail.py).
-                       "/v1/service/exports/airports/{iata}/flights",
-                       "/v1/service/exports/rest-area-fuel-prices/{station_key}/price-history"}
+_NO_DATABASE_ROUTES = {"/v1/service/exports/rest-area-fuel-prices/{station_key}/price-history"}
 
 
 def test_every_export_503_carries_a_code_at_runtime(export_client, refused_database_url) -> None:

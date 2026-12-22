@@ -238,13 +238,13 @@ def test_request_key_uses_parsed_query_values_only():
 
 def test_places_route_maps_deadline_to_problem_504_with_retry_after(client):
     client.app.state.place_map_gate = PlaceMapGate(deadline_seconds=1e-9)
-    response = client.get(f"{PLACES}?kinds=rail_station,airport&limit=5")
+    response = client.get(f"{PLACES}?kinds=rail_station,ferry_port&limit=5")
     assert response.status_code == 504, response.text
     assert response.headers["retry-after"] == str(TIMEOUT_RETRY_AFTER_SECONDS)
     assert response.headers["content-type"].startswith("application/problem+json")
     assert response.json()["status"] == 504 and response.json()["instance"] == PLACES
     client.app.state.place_map_gate = PlaceMapGate()
-    assert client.get(f"{PLACES}?kinds=rail_station,airport&limit=5").status_code == 200
+    assert client.get(f"{PLACES}?kinds=rail_station,ferry_port&limit=5").status_code == 200
 
 
 def test_places_route_coalesces_identical_waiting_requests_and_rejects_overflow(test_settings):
@@ -262,7 +262,7 @@ def test_places_route_coalesces_identical_waiting_requests_and_rejects_overflow(
             await settle()
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as http:
-                path = f"{PLACES}?kinds=rail_station,airport&limit=20"
+                path = f"{PLACES}?kinds=rail_station,ferry_port&limit=20"
                 same = [asyncio.create_task(http.get(path)) for _ in range(3)]
                 await wait_until(lambda: gate.stats["coalesced"] == 2)
                 rejected = await http.get(f"{path}&include_sources=false")

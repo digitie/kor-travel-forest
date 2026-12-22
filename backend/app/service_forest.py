@@ -192,7 +192,6 @@ def build_forest_router(settings, get_db):
     register(state.FUEL, dto.FuelStationListResponse, dto.FuelStationDetailResponse)
     register(state.REST, dto.RestAreaListResponse, dto.RestAreaDetailResponse)
     register(state.INCIDENTS, dto.HighwayIncidentListResponse, dto.HighwayIncidentDetailResponse)
-    register(state.AIR, dto.AirportListResponse, dto.AirportDetailResponse)
 
     @router.get(
         "/fuel-stations/{feature_id}/price-history", response_model=dto.ServiceStationPriceHistoryResponse

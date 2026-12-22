@@ -3,8 +3,8 @@
 진행 중·예정(`[ ]`) task만 둔다. 한 항목은 `ID / 우선순위 / 담당` + 1~3줄, 자세한 내용은 링크로 본다. 완료·폐기는
 [`tasks-done.md`](tasks-done.md)로, 현재 진척은 [`resume.md`](resume.md)에 쓴다(규칙 [`tasks-rule.md`](tasks-rule.md)).
 2026-11-30 정리 전 원문(긴 본문·옛 정산 절)은 [보관본](audits/2026-11-30-tasks-ledger-archive.md)에 그대로 있고, 항목별 판정은
-tasks-done "2026-11-30 — tasks.md 정리"에 있다. 운영은 Odroid(n150 퇴역)다. 2026-11-28 348048d 배포부터 11-24~11-27 코드가
-운영에 들어가 있으므로(tasks-done FUEL-HISTORY-VERIFY) "배포 뒤 확인" 항목은 지금 확인할 수 있다.
+tasks-done "2026-11-30 — tasks.md 정리"에 있다. forest는 아직 배포되지 않았고 n150에 배포한다([ADR-021](adr/021-n150-amd64-host.md)). 아래 옛 항목의
+운영·배포 서술은 원본 transport 기준이다.
 
 ## Forest 전환 — 숲·산 데이터의 원천으로
 
@@ -15,11 +15,11 @@ transport에서 복사해 온 것이며 FOREST-TRANSPORT-REMOVAL에서 정리한
   코스 계산과 중복 규칙도 함께 가져온다. 선행: 가져오기·정리 PR 병합.
 - [ ] **FOREST-TRAIL-SOURCES / P1 / Forest** — 숲길 코스와 숲길 지점 수집기를 만들었다([숲·산 원천 수집](architecture/forest-sources.md)). 남은 것:
   배포한 뒤 두 지점 자료를 한 번씩 끝까지 받은 것을 확인하고 월간 일정을 켠다. 504가 이어지면 다음 실행이 실패한 페이지부터 받는다.
-- [ ] **FOREST-TRANSPORT-REMOVAL / P1 / Forest** — 남은 교통 데이터(항공, 철도, 고속도로, 휴게소, 유가, 버스, 여객선)를 하나씩 지운다. 유가는
+- [ ] **FOREST-TRANSPORT-REMOVAL / P1 / Forest** — 남은 교통 데이터(철도, 고속도로, 휴게소, 유가, 버스, 여객선)를 하나씩 지운다. 항공편·공항은 끝났다. 유가는
   산림 공개 화면을 만든 뒤 마지막에 지운다. 선행: FOREST-SOURCES-MIGRATION의 첫 수집기.
 - [ ] **FOREST-DOCS-CLEANUP / P1 / Forest** — transport의 작업 이력과 교통 전용 문서를 코드 삭제에 맞춰 지우고, Map에서 옮겨 오는 기능의
   문서를 forest에 맞게 더한다. 코드와 시험이 읽는 문서를 먼저 확인한다.
-- [ ] **FOREST-N150-DEPLOY / P1 / Forest·Manager** — 포트와 배포 스크립트를 n150(amd64)에 맞추고 배포한다. 포트는 `12400`번대(transport와 같은 끝자리). 선행: 숲·산 수집기 하나 이상, 교통 수집 중단, Manager 등록.
+- [ ] **FOREST-N150-DEPLOY / P1 / Forest·Manager** — 포트(`12400`번대)와 배포 스크립트를 n150(amd64)에 맞췄고 amd64 이미지를 로컬에서 띄워 확인했다. 남은 것은 배포다. 선행: 숲·산 수집기 하나 이상, 교통 수집 중단, Manager 등록.
 - [ ] **FOREST-MAP-EXPORT / P2 / Forest·Map** — Map이 forest의 내보내기로 받게 한다. `feature_id`가 그대로인지 전부 비교한 뒤 Map의 직접 수집을 끈다.
 - [ ] **FOREST-PINVI-DIRECT / P2 / Forest·PinVi** — 상세부터 직접 읽고, 새 결정 기록 뒤 지도와 검색도 직접 읽는다. 저장된 여행 장소의 id 연결이 먼저다.
 - [ ] **FOREST-MAP-REMOVAL / P3 / Map** — PinVi 직결이 안정된 뒤 Map에서 숲·산 항목과 그 문서를 지운다.

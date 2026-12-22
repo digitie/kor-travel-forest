@@ -96,7 +96,7 @@ export_request route=/v1/service/exports/rail-stations method=GET status=200 sta
 | `sql_count`, `sql_ms` | 이 요청이 실행한 문장 수와 DB 왕복 합 |
 | `cpu_ms` | **프로세스 전체** CPU 차이(`process_time`). 같은 시간에 돈 다른 요청의 CPU가 섞인다. 예전 로그와 비교하려고 그대로 둔다 |
 | `loop_cpu_ms` | 이벤트 루프 thread의 CPU 차이(`thread_time`). 다른 thread 작업은 빠지지만 같은 루프에서 번갈아 돈 다른 coroutine의 CPU는 포함한다. 핸들러가 worker thread로 넘긴 자기 작업도 빠진다: 공개 places 검증(`fuel_map_limiter`), T1 export 본문 구성(DTO·JSON·gzip, `RENDER_CONCURRENCY` 2) |
-| `page_builds` | places 페이지 캐시·참조 export(T2·T3)에서 응답 페이지를 새로 만든 횟수. 0이면 캐시·304. T1 export(주유소·휴게소·돌발·공항)는 세지 않으므로 항상 0이다 |
+| `page_builds` | places 페이지 캐시·참조 export(T2·T3)에서 응답 페이지를 새로 만든 횟수. 0이면 캐시·304. T1 export(주유소·휴게소·돌발)는 세지 않으므로 항상 0이다 |
 | `fingerprint_calculations` | 참조 export 입력 지문 계산 횟수. 0=메모 적중, 1 이상=지문 재계산(배포 직후·입력 변경) |
 | `pool_ms` | DB 풀에서 연결을 받기까지 걸린 시간 합(대기열 대기 + 새 연결 + pre-ping). SQL 시간 밖이다 |
 | `pool_checkouts` | 이 요청의 연결 checkout 수 |
@@ -174,7 +174,7 @@ location(Map)과 backend 직접(loopback 12402, 관리 BFF·측정 스크립트)
     API·MCP와 공유). 넘으면 gateway가 `503` + `Retry-After: 10` problem+json(export 503 사유 `code`=`EXPORT_BUSY`,
     [handoff](../map-service-exports-handoff.md))으로 거절한다(`uct=-`). Map은 dataset
     페이지를 순차 조회하므로 평소에는 닿지 않는다.
-  - 상세 시트 경로(공항 출도착, 역 시간표, 주유소 가격 분포 — PinVi 서버 직접 호출)는 중첩 location의 별도 몫
+  - 상세 시트 경로(역 시간표, 주유소 가격 분포 — PinVi 서버 직접 호출)는 중첩 location의 별도 몫
     `limit_conn forest_export_detail 8`(요청당 버퍼 `proxy_buffers 32 16k` = 512KiB, 합 4MiB)이라 Map 일괄 paging 몫을 쓰지 않는다.
     거절은 같은 `EXPORT_BUSY` 503이다. 두 몫 버퍼 합은 16MiB 이하다.
 - 12407 공개 유가 places location(`/v1/forest/fuel/places`)은 `proxy_buffers 16 32k`(요청당 최대 512KiB)와

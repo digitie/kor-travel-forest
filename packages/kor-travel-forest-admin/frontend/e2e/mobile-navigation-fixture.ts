@@ -26,7 +26,7 @@ export async function openIsolatedMenuPage(page: Page, baseURL: string | undefin
     if (path.endsWith("/catalog")) return route.fulfill({ json: { cities: [], train_classes: [], items: [] } });
     return route.fulfill({ json: {
       items: [], total: 0, truncated: false, stale: false, available_sources: [],
-      airports: [], current: { items: [] }, collector: {}, holidays: null,
+      current: { items: [] }, collector: {}, holidays: null,
     } });
   });
   await page.goto(target.href);

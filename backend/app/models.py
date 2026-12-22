@@ -43,22 +43,6 @@ reverse_address_tables(Base.metadata)
 JSON_TYPE = JSON().with_variant(JSONB, "postgresql")
 
 
-class Airport(Base):
-    __tablename__ = "airports"
-    __table_args__ = (
-        UniqueConstraint("code", name="uq_airports_code"),
-        Index("ix_airports_code", "code"),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    code: Mapped[str] = mapped_column(String(10))
-    name_ko: Mapped[str] = mapped_column(String(120))
-    name_en: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    source: Mapped[str] = mapped_column(String(30))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-
-
 class CollectionRun(Base):
     __tablename__ = "collection_runs"
     __table_args__ = (
@@ -1244,4 +1228,3 @@ class MobilityRecord(Base):
     match_key: Mapped[str | None] = mapped_column(String(64))
     search_text: Mapped[str] = mapped_column(Text)
     payload: Mapped[dict] = mapped_column(JSON)
-

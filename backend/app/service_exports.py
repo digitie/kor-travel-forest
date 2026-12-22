@@ -1,6 +1,6 @@
 """내부 서비스용 일괄 export `/v1/service/exports/*` (ADR-013).
 
-kor-travel-map이 OpiNet·KREX·공항 데이터를 provider에 직접 묻지 않고 forest가 저장한 값을
+kor-travel-map이 OpiNet·KREX·숲길 데이터를 provider에 직접 묻지 않고 forest가 저장한 값을
 읽어 가는 경로다. 공개 지도 API와 달리 원본 provider 행(`raw`)을 함께 주므로 토큰과 **접속한
 쪽의 주소**(loopback 기본)로 닫는다. 토큰이 없거나 짧거나 다르거나, 허용 대역 밖에서 접속하면 경로
 자체를 숨긴다(404) — 관리자 좌표 보정 경로와 같은 관례다. `Host` 헤더는 호출자가 마음대로 정하는
@@ -40,7 +40,6 @@ from anyio import CapacityLimiter, to_thread
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from kortravelcommon.auth import constant_time_equal, peer_in_networks
 from kortravelcommon.pg_errors import pg_error_info
-from krairport import list_airports
 from pydantic import BaseModel, TypeAdapter
 from sqlalchemy import Text, cast, false, func, or_, select
 from sqlalchemy.exc import DBAPIError
@@ -63,8 +62,6 @@ from app.models import (
     SourceFeature,
 )
 from app.schemas import (
-    AirportExportResponse,
-    ExportAirport,
     ExportCollectionState,
     ExportFuelPrice,
     ExportFuelStation,
@@ -85,7 +82,6 @@ from app.schemas import (
 )
 from app.services.current_projection import fuel_rows, projected_rows
 from app.services.export_addresses import build_admin_addresses, fetch_admin_address_rows
-from app.services.export_airport_detail import build_airport_detail_router
 from app.mobility import mobility_router
 from app.services.export_current import build_current_export_router
 from app.services.export_references import build_reference_export_router
@@ -433,12 +429,6 @@ def build_service_export_router(
             raise unavailable(ProblemCode.EXPORT_EMPTY_SET, "고속도로 돌발 활성 집합이 비었습니다(상류 이상으로 보고 내지 않습니다).")
         return await _render(request, session, render_limiter, partial(_incident_set, collection, collected_at, rows))
 
-    @router.get("/airports", response_model=AirportExportResponse)
-    @_bounded
-    async def export_airports(request: Request, session: AsyncSession = Depends(get_db)) -> Response:
-        """운영 중인 국내 공항 전체(krairport 번들 메타데이터)."""
-        return await _render(request, session, render_limiter, _airport_page)
-
     @router.get("/source-features/{dataset}", response_model=SourceFeatureExportPage)
     @_bounded
     async def export_source_features(
@@ -470,7 +460,6 @@ def build_service_export_router(
     router.include_router(build_reference_export_router(settings, get_db))
     router.include_router(build_price_history_router(settings, get_db))
     router.include_router(build_price_distribution_router(get_db))
-    router.include_router(build_airport_detail_router())
     router.include_router(build_rail_timetable_router(get_db))
     return router
 
@@ -903,16 +892,3 @@ def _incident_set(
 
 def _incident_raw(value: Any) -> Any:
     return (value or {}).get("raw") if isinstance(value, dict) else None
-
-
-def _airport_page() -> AirportExportResponse:
-    # 정적 번들 공개 함수다 — 요청마다 httpx 클라이언트 2개를 만들던 `KrairportClient()`를 쓰지 않는다(감사 T1-08).
-    items = [ExportAirport(
-        code=airport.code, icao_code=airport.icao_code, name_korean=airport.name_korean,
-        name_english=airport.name_english, municipality=airport.municipality,
-        longitude=airport.coordinate.lon if airport.coordinate else None,
-        latitude=airport.coordinate.lat if airport.coordinate else None,
-        airport_type=getattr(airport.airport_type, "value", airport.airport_type),
-        metadata_source=airport.source,
-    ) for airport in sorted(list_airports(active=True), key=lambda value: value.code)]
-    return AirportExportResponse(generated_at=now_utc(), items=items)

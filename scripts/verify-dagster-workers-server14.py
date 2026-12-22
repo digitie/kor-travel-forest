@@ -103,7 +103,7 @@ def orphaned_app_runs(app_runs: list[dict[str, object]], dagster_runs: list[dict
             orphaned.append(int(app_run["id"]))
             continue
         started = datetime.fromisoformat(str(app_run["started_at"]).replace("Z", "+00:00")).timestamp()
-        # 앱 실행은 Dagster run 시작 뒤 첫 step에서 기록된다. 고속도로는 `realtime_collection_job`의 첫 op라(공항보다 먼저)
+        # 앱 실행은 Dagster run 시작 뒤 첫 step에서 기록된다. 고속도로는 `realtime_collection_job`의 첫 op라
         # RunStart → 첫 step 지연(odroid p90 약 80초)만큼 늦다 — 600초 창이 그 지연을 덮는다.
         candidates = [run for run in dagster_runs
                       if run["jobName"] == job and run["status"] == "STARTED"

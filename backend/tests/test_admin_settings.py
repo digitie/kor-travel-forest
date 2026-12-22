@@ -42,7 +42,6 @@ def _settings(tmp_path: Path, **overrides) -> Settings:
         "enable_scheduler": False,
         "data_go_kr_service_key": None,
         "use_sample_client_when_no_key": True,
-        "airport_codes_csv": "GMP",
         "forest_admin_write_token": TOKEN,
         "ops_telemetry_enabled": False,
         "forest_credential_encryption_key": CIPHER_KEY,
@@ -586,7 +585,7 @@ def test_settings_serialization_and_dagster_secret_forms_cover_db_values(monkeyp
 @pytest.mark.parametrize("make_withheld", ["unreadable", "never_loaded"])
 def test_withheld_keys_do_not_fall_back_to_sample_clients(make_withheld: str) -> None:
     """읽을 수 없어 빈 키는 '설정 없음'이 아니다 — 표본(fixture) client로도 대신하지 않는다(가짜 자료 방지)."""
-    from app.services import flight_status, holidays, forest_collection
+    from app.services import holidays, forest_collection
 
     settings = Settings(database_url="sqlite+aiosqlite:///unused.db", data_go_kr_service_key="env-public-key-0001",
                         kex_ex_api_key="env-kex-key-00001", use_sample_client_when_no_key=True,
@@ -599,17 +598,16 @@ def test_withheld_keys_do_not_fall_back_to_sample_clients(make_withheld: str) ->
     assert settings.data_go_kr_service_key is None
     assert runtime_settings.withheld(settings)
     assert not runtime_settings.sample_clients_allowed(settings)
-    assert flight_status._build_client(settings) is None
     assert holidays._build_client(settings) is None
     assert not isinstance(forest_collection.build_forest_provider(settings),
                           forest_collection.FixtureForestProvider)
 
 
 def test_missing_keys_still_use_sample_clients_when_allowed() -> None:
-    from app.services import flight_status
+    from app.services import holidays
 
     settings = Settings(database_url="sqlite+aiosqlite:///unused.db", data_go_kr_service_key=None,
                         use_sample_client_when_no_key=True)
     runtime_settings.apply_overrides(settings, {})
     assert not runtime_settings.withheld(settings)
-    assert isinstance(flight_status._build_client(settings), flight_status.FixtureFlightStatusClient)
+    assert isinstance(holidays._build_client(settings), holidays.FixtureHolidayClient)

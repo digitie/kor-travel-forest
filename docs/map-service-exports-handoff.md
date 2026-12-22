@@ -118,9 +118,8 @@ producer 응답 사이 호환 수정은 Map 소유 후속이다.
 `/fuel-stations/{station_key}/price-distribution`(T4)을 더했다. 첫 소비자는 PinVi 서버(직접 호출)이고 Map은 지금 쓰지
 않는다 — [주유소 상세 계약](service-fuel-station-detail.md).
 
-2026-12-02: 같은 원칙으로 공항 상세(`/airports/{iata}/flights`)와 도시철도 역 하루 시간표
-(`/rail-stations/{identity_key}/timetable`)를 더했다. 키는 `/airports`의 `code`, `/rail-stations`의 `natural_key`다. 첫 소비자는
-PinVi 서버(직접 호출)이고 Map은 쓰지 않는다 — [공항 상세 계약](service-airport-detail.md),
+2026-12-02: 같은 원칙으로 도시철도 역 하루 시간표(`/rail-stations/{identity_key}/timetable`)를 더했다. 키는 `/rail-stations`의
+`natural_key`다. 첫 소비자는 PinVi 서버(직접 호출)이고 Map은 쓰지 않는다 —
 [철도역 상세 계약](service-rail-station-detail.md).
 
 ## Map reader 처리 순서
@@ -162,15 +161,13 @@ forest 앱이 `/v1/service/exports/*`에서 내는 모든 503(T1·T2·T3·T4)은
 | `EXPORT_NO_PUBLISHED_STATISTICS` | 공개 유가 통계 세대가 아직 없다. `meta`가 없다(2026-12-02 가산) | 3600 | T4 가격 분포 | 일시 상태 — Retry-After 뒤 다시 묻는다(프록시는 `upstream_unavailable`) |
 | `EXPORT_INCIDENTS_NOT_CURRENT` | 돌발 활성 집합이 "지금"이 아니다(마지막 시도 실패·30분 초과). #265 뒤 0건 수집도 실패(`last_error`)로 남으므로 **운영의 0건은 이 code**다 | 300 | highway-incidents/active | 위와 같다 |
 | `EXPORT_EMPTY_SET` | 상태는 현재인데 낼 집합이 0건이다 — 돌발의 옛 "0건 성공" 같은 **안전망 분기**, T3 완결 head의 membership 0건 | 300(돌발·5분 주기), 3600(그 밖 T3) | highway-incidents/active, T3 | 위와 같다 |
-| `EXPORT_BUSY` | T2/T3 snapshot admission 경합(55P03·40P01을 한 번 새 RR로 재시도한 뒤에도, 반복된 40001·SnapshotRace, 경합 뒤 재시도가 예산을 다 씀), T1 snapshot 잠금 대기(55P03, lock_timeout 3초)·본문 구성 slot 대기 5초 초과, export gateway(12401) 동시 요청 상한 초과(Map 일괄·가격 이력 몫 6, 상세 시트 몫 8 — 공항 출도착·주차, 역 시간표, 주유소 가격 분포) | 10 | T1·T2/T3, gateway(모든 export) | 같은 요청(같은 cursor)을 Retry-After 뒤 짧게 유한 재시도, 다 쓰면 직전 세대 유지·run 색은 원천 나이로 |
+| `EXPORT_BUSY` | T2/T3 snapshot admission 경합(55P03·40P01을 한 번 새 RR로 재시도한 뒤에도, 반복된 40001·SnapshotRace, 경합 뒤 재시도가 예산을 다 씀), T1 snapshot 잠금 대기(55P03, lock_timeout 3초)·본문 구성 slot 대기 5초 초과, export gateway(12401) 동시 요청 상한 초과(Map 일괄·가격 이력 몫 6, 상세 시트 몫 8 — 역 시간표, 주유소 가격 분포) | 10 | T1·T2/T3, gateway(모든 export) | 같은 요청(같은 cursor)을 Retry-After 뒤 짧게 유한 재시도, 다 쓰면 직전 세대 유지·run 색은 원천 나이로 |
 | `EXPORT_PREPARE_TIMEOUT` | T2/T3 요청 경로 본문 구성 15초 예산 초과·snapshot 안의 statement timeout(57014)·본문 구성 중 handler 상한 25초 초과, T1 문장 상한(57014, 20초)·요청 전체 상한 25초 초과 | 60 | T1·T2/T3 | 위와 같다 |
 | `EXPORT_QUERY_TIMEOUT` | T4 가격 이력 문장 상한(기본 3초)·가격 분포 문장 상한(12초)·역 시간표(5초)를 넘었다(57014). 이 503에는 `meta`가 없다 | 5 | T4 가격 이력·가격 분포, 역 시간표 | 같은 조회를 곧바로 반복하지 않고 Retry-After 뒤 유한 재시도 |
 | `TRANSIENT_DB` | pool checkout timeout·DB 접속 실패/timeout·PG 기동 중(57P03)·관리자 종료(57P01/57P02)·접속 수 초과(53300)·연결 예외(class 08, 08P01 제외)·끊긴 연결, 본문 구성 밖의 handler 상한 25초 초과(T2/T3/T4) | 15 | 모든 export | 위와 같다 |
-| `EXPORT_DISABLED` | `FOREST_MAP_CURRENT_ENABLED=false`라 T2/T3 export가 꺼져 있거나, 그 기준정보의 source가 하나도 설정되지 않았다. 공항 출도착은 `ENABLE_FLIGHT_STATUS_MARKERS=false`·서비스 키 없음(2026-12-02 가산) | 3600 | T2/T3, 공항 출도착 | 재시도해도 같다 — 운영 설정 문제로 경보 |
+| `EXPORT_DISABLED` | `FOREST_MAP_CURRENT_ENABLED=false`라 T2/T3 export가 꺼져 있거나, 그 기준정보의 source가 하나도 설정되지 않았다. | 3600 | T2/T3 | 재시도해도 같다 — 운영 설정 문제로 경보 |
 | `EXPORT_SOURCE_INCONSISTENT` | 승인 head·membership·본문·handle이 맞지 않거나 필수 이름·코드가 비었다 | 300 | T2/T3 | 다음 tick(다음 수집·준비가 고친다), 반복되면 경보 |
 | `EXPORT_TOO_LARGE` | 고정 집합·승인 head가 export 행 수(head당 10,000)·바이트 상한을 넘었다 | 3600 | T2/T3 | 재시도해도 같다 — 경보 |
-| `FLIGHTS_UPSTREAM_UNAVAILABLE` | 공항 출도착 제공기관(KAC·인천공항) 조회 실패, 또는 export 대기 상한 20초 초과(2026-12-02 가산). 실패 뒤 60초는 제공기관을 다시 부르지 않는다 | 실패 보류의 남은 초(최대 60), 대기 초과 15 | 공항 출도착 | Retry-After 뒤 다시 묻는다(시트는 "잠시 후 다시") |
-| `FLIGHTS_RATE_LIMITED` | 공항 출도착 제공기관 호출 제한 보류 중(2026-12-02 가산) | 보류가 풀리는 때까지(공개 캐시 남은 시간, 최대 `UPSTREAM_RATE_LIMIT_BACKOFF_SECONDS`) | 공항 출도착 | 그때까지 다시 묻지 않는다 |
 
 - **나이 기준 혼합(소유자 결정 2026-11-24)**: not-current 네 code와 재시도를 다 쓴 `EXPORT_BUSY`·
   `EXPORT_PREPARE_TIMEOUT`·`TRANSIENT_DB`에서 소비자는 **직전 세대를 유지하고 not-current는 다시 묻지 않는다**. run의

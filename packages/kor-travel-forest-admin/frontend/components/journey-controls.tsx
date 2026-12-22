@@ -4,7 +4,7 @@ import Link from "next/link";
 import { FuelCertificationBadges } from "./fuel-certification";
 import { fuelCertifications } from "@/lib/fuel-certification";
 import { InfoButton } from "./info-button";
-import { Anchor, BadgeCheck, Bus, ClockAlert, Fuel, Plane, TrainFront, Coffee, MapPin, Phone, Store, TriangleAlert, X } from "lucide-react";
+import { Anchor, BadgeCheck, Bus, ClockAlert, Fuel, TrainFront, Coffee, MapPin, Phone, Store, TriangleAlert, X } from "lucide-react";
 import { useState, useId } from "react";
 import { createPortal } from "react-dom";
 import { FUEL_CHART_ORDER } from "@/lib/fuel-chart-model";
@@ -29,7 +29,7 @@ const INLINE_LINK = "inline-flex items-center gap-1 text-left text-brand underli
 
 export function PlaceIcon({ kind, brandCode, brandName }: { kind: string; brandCode?: string | null; brandName?: string | null }) {
   if (kind === "fuel_station") return <FuelBrandIcon code={brandCode} name={brandName} />;
-  const Icon = ({ fuel_station: Fuel, rail_station: TrainFront, ferry_port: Anchor, airport: Plane, rest_area: Coffee, bus_terminal: Bus, highway_incident: TriangleAlert } as const)[kind as Place["kind"]] ?? MapPin;
+  const Icon = ({ fuel_station: Fuel, rail_station: TrainFront, ferry_port: Anchor, rest_area: Coffee, bus_terminal: Bus, highway_incident: TriangleAlert } as const)[kind as Place["kind"]] ?? MapPin;
   return <Icon size={18} aria-hidden="true" />;
 }
 

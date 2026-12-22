@@ -38,7 +38,6 @@ def build_client(tmp_path: Path, *, raise_server_exceptions: bool = True, **over
             "enable_scheduler": False,
             "data_go_kr_service_key": None,
             "use_sample_client_when_no_key": True,
-            "airport_codes_csv": "GMP,PUS,CJU",
             "cors_origins_csv": "http://localhost:3000",
             **overrides,
         }
@@ -123,7 +122,7 @@ def test_health(client) -> None:
     assert response.status_code == 200
     payload = response.json()
     assert payload["status"] == "ok"
-    assert payload["seeded"] is True
+    assert payload["seeded"] is False
     assert payload["release_sha"] == "unknown"
 
 
@@ -148,8 +147,7 @@ def test_forest_place_features_exposes_saved_map_markers_and_rejects_unknown_kin
     assert response.status_code == 200
     payload = response.json()
     by_kind = {item["kind"]: item for item in payload["items"]}
-    assert payload["total"] == 7
-    assert len([item for item in payload["items"] if item["kind"] == "airport"]) == 4
+    assert payload["total"] == 3
     assert payload["truncated"] is False
     multi_sources = client.get("/v1/forest/features/places", params={"sources": "opinet,data_go_kr_maritime", "product_codes": "B027,D047"}).json()
     assert multi_sources["total"] == 2
@@ -159,11 +157,6 @@ def test_forest_place_features_exposes_saved_map_markers_and_rejects_unknown_kin
     assert boundary.status_code == 200
     assert boundary.json()["total"] == 0
     assert {item["kind"] for item in multi_sources["items"]} == {"fuel_station", "ferry_port"}
-    airport_source = next(item["source"] for item in payload["items"] if item["kind"] == "airport")
-    airport_multi = client.get("/v1/forest/features/places", params={"kind": "airport", "sources": f"absent,{airport_source}"}).json()
-    expected_airports = [item for item in payload["items"] if item["kind"] == "airport" and item["source"] == airport_source]
-    assert airport_multi["total"] == len(expected_airports)
-    assert {item["id"] for item in airport_multi["items"]} == {item["id"] for item in expected_airports}
     assert by_kind["fuel_station"]["latest_price"] == 1700
     assert by_kind["fuel_station"]["prices"][0]["product_code"] == "B027"
     assert {row["product_code"]: row["price"] for row in by_kind["fuel_station"]["prices"]} == {"B027": 1700, "D047": 1600}
@@ -651,56 +644,6 @@ def test_trusted_host_rejects_unexpected_hosts(tmp_path: Path) -> None:
     assert accepted.status_code == 200
 
 
-def test_airports(client) -> None:
-    response = client.get("/v1/airports")
-    assert response.status_code == 200
-    payload = response.json()
-    assert len(payload) >= 4
-
-    airports = {airport["code"]: airport for airport in payload}
-    assert airports["GMP"] == {"code": "GMP", "name_ko": airports["GMP"]["name_ko"],
-                               "name_en": airports["GMP"]["name_en"], "source": "kac"}
-    assert airports["ICN"]["source"] == "incheon"
-    assert all(airport["name_ko"] for airport in payload)
-
-
-def test_flight_status_returns_sample_markers(client) -> None:
-    today = now_utc().astimezone(ZoneInfo("Asia/Seoul")).date().isoformat()
-    response = client.get("/v1/flights/status", params={"airport_code": "GMP", "local_date": today})
-    assert response.status_code == 200
-    payload = response.json()
-
-    assert payload["airport_code"] == "GMP"
-    assert payload["local_date"] == today
-    assert payload["status"] == "sample"
-    assert payload["items"]
-    assert {item["direction"] for item in payload["items"]} >= {"departure", "arrival"}
-    assert_is_utc_iso(payload["generated_at"])
-    assert_is_utc_iso(payload["items"][0]["marker_at"])
-    assert payload["items"][0]["flight_number"]
-    assert payload["items"][0]["origin_airport"]
-    assert payload["items"][0]["destination_airport"]
-
-
-def test_flight_status_rejects_invalid_local_date(client) -> None:
-    response = client.get("/v1/flights/status", params={"airport_code": "GMP", "local_date": "2026/04/25"})
-    assert response.status_code == 400
-    assert "YYYY-MM-DD" in response.json()["detail"]
-
-
-def test_flight_status_only_accepts_today_plus_minus_one_day(client) -> None:
-    """공항 출도착 export와 같은 창. 임의 날짜가 제공기관 호출·프로세스 캐시를 늘리지 않게 한다."""
-    today = now_utc().astimezone(ZoneInfo("Asia/Seoul")).date()
-    for offset in (-1, 1):
-        day = (today + timedelta(days=offset)).isoformat()
-        assert client.get("/v1/flights/status", params={"airport_code": "GMP", "local_date": day}).status_code == 200
-    for offset in (-2, 2, -400):
-        day = (today + timedelta(days=offset)).isoformat()
-        response = client.get("/v1/flights/status", params={"airport_code": "GMP", "local_date": day})
-        assert response.status_code == 400
-        assert "앞뒤 하루" in response.json()["detail"]
-
-
 def test_admin_restore_requires_a_scheduler_maintenance_window(tmp_path: Path) -> None:
     with build_client(tmp_path, enable_scheduler=True) as client:
         response = client.post(
@@ -711,4 +654,3 @@ def test_admin_restore_requires_a_scheduler_maintenance_window(tmp_path: Path) -
 
     assert response.status_code == 409
     assert "scheduler" in response.json()["detail"]
-

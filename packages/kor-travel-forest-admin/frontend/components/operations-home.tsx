@@ -81,10 +81,9 @@ const RUN_COLUMNS: ColumnDef<DagsterRun, unknown>[] = [
   },
 ];
 const TRAFFIC_LINKS = [
-  ["/map", "교통 지도", "역·공항·터미널 위치"],
+  ["/map", "교통 지도", "역·항구·터미널 위치"],
   ["/highways", "고속도로", "지도·소통·돌발"],
   ["/fuel/statistics", "유가 통계", "지역·고속도로 가격 비교"],
-  ["/flights", "비행·공항", "공항 위치와 출도착"],
 ] as const;
 
 export function OperationsHome() {

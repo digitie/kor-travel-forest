@@ -5,7 +5,7 @@ Weather PR #72의 개선과 common PR #24·#25 Python 코어를 채택한다.
 
 ## 구조와 호출 보호
 
-각 job은 job tag `dagster/max_runtime` 실행 상한(기본 4시간, 5분 실시간 수집 36분 — op별 고속도로 20분·공항 15분, 본문 준비 3분),
+각 job은 job tag `dagster/max_runtime` 실행 상한(기본 4시간, 5분 실시간 수집 36분 — 고속도로 20분, 본문 준비 3분),
 step 직렬 실행을 유지한다(2026-12-11부터 in-process executor — run 하나 = 프로세스 하나, 재시도 대기가 있는 유가 두 job만 multiprocess). common의 project/job 태그와
 coalescing schedule은 같은 location의 pending/active 실행이 있으면 새 예약을 합친다.
 collector pool은 2 connections와 overflow 0으로 제한한다. 한 connection은 기존 session
@@ -42,7 +42,7 @@ metadata 장애는 회수 사유가 아니다. legacy NULL owner 행은 자동 �
   소비자 DB에 두라고 하지만, 대상이 running 행뿐이고(평소 수 건) ID가 단조 증가해 잃어도 누락이
   없으므로 새 테이블을 만들지 않았다.
 - **정체로 세는 것**: (1) DB 오류(서명은 예외 형식 이름과 SQLSTATE), (2) Dagster metadata 장애
-  (`RecoveryMetadataUnavailable` — 예전에는 조용히 0건 반환), (3) 공항(`dagster_airport`)·고속도로
+  (`RecoveryMetadataUnavailable` — 예전에는 조용히 0건 반환), (3) 고속도로
   (`forest_dagster_highway`) 5분 수집의 마지막 `CollectionRun` 시작이 20분보다 오래됨
   (`CollectionStalled`), (4) 콜백이 예산을 넘김(`DeadlineExceeded`). 신선도 판정은 회수보다 먼저
   매 tick 한다. 행이 하나도 없는 trigger는 판단하지 않는다.
@@ -167,8 +167,8 @@ SIGKILL, 배포 `--no-drain`) `_mark_fuel_failure`가 불리지 않아 직전 �
   `lost_attempt`와 `warning` 판정을 그대로 조건으로 쓰고, 같은 claim에는 한 번만 띄우며(claim 시각을 run 태그로),
   관리자 재시도와 같은 `kortravel/admin-retry-of` 경로를 쓴다.
 
-공항 일부 실패도 성공분을 commit한 뒤 Dagster FAILURE로 표시한다. 자동 인프라 재시도
-1회는 공항·고속도로·휴게소 기준정보만 허용한다. provider 실패·KRIC 마지막 시도 48시간·
+일부 실패도 성공분을 commit한 뒤 Dagster FAILURE로 표시한다. 자동 인프라 재시도
+1회는 고속도로·휴게소 기준정보만 허용한다. provider 실패·KRIC 마지막 시도 48시간·
 버스 성공 72시간·철도 성공 48시간·과금/유가 receipt 보호는 그대로 유지한다.
 수동 재실행도 이 보호를 우회하지 않는다. 보호가 끝나면 정기 tick이나 Dagster Re-execute로
 누락 범위를 보충한다. 기존 정상 데이터 삭제·전국 재수집은 복구 절차가 아니다.
@@ -177,9 +177,9 @@ SIGKILL, 배포 `--no-drain`) `_mark_fuel_failure`가 불리지 않아 직전 �
 
 후보는 Common Python `41b672c562c059a1f41f459925364459e320bc16`의
 [고정 phase·복구 채택 가이드](https://github.com/digitie/kor-travel-common/blob/41b672c562c059a1f41f459925364459e320bc16/docs/runbooks/dagster-adoption.md)를
-따른다. 2026-12-11부터 공항·고속도로는 `realtime_collection_job` 하나다(고속도로 → 공항 → 본문 준비, 한 run에서 직렬).
+따른다. 2026-12-11부터 고속도로는 `realtime_collection_job`이 맡는다(고속도로 → 본문 준비, 한 run에서 직렬).
 `staggered_cron(interval_minutes=5, phase_minutes=1)`이 KST 매시1·6·11…56분에 하루288회 예약하며 자정·월말·연말·윤일을
-넘어 간격300초를 유지한다. 앞 run이 끝나지 않았으면 coalescing이 tick을 합친다(두 원천이 함께 밀린다).
+넘어 간격300초를 유지한다. 앞 run이 끝나지 않았으면 coalescing이 tick을 합친다.
 
 동일 job active/pending coalescing, project/job/run_group 태그, 실행 상한(2026-12-11부터 위 값),
 step 동시성1, resources, provider 호출·유예·일일 예산은 그대로다.

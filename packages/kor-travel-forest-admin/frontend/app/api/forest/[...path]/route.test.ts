@@ -85,7 +85,7 @@ describe("GET /api/forest/[...path]", () => {
       expect((await pending).status).toBe(502);
     } finally { vi.useRealTimers(); }
   });
-  it.each(["airports", "flights/status", "forest/collector-status"])("공항·항공 읽기 %s도 인증이 필요하다", async (path) => {
+  it.each(["forest/features/places", "forest/collector-status"])("저장 자료 읽기 %s도 인증이 필요하다", async (path) => {
     const fetchMock = vi.fn().mockResolvedValue(new Response("{}")); vi.stubGlobal("fetch", fetchMock);
     const context = { params: Promise.resolve({ path: path.split("/") }) };
     expect((await GET(new NextRequest(`http://forest.test/api/forest/${path}`), context)).status).toBe(401);

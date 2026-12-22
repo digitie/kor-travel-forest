@@ -42,7 +42,6 @@ T1_ROUTES = (
     "/rest-area-fuel-prices?limit=1",
     "/rest-area-food?limit=1",
     "/highway-incidents/active",
-    "/airports",
 )
 T3_ROUTES = (
     "/rail-stations?limit=1",

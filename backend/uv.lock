@@ -1324,7 +1324,6 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "python-datagokr-api" },
     { name = "python-kasi-api" },
-    { name = "python-krairport-api" },
     { name = "python-krex-api" },
     { name = "python-kric-api" },
     { name = "python-krits-api" },
@@ -1370,7 +1369,6 @@ requires-dist = [
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=7.1,<8.0" },
     { name = "python-datagokr-api", git = "https://github.com/digitie/python-datagokr-api?rev=15663cd1d3db64ddd52d0ba6776b4aeeb72a127e" },
     { name = "python-kasi-api", git = "https://github.com/digitie/python-kasi-api?rev=132ff7c26a924d04bf762f2141c0e236b3c55b87" },
-    { name = "python-krairport-api", git = "https://github.com/digitie/python-krairport-api?rev=3c371d3cc2fb9c7f5c209611d63de32fe382bd54" },
     { name = "python-krex-api", git = "https://github.com/digitie/python-krex-api?rev=9ef46801ecff3009082bbddf4037130820a1ab94" },
     { name = "python-kric-api", git = "https://github.com/digitie/python-kric-api?rev=51cf8f77d12467feb5aa1d9d18e815350e32a818" },
     { name = "python-krits-api", git = "https://github.com/digitie/python-krits-api?rev=417e3d5dc1a897f770e9c832eb39d8ff9c40e92a" },
@@ -2305,16 +2303,6 @@ source = { git = "https://github.com/digitie/python-kasi-api?rev=132ff7c26a924d0
 dependencies = [
     { name = "httpx" },
     { name = "pydantic" },
-]
-
-[[package]]
-name = "python-krairport-api"
-version = "0.1.0"
-source = { git = "https://github.com/digitie/python-krairport-api?rev=3c371d3cc2fb9c7f5c209611d63de32fe382bd54#3c371d3cc2fb9c7f5c209611d63de32fe382bd54" }
-dependencies = [
-    { name = "httpx" },
-    { name = "pydantic" },
-    { name = "tzdata", marker = "sys_platform == 'win32'" },
 ]
 
 [[package]]

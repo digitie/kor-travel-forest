@@ -55,7 +55,7 @@
 
 입력 revision 값은 그대로 source·주소·매핑 행의 해시다("입력 해시를 timestamp로 대체하지 않는다" 유지). 바뀐 것은 계산을 건너뛰는
 범위다: 프로세스 memo와 같은 키(입력별 transactional `(component, epoch, revision)`·본문 코드 지문·종류·head)에 0043 trigger·함수
-정의의 xmin을 더해 `reference_export_revision_memos`에 결과를 둔다. 5분 공항 수집 job의 준비 op가 run마다 새 프로세스라 바뀌지 않은
+정의의 xmin을 더해 `reference_export_revision_memos`에 결과를 둔다. 5분 수집 job의 준비 op가 run마다 새 프로세스라 바뀌지 않은
 철도·버스·여객선 입력을 매번 전부 해시하던 비용(운영 철도 777 ms × 4,419회)을 없앤다.
 
 - 신뢰 조건: 해당 종류의 0043 trigger가 모두 켜져 있고(`tgenabled='O'`, 정해진 함수) `session_replication_role = origin`일 때만 읽고

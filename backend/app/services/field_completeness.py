@@ -166,7 +166,7 @@ async def _previous_report(session: AsyncSession, run: CollectionRun, source: st
     """같은 trigger의 직전 성공 실행 중 이 원천의 보고서가 있는 가장 최근 것.
 
     부분 인덱스 `ix_collection_runs_field_completeness`(`(trigger, id) WHERE field_completeness IS NOT NULL`)를 거꾸로 읽어
-    보고서가 있는 실행만 본다 — 5분 주기 공항 실행 등 보고서 없는 실행을 수집 transaction 안에서 훑지 않는다.
+    보고서가 있는 실행만 본다 — 5분 주기 고속도로 실행 등 보고서 없는 실행을 수집 transaction 안에서 훑지 않는다.
     """
     candidates = (await session.scalars(
         select(CollectionRun).where(

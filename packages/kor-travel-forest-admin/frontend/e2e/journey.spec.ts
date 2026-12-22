@@ -10,7 +10,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page).toHaveURL(/\/$/);
 });
 
-const screens = [["/bus/express", "고속버스"], ["/bus/intercity", "시외버스"], ["/flights", "비행·공항"], ["/highways", "고속도로"], ["/collections", "수집 상태"]] as const;
+const screens = [["/bus/express", "고속버스"], ["/bus/intercity", "시외버스"], ["/highways", "고속도로"], ["/collections", "수집 상태"]] as const;
 for (const width of [320, 375, 414, 768, 1440]) {
   for (const [path, title] of screens) test(`${path} ${width}px 내비게이션·레이아웃`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -156,23 +156,23 @@ test("수집 화면은 Dagster 실패를 숨기지 않고 provider 목록을 계
   await expect(page.getByText("8시간", { exact: true })).toBeVisible();
 });
 
-test("지도는 상한 밖 출처와 공항 코드·영문명 서버 검색 결과를 보존한다", async ({ page }) => {
+test("지도는 상한 밖 출처와 항구 코드·영문명 서버 검색 결과를 보존한다", async ({ page }) => {
   const queries: string[] = [];
   await page.route("**/forest/features/places?**", (route) => {
     const params = new URL(route.request().url()).searchParams;
     queries.push(params.get("query") ?? "");
-    const airport = params.get("kind") === "airport";
-    return route.fulfill({ json: { total: airport ? 1 : 0, truncated: false, available_sources: ["hidden-source"], items: airport ? [{ id: 1, provider_id: "GMP", kind: "airport", source: "airport", name: "김포공항", subtitle: "Gimpo", line_names: [], longitude: 126.8, latitude: 37.5, prices: [], facilities: [], updated_at: new Date().toISOString() }] : [] } });
+    const port = params.get("kind") === "ferry_port";
+    return route.fulfill({ json: { total: port ? 1 : 0, truncated: false, available_sources: ["hidden-source"], items: port ? [{ id: 1, provider_id: "SEA1", kind: "ferry_port", source: "ferry", name: "시험항구", subtitle: "Test Port", line_names: [], longitude: 126.8, latitude: 37.5, prices: [], facilities: [], updated_at: new Date().toISOString() }] : [] } });
   });
   await page.goto("/map");
   await page.getByRole("tab", { name: "목록", exact: true }).click();
   await page.getByLabel("데이터 출처").click();
   await expect(page.getByRole("option", { name: "hidden-source" })).toBeVisible();
   await page.keyboard.press("Escape");
-  for (const query of ["GMP", "Gimpo"]) {
+  for (const query of ["SEA1", "Test Port"]) {
     await page.getByLabel("장소 검색").fill(query);
     await expect.poll(() => queries.includes(query)).toBe(true);
-    await expect(page.getByRole("button", { name: /김포공항/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /시험항구/ })).toBeVisible();
   }
 });
 
@@ -196,15 +196,4 @@ for (const type of ["express", "intercity"]) test(`한국 자정 이후 ${type} 
   await expect.poll(() => dates.at(-1)).toBe("2026-09-28");
   await expect(page.getByText("09:30", { exact: true })).toBeVisible();
   await expect(page.getByText("익일 09:30", { exact: true })).not.toBeVisible();
-});
-
-for (const status of ["upstream_error", "rate_limited", "config_error", "disabled"]) test(`항공편 ${status}를 정상 빈 시간표로 표시하지 않는다`, async ({ page }) => {
-  await page.route("**/forest/features/places?kind=airport**", (route) => route.fulfill({ json: { items: [{ id: 1, provider_id: "CJJ", kind: "airport", source: "airport", name: "청주공항", line_names: [], prices: [], facilities: [], longitude: null, latitude: null, updated_at: new Date().toISOString() }] } }));
-  await page.route("**/flights/status?**", (route) => route.fulfill({ json: { status, error_message: "provider_failed", items: [] } }));
-  // 공항을 고르면(공항이 하나면 기본 선택) 항공편을 자동 조회한다.
-  await page.goto("/flights");
-  await expect(page.getByRole("combobox", { name: "공항", exact: true }).locator("option:checked")).toHaveText("청주공항");
-  const flights = page.locator("#airport-flights");
-  await expect(flights.getByRole("alert")).toBeVisible();
-  await expect(flights.getByText("조건에 맞는 이후 항공편이 없습니다.")).toHaveCount(0);
 });

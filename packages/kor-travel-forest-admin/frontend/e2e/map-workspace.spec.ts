@@ -4,7 +4,6 @@ import { withAdminIdentity } from "./admin-identity-route";
 
 const observedAt = "2026-10-25T01:00:00Z";
 const station = { id: 71, kind: "rail_station", source: "kric_public_file", name: "시험역", subtitle: "시험 운영기관", provider_id: "S1", line_names: ["시험선"], address: "시험 주소", phone: "031-000-0000", latitude: 37.3, longitude: 127.1, prices: [], facilities: ["엘리베이터"], updated_at: observedAt };
-const airport = { ...station, kind: "airport", provider_id: "GMP", name: "시험공항", line_names: [] };
 const ports = Array.from({ length: 6 }, (_, index) => ({ ...station, id: index + 1, kind: "ferry_port", provider_id: `P${index + 1}`, name: `시험항구${index + 1}`, line_names: [] }));
 const fuel = { ...station, kind: "fuel_station", source: "opinet_browser", name: "시험주유소", prices: [{ product_code: "B027", price: 1705, observed_at: observedAt }] };
 const metrics = { product_code: "B027", station_count: 10, average_price: 1700, minimum_price: 1600, maximum_price: 1800, price_spread: 200, standard_deviation: 50, saving_50l: 5000, cheapest_station_count: 1, cheapest_station: { name: "시험주유소", address: "시험 주소" }, generated_at: observedAt };
@@ -15,7 +14,7 @@ async function fixture(page: Page) {
     const url = new URL(route.request().url()); let body: unknown = { items: [] };
     if (url.pathname.endsWith("/features/places")) {
       const kind = url.searchParams.get("kind");
-      const items = kind === "airport" ? [airport] : kind === "rail_station" ? [station] : kind === "ferry_port" ? ports : kind === "fuel_station" || url.searchParams.get("kinds") === "fuel_station" ? [fuel] : kind ? [] : [station, airport, ports[0]];
+      const items = kind === "rail_station" ? [station] : kind === "ferry_port" ? ports : kind === "fuel_station" || url.searchParams.get("kinds") === "fuel_station" ? [fuel] : kind ? [] : [station, ports[0]];
       body = { items, total: items.length, truncated: false, fuel_statistics: [metrics], fuel_prices_stale: true, fuel_prices_last_refreshed_at: observedAt };
     // 도시철도는 2026-11-12(e5f9685)부터 역 목록을 `rail/stations`에서 읽는다.
     } else if (url.pathname.endsWith("/rail/stations")) body = { items: [station] };
@@ -24,7 +23,6 @@ async function fixture(page: Page) {
     else if (url.pathname.endsWith("/bus/terminals")) body = { items: [{ id: 1, terminal_id: "T1", terminal_name: "시험터미널", city_name: "시험도시", latitude: 37.3, longitude: 127.1, updated_at: observedAt }], next_offset: null };
     else if (url.pathname.endsWith("/highways/roads")) body = { items: [{ road_id: "001", name: "시험도로", road_number: "1" }], stale: false, fetched_at: observedAt };
     else if (url.pathname.endsWith("/highways/road-traffic")) body = { items: [{ link_id: "L1", section_name: "시험 소통 구간", speed_kmh: 80, length_m: 1000, path: [[127, 37], [127.1, 37.1]] }], road_id: "001", road_name: "시험도로", direction: "1", fetched_at: observedAt, stale: false, source_url: "https://www.its.go.kr/map/traffic" };
-    else if (url.pathname.endsWith("/flights/status")) body = { status: "success", items: [{ flight_number: "FUTURE101", direction: "arrival", origin_airport: "PUS", destination_airport: "GMP", scheduled_at: new Date(Date.now() + 3600000).toISOString(), estimated_at: null }] };
     else if (url.pathname.endsWith("/ports/timetables")) body = { service_date: url.searchParams.get("date"), items: [], missing_port_ids: url.searchParams.get("port_ids")?.split(",") ?? [] };
     await route.fulfill({ json: body });
   }));
@@ -48,18 +46,13 @@ test.beforeEach(async ({ page }) => {
   await fixture(page);
 });
 
-const routes = ["/map", "/fuel", "/highways", "/rail", "/rail/metro", "/bus/express", "/bus/intercity", "/flights", "/ferry"];
+const routes = ["/map", "/fuel", "/highways", "/rail", "/rail/metro", "/bus/express", "/bus/intercity", "/ferry"];
 for (const width of [320, 375, 1440]) for (const path of routes) test(`${path} ${width}px 남은 높이와 지도·목록 작업면`, async ({ page }, testInfo) => {
   const height = width === 320 ? 568 : width === 375 ? 812 : 900;
   await page.setViewportSize({ width, height });
   // 지도 초기화 실패 안내까지 포함한 높이를 검사한다.
   if (path === "/fuel") await disableWebGL(page);
   await page.goto(path);
-  if (path === "/flights") {
-    await expect(page.getByText("FUTURE101", { exact: false })).toBeVisible();
-    await expect(page.locator('[data-slot="map-workspace"]')).toHaveCount(0);
-    await page.getByRole("button", { name: "공항 지도", exact: true }).click();
-  }
   const stage = page.locator('[data-slot="map-stage"]:visible');
   await expect(stage).toBeVisible();
   const bounds = (await stage.boundingBox())!;
@@ -89,7 +82,6 @@ for (const width of [320, 375, 1440]) for (const path of routes) test(`${path} $
 for (const width of [414, 768]) for (const path of routes) test(`${path} ${width}px 중간 폭 치수와 대표 상세 닫기`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 900 });
   await page.goto(path);
-  if (path === "/flights") await page.getByRole("button", { name: "공항 지도", exact: true }).click();
   const stage = page.locator('[data-slot="map-stage"]:visible');
   await expect(stage).toBeVisible();
   const bounds = (await stage.boundingBox())!;
@@ -185,31 +177,6 @@ test("고속도로 장소 없는 구간 상세는 목록에서 열고 닫아도 
   await expect(detail).toHaveCount(0);
   await page.getByRole("tab", { name: "목록", exact: true }).click();
   await expect(page.locator(".map-place-list").getByRole("button", { name: /시험 소통 구간/ })).toBeVisible();
-});
-
-test("공항 선택으로 연 상세를 모바일에서 닫으면 숨은 select 대신 보이는 필터로 복귀한다", async ({ page }) => {
-  const secondAirport = { ...airport, id: 72, provider_id: "CJU", name: "두번째공항" };
-  await page.route("**/forest/features/places?**", (route) => route.fulfill({ json: { items: [airport, secondAirport] } }));
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/flights");
-  await expect(page.getByLabel("공항", { exact: true })).toHaveValue(String(airport.id));
-  await page.getByRole("button", { name: "공항 지도", exact: true }).click();
-  const detail = page.getByRole("complementary", { name: "선택 장소 상세" });
-  await expect(detail).toBeFocused();
-  const select = page.getByLabel("공항", { exact: true });
-  await select.focus();
-  await select.selectOption(String(secondAirport.id));
-  await expect(detail).toContainText("두번째공항");
-  await expect(detail).toBeFocused();
-  await page.setViewportSize({ width: 375, height: 812 });
-  const trigger = page.locator('[data-slot="map-filter-trigger"]');
-  await expect(trigger).toHaveAttribute("aria-expanded", "false");
-  await expect(select).not.toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(detail).toHaveCount(0);
-  // 닫은 뒤 초점 순서(focusMapControl): 지도 canvas(WebGL로 지도가 뜬 경우) → 보이는 필터 버튼. 숨은 select로는 가지 않는다.
-  await expect(page.locator('.maplibregl-canvas:focus, [data-slot="map-filter-trigger"]:focus')).toHaveCount(1);
-  await expect(select).not.toBeFocused();
 });
 
 test("출처 팝업을 연 채 모바일로 바꾸면 숨은 필터에 팝업과 초점을 남기지 않는다", async ({ page }) => {

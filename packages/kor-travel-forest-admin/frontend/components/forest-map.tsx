@@ -68,10 +68,10 @@ type PublicFuelSummary = NonNullable<Parameters<typeof FuelViewportSummary>[0]["
 
 type PlaceResponse = { fuel_regions?: FuelRegion[]; fuel_statistics?: FuelViewportStatistics[]; fuel_viewport_sigungu?: FuelViewportSigungu[]; fuel_viewport_sigungu_total?: number; fuel_center_sigungu?: FuelCenterSigungu | null; items: Place[]; total: number; truncated: boolean; clustered?: boolean; kind_totals?: Partial<Record<PlaceKind, number>>; clusters?: MapCluster[]; available_sources?: string[]; fuel_prices_stale?: boolean; fuel_prices_last_refreshed_at?: string | null };
 const FUEL_PRODUCTS = ["B027", "D047", "B034", "C004", "K015"] as const;
-const KINDS: PlaceKind[] = ["fuel_station", "rail_station", "ferry_port", "bus_terminal", "airport", "rest_area", "highway_incident"];
+const KINDS: PlaceKind[] = ["fuel_station", "rail_station", "ferry_port", "bus_terminal", "rest_area", "highway_incident"];
 type MapMode = "all" | "forest" | "fuel";
 const REFERENCE_LIST_KINDS = new Set<string>(["ferry_port", "bus_terminal"]);
-const FOREST_KINDS: PlaceKind[] = ["rail_station", "ferry_port", "bus_terminal", "airport", "rest_area", "highway_incident"];
+const FOREST_KINDS: PlaceKind[] = ["rail_station", "ferry_port", "bus_terminal", "rest_area", "highway_incident"];
 const MAP_CLUSTER_CACHE_TTL_MS = 20_000;
 const MAP_CLUSTER_CACHE_MAX = 8;
 const DEFAULT_VIEWPORT: Viewport = { min_longitude: "124", min_latitude: "32", max_longitude: "132", max_latitude: "39" };

@@ -170,11 +170,11 @@ journal·resume가 220 KiB에 근접하면 `docs/archive/` 분리 규약(kor-tra
 
 ## 프로젝트 목표
 
-- 항공편·고속도로·휴게소·철도·버스·여객선·유가를 수집해 저장하고, 저장 데이터로 조회와 통계를 제공해야 한다.
-- 공휴일과 비행편은 정기 수집과 분리해 조회한다.
+- 숲·산 데이터와 고속도로·휴게소·철도·버스·여객선·유가를 수집해 저장하고, 저장 데이터로 조회와 통계를 제공해야 한다.
+- 공휴일은 정기 수집과 분리해 조회한다.
 - Map과 PinVi에 내부 export 계약을 안정적으로 제공해야 한다.
 - 관리 화면과 공개 유가 웹의 핵심 기능이 모바일과 PC에서 동일하게 동작해야 한다.
-- 공항 주차와 전기차 충전소는 이 저장소의 범위가 아니다.
+- 항공편·공항과 전기차 충전소는 이 저장소의 범위가 아니다.
 
 ## AI 작업 문서와 진입 순서
 
@@ -219,15 +219,15 @@ GitHub 운영은 `docs/runbooks/branch-protection.md`, `docs/runbooks/cross-repo
 
 ## Provider 라이브러리 사용 원칙
 
-- 이 저장소와 형제 관계인 `python-krairport-api`(`krairport`, `F:\dev\python-krairport-api`)처럼
+- 이 저장소와 형제 관계인 `python-krforest-api`(`F:\dev\python-krforest-api`)처럼
   이미 검증된 provider 라이브러리가 있으면, 같은 기능을 backend 안에 다시 구현하지 않는다.
   이 저장소(`kor-travel-forest`) 안에 provider adapter/wrapper를 새로 만들지 않는다.
-  ([ADR-004](docs/adr/004-krairport-provider-library.md))
+  ([ADR-006](docs/adr/006-kasi-provider-library.md))
 - 형제 라이브러리는 `F:\dev\<repo>` 로컬 체크아웃을 먼저 조회한다. GitHub fetch는 로컬에
   없을 때만 fallback으로 쓴다.
 - provider 응답 필드 의미·파싱 규칙 같은 데이터 정합성의 1차 책임은 해당 provider
   라이브러리에 있다. 불일치나 부족한 기능을 발견하면 이 저장소 안에 우회 코드를 추가하지
-  말고, 해당 라이브러리(`F:\dev\python-krairport-api` 등)를 직접 수정해 개선한 뒤 그 결과를
+  말고, 해당 라이브러리(`F:\dev\python-krforest-api` 등)를 직접 수정해 개선한 뒤 그 결과를
   이 저장소가 소비한다.
 
 ## 기본 원칙

@@ -282,7 +282,7 @@ def test_places_route_classifies_admin_bff_and_public_requests(test_settings):
             # ASGI 시험 client의 peer는 127.0.0.1이다(관리 BFF가 loopback backend를 직접 부르는 것과 같다).
             transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 50000))
             async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as http:
-                path = f"{PLACES}?kinds=rail_station,airport&limit=5"
+                path = f"{PLACES}?kinds=rail_station,ferry_port&limit=5"
                 admin = await http.get(path, headers={LANE: PROOF})
                 rejected = [
                     await http.get(path, headers={LANE: PROOF, "x-forest-listener": "public"}),
@@ -293,7 +293,7 @@ def test_places_route_classifies_admin_bff_and_public_requests(test_settings):
                 ]
             remote = httpx.ASGITransport(app=app, client=("192.168.1.50", 50000))
             async with httpx.AsyncClient(transport=remote, base_url="http://testserver") as http:
-                rejected.append(await http.get(f"{PLACES}?kinds=rail_station,airport&limit=5", headers={LANE: PROOF}))
+                rejected.append(await http.get(f"{PLACES}?kinds=rail_station,ferry_port&limit=5", headers={LANE: PROOF}))
             release.set()
             await holder
         assert admin.status_code == 200, admin.text

@@ -46,7 +46,7 @@ from app.core import ops_console
 from app.db.session import create_engine_and_session_factory
 from app.services import mobility_collection, runtime_settings
 from app.services.highway_retention import prune_highway_history
-from app.services.flight_status import sanitize_upstream_error
+from app.services.upstream_errors import sanitize_upstream_error
 from app.services.bus_collection import BusReferenceCollectionService
 from app.services.kric_collection import KricTimetableCollectionService
 from app.services.schema_drift import SOURCE_SCHEMA_DRIFT, is_schema_drift_error, mentions_schema_drift

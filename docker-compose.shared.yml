@@ -35,7 +35,6 @@ x-dagster-shared-environment: &dagster-shared-environment
 x-forest-scope-environment: &forest-scope-environment
   OPS_TELEMETRY_ENABLED: "${OPS_TELEMETRY_ENABLED:-false}"
   FOREST_MAP_CURRENT_ENABLED: "${FOREST_MAP_CURRENT_ENABLED:-false}"
-  AIRPORT_CODES_CSV: "${AIRPORT_CODES_CSV:-CJJ,CJU,GMP,HIN,ICN,KUV,KWJ,MWX,PUS,RSU,TAE,USN,WJU}"
   FOREST_ROUTE_NOS_CSV: "${FOREST_ROUTE_NOS_CSV:-}"
   FOREST_CONZONE_IDS_CSV: "${FOREST_CONZONE_IDS_CSV:-}"
 

@@ -172,7 +172,7 @@ def test_export_location_never_buffers_large_pages_to_temp_files_and_bounds_tota
     assert f"add_header Retry-After {RETRY_AFTER_SECONDS[ProblemCode.EXPORT_BUSY]} always;" in busy
     assert "default_type application/problem+json;" in busy
     problem = json.loads(re.search(r"return 503 '([^']*)';", busy).group(1).replace(
-        "$forest_export_instance", "/v1/service/exports/airports"))
+        "$forest_export_instance", "/v1/service/exports/fuel-stations"))
     assert set(problem) == {"type", "title", "status", "detail", "instance", "code"} and problem["status"] == 503
     assert problem["code"] == ProblemCode.EXPORT_BUSY
     instance_map = text.split("map $uri $forest_export_instance {", 1)[1].split("\n}", 1)[0]
@@ -183,15 +183,14 @@ def test_export_location_never_buffers_large_pages_to_temp_files_and_bounds_tota
 
 
 DETAIL_EXPORTS = (
-    "/v1/service/exports/airports/GMP/flights", "/v1/service/exports/airports/icn/flights",
     "/v1/service/exports/rail-stations/서울교통공사|2호선|222|강남/timetable",
     "/v1/service/exports/rail-stations/a/b|c/timetable",
     "/v1/service/exports/fuel-stations/A0000001/price-distribution",
 )
 BULK_EXPORTS = (
-    "/v1/service/exports/fuel-stations", "/v1/service/exports/airports", "/v1/service/exports/rail-stations",
-    "/v1/service/exports/fuel-stations/A0000001/price-history", "/v1/service/exports/airports/GMP/parking",
-    "/v1/service/exports/airports/GMP/flights/x", "/v1/service/exports/rail-stations/timetable",
+    "/v1/service/exports/fuel-stations", "/v1/service/exports/rail-stations",
+    "/v1/service/exports/fuel-stations/A0000001/price-history", 
+    "/v1/service/exports/rail-stations/timetable",
 )
 
 

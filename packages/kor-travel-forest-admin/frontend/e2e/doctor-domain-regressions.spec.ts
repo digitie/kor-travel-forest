@@ -39,22 +39,4 @@ for (const width of [375, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: `test-results/forest-bus-${width}.png`, fullPage: true });
   });
-
-  test(`공항 항공편 표시 ${width}px`, async ({ page }) => {
-    await session(page); await page.setViewportSize({ width, height: 900 });
-    const now = new Date().toISOString(), future = new Date(Date.now() + 3600_000).toISOString();
-    await page.route("**/api/forest/**", async route => {
-      const path = new URL(route.request().url()).pathname;
-      const data = path.endsWith("features/places")
-        ? { items: [{ id: 1, kind: "airport", provider_id: "GMP", source: "fixture", name: "김포 검증 공항", latitude: null, longitude: null, line_names: [], prices: [], facilities: [], updated_at: now }] }
-        : path.endsWith("flights/status")
-          ? { status: "success", error_message: null, items: [{ flight_number: "TEST1101", direction: "departure", airline: "검증 항공사", scheduled_at: future, estimated_at: null, origin_airport: "GMP", destination_airport: "CJU", status: "예정" }] }
-          : { items: [], generated_at: now };
-      await route.fulfill({ json: data });
-    });
-    await page.goto("/flights");
-    await expect(page.locator('#airport-flights')).toContainText("TEST1101");
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: `test-results/forest-flights-${width}.png`, fullPage: true });
-  });
 }

@@ -9,7 +9,7 @@ test("정상과 비활성은 확인 필요 집계에서 제외한다", () => {
   expect(needsProviderAttention({enabled: false, status: "shared_job_not_collected", error_code: null})).toBe(false);
 });
 
-test("격리만 있는 부분 성공은 공항·고속도로 모두 같은 문구이고 확인 필요로 세지 않는다", () => {
+test("격리만 있는 부분 성공은 원천과 상관없이 같은 문구이고 확인 필요로 세지 않는다", () => {
   const fallback = (status: string) => `fallback:${status}`;
   expect(providerStatusLabel({status: "shared_job_partial_success", isolated_rows: 1}, fallback)).toBe("공동 작업 부분 성공(격리 1건)");
   expect(providerStatusLabel({status: "partial_success", isolated_rows: 1250}, fallback)).toBe("부분 성공(격리 1,250건)");

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from math import floor
 from typing import Any
 
 from sqlalchemy import Integer, cast, func, literal, select
@@ -52,11 +51,3 @@ def coordinate_cluster_select(
     if from_clause is not None:
         statement = statement.select_from(from_clause)
     return statement.where(*conditions).group_by(cell_x, cell_y)
-
-
-def cluster_cell(
-    longitude: float, latitude: float, grid_size: float
-) -> tuple[int, int]:
-    """SQL에서 계산한 cell key와 동일한 Python key를 만든다(공항 소수 행 결합용)."""
-
-    return floor(longitude / grid_size), floor(latitude / grid_size)

@@ -20,7 +20,7 @@ service export 토큰(`X-Kor-Travel-Forest-Service-Token`)을 가진 내부 소�
 `FOREST_EXPORT_CONSUMER_CIDR` allowlist 밖이면 403이다 — **PinVi가 직접 부르려면 PinVi 호스트(서버)가 그 allowlist에
 있어야 하고 토큰을 서버 쪽에만 둔다**(브라우저·앱에 토큰을 싣지 않는다). allowlist·토큰 배포는 이 PR이 바꾸지 않는
 운영 작업이다. gateway 동시 상한 초과는 503 problem `code=EXPORT_BUSY`, `Retry-After: 10`이다(backend에 닿지 않는다). 몫은 경로마다 다르다
-— price-distribution은 상세 시트 몫(`forest_export_detail`, 8, 공항·역 상세와 공유), price-history는 Map 일괄 paging 몫
+— price-distribution은 상세 시트 몫(`forest_export_detail`, 8, 역 상세와 공유), price-history는 Map 일괄 paging 몫
 (`forest_export`, 6)이다. 같은 요청을 Retry-After 뒤 짧게 유한 재시도한다.
 
 | 시트 요소 | 요청 | 쓰는 필드 |

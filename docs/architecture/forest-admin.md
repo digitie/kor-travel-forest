@@ -68,7 +68,7 @@ TTL만큼 늦게 반영되고, 평균 속도는 float 합 순서 때문에 마�
   5초 이하(없으면 1초)일 때 같은 조건으로 한 번만 자동 재조회한다. 504는 `Retry-After`가 5초 이하로 있을 때만
   다시 묻는다. 기다리는 동안 이전 결과는 지도 이동(같은 필터) 중일 때만 보이고, 필터를 바꿨거나 목록 보기이면
   이미 비운 상태다. 다시 실패하면 backend 안내를 보이고 `Retry-After`가 지나야 "다시 조회"를 누를 수 있다.
-  `/flights` 공항 목록과 역·항구 기준정보 목록도 같은 규칙을 쓴다. 자동 재조회를 기다리는 동안(재조회 응답이 올
+  역·항구 기준정보 목록도 같은 규칙을 쓴다. 자동 재조회를 기다리는 동안(재조회 응답이 올
   때까지) 관리 화면은 결과 줄(role=status, 지도·목록 공통)의 "조회 중…"을, 공개 유가 지도는 범위 요약 줄의
   "통계 조회 중…"을 "다시 조회 중…"으로 바꿔 알린다(새 요소를 끼우지 않아 화면이 밀리지 않는다). 유가 지도 보기의
   조회 실패는 안내 한 줄 "주유소·범위 통계 조회 실패 · <backend 안내>"(role=alert)로만 알리고(목록 보기는 범위
@@ -78,7 +78,6 @@ TTL만큼 늦게 반영되고, 평균 속도는 float 합 순서 때문에 마�
   (공개 요청과 따로 센다, [성능 기준](performance.md) "관리·공개 몫 나누기").
   관리 BFF는 브라우저 취소를 upstream에 전달하고 backend는 연결 끊김 때 계산을 멈춘다
   ([성능 기준](performance.md)의 "장소 지도 입장 제한·시한·연결 반납" 절).
-  공항 상세는 출도착 버튼을 누를 때만 항공편 조회를 수행한다.
   429 보호, 타임아웃, 선택 전환 취소를 적용한다. 역에는 노선, 항구에는 저장된 위치·노선을 표시한다.
 - 지도 엔진은 `digitie/maplibre-vworld-react`다(소유자 결정 2026-10-09). `vworld-map-web`/`core` 1.0.0
   vendor tarball(`fb75475`, 해시는 `frontend/vendor/README.md`)을 설치하고 source는
@@ -101,7 +100,7 @@ TTL만큼 늦게 반영되고, 평균 속도는 float 합 순서 때문에 마�
     `CameraRequest`가 요청 id로 비교해 `useMap()`으로 옮긴다.
   - 마커: `lib/vendor/map-marker-react/`는 Map 공용 `@kor-travel-map/map-marker-react` 소스(MIT)를
     수정 없이 복사한 것이다(npm 게시 금지·Map ADR-043). 장소 종류 → maki·팔레트 매핑은
-    `lib/place-marker-style.ts`가 Map provider 상수(OpiNet·KREX·공항)와 category catalog에서 가져온다.
+    `lib/place-marker-style.ts`가 Map provider 상수(OpiNet·KREX)와 category catalog에서 가져온다.
     주유소 가격은 Map 가격 마커 라벨(`휘 1,650` 한 줄씩)로 쓴다. 이름은 배지에 쓰지 않고 hover 제목·접근 이름으로 준다.
     배지·묶음 원은 라이브러리 `Marker`의 children으로 그린다. `aria-pressed`와 선택 마커 포인터 통과는
     라이브러리에 prop이 없어 `MapMarkerButton`이 마커 요소에 직접 단다.

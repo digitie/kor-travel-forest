@@ -509,7 +509,6 @@
 .highway-journey .embedded-map .map-primary,
 .bus-journey .embedded-map .map-primary { height: 64dvh; min-height: 28rem; }
 
-.flight-journey .embedded-map .map-primary { height: 64dvh; min-height: 28rem; }
 @media (max-width: 760px) {
 .journey-workbench { gap: .75rem; }
 .bus-journey .station-results { max-height: 6rem; }
@@ -517,8 +516,7 @@
 .terminal-search .kt-map-filter-field { width: 100%; }
 .terminal-search .station-results { grid-template-columns: minmax(0, 1fr); }
 .bus-journey .embedded-map .map-primary,
-.highway-journey .embedded-map .map-primary,
-.flight-journey .embedded-map .map-primary { height: 64dvh; min-height: 22rem; }
+.highway-journey .embedded-map .map-primary { height: 64dvh; min-height: 22rem; }
 }
 @media (max-width: 760px) {
 

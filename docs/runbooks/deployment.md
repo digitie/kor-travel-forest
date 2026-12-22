@@ -199,7 +199,7 @@ clone(`apply-core-candidate --source-clone`에 넘기는 디렉터리)의 것을
 시작한다. 집합이 바뀌는 release는 이 절차로 배포하지 않고 따로 정산한다.
 
 **2단계 drain(2026-12-03부터 기본).** 전에는 `pause`(전부 정지) 뒤 긴 run을 기다려, 2시간짜리 run 하나가 남으면
-5분 주기 공항·고속도로 수집이 30~90분 끊겼다(2026-12-03 실측: 5분 주기 schedule 공백 11/11이 배포 교체와 겹침). 이제
+5분 주기 수집이 30~90분 끊겼다(2026-12-03 실측: 5분 주기 schedule 공백 11/11이 배포 교체와 겹침). 이제
 긴 run을 기다리는 동안에는 짧은 주기 schedule을 멈추지 않는다. code-server 교체가 run worker(컨테이너 안 프로세스)를
 죽이므로 마지막에 모두 멈추고 비우는 것은 그대로다 — 모두 멈춘 시간만 짧아진다.
 
@@ -225,7 +225,7 @@ $Q restore --snapshot "$S"
 ```
 
 - `pause-long`은 이 location의 RUNNING instigator 중 다음만 남기고 멈춘다(출력에 남긴 것·멈춘 것이 나온다).
-  - **연속 tick 간격이 `--short-max-minutes`(기본 15) 이하인 schedule** — forest에서는 5분 실시간 수집(`realtime_collection_job`, 공항·고속도로).
+  - **연속 tick 간격이 `--short-max-minutes`(기본 15) 이하인 schedule** — forest에서는 5분 실시간 수집(`realtime_collection_job`, 고속도로).
   - **그 schedule들의 job만 겨누는 sensor, run을 내지 않는 sensor** — 5분 수집을 지키는 `forest_worker_recovery`(회수, 겨누는
     job 없음)·`forest_infra_retry_realtime_collection_job`가 자동으로 남는다.
     긴 job을 하나라도 겨누는 sensor(`forest_infra_retry_rest_area_*`, address refresh)는 멈춘다 — 1단계 동안 긴 run을 다시
@@ -338,7 +338,7 @@ compute-log 디렉터리의 배타 잠금이 동시 sweep을 막는다. 동시 s
 배포될 때는 지문 namespace가 한 번 바뀌므로 모든 본문을 **한 번** 다시 만든다(ADR-016 결정 갱신 2026-11-25). 그 첫
 배포에서 옛 code-server(v1 namespace, `RELEASE_SHA`)와 새 API(v2, 지문)가 잠깐 함께 돌면 두 쪽이 head를 짧게 주고받을 수
 있다 — 본문 정합성은 그대로이고 code-server도 새 이미지가 되면 멈춘다. 무효가 된
-배포에서 5분 공항 수집의 준비 step은 code-server 냉기동·다음 tick·공항 수집 뒤에야 돌므로, 그
+배포에서 5분 수집의 준비 step은 code-server 냉기동·다음 tick·고속도로 수집 뒤에야 돌므로, 그
 사이의 첫 Map 호출이 요청 안에서 전체를 구성한다(감사 WLH-03·MC-07·RT-03). 배포 검증도 `/health`와
 `release_sha`만 보므로 export 토큰·허용 peer·Map current 플래그 불일치는 Map 실패로만 드러난다(RT-11).
 [`scripts/post-deploy-warm.sh`](../../scripts/post-deploy-warm.sh)가 두 가지를 best-effort로 한다. 인수 오류(exit 2)를
@@ -411,8 +411,8 @@ Manager 자동 warm의 결과가 `clean: true`면 이 수동 절차는 필요 �
 | --- | --- | --- |
 | `prepared` | 새 revision 본문을 만들었다 | 없음 |
 | `reused` | 같은 revision 본문이 이미 있었다(본문 코드가 그대로인 배포의 정상 결과) | 없음 |
-| `busy` | 다른 준비(5분 공항 수집 등)가 같은 본문을 만드는 중이다 | 없음. 상대가 끝내면 재사용된다. 공항 run에서 같은 종류가 연속 3회면 실패로 올라온다 — 그때는 `pg_stat_activity`에서 오래된 `idle in transaction` 세션을 확인한다 |
-| `deferred` | 전체 예산(120초)을 다 써 시작하지 못했거나 예산 끝에서 멈췄다 | 다음 공항 수집 준비가 만든다. 반복되면 DB·CPU 부하를 본다 |
+| `busy` | 다른 준비(5분 수집 등)가 같은 본문을 만드는 중이다 | 없음. 상대가 끝내면 재사용된다. 5분 run에서 같은 종류가 연속 3회면 실패로 올라온다 — 그때는 `pg_stat_activity`에서 오래된 `idle in transaction` 세션을 확인한다 |
+| `deferred` | 전체 예산(120초)을 다 써 시작하지 못했거나 예산 끝에서 멈췄다 | 다음 5분 수집 준비가 만든다. 반복되면 DB·CPU 부하를 본다 |
 | `failed` | 준비 실패(`error_type`·`sqlstate`·`reason`) | 다음 준비나 첫 Map 페이지가 다시 구성한다. 같은 종류가 반복되면 `reason`(membership 불일치·크기 상한)과 원천을 확인 |
 | `source_unavailable` | 원천이 아직 완결되지 않았다(head 없음·실패) | 해당 기준정보 수집 job 결과를 본다 |
 | `unsupported_revision` | 본문 코드 지문을 만들 수 없어(소스 없는 이미지 등) 입력 revision이 없다. `RELEASE_SHA`와는 무관하다. 이 배포 직후 단계에서는 그 전에 `fingerprint_unavailable`(exit 6)로 끝난다 — 이 status는 Dagster 준비 op에서 본다 | code-server 로그의 `reference payload code fingerprint unavailable` 경고와 이미지에 `app/services/*.py` 소스가 있는지 확인 |
@@ -423,7 +423,7 @@ Manager 자동 warm의 결과가 `clean: true`면 이 수동 절차는 필요 �
 | --- | --- | --- | --- |
 | `success`(busy·deferred 없음) | 0 | `reference prepare (Ns): {...}` | rail·ferry 본문이 준비됐다 |
 | `disabled` | 0 | 같음 | `FOREST_MAP_CURRENT_ENABLED`가 꺼져 있다(할 일 없음) |
-| `success`(busy·deferred 있음)·`deferred`·`not_ready` | 5 | `WARN reference prepare incomplete` | 고장은 아니지만 본문이 다 준비되지 않았다 — 성공으로 보지 않는다. 다음 공항 수집 준비나 첫 Map 페이지가 만든다 |
+| `success`(busy·deferred 있음)·`deferred`·`not_ready` | 5 | `WARN reference prepare incomplete` | 고장은 아니지만 본문이 다 준비되지 않았다 — 성공으로 보지 않는다. 다음 5분 수집 준비나 첫 Map 페이지가 만든다 |
 | `partial_success`·`failed` | 1 | `WARN reference prepare did not fully succeed` | 종류별 `error_type`·`reason`을 본다 |
 | `timeout`·`error` | 1 | 같음 | 모듈이 상한 안에 못 끝났거나 실행 오류(`error_type`) — code-server 상태·DB 연결 확인 |
 | `fingerprint_mismatch` | 4 | `WARN reference prepare skipped: code-server payload fingerprint differs from the API` | code-server와 API의 본문 코드가 다르다(한쪽만 롤백 등) — 배포 상태 확인(준비하지 않았다). `RELEASE_SHA`만 다른 것은 불일치가 아니다 |
