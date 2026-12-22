@@ -49,6 +49,23 @@ def test_every_schedule_starts_stopped_and_code_server_never_migrates() -> None:
     assert 'image: "${BACKEND_RUNTIME_IMAGE:-kor-travel-forest-backend:latest}"' in shared_compose
 
 
+def test_schedule_and_sensor_names_are_fixed_for_deployment() -> None:
+    """Manager는 배포 전후의 일정·센서 이름이 같은지 본다. 여기를 바꾸는 배포는 일반 교체 명령으로 할 수 없다(docs/runbooks/deployment.md)."""
+    repository = definitions.get_repository_def()
+    assert {item.name: item.default_status.name for item in repository.schedule_defs} == {
+        "recreation_forest_collection_job_schedule": "STOPPED",
+        "mountain_course_collection_job_schedule": "STOPPED",
+        "trail_point_collection_job_schedule": "STOPPED",
+    }
+    assert {item.name: item.default_status.name for item in repository.sensor_defs} == {
+        "forest_worker_recovery": "RUNNING",
+        "forest_infra_retry_recreation_forest_collection_job": "RUNNING",
+        "forest_infra_retry_mountain_course_collection_job": "RUNNING",
+        "forest_infra_retry_trail_point_collection_job": "RUNNING",
+        "forest_collection_rerun": "STOPPED",
+    }
+
+
 async def test_terminal_native_owner_does_not_start_a_fresh_provider_session():
     from dagster import DagsterInstance, DagsterRunStatus
     from app.dagster.recovery import CollectionLeaseLost, collection_owner

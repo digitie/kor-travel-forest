@@ -440,7 +440,7 @@ def _plan_rerun(context, error: BaseException) -> None:
         if delay is None or attempt >= RERUN_LIMIT:
             return
         context.instance.add_run_tags(context.run_id, {RERUN_AT_TAG: str(int(time.time() + delay.total_seconds()))})
-        context.log.warning("%d시간 뒤 자동으로 다시 실행합니다(%d/%d). 정규 일정이 꺼져 있으면 실행하지 않습니다.",
+        context.log.warning("%d시간 뒤 자동으로 다시 실행합니다(%d/%d). 정규 일정과 재실행 센서가 켜져 있어야 합니다.",
                             round(delay.total_seconds() / 3600), attempt + 1, RERUN_LIMIT)
     except Exception:  # noqa: BLE001 — 예약 실패가 원래 실패를 가리지 않는다.
         with contextlib.suppress(Exception):
@@ -486,12 +486,13 @@ _regular_schedules = {
 
 
 @sensor(name="forest_collection_rerun", jobs=list(SOURCE_FEATURE_JOBS.values()), minimum_interval_seconds=RERUN_INTERVAL_SECONDS,
-        default_status=DefaultSensorStatus.RUNNING)
+        default_status=DefaultSensorStatus.STOPPED)
 def collection_rerun(context):
     """일시 오류나 한도 초과로 실패한 수집을 예약한 시각에 다시 실행한다.
 
     월 1회 일정이라 이것이 없으면 받아 둔 페이지가 만료되기 전에 이어 받을 기회가 없다. 작업마다 마지막 실행 하나만 본다. 그 뒤에
-    수동으로 실행했으면 그 결과를 따른다. 정규 일정이 꺼져 있으면 실행하지 않는다. 운영자가 끈 수집을 되살리지 않기 위해서다.
+    수동으로 실행했으면 그 결과를 따른다. 정규 일정이 꺼져 있으면 실행하지 않는다. 운영자가 끈 수집을 되살리지 않기 위해서다. 센서도
+    정지 상태로 등록하고, 일정을 켤 때 함께 켠다.
     업무 DB에는 접속하지 않는다.
     """
     requested = False

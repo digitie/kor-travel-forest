@@ -11,7 +11,7 @@
 | 수집 자체 상한 | 실행 상한보다 60초 먼저 스스로 멈추고 실패를 기록한다 | 켜짐 |
 | 센서 `forest_worker_recovery` | Dagster에서 끝났거나 사라진 실행의 `collection_runs` 행을 `failed`로 바꾸고, 데이터셋 상태에 `RUN_WORKER_LOST`를 적는다 | 켜짐 |
 | 센서 `forest_infra_retry_<작업>` | 프로세스가 죽어 끝난 실행을 한 번만 다시 띄운다 | 켜짐 |
-| 센서 `forest_collection_rerun` | 제공기관 장애나 호출 한도로 실패한 수집을 6시간 간격으로 최대 4번 다시 실행한다. 정규 일정이 꺼져 있으면 실행하지 않는다 | 켜짐 |
+| 센서 `forest_collection_rerun` | 제공기관 장애나 호출 한도로 실패한 수집을 6시간 간격으로 최대 4번 다시 실행한다. 정규 일정이 꺼져 있으면 실행하지 않는다 | 꺼짐. 첫 일정을 켤 때 함께 켠다 |
 | 센서 `forest_native_incarnation_recovery` | 옛 컨테이너가 남긴 실행을 실패로 닫는다 | 등록하지 않음 |
 
 - 어떤 실패를 다시 실행하는지는 [실패 종류](../architecture/collection.md#실패-종류)에 있다. 키 오류, 형식 변경, 축소 거절은 다시 실행하지 않는다. 원인을 본 뒤 손으로 실행한다.
