@@ -19,6 +19,6 @@ Map은 아직 자연휴양림을 직접 받는다. forest가 배포되고 Map이
 
 ## 운영
 
-- 배포된 적이 없고 보존할 운영 자료도 없다. 첫 배포 순서는 [배포 런북](runbooks/deployment.md)에 있다.
+- 2026-12-23에 `1649afcf`를 처음 배포했다. 스키마는 `0001_initial`이고 수집한 자료는 아직 없다. 남은 순서는 [배포 런북](runbooks/deployment.md#첫-배포)에 있다.
 - 공개 웹과 공개 API는 없다. 숲·산 공개 지도를 만들 때 새로 만든다.
 - kor-travel-common의 소비자 목록에 forest가 없다. 채택 검사는 `kor-travel-transport` 이름으로 실행한다.
