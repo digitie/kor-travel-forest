@@ -90,9 +90,12 @@ export const sourceText = (source: Source) =>
   `출처 ${source.attribution}${source.reference_date ? `, ${dateText(source.reference_date)} 기준` : ""}`;
 
 /** 다섯 해가 넘은 자료는 출처 줄과 별도로 알린다. */
+/** 이만큼 지난 자료는 상세에 연도를 따로 적는다. */
+const OLD_YEARS = 3;
+
 export function oldSourceNote(source: Source, today = new Date()): string | null {
   const year = Number(source.reference_date?.slice(0, 4));
-  return year && today.getFullYear() - year >= 5 ? `${year}년 자료입니다. 지금과 다를 수 있습니다.` : null;
+  return year && today.getFullYear() - year >= OLD_YEARS ? `${year}년 자료입니다. 지금과 다를 수 있습니다.` : null;
 }
 
 export function courseWarning(trail: Trail, course: Course): string {

@@ -27,8 +27,9 @@
   - [ ] 공개 도메인으로 제한한 VWorld 브라우저 키를 소유자가 발급한다.
   - [ ] 앞단 프록시가 `X-Forwarded-For`에 접속한 사람의 주소를 적는지 확인한다.
   - [ ] 위의 `FOREST-MANAGER-NAMES`를 끝낸다.
-- [ ] **FOREST-PUBLIC-ROUTES / P3 / Forest** — 산림청 등산로 14,255개를 공개 지도에 넣을지 소유자가 정한다. 그때까지 넣지 않는다
-  ([넣을 때 할 일](design/2026-12-22-forest-public-map.md#산림청-등산로를-넣을-때)).
+- [ ] **FOREST-PLACE-RENAME / P2 / Forest** — 이름이 바뀌면 장소 번호가 끊기는 자료(수목원, 산림복지, 대피소, 지질명소, 탐방로)의 새 항목에 옛 번호를 잇는 절차를 만든다.
+  PinVi를 연결하기 전에 필요하다.
+- [ ] **FOREST-FORESTS-TERMS / P2 / Forest** — 전국휴양림표준데이터의 이용허락범위를 제공기관에 확인한다. 공개 지도를 띄우기 전에 필요하다([이용 조건](architecture/forest-sources.md#이용-조건)).
 - [ ] **FOREST-COMMON-UX-PALETTE / P3 / Common·Forest** — `consumer_adoption.py`에 색 파일을 지정하는 옵션을 더한다. common #308과 #310이 병합된 뒤에 한다. 그 뒤
   `common-adoption.yml`이 `ux_lint.py`를 직접 부르는 단계를 지운다.
 - [ ] **FOREST-COMMON-MAP-PARTS / P3 / Common·Forest** — 공개 지도의 부품 가운데 [후보](design/2026-12-22-forest-public-map.md#공용으로-올릴-후보)를 common에 올릴지 정한다.

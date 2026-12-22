@@ -76,13 +76,14 @@ function CourseRows({ trail, courses, onCourse }: { trail: Trail; courses: Cours
 }
 
 export function TrailDetails({ trail, sort, onSort, onCourse, ...common }: Common & { trail: Trail; sort: Sort; onSort: (sort: Sort) => void; onCourse: (id: string) => void }) {
+  const note = oldSourceNote(trail.source);
   return <>
     <Head {...common}>
       <DetailSheetTitle className="detail-title">{trail.name} <small>산길 {trail.courses.length}개</small></DetailSheetTitle>
       <fieldset className="sorts"><legend className="sr-only">산길 순서</legend>{sortsOf(trail).map(({ value, name }) =>
         <label key={value}><input type="radio" name="sort" value={value} checked={sort === value} onChange={() => onSort(value)} />{name}</label>)}</fieldset>
     </Head>
-    <DetailSheetBody className="detail-body"><CourseRows trail={trail} courses={sortCourses(trail, sort)} onCourse={onCourse} /></DetailSheetBody>
+    <DetailSheetBody className="detail-body"><CourseRows trail={trail} courses={sortCourses(trail, sort)} onCourse={onCourse} />{note ? <p className="note">{note}</p> : null}</DetailSheetBody>
     <Foot>{sourceText(trail.source)}</Foot>
   </>;
 }
@@ -105,7 +106,7 @@ export function CourseDetails({ trail, course, sort, onCourse, onShare, ...commo
         <Button asChild className={BUTTON}><a href={directionsUrl(title, latitude, longitude)} target="_blank" rel="noopener noreferrer">출발지 길찾기</a></Button>
         <Button variant="outline" className={BUTTON} onClick={() => onShare(`${trail.name} ${title}`)}>공유</Button>
       </div>
-      <p className="note" style={{ paddingTop: 0 }}>{courseWarning(trail, course)}</p>
+      <p className="note" style={{ paddingTop: 0 }}>{[oldSourceNote(trail.source), courseWarning(trail, course)].filter(Boolean).join(" ")}</p>
       {others.length ? <><h3 className="section-title">다른 길</h3><CourseRows trail={trail} courses={others} onCourse={onCourse} /></> : null}
     </DetailSheetBody>
     <Foot>{sourceText(trail.source)}</Foot>

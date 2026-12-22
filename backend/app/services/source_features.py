@@ -6,7 +6,7 @@
 1. 자료(`subsets`)마다 원천을 끝까지 받고 저장할 항목을 고른다. 일시 오류는 간격을 늘리며 다시 받는다. 이 동안 DB
    transaction을 잡지 않는다. 하나가 실패해도 나머지를 받아 보지만, 모두 받지 못하면 여기서 끝낸다.
 2. 한 transaction을 연다. 자료마다 0건이거나 이유를 모르는 부재가 상한을 넘으면 실패다. 일부만 받은 결과로 기존 항목을 내리지
-   않는다.
+   않는다. 식별자가 다른 장소를 가리키거나 위치 값이 사라져도 실패다.
 3. 새 항목을 넣고, 바뀐 항목의 개정 번호를 올리고, 사라진 항목에 `retired_at`을 적는다.
 4. 필드 채움률을 판정하고 마지막 성공 시각과 함께 확정한다. 앞 실행이 받아 둔 것을 다시 썼으면 그것을 받은 시각을 적는다.
 
@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Awaitable, Callable, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 from hashlib import sha256
@@ -32,6 +32,7 @@ from app.core.config import Settings
 from app.core.time_utils import now_utc
 from app.models import CollectionRun, RawApiResponse, SourceFeature
 from app.services.collection_failures import (
+    ChangedSourceFeatureSetError,
     EmptySourceFeatureSetError,
     IncompleteSourceCollectionError,
     ShrunkSourceFeatureSetError,
@@ -53,10 +54,10 @@ from app.services.national_parks import (
     select_geosites,
     select_shelters,
 )
-from app.services.place_ids import assign_place_ids
+from app.services.place_ids import SAME_ID_DISTANCE_M, assign_place_ids, name_key
 from app.services.recreation_forests import fetch_recreation_forests, select_recreation_forests
 from app.services.schema_drift import provider_secrets, run_error_message
-from app.services.source_feature_identity import make_payload_hash
+from app.services.source_feature_identity import haversine_meters, make_payload_hash
 from app.services.source_feature_types import (
     FetchContext,
     Fetched,
@@ -71,8 +72,10 @@ logger = logging.getLogger(__name__)
 
 #: 파일 하나를 받는 재시도. 월 1회 수집이라 길게 기다려도 되지만 한 실행 안에서 끝낸다.
 FETCH_RETRY_POLICY = RetryPolicy(max_attempts=4, base_seconds=15, cap_seconds=300, max_retry_after_seconds=600)
-#: 직전 집합이 이보다 작으면 부재 비율을 보지 않는다.
-ABSENT_RATIO_BASELINE = 20
+#: 작은 집합에서 한 번에 사라져도 되는 수. 큰 집합은 설정의 비율로 본다.
+SMALL_SET_LOSSES = 2
+#: 비면 지도에서 사라지는 값과 이름. 채움률 검사의 차단 설정과 관계없이 늘 확인한다.
+POSITION_FIELDS = {"latitude": "위도", "longitude": "경도", "geometry_wkb": "도형"}
 #: 한 번에 보내는 행 수. 코스 도형이 커서 나눠 쓴다.
 WRITE_BATCH = 1000
 
@@ -137,6 +140,7 @@ TRAIL_POINTS = SourceDataset(
 ARBORETUMS = SourceDataset(
     key="krforest_arboretums",
     title="수목원·휴양림 위치도",
+    reference_date="2019-12-24",
     provider="python-krforest-api",
     entity_type="arboretum",
     kind="place",
@@ -342,6 +346,45 @@ def _batches(rows: Sequence[Any]) -> Iterator[Sequence[Any]]:
     return (rows[start:start + WRITE_BATCH] for start in range(0, len(rows), WRITE_BATCH))
 
 
+def _allowed_losses(count: int, ratio: float) -> float:
+    """이유 없이 잃어도 되는 수. 작은 집합은 비율로 재면 하나만 줄어도 막히므로 `SMALL_SET_LOSSES`까지 둔다. 전부를 잃을 수는 없다."""
+    return max(count * ratio, min(SMALL_SET_LOSSES, count - 1))
+
+
+def _refuse_changed_places(label: str, stored: Mapping[str, Any], records: Sequence[SourceFeatureRecord]) -> None:
+    """같은 식별자가 다른 장소를 가리키면 거절한다. 원천이 번호를 다시 매긴 것이다.
+
+    그대로 저장하면 이미 알린 장소 번호가 다른 곳을 가리킨다. 이름만 바뀌었거나 위치만 고친 것은 받는다. 은퇴한 항목도 번호가 남아 있어 함께 본다.
+    """
+    moved = 0
+    for record in records:
+        row = stored.get(record.source_entity_id)
+        if row is None or None in (row.latitude, row.longitude, record.latitude, record.longitude) or name_key(row.name) == name_key(record.name):
+            continue
+        moved += haversine_meters((row.latitude, row.longitude), (record.latitude, record.longitude)) > SAME_ID_DISTANCE_M
+    if moved:
+        raise ChangedSourceFeatureSetError(
+            f"{label}: 원천 식별자 {moved}개가 이름도 위치도 다른 장소를 가리킵니다. 직전 집합을 유지합니다")
+
+
+def _refuse_lost_positions(
+    label: str, dataset: SourceDataset, active: Sequence[Any], records: Sequence[SourceFeatureRecord], ratio: float,
+) -> None:
+    """위치나 도형이 모두 비었거나 있던 것이 크게 줄면 거절한다. 채움률 검사와 달리 설정으로 끄지 못한다."""
+    present = {record.source_entity_id: record for record in records}
+    for name, title in POSITION_FIELDS.items():
+        if name not in dataset.completeness_fields:
+            continue
+        if all(getattr(record, name) is None for record in records):
+            raise ChangedSourceFeatureSetError(f"{label}: 받은 {len(records)}건의 {title} 값이 모두 비었습니다. 직전 집합을 유지합니다")
+        had = [row.source_entity_id for row in active if row.source_entity_id in present
+               and (row.has_geometry if name == "geometry_wkb" else getattr(row, name) is not None)]
+        lost = sum(getattr(present[key], name) is None for key in had)
+        if lost > _allowed_losses(len(had), ratio):
+            raise ChangedSourceFeatureSetError(
+                f"{label}: {title} 값이 있던 {len(had)}건 중 {lost}건이 비었습니다(상한 {ratio:.0%}). 직전 집합을 유지합니다")
+
+
 async def replace_source_features(
     session: AsyncSession, dataset: SourceDataset, selection: Selection, collected_at: datetime,
     *, max_absent_ratio: float, subset: str | None = None,
@@ -358,16 +401,20 @@ async def replace_source_features(
     scope = (SourceFeature.source == dataset.key, SourceFeature.subset.is_not_distinct_from(subset))
     stored = {row.source_entity_id: row for row in (await session.execute(select(
         SourceFeature.id, SourceFeature.source_entity_id, SourceFeature.content_hash, SourceFeature.retired_at,
+        SourceFeature.name, SourceFeature.latitude, SourceFeature.longitude,
+        SourceFeature.geometry_wkb.is_not(None).label("has_geometry"),
     ).where(*scope))).all()}
     active = {key for key, row in stored.items() if row.retired_at is None}
     present = {record.source_entity_id for record in selection.records}
     absent = active - present
     explained = sum(selection.explains_absent(key, present) for key in absent)
     unexplained = len(absent) - explained
-    if len(active) >= ABSENT_RATIO_BASELINE and unexplained > len(active) * max_absent_ratio:
+    if unexplained > _allowed_losses(len(active), max_absent_ratio):
         raise ShrunkSourceFeatureSetError(
             f"{label}: 직전 {len(active)}건 중 {unexplained}건이 이유 없이 사라졌습니다"
             f"(상한 {max_absent_ratio:.0%}). 직전 집합을 유지합니다")
+    _refuse_changed_places(label, stored, selection.records)
+    _refuse_lost_positions(label, dataset, [row for row in stored.values() if row.retired_at is None], selection.records, max_absent_ratio)
 
     for keys in _batches(sorted(absent)):
         await session.execute(update(SourceFeature).where(SourceFeature.id.in_([stored[key].id for key in keys])).values(
@@ -452,7 +499,7 @@ class SourceFeatureCollectionService:
                 counts = await replace_source_features(
                     session, self.dataset, selection, collected_at, subset=subset,
                     max_absent_ratio=self.settings.source_feature_max_absent_ratio)
-            except (ShrunkSourceFeatureSetError, EmptySourceFeatureSetError) as exc:
+            except (ShrunkSourceFeatureSetError, EmptySourceFeatureSetError, ChangedSourceFeatureSetError) as exc:
                 refused[subset] = exc
                 continue
             results[subset] = {**counts, "excluded": dict(selection.excluded), "cleared": dict(selection.cleared),

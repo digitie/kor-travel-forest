@@ -33,10 +33,12 @@ from app.services.public_catalog import KINDS, Catalog, CatalogUnavailableError,
 from app.services.source_feature_identity import haversine_meters
 from app.services.source_geometry import to_geojson
 
-#: 낱개로 내는 상한. 넘으면 묶음과 묶이지 않은 곳만 낸다.
+#: 낱개로 내는 상한. 넘으면 묶음과 묶이지 않은 곳만 낸다. 그래도 넘으면 둘의 합이 이 안에 들 때까지 더 크게 묶는다.
 MAX_ITEMS = 500
 MAX_SEARCH = 30
 MAX_RUNNING = 8
+#: 동시에 DB를 읽는 공개 요청. 목록을 다시 읽는 연결 하나와 합쳐도 관리 화면이 쓸 연결이 남는다.
+MAX_READING = 2
 CACHE_CONTROL = "public, max-age=300, stale-while-revalidate=3600"
 #: 산길 응답의 목표 크기(gzip). 넘으면 선을 더 줄인다.
 MAX_TRAIL_BYTES = 60_000
@@ -222,10 +224,10 @@ def _unavailable() -> HTTPException:
     return HTTPException(503, "지금은 자료를 읽을 수 없습니다. 잠시 뒤 다시 시도하세요.", headers={"Retry-After": "10"})
 
 
-async def _read[T](session: AsyncSession, action: Callable[[], Awaitable[T]]) -> T:
-    """한 번 읽고 연결을 돌려준다. DB가 바쁘거나 멈췄으면 내부 사정을 적지 않고 503으로 답한다."""
+async def _read[T](slots: asyncio.Semaphore, session: AsyncSession, action: Callable[[], Awaitable[T]]) -> T:
+    """차례를 기다려 한 번 읽고 연결을 돌려준다. DB가 바쁘거나 멈췄으면 내부 사정을 적지 않고 503으로 답한다."""
     try:
-        async with asyncio.timeout(READ_SECONDS):
+        async with asyncio.timeout(READ_SECONDS), slots:
             await begin_snapshot(session)
             result = await action()
             await end_snapshot(session)
@@ -241,9 +243,9 @@ def _public(place: Place) -> dict[str, Any]:
 
 def render_map(catalog: Catalog, bbox: tuple[float, float, float, float], kinds: list[Kind], zoom: float) -> PublicMap:
     places = catalogs.in_view(catalog, bbox, kinds, zoom)
-    clusters = catalogs.clusters_of(places, zoom)
-    member = {index: number for number, cluster in enumerate(clusters) for index in cluster.members}
     truncated = len(places) > MAX_ITEMS
+    clusters = catalogs.clusters_of(places, zoom, MAX_ITEMS if truncated else None)
+    member = {index: number for number, cluster in enumerate(clusters) for index in cluster.members}
 
     def same_spot(members: list[int]) -> bool:
         return len({(round(places[i].longitude, 5), round(places[i].latitude, 5)) for i in members}) == 1
@@ -257,7 +259,7 @@ def render_map(catalog: Catalog, bbox: tuple[float, float, float, float], kinds:
 
 
 def _source(row: Any) -> PublicSource:
-    values = catalogs.dataset_source(row.source)
+    values = catalogs.dataset_source(row.source, row.subset)
     # 휴양림은 자료마다가 아니라 항목마다 기준일이 있다.
     return PublicSource(**{**values, "reference_date": row.attributes_json.get("reference_date") or values["reference_date"]})
 
@@ -317,7 +319,7 @@ def render_trail(catalog: Catalog, trail: catalogs.Trail, geometries: dict[int, 
               and west - margin <= place.longitude <= east + margin and south - margin <= place.latitude <= north + margin]
     return PublicTrail(
         id=trail.place.id, name=trail.place.name, longitude=round(trail.place.longitude, 5), latitude=round(trail.place.latitude, 5),
-        source=PublicSource(**catalogs.dataset_source(catalogs.COURSES)), courses=courses,
+        source=PublicSource(**catalogs.dataset_source(catalogs.COURSES, trail.subset)), courses=courses,
         facilities=[PublicPlace(**_public(place)) for place in around])
 
 
@@ -356,7 +358,7 @@ DEFAULT_KINDS: list[Kind] = [kind for kind in KINDS if kind != "restroom"]
 def build_public_router(
     get_db: Callable[..., AsyncIterator[AsyncSession]], get_sessions: Callable[..., async_sessionmaker[AsyncSession]],
 ) -> APIRouter:
-    catalog_store, running = PublicCatalog(), 0
+    catalog_store, reading, running = PublicCatalog(), asyncio.Semaphore(MAX_READING), 0
     #: 산길은 선을 읽고 줄이는 데 오래 걸려 만든 응답을 두고 쓴다. 다 합쳐 5MB쯤이다.
     trail_cache: dict[tuple[int, str], tuple[bytes, str]] = {}
 
@@ -408,8 +410,9 @@ def build_public_router(
     async def public_sources(request: Request, catalog: Catalog = Depends(current)) -> Response:
         """지도에 쓴 자료의 출처, 기준일, 받은 시각."""
         return _respond(request, _packed(PublicSourceList(items=[PublicSourceState(
-            **catalogs.dataset_source(key), kinds=["trail" if key == catalogs.COURSES else catalogs.PLACE_DATASETS[key][0]],
-            collected_at=serialize_utc(when) if (when := catalog.last_success.get(key)) else None) for key in catalogs.PUBLIC_DATASETS])))
+            **catalogs.dataset_source(key, subset), kinds=["trail" if key == catalogs.COURSES else catalogs.PLACE_DATASETS[key][0]],
+            collected_at=serialize_utc(when) if (when := catalog.last_success.get(key)) else None)
+            for key, subset in [*((key, None) for key in catalogs.PLACE_DATASETS), *((catalogs.COURSES, item) for item in catalogs.TRAIL_SUBSETS)]])))
 
     @router.get("/places/{place_id}", response_model=PublicPlaceDetail, responses=NOT_FOUND)
     async def public_place(
@@ -419,7 +422,7 @@ def build_public_router(
         place = catalog.by_id.get(str(place_id))
         row = place.row if place else None
         if row is None:
-            row = await _read(session, lambda: catalogs.find_stored(session, place_id))
+            row = await _read(reading, session, lambda: catalogs.find_stored(session, place_id))
             if row is None:
                 raise HTTPException(404, "없는 장소입니다.")
             place = catalog.by_id.get(str(row.place_id))
@@ -435,7 +438,7 @@ def build_public_router(
             raise HTTPException(404, "없는 산길입니다.")
         key = (catalog.version, trail_id)
         if (packed := trail_cache.get(key)) is None:
-            geometries = await _read(session, lambda: catalogs.course_geometries(
+            geometries = await _read(reading, session, lambda: catalogs.course_geometries(
                 session, [course.feature_id for course in trail.courses]))
             packed = await to_thread.run_sync(_pack_trail, catalog, trail, geometries)
             for old in [old for old in trail_cache if old[0] != key[0]]:

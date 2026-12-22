@@ -182,3 +182,15 @@ def test_import_file_is_checked_before_anything_is_written(tmp_path):
         path.write_text("\n".join(map(json.dumps, bad)), encoding="utf-8")
         with pytest.raises(SystemExit):
             read_places(path)
+
+
+def test_place_numbers_never_change():
+    """이미 알린 번호다. 이 값이 달라지면 저장된 여행이 다른 곳을 가리키거나 아무 곳도 가리키지 못한다. 시험을 고치지 말고 코드를 되돌린다."""
+    assert {key: str(forest_place_id(*key)) for key in PUBLISHED_NUMBERS} == PUBLISHED_NUMBERS
+
+
+PUBLISHED_NUMBERS = {
+    ("krforest_recreation_forests", "가평설악자연휴양림::경기도"): "c849ac4f-48be-5fd2-a503-970da400cb3a",
+    ("krforest_welfare", "국립산림치유원"): "b4c7c13f-9976-50dd-aa47-301c7b282b87",
+    ("krmount_courses", "15098177:100대명산/북한산/북한산_0000000012.gpx#1"): "a473b924-e303-5d19-9a56-9b8af7476c90",
+}

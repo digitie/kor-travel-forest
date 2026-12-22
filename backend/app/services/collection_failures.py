@@ -29,6 +29,7 @@ _AUTH_RESULT_CODES = frozenset({"20", "21", "30", "31", "32", "33"})
 COLLECTION_FAILED = "COLLECTION_FAILED"
 SHRINK_REFUSED = "SOURCE_FEATURE_SHRINK_REFUSED"
 SOURCE_EMPTY = "SOURCE_FEATURE_EMPTY"
+CHANGE_REFUSED = "SOURCE_FEATURE_CHANGE_REFUSED"
 FIELD_COMPLETENESS_BLOCKED = "FIELD_COMPLETENESS_BLOCKED"
 PROVIDER_AUTH = "PROVIDER_AUTH"
 PROVIDER_RATE_LIMIT = "PROVIDER_RATE_LIMIT"
@@ -43,7 +44,7 @@ RERUN_CODES = frozenset({
     PROVIDER_RATE_LIMIT, PROVIDER_UNAVAILABLE, PROVIDER_PAGE_MISMATCH, DATABASE_RETRYABLE, RUN_DEADLINE_EXCEEDED})
 #: 여러 자료가 함께 실패했을 때 대표로 보일 순서. 사람이 고쳐야 하는 것이 먼저다.
 _PRIORITY = (
-    SHRINK_REFUSED, SOURCE_EMPTY, SOURCE_SCHEMA_DRIFT, PROVIDER_AUTH, COLLECTION_FAILED, PROVIDER_RATE_LIMIT,
+    CHANGE_REFUSED, SHRINK_REFUSED, SOURCE_EMPTY, SOURCE_SCHEMA_DRIFT, PROVIDER_AUTH, COLLECTION_FAILED, PROVIDER_RATE_LIMIT,
     PROVIDER_PAGE_MISMATCH, PROVIDER_UNAVAILABLE, DATABASE_RETRYABLE, RUN_DEADLINE_EXCEEDED)
 FAILURE_CODES = frozenset({*_PRIORITY, FIELD_COMPLETENESS_BLOCKED, RUN_WORKER_LOST})
 
@@ -70,6 +71,10 @@ class SourceFileError(RuntimeError):
 
 class ShrunkSourceFeatureSetError(RuntimeError):
     """이유를 모르는 부재가 상한을 넘었다. 직전 집합을 그대로 둔다."""
+
+
+class ChangedSourceFeatureSetError(RuntimeError):
+    """같은 식별자가 다른 장소를 가리키거나 위치 값이 사라졌다. 직전 집합을 그대로 둔다."""
 
 
 class EmptySourceFeatureSetError(RuntimeError):
@@ -114,6 +119,8 @@ def failure_code(exc: BaseException) -> str:
         return SHRINK_REFUSED
     if isinstance(exc, EmptySourceFeatureSetError):
         return SOURCE_EMPTY
+    if isinstance(exc, ChangedSourceFeatureSetError):
+        return CHANGE_REFUSED
     if type(exc).__name__ == "FieldCompletenessDegradedError":
         return FIELD_COMPLETENESS_BLOCKED
     if isinstance(exc, SourceFileError) or is_schema_drift_error(exc):

@@ -44,7 +44,7 @@ __all__ = [
 #: 모듈 순환을 피하려고 이름으로 본다.
 #: 숲·산 원천의 축소·0건 가드는 데이터셋 이름과 건수만 실행 기록(`last_error`·`error_message`)에 남긴다.
 OWN_MESSAGE_ERRORS = frozenset({
-    "FieldCompletenessDegradedError", "ShrunkSourceFeatureSetError", "EmptySourceFeatureSetError",
+    "FieldCompletenessDegradedError", "ShrunkSourceFeatureSetError", "EmptySourceFeatureSetError", "ChangedSourceFeatureSetError",
     "IncompleteSourceCollectionError", "TrailPointPageError", "SourceFileError", "MissingServiceKeyError",
 })
 

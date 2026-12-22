@@ -23,13 +23,14 @@ from sqlalchemy import select
 from app.db.session import create_engine_and_session_factory, init_database
 from app.models import ForestCollectionState, PlaceId, SourceFeature
 from app.services.collection_failures import (
-    PROVIDER_UNAVAILABLE, SourceFileError, failure_code, is_transient)
+    PROVIDER_UNAVAILABLE, ChangedSourceFeatureSetError, ShrunkSourceFeatureSetError, SourceFileError, failure_code, is_transient)
 from app.services.forest_places import select_arboretums, select_welfare
 from app.services.national_parks import facility_id, select_facilities, select_geosites, select_shelters
 from app.services.place_ids import forest_place_id
 from app.services.provider_files import fetch_knps, fetch_krforest, sido_of
 from app.services.schema_drift import SOURCE_SCHEMA_DRIFT
-from app.services.source_feature_types import FetchContext, Fetched
+from app.services.source_feature_identity import make_payload_hash
+from app.services.source_feature_types import FetchContext, Fetched, Selection, SourceFeatureRecord
 from app.services.source_features import DATASETS, SourceFeatureCollectionService
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "forest_places.json").read_text(encoding="utf-8"))
@@ -206,3 +207,136 @@ def test_collection_stores_each_dataset_and_numbers_the_places(test_settings, ke
     assert first["file_rows"] == len(stored) == len(numbers)
     assert {row.place_id for row in numbers} == {forest_place_id(key, row.source_entity_id) for row in stored}
     assert all(row.is_primary and row.origin == "forest" for row in numbers) and state.last_error is None
+
+
+def collect(session, settings, key, listed):
+    async def fetch(_context):
+        return Fetched(listed)
+    return SourceFeatureCollectionService(settings, replace(DATASETS[key], fetch=fetch)).collect(session)
+
+
+async def snapshot(session) -> dict[str, tuple]:
+    session.expire_all()
+    return {row.source_entity_id: (row.name, row.latitude, row.longitude, row.retired_at, row.revision)
+            for row in await session.scalars(select(SourceFeature))}
+
+
+@pytest.fixture
+def run_db(test_settings):
+    def run(body):
+        async def main():
+            engine, factory = create_engine_and_session_factory(test_settings.database_url)
+            try:
+                await init_database(engine)
+                async with factory() as session:
+                    return await body(session)
+            finally:
+                await engine.dispose()
+        return asyncio.run(main())
+    return run
+
+
+def center(number: int, name: str, latitude: float | None, longitude: float | None = 127.0) -> SourceFeatureRecord:
+    raw = {"number": number, "name": name, "latitude": latitude}
+    return SourceFeatureRecord(source_entity_id=str(number), name=name, latitude=latitude, longitude=longitude if latitude else None,
+                               raw=raw, raw_payload_hash=make_payload_hash(raw))
+
+
+def collect_records(session, settings, key, records, **changes):
+    async def fetch(_context):
+        return Fetched(records)
+    spec = replace(DATASETS[key], fetch=fetch, select=lambda items, _context: Selection(tuple(items), len(items)), **changes)
+    return SourceFeatureCollectionService(settings, spec).collect(session)
+
+
+CENTERS = "knps_visitor_centers"
+
+
+def test_renumbered_source_is_refused(test_settings, run_db):
+    """맨 앞 하나가 빠져 번호가 밀리면 같은 번호가 다른 곳을 가리킨다. 이미 알린 장소 번호를 지킨다."""
+    names = [f"{word}탐방안내소" for word in ("가", "나", "다", "라", "마", "바")]
+    before = [center(index, name, 35.0 + index * 0.1) for index, name in enumerate(names)]
+    shifted = [center(index, name, 35.0 + (index + 1) * 0.1) for index, name in enumerate(names[1:])]
+
+    async def body(session):
+        await collect_records(session, test_settings, CENTERS, before)
+        kept = await snapshot(session)
+        with pytest.raises(ChangedSourceFeatureSetError) as caught:
+            await collect_records(session, test_settings, CENTERS, shifted)
+        assert failure_code(caught.value) == "SOURCE_FEATURE_CHANGE_REFUSED" and await snapshot(session) == kept
+        state = await session.scalar(select(ForestCollectionState))
+        assert "다른 장소" in state.last_error and state.last_error_code == "SOURCE_FEATURE_CHANGE_REFUSED"
+        # 이름만 바뀌거나, 위치만 고치거나, 가까이서 둘 다 바뀐 것은 받는다.
+        fine = [center(0, "새이름", 35.0), center(1, names[1], 36.5), center(2, "다른이름", 35.201), *before[3:]]
+        assert (await collect_records(session, test_settings, CENTERS, fine))["changed"] == 3
+    run_db(body)
+
+
+def test_a_retired_number_is_not_reused_for_another_place(test_settings, run_db):
+    async def body(session):
+        first = [center(index, f"{index}번", 35.0 + index) for index in range(3)]
+        await collect_records(session, test_settings, CENTERS, first)
+        await collect_records(session, test_settings, CENTERS, first[1:])
+        with pytest.raises(ChangedSourceFeatureSetError):
+            await collect_records(session, test_settings, CENTERS, [center(0, "딴 곳", 37.9), *first[1:]])
+    run_db(body)
+
+
+@pytest.mark.parametrize("lost", [30, 5])
+def test_lost_positions_are_refused_whatever_the_settings(test_settings, run_db, lost):
+    assert not test_settings.collection_field_completeness_blocking
+    listed = [center(index, f"{index}번", 35.0 + index * 0.05) for index in range(30)]
+    blank = [center(index, f"{index}번", None if index < lost else 35.0 + index * 0.05) for index in range(30)]
+
+    async def body(session):
+        await collect_records(session, test_settings, CENTERS, listed)
+        kept = await snapshot(session)
+        with pytest.raises(ChangedSourceFeatureSetError):
+            await collect_records(session, test_settings, CENTERS, blank)
+        assert await snapshot(session) == kept
+        few = [center(index, f"{index}번", None if index < 2 else 35.0 + index * 0.05) for index in range(30)]
+        assert (await collect_records(session, test_settings, CENTERS, few))["changed"] == 2
+    run_db(body)
+
+
+def test_first_collection_without_any_position_or_shape_is_refused(test_settings, run_db):
+    async def body(session):
+        with pytest.raises(ChangedSourceFeatureSetError):
+            await collect_records(session, test_settings, CENTERS, [center(1, "하나", None)])
+        with pytest.raises(ChangedSourceFeatureSetError):  # 위치는 있고 도형이 없다.
+            await collect_records(session, test_settings, "knps_trails", [center(1, "하나", 36.0)])
+        assert await snapshot(session) == {}
+    run_db(body)
+
+
+def test_small_sets_are_also_protected_from_partial_files(test_settings, run_db):
+    located = next(row for row in rows("krforest_welfare") if row.latitude is not None)
+    listed = [located.model_copy(update={"name": f"{index}번 기관"}) for index in range(16)]
+
+    async def body(session):
+        await collect(session, test_settings, "krforest_welfare", listed)
+        for part in (listed[:1], listed[:13]):
+            with pytest.raises(ShrunkSourceFeatureSetError):
+                await collect(session, test_settings, "krforest_welfare", part)
+        assert (await collect(session, test_settings, "krforest_welfare", listed[:14]))["retired"] == 2
+    run_db(body)
+
+
+def test_public_identity_rules_are_fixed():
+    """장소 번호의 입력이다. 바뀌면 번호가 모두 새로 생긴다."""
+    assert [row.source_entity_id for row in select_welfare(rows("krforest_welfare")).records][:2] == ["한국산림복지진흥원", "국립산림치유원"]
+    assert {key: spec.reference_date for key, spec in DATASETS.items() if spec.reference_date} == {
+        "krforest_arboretums": "2019-12-24", "knps_visitor_centers": "2014-12-19", "knps_restrooms": "2014-12-19",
+        "knps_campgrounds": "2014-12-19", "knps_shelters": "2023-09-28", "knps_geosites": "2024-09-23", "knps_trails": "2017-09-28",
+        "knps_protected_areas": "2016-12-31", "krforest_mountain_trails": "2016-12-31", "krforest_dulle_trails": "2012-10-10"}
+    assert {key: (spec.attribution, spec.source_url) for key, spec in DATASETS.items() if key in FIXTURE} == {
+        "krforest_arboretums": ("산림청 휴양림·수목원 위치도", "https://www.forest.go.kr/kfsweb/kfi/kfs/trail/huyang.do?mn=NKFS_06_08_02"),
+        "krforest_welfare": ("한국산림복지진흥원 소속기관 현황", PORTAL.format("15061976")),
+        "knps_visitor_centers": ("국립공원공단 국립공원 탐방안내소", PORTAL.format("15003445")),
+        "knps_shelters": ("국립공원공단 국립공원 대피소", PORTAL.format("2982556")),
+        "knps_campgrounds": ("국립공원공단 국립공원 야영장", PORTAL.format("15003469")),
+        "knps_restrooms": ("국립공원공단 국립공원 화장실", PORTAL.format("15003468")),
+        "knps_geosites": ("국립공원공단 국가지질공원 지질명소", PORTAL.format("15137890"))}
+
+
+PORTAL = "https://www.data.go.kr/data/{}/fileData.do"

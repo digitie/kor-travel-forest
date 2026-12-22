@@ -54,7 +54,7 @@ def _place(row: Any) -> dict[str, Any]:
         "name": row.name, "latitude": row.latitude, "longitude": row.longitude, "region_name": row.region_name,
         "address": row.address, "phone_number": row.phone_number, "homepage_url": row.homepage_url,
         "operating_status": row.operating_status, "attributes": row.attributes_json, "attribution": spec.attribution,
-        "reference_date": spec.reference_date,
+        "reference_date": row.attributes_json.get("reference_date") or spec.reference_date,
         "source_url": spec.source_url, "has_geometry": row.has_geometry, "revision": row.revision,
         "changed_at": serialize_utc(row.changed_at),
         "retired_at": serialize_utc(row.retired_at) if row.retired_at else None,

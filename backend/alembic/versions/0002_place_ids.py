@@ -22,7 +22,7 @@ def upgrade() -> None:
     is_primary boolean NOT NULL,
     created_at timestamptz NOT NULL,
     CONSTRAINT ck_place_ids_origin CHECK (origin IN ('forest', 'map')),
-    CONSTRAINT place_ids_source_feature_id_fkey FOREIGN KEY (source_feature_id) REFERENCES source_features (id) ON DELETE CASCADE
+    CONSTRAINT place_ids_source_feature_id_fkey FOREIGN KEY (source_feature_id) REFERENCES source_features (id) ON DELETE RESTRICT
 )""")
     op.execute("CREATE INDEX ix_place_ids_feature ON place_ids (source_feature_id)")
     op.execute("CREATE UNIQUE INDEX uq_place_ids_primary ON place_ids (source_feature_id) WHERE is_primary")

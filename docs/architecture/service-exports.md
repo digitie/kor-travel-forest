@@ -61,6 +61,8 @@ PinVi 서버가 쓴다. 인증과 시간 상한은 위와 같고 코드의 정�
 | `/v1/service/exports/places/batch?id=&id=` | 번호 여러 개를 한꺼번에 | 100개 |
 | `/v1/service/exports/places/{place_id}?geometry=true` | 상세. `geometry`를 주면 경로의 선도 낸다 | 1개 |
 
+- **번호 규칙**: forest 번호는 `UUIDv5(6f0c3d0e-5b0f-5c53-9f55-1a7f2a1d7c11, "데이터셋|원천 식별자")`다. DB를 새로 만들어도 같다. 규칙이 바뀌면 저장된 여행이
+  장소를 찾지 못하므로 시험 `test_place_numbers_never_change`가 실제 값으로 고정한다. 원천 식별자를 만드는 법은 [숲·산 원천 수집](forest-sources.md)에 있다.
 - 이어받은 번호와 forest 번호를 모두 받는다. 응답의 `place_id`는 대표 번호다.
 - 범위 조회와 검색은 지금 있는 장소만 준다. 상한을 넘으면 자르고 `truncated`를 참으로 준다. 번호로 물으면 은퇴한 장소도 마지막 내용과 은퇴 시각을 함께 준다.
 - 수집이 오래 멈춰도 503으로 막지 않는다. 이 조회는 집합을 맞추는 데 쓰지 않으므로 빠진 장소가 삭제로 이어지지 않는다.

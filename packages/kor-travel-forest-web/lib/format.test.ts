@@ -54,6 +54,7 @@ it("안내 문구", () => {
   expect(courseWarning(trail([]), course())).toBe("실제 통제 구간과 다를 수 있습니다. 출발 전에 통제 안내를 확인하세요.");
   const old = { ...source, reference_date: "2014-12-19" };
   expect(oldSourceNote(old, new Date("2026-12-23"))).toBe("2014년 자료입니다. 지금과 다를 수 있습니다.");
+  expect(oldSourceNote({ ...source, reference_date: "2022-01-12" }, new Date("2026-12-23"))).toBe("2022년 자료입니다. 지금과 다를 수 있습니다.");
   expect(oldSourceNote({ ...source, reference_date: "2026-11-10" }, new Date("2026-12-23"))).toBeNull();
   expect(sourceText(old)).toBe("출처 한국등산·트레킹지원센터, 2014년 12월 19일 기준");
   expect(countText({ park: 2, trail: 1000 })).toBe("산길 1,000, 국립공원 시설 2");

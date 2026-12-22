@@ -14,6 +14,7 @@ describe("수집 실패의 고정 진단", () => {
   });
   it.each([
     ["ShrunkSourceFeatureSetError: 312 → 20", "SOURCE_FEATURE_SHRINK_REFUSED"],
+    ["ChangedSourceFeatureSetError: 위치 값이 비었습니다", "SOURCE_FEATURE_CHANGE_REFUSED"],
     ["KrforestRateLimitError: LIMITED_NUMBER_OF_SERVICE_REQUESTS", "PROVIDER_RATE_LIMIT"],
     ["KrforestAuthError: 등록되지 않은 서비스키", "PROVIDER_AUTH"],
     ["OperationalError: canceling statement due to lock timeout", "DATABASE_RETRYABLE"],

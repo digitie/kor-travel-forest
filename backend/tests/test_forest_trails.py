@@ -27,12 +27,14 @@ from krforest.spatial import SPATIAL_FEATURE_SCHEMAS, forest_spatial_features
 from shapely.geometry import shape
 
 from app.core.time_utils import now_utc
+from app.db.session import create_engine_and_session_factory, init_database
 from app.main import create_app
 from app.services import forest_trails
-from app.services.collection_failures import MissingServiceKeyError, SourceFileError
+from app.services.collection_failures import MissingServiceKeyError, SourceFileError, failure_code, rerun_delay
 from app.services.forest_trails import ReferenceLine, TrailFile, select_dulle_trails, select_mountain_trails, to_segments
 from app.services.landslide_forecasts import ForecastRows, fetch_landslide_forecasts, select_landslide_forecasts
 from app.services.place_ids import MapPlace, import_map_places
+from app.services.provider_status import provider_status
 from app.services.source_feature_types import FetchContext, Fetched
 from app.services.source_features import DATASETS, SourceFeatureCollectionService
 
@@ -222,3 +224,25 @@ def test_overlapping_trail_is_hidden_from_lists_but_its_old_number_still_works(t
         assert [row["kind"] for row in named] == ["notice"]
         for place in old:
             assert client.get(f"/v1/service/exports/places/{place.feature_id}").json()["attributes"]["duplicate_of"]
+
+
+@pytest.mark.parametrize("key", ["krmount_points", "krforest_landslide_forecast_issues"])
+def test_a_missing_key_fails_only_the_collections_that_need_it(test_settings, key):
+    """키가 없어도 앱과 다른 수집은 그대로 돈다. 키가 필요한 수집을 실행하면 요청을 보내지 않고 키 오류로 끝난다."""
+    async def body():
+        engine, factory = create_engine_and_session_factory(test_settings.database_url)
+        try:
+            await init_database(engine)
+            async with factory() as session:
+                with pytest.raises(Exception) as caught:
+                    await SourceFeatureCollectionService(test_settings, DATASETS[key]).collect(session)
+                states = (await provider_status(session, test_settings)).items
+                return caught.value, {item.source: (item.status, item.error_code) for item in states}
+        finally:
+            await engine.dispose()
+    assert test_settings.data_go_kr_service_key is None
+    error, states = asyncio.run(body())
+    assert failure_code(error) == "PROVIDER_AUTH" and rerun_delay(error) is None
+    needed = {name for name, spec in DATASETS.items() if spec.needs_service_key}
+    assert needed == {"krmount_points", "krforest_landslide_forecast_issues"} and states[key] == ("disabled", "provider_auth")
+    assert {status for name, (status, _code) in states.items() if name not in needed} == {"not_collected"}

@@ -217,7 +217,7 @@ class PlaceId(Base):
     )
 
     place_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
-    source_feature_id: Mapped[int] = mapped_column(ForeignKey("source_features.id", ondelete="CASCADE"))
+    source_feature_id: Mapped[int] = mapped_column(ForeignKey("source_features.id", ondelete="RESTRICT"))
     origin: Mapped[str] = mapped_column(String(10))
     is_primary: Mapped[bool] = mapped_column(Boolean)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

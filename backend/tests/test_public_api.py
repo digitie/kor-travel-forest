@@ -103,6 +103,55 @@ def test_crowded_maps_drop_grouped_items_but_keep_the_count(client, monkeypatch)
     assert sum(cluster["count"] for cluster in body["clusters"]) + len(body["items"]) == sum(body["counts"].values()) == 5
 
 
+def test_the_limit_holds_even_when_mountains_are_apart():
+    """묶이지 않는 산만으로 상한을 넘어도 잘라 버리지 않고 더 크게 묶는다."""
+    places = [public_catalog.Place(str(i), "trail", "", "", str(i), 126 + (i % 30) * 0.12, 34.5 + (i // 30) * 0.12, "") for i in range(900)]
+    catalog = public_catalog.Catalog((), places=tuple(places))
+    body = public_api.render_map(catalog, public_api.KOREA, ["trail"], 9.0)
+    assert body.truncated and body.counts == {"trail": 900}
+    assert len(body.items) + len(body.clusters) <= public_api.MAX_ITEMS
+    assert len(body.items) + sum(cluster.count for cluster in body.clusters) == 900
+    fewer = public_api.render_map(public_catalog.Catalog((), places=tuple(places[:500])), public_api.KOREA, ["trail"], 9.0)
+    assert not fewer.truncated and fewer.clusters == [] and len(fewer.items) == 500
+
+
+def test_an_unreadable_row_is_skipped_and_counted(client, caplog):
+    line = [(127.1, 37.6), (127.11, 37.61)]
+    broken = [course(77, line, mountain_name=None), course(78, line, length_meters=None),
+              feature(SITES, "9", "속성이 깨진 곳", 37.6, 127.1, attributes_json=[])]
+
+    async def add(session):
+        session.add_all(broken)
+        await session.flush()
+        for source in (COURSES, SITES):
+            await assign_place_ids(session, source, now_utc())
+    run(client, action=add)
+    names = {item["name"] for item in client.get("/v1/public/map", params={"bbox": AREA, "zoom": 15}).json()["items"]}
+    assert {"북한산", "춘천숲자연휴양림"} <= names and "속성이 깨진 곳" not in names
+    assert len(client.get("/v1/public/trails/북한산").json()["courses"]) == 2
+    skipped = [record.getMessage() for record in caplog.records if "읽을 수 없는 행" in record.getMessage()]
+    assert any("'krmount_courses': 2" in line for line in skipped) and any("'krforest_arboretums': 1" in line for line in skipped)
+
+
+def test_courses_left_out_of_the_map_do_not_open_by_number(client):
+    old = MapPlace(uuid4(), COURSES, "15098180:종주/옛구간.gpx#1", "옛 종주 구간", 36.0, 127.0, False)
+    kept = MapPlace(uuid4(), COURSES, "15098177:100대명산/옛산/a.gpx#1", "옛산_0000000001", 36.0, 127.0, False)
+    run(client, action=lambda session: import_map_places(session, [old, kept], now_utc()))
+    assert client.get(f"/v1/public/places/{forest_place_id(COURSES, '15108086:9')}").status_code == 404
+    assert client.get(f"/v1/public/places/{old.feature_id}").status_code == 404
+    assert client.get(f"/v1/public/places/{kept.feature_id}").json()["retired_at"]
+
+
+def test_confirmed_pairs_are_shown_once():
+    def place(source, key, latitude, **attributes):
+        row = feature(source, key, key.split("::")[0], latitude, 127.0, attributes_json=attributes)
+        return public_catalog.Place(key, "forest", "", "", row.name, 127.0, latitude, "", row=row)
+    for site, standard in public_catalog.SAME_FORESTS.items():
+        pair = [place(SITES, site, 36.0, category="휴양림"), place(FORESTS, standard, 36.015)]
+        assert [item.id for item in public_catalog.without_repeated_forests(pair)] == [standard]
+        assert public_catalog.without_repeated_forests(pair[:1]) == pair[:1]  # 표준데이터에서 빠지면 위치도의 것을 보여 준다.
+
+
 def test_clusters_do_not_depend_on_small_moves():
     places = [public_catalog.Place(str(i), "park", "", "", str(i), 127 + i * 0.011, 37 + (i % 7) * 0.013, "") for i in range(60)]
     sizes = [sorted(len(c.members) for c in public_catalog.clusters_of(places, zoom)) for zoom in (9.0, 9.3, 9.5)]
@@ -170,7 +219,9 @@ def test_unchanged_answers_are_not_sent_twice(client):
     again = client.get(path, headers={"If-None-Match": first.headers["etag"]})
     assert again.status_code == 304 and again.content == b""
     assert client.get(path, headers={"Accept-Encoding": "identity"}).json() == first.json()
-    assert {item["title"] for item in first.json()["items"]} >= {"자연휴양림", "숲길 코스"}
+    assert {item["title"] for item in first.json()["items"]} >= {"자연휴양림", "100대 명산", "국가숲길"}
+    dates = {item["title"]: item["reference_date"] for item in first.json()["items"]}
+    assert (dates["100대 명산"], dates["국가숲길"], dates["수목원·휴양림 위치도"]) == ("2022-01-12", "2026-10-14", "2019-12-24")
     assert len(gzip.compress(json.dumps(first.json()).encode())) < 60_000
 
 
@@ -203,6 +254,55 @@ def test_no_list_or_too_many_requests_is_a_plain_answer(test_settings, monkeypat
         assert (response.status_code, response.headers["retry-after"]) == (503, "10") and "내부" not in response.text
         monkeypatch.setattr(public_api, "MAX_RUNNING", 0)
         assert client.get("/v1/public/sources").status_code == 429
+
+
+def test_waiting_requests_fail_together_after_one_slow_read(monkeypatch):
+    calls = []
+
+    async def stuck(_session):
+        calls.append(1)
+        await asyncio.sleep(60)
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_error):
+            return None
+
+    monkeypatch.setattr(public_catalog, "begin_snapshot", stuck)
+    monkeypatch.setattr(public_catalog, "LOAD_SECONDS", 0.05)
+
+    async def main():
+        store = public_catalog.PublicCatalog()
+        first = await asyncio.gather(*(store.get(Session) for _ in range(6)), return_exceptions=True)
+        return [*first, *await asyncio.gather(store.get(Session), return_exceptions=True)]
+    answers = asyncio.run(asyncio.wait_for(main(), 5))
+    assert len(calls) == 1 and {type(answer) for answer in answers} == {public_catalog.CatalogUnavailableError}
+
+
+def test_public_reads_take_turns(monkeypatch):
+    """공개 요청이 몰려도 관리 화면이 쓸 DB 연결이 남는다."""
+    running, most = 0, 0
+
+    async def ready(_session):
+        return None
+
+    async def action():
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        await asyncio.sleep(0.01)
+        running -= 1
+
+    monkeypatch.setattr(public_api, "begin_snapshot", ready)
+    monkeypatch.setattr(public_api, "end_snapshot", ready)
+
+    async def main():
+        slots = asyncio.Semaphore(public_api.MAX_READING)
+        await asyncio.gather(*(public_api._read(slots, None, action) for _ in range(8)))
+    asyncio.run(main())
+    assert most == public_api.MAX_READING == 2
 
 
 @pytest.mark.parametrize("query", ["map", "map?bbox=1,2,3&zoom=9", "map?bbox=nan,1,2,3&zoom=9", f"map?bbox={AREA}&zoom=99",

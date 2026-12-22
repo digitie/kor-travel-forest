@@ -61,7 +61,7 @@ Dagster 화면은 공용 `https://dagster.digitie.mywire.org`다. forest 전용 
 
 | 이름 | 없으면 |
 |---|---|
-| `DATA_GO_KR_SERVICE_KEY` | 숲길 지점 수집이 실패한다. 화면에서 저장해도 된다 |
+| `DATA_GO_KR_SERVICE_KEY` | 숲길 지점과 산사태 예보 수집만 실패한다. 기동과 다른 수집은 그대로다. 첫 배포에는 비워 둬도 된다. 화면에서 저장해도 된다 |
 | `FOREST_ADMIN_WRITE_TOKEN` | 관리 화면의 조회와 실행이 모두 막힌다 |
 | `FOREST_UI_TRUST_PROXY=true` | 로그인 시도를 주소별이 아니라 전체를 합쳐 제한한다 |
 | `KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY` | 화면에서 제공자 키를 저장하지 못한다(503) |

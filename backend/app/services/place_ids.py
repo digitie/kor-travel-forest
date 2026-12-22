@@ -35,7 +35,7 @@ SAME_NAME_DISTANCE_M = 200.0
 SAME_NAME_DISTANCES_M = {"knps_protected_areas": 100_000.0, "krforest_dulle_trails": 30_000.0}
 #: Map에만 있던 데이터셋 → 같은 장소를 담은 데이터셋.
 MAP_DATASETS = {"knps_park_boundaries": "knps_protected_areas"}
-#: 원천 식별자가 같아도 이름이 다르고 이보다 멀면 잇지 않는다. 원천이 번호를 다시 매긴 것이다.
+#: 원천 식별자가 같아도 이름이 다르고 이보다 멀면 다른 장소다. 원천이 번호를 다시 매긴 것이다. 수집도 이 기준으로 거절한다.
 SAME_ID_DISTANCE_M = 2000.0
 _BATCH = 1000
 
@@ -89,7 +89,7 @@ class Match:
     reason: str
 
 
-def _name_key(name: str) -> str:
+def name_key(name: str) -> str:
     """띄어쓰기, 가운뎃점, 끝의 `일원`은 같은 이름의 다른 표기다."""
     return re.sub(r"[\s·ㆍ]|(?:및)?\s*일원$", "", normalize_korean_text(name) or "")
 
@@ -118,14 +118,14 @@ def match_places(
     by_name: dict[str, list[ForestPlace]] = defaultdict(list)
     by_former: dict[tuple[str, str], list[ForestPlace]] = defaultdict(list)
     for row in candidates:
-        by_name[_name_key(row.name)].append(row)
+        by_name[name_key(row.name)].append(row)
         for number, former in row.former_ids.items():
-            by_former[number, _name_key(former)].append(row)
+            by_former[number, name_key(former)].append(row)
     matches = []
     for place in places:
         same = by_id.get(place.source_entity_id)
-        name = _name_key(place.name)
-        moved = same is not None and _name_key(same.name) != name and (
+        name = name_key(place.name)
+        moved = same is not None and name_key(same.name) != name and (
             _distance(place, same) or 0) > max(SAME_ID_DISTANCE_M, same_name_distance)
         if same is not None and not moved:
             matches.append(Match(place, same.id, "source_id"))
