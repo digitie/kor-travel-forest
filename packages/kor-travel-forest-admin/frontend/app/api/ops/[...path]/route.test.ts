@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createSessionValue, SESSION_COOKIE } from "@/lib/session";
+import { adminSession, SESSION_COOKIE } from "@/lib/session";
 import { GET, POST } from "./route";
 
 const origin = "https://forest-admin.test";
@@ -26,7 +26,7 @@ afterEach(() => {
 
 async function adminRequest(path: string, init: NonNullable<ConstructorParameters<typeof NextRequest>[1]> = {}) {
   const headers = new Headers(init.headers);
-  const cookie = await createSessionValue("admin");
+  const cookie = await adminSession().issue("admin");
   headers.set("cookie", `${SESSION_COOKIE}=${cookie}`);
   return new NextRequest(`${origin}/api/ops/${path}`, { ...init, headers });
 }

@@ -1,11 +1,11 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createSessionValue } from "@/lib/session";
+import { adminSession } from "@/lib/session";
 import { GET } from "./route";
 
 const saved = { password: process.env.FOREST_UI_PASSWORD, secret: process.env.FOREST_UI_SESSION_SECRET };
-async function protectedRequest(path: string) { process.env.FOREST_UI_PASSWORD = "password"; process.env.FOREST_UI_SESSION_SECRET = "s".repeat(32); const cookie = await createSessionValue("admin"); return new NextRequest(`http://forest.test/api/forest/${path}`, { headers: { cookie: `kor_travel_forest_admin_session=${cookie}` } }); }
+async function protectedRequest(path: string) { process.env.FOREST_UI_PASSWORD = "password"; process.env.FOREST_UI_SESSION_SECRET = "s".repeat(32); const cookie = await adminSession().issue("admin"); return new NextRequest(`http://forest.test/api/forest/${path}`, { headers: { cookie: `kor_travel_forest_admin_session=${cookie}` } }); }
 
 afterEach(() => { process.env.FOREST_UI_PASSWORD = saved.password; process.env.FOREST_UI_SESSION_SECRET = saved.secret; vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 

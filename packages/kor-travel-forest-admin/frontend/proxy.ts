@@ -1,18 +1,16 @@
+import { createAdminPageGate } from "@kor-travel/ui/admin-auth";
 import { NextResponse, type NextRequest } from "next/server";
 
-import { SESSION_COOKIE } from "@/lib/session";
+import { adminAuth } from "@/lib/admin-auth";
+import { sanitizeLocalPath } from "@/lib/navigation";
 
-const PUBLIC_PATHS = new Set(["/login"]);
+const gate = createAdminPageGate({ ...adminAuth, sanitizeNext: sanitizeLocalPath });
 
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  if (pathname.startsWith("/api/") || pathname.startsWith("/_next/") || PUBLIC_PATHS.has(pathname)) {
-    return NextResponse.next();
-  }
-  if (request.cookies.has(SESSION_COOKIE)) return NextResponse.next();
-  const loginUrl = new URL("/login", request.url);
-  loginUrl.searchParams.set("next", `${pathname}${request.nextUrl.search}`);
-  return NextResponse.redirect(loginUrl);
+  // `/api/`는 route마다 세션과 출처를 확인하고 자기 형식의 오류를 준다.
+  if (pathname.startsWith("/api/") || pathname.startsWith("/_next/")) return NextResponse.next();
+  return (await gate(request)) ?? NextResponse.next();
 }
 
 export const config = { matcher: ["/((?!favicon.ico).*)"] };

@@ -1,5 +1,5 @@
-// 서버 전용. 서명·만료·계정 대조·폐기는 `@kor-travel/ui/admin-session`이 정본이다.
-// 쿠키 형식이 예전(`{user, exp}`)과 달라 이 변경을 배포하면 한 번 다시 로그인해야 한다.
+// 서버 전용. 세션과 비밀번호 저장소. 서명, 만료, 계정 대조, 폐기는 `@kor-travel/ui/admin-session`이 한다.
+import { createPasswordRotation } from "@kor-travel/ui/admin-password-rotation";
 import {
   type AdminSession,
   createAdminSession,
@@ -8,8 +8,9 @@ import {
 } from "@kor-travel/ui/admin-session";
 
 export const SESSION_COOKIE = "kor_travel_forest_admin_session";
-export const SESSION_MAX_AGE = 60 * 60 * 8;
-const SESSION_AUDIENCE = "kor-travel-forest-admin-ui";
+export const SESSION_AUDIENCE = "kor-travel-forest-admin-ui";
+/** 비밀번호 해시의 반복 횟수 상한. 로그인과 저장소의 첫 해시에 함께 쓴다. */
+export const PASSWORD_MAX_ITERATIONS = 2_000_000;
 
 export function adminUsername() {
   return process.env.FOREST_UI_USER?.trim() || "admin";
@@ -31,8 +32,14 @@ function usableSecret(): string | undefined {
   return secret;
 }
 
-export function loginIsConfigured() {
-  return (process.env.FOREST_UI_PASSWORD_DB !== undefined || Boolean(configuredPassword())) && usableSecret() !== undefined;
+export function adminPasswordRotation() {
+  const value = configuredPassword();
+  const usable = value.startsWith("pbkdf2_sha256$") && Number(value.split("$")[1]) <= PASSWORD_MAX_ITERATIONS;
+  return createPasswordRotation({
+    path: process.env.FOREST_UI_PASSWORD_DB,
+    actor: adminUsername(),
+    bootstrapHash: usable ? value : undefined,
+  });
 }
 
 let session: AdminSession | undefined;
@@ -45,33 +52,14 @@ export function adminSession(): AdminSession {
     // 강도 판정은 usableSecret이 환경(운영·개발)에 맞춰 한다.
     secret: usableSecret,
     allowWeakSecret: true,
-    ttlSeconds: SESSION_MAX_AGE,
-    // 예전 쿠키처럼 User-Agent에 묶지 않는다(호출부가 요청 없이 값만 넘긴다).
+    ttlSeconds: 60 * 60 * 8,
     bindUserAgent: false,
     expectedSubject: adminUsername,
-    // 단일 replica다. 번들 층(route·페이지·proxy)이 globalThis의 같은 폐기 표를 공유한다.
+    // 비밀번호를 바꾸면 그 전에 로그인한 다른 기기를 끊는다.
+    validFrom: () => adminPasswordRotation().changedAt(),
+    // 컨테이너가 하나다. 번들 층(route·페이지·proxy)이 globalThis의 같은 폐기 표를 공유한다.
     revocations: createMemoryRevocationStore({ key: SESSION_AUDIENCE }),
     https: { forceSecure: process.env.NODE_ENV === "production" },
   });
   return session;
-}
-
-export async function createSessionValue(user: string) {
-  return adminSession().issue(user);
-}
-
-export async function verifySessionValue(value: string | undefined) {
-  return (await verifiedSessionUser(value)) !== null;
-}
-
-/** 서명·만료·계정·폐기를 검증한 세션의 사용자 이름. 검증 실패·저장소 장애는 null이다. */
-export async function verifiedSessionUser(value: string | undefined): Promise<string | null> {
-  if (!value || !loginIsConfigured()) return null;
-  const result = await adminSession().verify(value);
-  return result.status === "valid" ? result.subject : null;
-}
-
-/** 이 앱이 발급한 세션을 폐기한다. `unavailable`이면 쿠키를 지우지 말고 503으로 다시 시도하게 한다. */
-export async function revokeSessionValue(value: string | undefined) {
-  return adminSession().revoke(value);
 }

@@ -1,30 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 "use client";
 
-import { hasAdminRole } from "@kor-travel/ui/admin-identity";
-import { useSettingsSessionGuard, type SettingsState } from "@kor-travel/ui/settings";
+import { parseAdminRoles } from "@kor-travel/ui/admin-identity";
+import { useAdminSettingsSession } from "@kor-travel/ui/settings";
 
 import { useAdminIdentity } from "@/components/admin-identity-query";
 import { onAdminLogout } from "@/lib/admin-logout";
 
-// 세션 폐기는 경로 전환과 별개로 처리한다. 이전 화면의 지연된 동작도 막는다.
+/** 응답을 기다리는 동안의 역할. 공용 훅의 타입이 `pending`을 받지 않는다. 이때는 `loading`이나 `failed`라 쓰이지 않는다. */
+const NO_ROLES = parseAdminRoles([]);
+
+/** 설정 화면의 세션. 계정이나 역할이 바뀌거나 창에 돌아오면 이전 화면의 동작을 막는다. */
 export function useSettingsSession() {
   const identity = useAdminIdentity();
-  const { roles, actor } = identity;
-  const failed = identity.query.failed;
-  const status: SettingsState = failed ? "error"
-    : identity.query.loading ? "loading" : actor?.trim() ? "ready" : "denied";
-  const readyKey = status === "ready" ? JSON.stringify([actor, roles.status, roles.roles]) : null;
-  const { expired, isCurrent, guardPasswordSubmit } = useSettingsSessionGuard({
-    sessionKey: readyKey,
-    subscribe: onAdminLogout,
-    recheck: identity.query.retry,
+  const { actor, roles, query } = identity;
+  const session = useAdminSettingsSession({
+    actor, roles: roles.status === "pending" ? NO_ROLES : roles, loading: query.loading, failed: query.failed, refetch: query.retry, subscribe: onAdminLogout,
   });
-  const state: SettingsState = expired ? "denied" : status;
-  const sessionKey = expired ? null : readyKey;
-  return {
-    identity, sessionKey, state, retry: identity.query.retry,
-    isAdmin: sessionKey !== null && hasAdminRole(roles, "admin"),
-    isCurrent, guardPasswordSubmit,
-  };
+  return { identity, ...session };
 }

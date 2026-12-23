@@ -1,13 +1,7 @@
-import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
-
 import { LoginForm } from "@/components/login-form";
 import { sanitizeLocalPath } from "@/lib/navigation";
-import { SESSION_COOKIE, verifySessionValue } from "@/lib/session";
 
+/** 이미 로그인한 사람은 `proxy.ts`가 가려던 화면으로 보낸다. */
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
-  const nextPath = sanitizeLocalPath((await searchParams).next);
-  const session = (await cookies()).get(SESSION_COOKIE)?.value;
-  if (await verifySessionValue(session)) redirect(nextPath);
-  return <LoginForm nextPath={nextPath} />;
+  return <LoginForm nextPath={sanitizeLocalPath((await searchParams).next)} />;
 }

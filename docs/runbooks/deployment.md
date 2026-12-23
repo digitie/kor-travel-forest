@@ -458,7 +458,8 @@ DB까지 함께 버리는 실험은 `docker compose -f docker-compose.live.yml u
 
 ## 로그인 제한을 주소별로 바꾸기
 
-`FOREST_UI_TRUST_PROXY`는 앞단 프록시가 전달한 클라이언트 주소를 로그인 제한에 쓸지 정한다. 앞단 설정을 확인한 뒤 바꾼다. 확인하고 되돌리는 방법은 Manager의
+`FOREST_UI_TRUSTED_PROXY_HOPS`는 관리 화면 앞에 있는 프록시의 수(0~5)다. 1이면 바로 앞 프록시가 적은 주소를 로그인 제한에 쓴다. 비우면 옛 이름
+`FOREST_UI_TRUST_PROXY`(`true`는 1)를 쓴다. 앞단 설정을 확인한 뒤 바꾼다. 확인하고 되돌리는 방법은 Manager의
 [forest 등록 문서](https://github.com/digitie/kor-travel-docker-manager/blob/main/docs/forest-onboarding.md) 4절 10번에 있다. 값은 관리 화면 컨테이너를 만들 때만 읽으므로
 바꾼 뒤 관리 화면을 다시 만든다. 앞단 프록시를 바꾸면 다시 확인한다.
 

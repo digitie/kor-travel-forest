@@ -29,11 +29,12 @@
 
 ## 로그인
 
-- 세션은 서명한 HttpOnly 쿠키다. `FOREST_UI_SESSION_SECRET`은 32자 이상이어야 한다.
+- 세션, 로그인, 로그아웃, 비밀번호 변경은 공용 `@kor-travel/ui/admin-auth`가 한다. 앱의 설정은 `lib/admin-auth.ts`와 `lib/session.ts`에 있다.
+- 세션은 서명한 HttpOnly 쿠키다. `FOREST_UI_SESSION_SECRET`은 32자 이상이어야 한다. 비밀번호를 바꾸면 그 전에 만든 세션은 모두 끊기고, 바꾼 기기만 새 쿠키를 받는다.
 - 비밀번호는 저장소 파일(`FOREST_UI_PASSWORD_DB`)에서 확인한다. 파일이 없거나 손상되면 로그인을 막는다. 준비, 변경, 복구는
   [관리자 비밀번호](../admin-password-rotation.md)를 따른다.
 - 로그인과 쓰기 요청은 `FOREST_UI_PUBLIC_ORIGIN`과 같은 출처만 받는다.
-- 로그인 시도는 항상 제한한다. 앞단이 전달한 주소를 쓸지는 `FOREST_UI_TRUST_PROXY`로 정하고, [앞단 설정을 확인한 뒤](../runbooks/deployment.md#로그인-제한을-주소별로-바꾸기) 바꾼다.
+- 로그인 시도는 항상 제한한다. 앞단이 전달한 주소를 쓸지는 `FOREST_UI_TRUSTED_PROXY_HOPS`로 정하고, [앞단 설정을 확인한 뒤](../runbooks/deployment.md#로그인-제한을-주소별로-바꾸기) 바꾼다.
 - 역할은 `viewer`, `operator`, `admin`이다. 세션의 역할은 `FOREST_ADMIN_SESSION_ROLES`로 정하고 백엔드가 요청마다 다시 확인한다.
 
 ## 지도
