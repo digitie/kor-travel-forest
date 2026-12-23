@@ -24,7 +24,7 @@ HEARTBEAT_TEST = [
 ]
 STATE_VOLUME = "kor-travel-forest-dagster-state"
 MANAGER_ROUTE = (
-    "Use Manager v2: ktdctl service-release apply-core-candidate forest "
+    "Use Manager v2: sudo /opt/kor-travel-docker-manager/backend/.venv/bin/ktdctl service-release apply-core-candidate forest "
     "(state.seed on first attachment, volume proof only for routine deployments)."
 )
 

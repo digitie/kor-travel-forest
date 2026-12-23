@@ -25,6 +25,7 @@ def validate_permissions(app: Path, build: Path) -> None:
     """Manager가 교체 직전에 보는 조건을 복사하기 전에 본다. 상위 폴더와 잠금 파일을 소유자만 쓸 수 있어야 한다."""
     for directory in {*app.parents, *build.parents}:
         info = directory.lstat()
+        # /tmp처럼 남의 항목을 바꿀 수 없는 폴더는 넘긴다(시험이 쓴다). Manager는 더 좁게 허용한다.
         sticky = info.st_uid == 0 and info.st_mode & stat.S_ISVTX
         if _others_can_write(directory) and not sticky:
             raise ValueError("parent directory writable by group or others")
@@ -46,7 +47,6 @@ def validate_storage(app: Path, build: Path) -> Path:
     metadata = stage_root.stat()
     if metadata.st_uid != os.getuid() or metadata.st_mode & 0o777 != 0o700:
         raise ValueError("unsafe staging owner or mode")
-    validate_permissions(resolved, stage_root)
     environment = (resolved / ".env.prod").resolve(strict=True)
     if not environment.is_file():
         raise ValueError("environment absent")
@@ -63,6 +63,10 @@ def validate_storage(app: Path, build: Path) -> Path:
             raise ValueError("not a local block device")
     if not os.access(stage_root, os.W_OK | os.X_OK):
         raise ValueError("staging not writable")
+    # Manager는 잠금 파일의 경로에 링크를 허용하지 않는다. checkout의 링크는 허용한다.
+    if stage_root != build:
+        raise ValueError("symlinked staging path")
+    validate_permissions(resolved, stage_root)
     return build
 
 

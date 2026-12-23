@@ -136,6 +136,15 @@ tar -xzf "${REMOTE_ARCHIVE}" -C "${stage}"
 # Manager current release 표식(ADR-60): checkout과 컨테이너를 바꾸기 전에 실행 이미지가 current와 같아야 한다.
 source "${stage}/scripts/manager-release-pointer.sh"
 require_release_pointer_in_sync || exit 2
+# BEGIN admin prebuilt check
+# 넘겨받은 이미지가 이 커밋의 것인지 checkout을 덮기 전에 본다.
+if [[ "${admin_deploy_mode}" == deploy-prebuilt ]]; then
+  # 소스 폴더 밖에 둔다. 안에 두면 checkout으로 복사된다.
+  prebuilt_admin_compose="${REMOTE_STAGE}/prebuilt-admin-compose.json"
+  python3 -B "${stage}/scripts/verify-prebuilt-handoff.py" --admin-overlay --revision "${CANDIDATE_SHA}" \
+    --admin-image-id "${prebuilt_admin_id}" --gateway-image-id "${prebuilt_gateway_id}" > "${prebuilt_admin_compose}"
+fi
+# END admin prebuilt check
 # 두 배포가 같은 checkout을 쓴다. 관리자 동기화도 backend staging 증거를
 # 무효화해야 수동 remote 재시도에서 혼합 파일을 release로 오인하지 않는다.
 rm -f -- "${REMOTE_APP_DIR}/.staged-release-sha"
@@ -158,9 +167,6 @@ require_password_gate() {
 # BEGIN admin replacement gate
 if [[ "${admin_deploy_mode}" == deploy-prebuilt ]]; then
   gate_image=(--image "${prebuilt_admin_id}")
-  prebuilt_admin_compose="${stage}/prebuilt-admin-compose.json"
-  python3 ./scripts/verify-prebuilt-handoff.py --admin-overlay --revision "${CANDIDATE_SHA}" \
-    --admin-image-id "${prebuilt_admin_id}" --gateway-image-id "${prebuilt_gateway_id}" > "${prebuilt_admin_compose}"
   require_password_gate -f docker-compose.forest-admin.yml -f "${prebuilt_admin_compose}"
   FOREST_ADMIN_RELEASE_SHA="${CANDIDATE_SHA}" docker compose --project-name kor-travel-forest --env-file "${REMOTE_ENV_FILE}" -f docker-compose.forest-admin.yml -f "${prebuilt_admin_compose}" up -d --no-build --pull never --no-deps --force-recreate forest-api-gateway forest-admin-web
 else
@@ -182,6 +188,10 @@ for url in "http://127.0.0.1:${api_port}/health" "http://127.0.0.1:${web_port}/l
   done
   "${ready}" || { echo "health check 시간 초과: ${url}" >&2; exit 1; }
 done
+# compose가 쓰는 이름도 새 이미지를 가리키게 한다. 옛 이미지를 가리키면 손으로 다시 띄울 때 옛 화면이 뜬다.
+if [[ "${admin_deploy_mode}" == deploy-prebuilt ]]; then
+  docker tag "${prebuilt_admin_id}" kor-travel-forest-forest-admin-web:latest
+fi
 printf '%s\n' "${CANDIDATE_SHA}" > .forest-admin-release-sha
 chmod 600 .forest-admin-release-sha
 # health 뒤에만 새 current를 발행한다. 이 배포는 migrate를 바꾸지 않으므로 현재 표식의 migrate ID를 넘긴다.

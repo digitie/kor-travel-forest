@@ -177,7 +177,7 @@ DEPLOY_STAGE_ONLY=true ./scripts/deploy-prod.sh --host <n150 IPv4>
 ```
 
 **2. 백엔드와 코드 서버는 Manager 명령으로 바꾼다.** 먼저 `--dry-run`으로 보고 `--confirm`으로 적용한다. 바로 앞에 아래
-[코드 서버를 바꿀 때](#코드-서버를-바꿀-때)의 절차로 일정을 멈춘다.
+[코드 서버를 바꿀 때](#코드-서버를-바꿀-때)의 절차로 일정을 멈춘다. 이 문서의 `ktdctl`은 Manager 설치 폴더의 `backend/.venv/bin/ktdctl`이다. sudo의 경로에 없으면 이 절대 경로로 부른다.
 
 ```bash
 ktdctl service-release apply-core-candidate forest --source-sha <커밋> --source-clone <소스 폴더> \
@@ -341,7 +341,8 @@ docker save <이미지 이름> | zstd -3 > forest-public.tar.zst     # 옮기고
 자동으로 되돌리지 않는다. 스키마가 이미 올라갔으면 옛 코드가 새 스키마에서 돌지 않을 수 있다.
 
 - 코드 서버와 백엔드: 이번 배포가 스키마를 바꾸지 않았으면 직전 이미지로 같은 명령을 다시 실행한다. 바꿨으면 고친 버전을 앞으로 올린다.
-- 관리 화면: 직전 이미지 ID로 같은 스크립트를 다시 실행한다. 비밀번호 변경 기능이 없는 옛 이미지로는 돌아갈 수 없다.
+- 관리 화면: 직전 이미지 ID로 같은 스크립트를 다시 실행한다. 비밀번호 변경 기능이 없는 옛 이미지로는 돌아갈 수 없다. 스크립트는 그 이미지를
+  만든 커밋의 것을 쓴다. `d8d9822f`까지의 스크립트는 `ktdctl`을 이름으로 부르므로, sudo의 경로에 없으면 임시 clone의 스크립트에서 절대 경로로 바꿔 실행한다.
 - 자료까지 되돌려야 하면 [백업과 복원](../architecture/backup-restore.md)을 따른다.
 
 직전 이미지는 다음 배포가 안정될 때까지 지우지 않는다. `.env.prod.bak-*`는 배포가 지우지 않는다.

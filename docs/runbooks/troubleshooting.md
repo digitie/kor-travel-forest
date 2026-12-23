@@ -63,6 +63,16 @@ Map의 값과 같은지, `SERVICE_EXPORT_ALLOWED_CLIENTS_CSV`에 접속 주소�
 - 지도 자리에 안내가 있으면 브라우저 키 없이 빌드한 이미지다. `NEXT_PUBLIC_VWORLD_API_KEY`를 넣어 다시 빌드한다.
 - 배경만 비면 VWorld 타일 응답을 본다. 표식은 배경과 관계없이 보인다.
 
+## 배포가 "staging 효과 검증 실패"로 멈춘다
+
+소스를 옮기기 전에 멈춘 것이라 서버는 그대로다. 끝의 `reason`을 본다.
+
+| `reason` | 할 일 |
+|---|---|
+| `parent directory writable by group or others` | 앱 폴더와 배포 임시 폴더의 상위 폴더를 차례로 `stat -c '%a %n'`으로 보고, 걸린 폴더에 `chmod go-w <폴더>`를 한다. 그룹으로 쓰는 다른 계정이 있는지 먼저 본다 |
+| `deploy lock writable by group or others` | 도는 배포가 없을 때 잠금 파일에 `chmod go-w <파일>`을 한다. 지우지 않는다 |
+| `symlinked staging path` | 배포 임시 폴더나 그 상위 폴더가 링크다. 실제 폴더로 바꾼다 |
+
 ## 백엔드가 뜨지 않는다
 
 - DB의 스키마 버전이 코드와 다르다. `migrate`가 성공했는지 본다.

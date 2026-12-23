@@ -143,6 +143,14 @@ def test_parent_directory_writable_by_others_is_rejected(storage, mode, capsys, 
     assert list(build.iterdir()) == []
 
 
+def test_symlinked_staging_path_is_rejected(storage, tmp_path):
+    app, build = storage
+    link = tmp_path / "linked-build"
+    link.symlink_to(build, target_is_directory=True)
+    with pytest.raises(ValueError, match="symlinked staging"):
+        module.validate_storage(app, link)
+
+
 def test_only_a_private_regular_lock_is_accepted(storage, tmp_path):
     lock = storage[1] / module.LOCK
     lock.touch()
