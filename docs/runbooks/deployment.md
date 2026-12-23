@@ -261,9 +261,9 @@ Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 �
 아직 하지 않았다.
 
 1. 첫 배포를 끝내고 [배포 기록](#스키마) PR을 병합한다. 그 뒤에 이 PR을 병합한다. 기록이 먼저 없으면 CI가 막는다.
-2. Manager에서 늘어나는 이름을 허용하는 변경(Manager #773)을 먼저 병합하고 설치한다. 이름은 `backend/tests/test_dagster_definitions.py`의 목록과
+2. Manager에서 늘어나는 이름을 허용하는 변경(Manager #777)을 먼저 병합하고 설치한다. 이름은 `backend/tests/test_dagster_definitions.py`의 목록과
    글자까지 같아야 한다. 이 변경이 없으면 여기서 멈춘다.
-3. 새 이미지를 만들고 DB를 백업한다.
+3. 새 이미지를 만든다. DB 백업은 따로 뜨지 않는다([운영 백업](../architecture/backup-restore.md#운영-백업)).
    백엔드의 환경 값(지표 토큰 등)도 함께 바꿀 때는 앱 폴더를 새 커밋으로 바꾸기 전에 `.env.prod`를 고치고 지금 이미지로 백엔드를 한 번 다시 만든다.
    `apply-core-candidate`는 도는 백엔드의 환경을 옮기므로 파일만 고치면 반영되지 않는다.
 4. 위의 `snapshot`, `pause`, `drain`으로 일정과 센서를 멈추고 도는 실행이 끝나기를 기다린다.

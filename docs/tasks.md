@@ -12,14 +12,14 @@
 - [ ] **FOREST-SCRIPT-PAGE / P3 / Forest** — HTTP 200으로 `<script>`만 오는 응답도 일시 오류로 다룰지 정한다. 지금은 `<html>`이나 `<!doctype html>`로 시작하는
   본문만 다시 받고, 나머지는 원천 형식 변경으로 멈춘다. 실제로 온 응답을 보고 정한다.
 - [ ] **FOREST-SCHEDULES / P1 / Forest** — 수집 일정 세 개와 재실행 센서를 함께 켠다. 방법은 [배포 런북](runbooks/deployment.md#수집-일정-켜기)에 있다.
-- [ ] **FOREST-ALERTS / P1 / Forest·Manager** — 데이터셋이 45일 넘게 갱신되지 않으면 알리는 경보를 더한다. 첫 정기 수집(2027-01-04) 전에 설치한다.
+- [ ] **FOREST-ALERTS / P1 / Forest·Manager** — 45일 넘게 갱신되지 않은 데이터셋을 알리는 규칙은 만들었다. 지표 토큰을 넣고 Manager #777을 설치해 첫 정기 수집(2027-01-04) 전에 켠다.
 
 ## Map과 PinVi
 
 - [ ] **FOREST-PINVI-DIRECT / P2 / Forest·PinVi** — 장소 조회 API와 번호 이어받기는 만들었다. PinVi가 상세, 지도, 검색 순서로 바꾼다([설계](design/2026-12-22-forest-public-map.md#4-pinvi가-직접-읽기)).
 - [ ] **FOREST-PUBLIC-MAP / P2 / Forest·Manager** — 숲·산 이전을 배포하고 공개 지도를 띄운다. 코드는 만들었다.
   [배포 순서](runbooks/deployment.md#일정과-센서가-늘어나는-배포)를 따른다. 먼저 필요한 것은 아래 둘이다.
-  - [ ] 늘어나는 일정과 센서를 받는 Manager #773을 설치한다.
+  - [ ] 늘어나는 일정과 센서를 받는 Manager #777을 설치한다.
   - [ ] 공개하는 자료의 첫 수집을 끝내고 Map 번호를 이어받는다.
 - [ ] **FOREST-PLACE-RENAME / P2 / Forest** — 이름이 바뀌면 장소 번호가 끊기는 자료(수목원, 산림복지, 대피소, 지질명소, 탐방로)의 새 항목에 옛 번호를 잇는 절차를 만든다.
   PinVi를 연결하기 전에 필요하다.
