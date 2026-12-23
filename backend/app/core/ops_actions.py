@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -205,12 +205,13 @@ class ForestActions:
             return await self.store.begin(actor=actor, action_id=action_id, body=body,
                                           tier=TIERS[request.action], request_id=request_id)
 
-    async def dispatch(self, req: OpsActionRequest, actor: str, action_id: str, request_id: str | None) -> Decision:
+    async def dispatch(self, req: OpsActionRequest, actor: str, action_id: str, request_id: str | None,
+                       actor_name: str | None = None) -> Decision:
         if req.action.startswith("failure."):
             return await self.failure(req, actor)
         if req.action in COLLECTION_ACTIONS:
             # 권한은 라우터가 이미 확인했다. 여기서는 누가 바꿨는지만 넘긴다.
-            caller = ActionAccess(actor, frozenset(), frozenset())
+            caller = ActionAccess(actor, frozenset(), frozenset(), actor_name=actor_name)
             return collection_decision(await self.collections.execute(caller, req))
         if req.action in INSTIGATION:
             return await self.instigation(req)
@@ -368,11 +369,16 @@ class ForestActions:
                              kind=f"signature.{verb}", data={"signature": signature, "state": state})
         return Decision("accepted")
 
-    async def observed(self, record: ActionRecord) -> Decision | None:
+    async def observed(self, record: ActionRecord, actor_name: str | None = None) -> Decision | None:
         try:
             if record.action in COLLECTION_ACTIONS:
                 found = await self.collections.observe(record)
-                return None if found is None else collection_decision(found)
+                if found is None:
+                    return None
+                decision = collection_decision(found)
+                # 자기 요청만 다시 확인하므로 지금 이름이 그때 이름이다.
+                return (replace(decision, effect={**decision.effect, "actor_name": actor_name})
+                        if decision.effect and actor_name else decision)
             if record.action == "job.launch":
                 run = await self.launch_match(record.target_id, record.actor, record.action_id)
                 return self.run_decision(run, "accepted") if run else None
@@ -397,10 +403,11 @@ class ForestActions:
         return None
 
     async def finalize(self, *, actor: str, action_id: str, token: str, req: OpsActionRequest,
-                       request_id: str | None, observed: Decision | None = None) -> ActionRecord:
+                       request_id: str | None, observed: Decision | None = None,
+                       actor_name: str | None = None) -> ActionRecord:
         try:
             async with asyncio.timeout(ACTION_TIMEOUT):
-                decision = observed or await self.dispatch(req, actor, action_id, request_id)
+                decision = observed or await self.dispatch(req, actor, action_id, request_id, actor_name)
         except OpsError as exc:
             await self.store.complete(actor=actor, action_id=action_id, token=token,
                                       result="rejected", http_status=exc.status)

@@ -34,7 +34,6 @@ SHELTER, LANDSLIDE = "shelter_collection_job_schedule", "landslide_forecast_coll
 
 
 def test_catalog_describes_every_schedule() -> None:
-    # 공용 1.12.0 후보 우회: `python -m kortravelcommon.collection_spec`이 바른 목록도 거절한다. 다음 후보에서 CI 단계로 바꾼다.
     assert check_collections(CATALOG) == []
     assert CATALOG.schedules.keys() == {s.name for s in dagster_definitions.definitions.schedules}
 
@@ -111,8 +110,8 @@ def client(monkeypatch: pytest.MonkeyPatch):
     _database(*clean)
     fake = FakeDagster()
 
-    async def send(client, name, document, variables):
-        return await fake.send(client, name, document, variables)
+    async def send(client, name, document, variables, **_kwargs):
+        return {"data": await fake.send(client, name, document, variables)}
 
     dagster_definitions._sync_engine.cache_clear()
     monkeypatch.setattr(dagster_definitions, "get_settings", _settings)
@@ -143,7 +142,7 @@ def test_admin_moves_a_monthly_collection_and_puts_it_back(client) -> None:
     detail = client.http.get(f"/v1/ops/collections/{SHELTER}", headers=_headers("viewer")).json()["data"]
     assert detail["collection"]["current"]["cron"] == "30 2 20 * *" and detail["collection"]["applied"] is True
     assert detail["collection"]["allowed_actions"] == []
-    assert detail["changes"][0]["reason"] == "다른 작업과 겹쳐 옮깁니다"
+    assert detail["changes"][0]["reason"] == "다른 작업과 겹쳐 옮깁니다" and detail["changes"][0]["actor"] == "tester"
     assert detail["about"]["source"] == DATASETS["knps_shelters"].attribution
 
     stale = _change(client, SHELTER, cron="30 1 20 * *", expected_revision=0, expected_cron=default)

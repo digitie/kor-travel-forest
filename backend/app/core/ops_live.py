@@ -148,7 +148,10 @@ def _subject_key(settings: Settings) -> bytes:
 
 
 def subject_for(settings: Settings, actor: str) -> str:
-    """주체 = 관리자 이름의 HMAC(불투명 id, 설계 §10). 원문 이름은 `actor`·ticket·요청 로그에 남지 않는다."""
+    """주체 = 관리자 이름의 HMAC(불투명 id, 설계 §10). 원문 이름은 `actor`·ticket·요청 로그에 남지 않는다.
+
+    수집 주기를 바꾼 기록에만 화면에 보일 이름을 따로 남긴다(`AdminPrincipal.name`).
+    """
     return "u_" + hmac.new(_subject_key(settings), actor.encode("utf-8"), hashlib.sha256).hexdigest()[:24]
 
 
@@ -251,6 +254,7 @@ class AdminPrincipal(Principal):
     """
 
     roles: frozenset[str] = admin_roles.LEGACY_ROLES
+    name: str | None = None
 
 
 def action_access(settings: Settings, caller: Principal) -> ActionAccess:
@@ -265,7 +269,7 @@ def action_access(settings: Settings, caller: Principal) -> ActionAccess:
             actions = by_role.intersection(grants.get(caller.sub, ()))
         elif _FULL_ADMIN_SCOPES <= caller.scopes:
             actions = by_role
-    return ActionAccess(caller.sub, caller.scopes, actions)
+    return ActionAccess(caller.sub, caller.scopes, actions, actor_name=getattr(caller, "name", None))
 
 
 def principal_dependency(runtime: OpsRuntime, *, not_found_detail: str) -> Callable[..., Awaitable[Principal]]:
@@ -282,13 +286,14 @@ def principal_dependency(runtime: OpsRuntime, *, not_found_detail: str) -> Calla
         if not ops_console.admin_token_matches(settings.forest_admin_write_token,
                                                request.headers.get(ADMIN_TOKEN_HEADER)):
             raise HTTPException(status_code=404, detail=not_found_detail)
-        sub = subject_for(settings, actor_from(request))
+        name = actor_from(request)
+        sub = subject_for(settings, name)
         request.state.actor = sub
         actor_var.set(sub)
         # 형식이 틀린 역할 헤더는 미들웨어가 먼저 403으로 닫는다. 여기서는 동작 없음(빈 역할)으로 둔다.
         roles = admin_roles.request_roles(request.headers.get(admin_roles.ROLES_HEADER),
                                         required=settings.forest_admin_roles_required)
-        return AdminPrincipal(sub=sub, scopes=ADMIN_SCOPES, roles=roles or frozenset())
+        return AdminPrincipal(sub=sub, scopes=ADMIN_SCOPES, roles=roles or frozenset(), name=name)
 
     return ops_principal
 

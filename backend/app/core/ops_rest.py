@@ -444,14 +444,15 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
         if not access_for(caller).permits(body.action):
             raise OpsError(403, "FORBIDDEN", result="rejected", action_id=action_id)
         record = await rest.actions.finalize(actor=caller.sub, action_id=action_id, token=begin.token,
-                                             req=body, request_id=request_id())
+                                             req=body, request_id=request_id(),
+                                             actor_name=access_for(caller).actor_name)
         return action_response(request, checked(caller, record))
 
     @router.get("/actions/{action_id}", response_model=OpsEnvelope[ActionState], responses=action_responses)
     async def action_status(request: Request, action_id: str, caller: Principal = Depends(principal)):
         record = await lookup(caller, action_key(action_id, status=404))
         if record.result == "unknown":
-            observation = await rest.actions.observed(record)
+            observation = await rest.actions.observed(record, access_for(caller).actor_name)
             if observation is not None and observation.result in {"accepted", "unchanged", "blocked"}:
                 checked(caller, record)
                 resolved = await rest.actions.store.resolve_unknown(
@@ -480,7 +481,7 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
                                         target=OpsActionTarget(kind=record.target_kind, id=record.target_id),
                                         reason=body.reason, confirm_text=body.confirm_text, params=record.params,
                                         dry_run=record.dry_run), action_id)
-        observed = await rest.actions.observed(record)
+        observed = await rest.actions.observed(record, access_for(caller).actor_name)
         checked(caller, record)
         if observed is None or observed.result == "unknown":
             if not can_resend(record):
@@ -491,7 +492,8 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
             raise OpsError(409, "IDEMPOTENCY_IN_PROGRESS", result="blocked", action_id=action_id)
         checked(caller, record)
         outcome = await rest.actions.finalize(actor=caller.sub, action_id=action_id, token=token, req=retry,
-                                              request_id=record.request_id, observed=observed)
+                                              request_id=record.request_id, observed=observed,
+                                              actor_name=access_for(caller).actor_name)
         return action_response(request, checked(caller, outcome))
 
     async def collection_reader(auth: Principal = Depends(authenticate)) -> ActionAccess | None:

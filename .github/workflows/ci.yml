@@ -132,6 +132,8 @@ jobs:
       # docs/openapi.json은 Map 호출 계약의 정본이다(ADR-013 결정 6, Map은 vendoring하지 않는다).
       - if: matrix.shard == 1
         run: uv run python ../scripts/export_openapi.py --check
+      - if: matrix.shard == 1
+        run: uv run python -m kortravelcommon.collection_spec app.services.collection_catalog:CATALOG
       # 모든 shard가 같은 전체 수집 목록·저장 소요 시간으로 같은 파일 단위 계획을 만든다.
       - name: Plan shard
         env:
