@@ -123,7 +123,9 @@ def client(monkeypatch: pytest.MonkeyPatch):
 
 
 def _headers(roles: str) -> dict[str, str]:
-    return {"X-Forest-Admin-Token": TOKEN, "X-Forest-Admin-Actor": "tester", "X-Forest-Admin-Roles": roles}
+    # 관리 화면 서버와 같다: 주체는 해시로, 보일 이름은 URL 인코딩으로 보낸다.
+    return {"X-Forest-Admin-Token": TOKEN, "X-Forest-Admin-Actor": "0" * 64,
+            "X-Forest-Admin-Actor-Name": "%EA%B4%80%EB%A6%AC%EC%9E%90", "X-Forest-Admin-Roles": roles}
 
 
 def _change(client, schedule: str, *, roles: str = "admin", action: str = "schedule.set_cron", **params: Any):
@@ -142,7 +144,7 @@ def test_admin_moves_a_monthly_collection_and_puts_it_back(client) -> None:
     detail = client.http.get(f"/v1/ops/collections/{SHELTER}", headers=_headers("viewer")).json()["data"]
     assert detail["collection"]["current"]["cron"] == "30 2 20 * *" and detail["collection"]["applied"] is True
     assert detail["collection"]["allowed_actions"] == []
-    assert detail["changes"][0]["reason"] == "다른 작업과 겹쳐 옮깁니다" and detail["changes"][0]["actor"] == "tester"
+    assert detail["changes"][0]["reason"] == "다른 작업과 겹쳐 옮깁니다" and detail["changes"][0]["actor"] == "관리자"
     assert detail["about"]["source"] == DATASETS["knps_shelters"].attribution
 
     stale = _change(client, SHELTER, cron="30 1 20 * *", expected_revision=0, expected_cron=default)

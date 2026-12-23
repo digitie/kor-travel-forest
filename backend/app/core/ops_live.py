@@ -7,7 +7,7 @@
 
 - **인증(REST·polling)**: 관리 BFF가 이미 쓰는 `x-forest-admin-token`. `/v1/ops`는 `app.main`의 관리자 경로 미들웨어
   (`ADMIN_PATH_PREFIXES`)에도 들어 있어 토큰 없는 요청은 다른 관리자 경로처럼 404다. 라우트 의존성이 같은 판정을 한 번
-  더 한다(정본). 주체는 BFF가 싣는 `x-forest-admin-actor`(세션 사용자 이름)의 **HMAC**(`u_…`)이고 원문 이름은 남기지
+  더 한다(정본). 주체는 BFF가 싣는 `x-forest-admin-actor`(세션 사용자 이름의 해시)의 **HMAC**(`u_…`)이고 원문 이름은 남기지
   않는다(§10 — ticket payload는 base64라 proxy 로그에 보일 수 있다). 관리자 역할이 하나라 scope는 `ops:read`·`ops:logs`·
   `ops:metrics` 셋 다.
 - **WS `/v1/ops/live`**: 브라우저가 API origin에 직접 붙는다(설계 Q1 — 공개 gateway 12401의 `location = /v1/ops/live`만
@@ -34,9 +34,10 @@ import logging
 import secrets as _secrets
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -67,6 +68,8 @@ _FULL_ADMIN_SCOPES = frozenset({SCOPE_READ, SCOPE_LOGS, SCOPE_METRICS})
 ADMIN_SCOPES = _FULL_ADMIN_SCOPES
 ADMIN_TOKEN_HEADER = "x-forest-admin-token"
 ACTOR_HEADER = "x-forest-admin-actor"
+#: 바꾼 기록에 보일 계정 이름(URL 인코딩). 주체 헤더는 해시라 이름을 알 수 없다. 권한 판단에는 쓰지 않는다.
+ACTOR_NAME_HEADER = "x-forest-admin-actor-name"
 #: 주체 헤더가 없을 때(BFF가 아직 싣지 않는 경로)의 이름 — HMAC을 거치므로 원문으로 남지 않는다.
 DEFAULT_ACTOR = "forest-admin"
 MAX_ACTOR_CHARS = 200
@@ -162,6 +165,12 @@ def actor_from(request: Request) -> str:
     return raw
 
 
+def actor_name_from(request: Request) -> str | None:
+    raw = request.headers.get(ACTOR_NAME_HEADER, "").strip()
+    name = unquote(raw) if len(raw) <= MAX_ACTOR_CHARS * 9 else ""  # 한글 한 글자가 아홉 자로 늘어난다
+    return name if name and len(name) <= MAX_ACTOR_CHARS and name.isprintable() else None
+
+
 # --- 런타임 ------------------------------------------------------------------------------------
 
 
@@ -254,7 +263,8 @@ class AdminPrincipal(Principal):
     """
 
     roles: frozenset[str] = admin_roles.LEGACY_ROLES
-    name: str | None = None
+    #: 바꾼 기록에 보일 계정 이름(`ACTOR_NAME_HEADER`). 권한 판단에는 쓰지 않는다.
+    name: str | None = field(default=None, compare=False)
 
 
 def action_access(settings: Settings, caller: Principal) -> ActionAccess:
@@ -286,14 +296,13 @@ def principal_dependency(runtime: OpsRuntime, *, not_found_detail: str) -> Calla
         if not ops_console.admin_token_matches(settings.forest_admin_write_token,
                                                request.headers.get(ADMIN_TOKEN_HEADER)):
             raise HTTPException(status_code=404, detail=not_found_detail)
-        name = actor_from(request)
-        sub = subject_for(settings, name)
+        sub = subject_for(settings, actor_from(request))
         request.state.actor = sub
         actor_var.set(sub)
         # 형식이 틀린 역할 헤더는 미들웨어가 먼저 403으로 닫는다. 여기서는 동작 없음(빈 역할)으로 둔다.
         roles = admin_roles.request_roles(request.headers.get(admin_roles.ROLES_HEADER),
                                         required=settings.forest_admin_roles_required)
-        return AdminPrincipal(sub=sub, scopes=ADMIN_SCOPES, roles=roles or frozenset(), name=name)
+        return AdminPrincipal(sub=sub, scopes=ADMIN_SCOPES, roles=roles or frozenset(), name=actor_name_from(request))
 
     return ops_principal
 
