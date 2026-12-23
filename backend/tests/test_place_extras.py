@@ -136,7 +136,8 @@ def test_an_unknown_place_changes_nothing(client, place, tmp_path):
 def test_one_list_comes_in_its_own_order_with_retired_places(client, place, tmp_path):
     path, other = f"{PATH}/lists/{LISTS['2025-2026']}", forest_place_id(PARKS, "2")
     # 명단을 넣기 전에는 "그런 명단이 없다"가 아니라 "아직 모른다"다.
-    assert client.get(path).status_code == 503
+    early = client.get(path)
+    assert (early.status_code, early.json()["code"], "retry-after" in early.headers) == (503, "PLACE_LISTS_NOT_LOADED", True)
     places = [[str(place), "둘째", 40], [str(other), "첫째", 3]]
     run(client, lambda session: apply_file(session, write(tmp_path, place, places=places)))
 
@@ -151,8 +152,11 @@ def test_one_list_comes_in_its_own_order_with_retired_places(client, place, tmp_
         (3, "첫째", "다른 수목원", True), (40, "둘째", "국립수목원", False)]
     assert answer["items"][1]["item_id"] == str(uuid5(LISTS["2025-2026"], str(place)))
     assert answer["items"][0]["place"] == {key: value for key, value in client.get(f"{PATH}/{other}").json().items() if key not in ("aliases", "geometry")}
-    assert client.get(f"{PATH}/lists/{uuid4()}").status_code == 404
-    assert client.get(path, headers={next(iter(HEADERS)): "wrong"}).status_code in (401, 403, 404)
+    # 토큰이 틀렸거나 조회가 꺼진 404에는 `code`가 없다. 소비자는 이것으로 둘을 가른다.
+    unknown = client.get(f"{PATH}/lists/{uuid4()}")
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "PLACE_LIST_NOT_FOUND")
+    refused = client.get(path, headers={next(iter(HEADERS)): "wrong"})
+    assert refused.status_code == 404 and "code" not in refused.json()
 
 
 def test_lists_filled_before_their_numbers_existed_are_not_ready(client, place, tmp_path):

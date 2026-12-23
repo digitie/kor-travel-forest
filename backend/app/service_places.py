@@ -14,6 +14,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from kortravelcommon.web.problems import ProblemException, unavailable
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -177,10 +178,10 @@ def build_service_place_router(settings: Settings, get_db: Callable[..., AsyncIt
         await begin_snapshot(session)
         # 넣기 전에 404를 주면 소비자가 "숲·산 장소가 없는 명단"으로 읽고 그 장소를 빠뜨린다.
         if not (await session.scalars(select(PlaceList.list_id).where(PlaceList.list_id.is_not(None)).limit(1))).first():
-            raise HTTPException(503, "추천 명단을 아직 넣지 않았습니다.")
+            raise unavailable("PLACE_LISTS_NOT_LOADED", "추천 명단을 아직 넣지 않았습니다.", retry_after=3600)
         found = (await session.execute(select(*PlaceList.__table__.columns).where(PlaceList.list_id == list_id))).one_or_none()
         if found is None:
-            raise HTTPException(404, "숲·산 장소가 든 명단이 아닙니다.")
+            raise ProblemException(404, "숲·산 장소가 든 명단이 아닙니다.", code="PLACE_LIST_NOT_FOUND")
         items = (await session.execute(select(PlaceListItem.item_id, PlaceListItem.position, PlaceListItem.name, PlaceListItem.place_id)
                  .where(PlaceListItem.list_key == found.list_key).order_by(PlaceListItem.position, PlaceListItem.item_id))).all()
         rows = await _resolve(session, [item.place_id for item in items])
