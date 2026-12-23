@@ -300,7 +300,7 @@ def test_dagster_job_is_registered_and_stopped():
         assert definitions.get_job_def(spec.job_name) and spec.job_name in LAUNCHABLE
         schedule = definitions.get_schedule_def(f"{spec.job_name}_schedule")
         assert schedule.default_status is DefaultScheduleStatus.STOPPED
-        assert schedule.cron_schedule == spec.cron
+        assert schedule.cron_schedule == (spec.cron if isinstance(spec.cron, str) else list(spec.cron))
         assert len(spec.trigger) <= 30 and len(spec.key) <= 40
 
 

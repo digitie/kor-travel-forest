@@ -64,7 +64,9 @@ export function SourceFeatureExplorer({ dataset }: { dataset: SourceFeatureDatas
   return <section aria-label={`${noun} 자료`} className="flex min-w-0 flex-col gap-4">
     <FilterBar dataset={dataset} data={data} filter={filter} onChange={setFilter} onRefresh={refresh} />
     {error ? <Alert variant="destructive"><AlertDescription>{noun} 자료를 불러오지 못했습니다. 다시 조회해 주세요.</AlertDescription></Alert> : null}
-    {data?.last_attempt_failed ? <Alert><AlertDescription>최근 수집에 실패했습니다. 마지막으로 성공한 자료를 표시합니다.</AlertDescription></Alert> : null}
+    {data?.last_attempt_failed ? <Alert><AlertDescription>{data.partially_unread
+      ? "원천의 일부를 읽지 못했습니다. 읽은 것까지 반영했습니다. 원천에서 사라진 것이 아직 보일 수 있습니다."
+      : "최근 수집에 실패했습니다. 마지막으로 성공한 자료를 표시합니다."}</AlertDescription></Alert> : null}
     {data ? <Results dataset={dataset} data={data} items={items} />
       : error ? null : <Skeleton className="h-80 w-full" aria-label={`${noun} 자료를 읽는 중`} />}
   </section>;
@@ -105,11 +107,11 @@ function Results({ dataset, data, items }: { dataset: SourceFeatureDataset; data
   const selected = items.find((item) => item.id === selectedId) ?? null;
   const { geometry, failed } = useRoute(dataset, selected?.id ?? null);
   const unplaced = items.filter((item) => item.longitude == null || item.latitude == null).length;
-  if (data.last_success_at === null && !data.items.length) return <Empty><EmptyHeader><EmptyTitle>수집 대기</EmptyTitle>
+  if ((data.last_applied_at ?? data.last_success_at) === null && !data.items.length) return <Empty><EmptyHeader><EmptyTitle>수집 대기</EmptyTitle>
     <EmptyDescription>아직 저장한 자료가 없습니다. 운영 콘솔에서 수집을 실행하세요.</EmptyDescription></EmptyHeader></Empty>;
   return <>
     <p className="quiet" role="status">{countLabel(data, items, unit, Boolean(serverFilter))}
-      {unplaced ? ` · 좌표가 없어 지도에 없는 곳 ${unplaced}곳` : ""} · 수집 {dateTime(data.last_success_at)}
+      {unplaced ? ` · 좌표가 없어 지도에 없는 곳 ${unplaced}곳` : ""} · 수집 {dateTime(data.last_applied_at ?? data.last_success_at)}
       {data.reference_date ? ` · ${data.reference_date.slice(0, 4)}년 자료` : ""}</p>
     {failed ? <Alert><AlertDescription>선을 불러오지 못했습니다. 위치만 표시합니다.</AlertDescription></Alert> : null}
     <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">

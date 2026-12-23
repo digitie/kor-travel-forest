@@ -465,11 +465,24 @@
         "type": "object"
       },
       "ExportCollectionState": {
-        "description": "이 export가 근거로 삼는 forest 수집의 상태. 오류 문구는 노출하지 않는다.\n\n`failed`·`stale`은 \"이 집합을 낼 수 없다\"는 503 사유라 200 본문에서는 언제나 false다.\n`last_attempt_failed`는 마지막 수집 시도가 실패했는지의 사실이다 — 참조 데이터는 마지막 성공이 stale\n기준 안이면 그 뒤 시도가 실패해도 마지막 성공 수집의 집합을 200으로 내고 이 값을 true로 둔다(ADR-013).",
+        "description": "이 export가 근거로 삼는 forest 수집의 상태. 오류 문구는 노출하지 않는다.\n\n`failed`·`stale`은 \"이 집합을 낼 수 없다\"는 503 사유라 200 본문에서는 언제나 false다.\n`last_attempt_failed`는 마지막 수집 시도가 실패했는지의 사실이다 — 참조 데이터는 마지막 성공이 stale\n기준 안이면 그 뒤 시도가 실패해도 마지막 성공 수집의 집합을 200으로 내고 이 값을 true로 둔다(ADR-013).\n`partially_unread`면 원천을 끝까지 받았지만 일부 행을 읽지 못한 집합이다. 읽은 행은 새것이고, 원천에서 사라졌을 수\n있는 항목이 남아 있다. 기한은 `last_applied_at`으로 본다.",
         "properties": {
           "failed": {
             "title": "Failed",
             "type": "boolean"
+          },
+          "last_applied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "이 집합을 원천과 마지막으로 맞춘 시각. 일부를 읽지 못한 수집도 넣는다",
+            "title": "Last Applied At"
           },
           "last_attempt_failed": {
             "title": "Last Attempt Failed",
@@ -485,7 +498,14 @@
                 "type": "null"
               }
             ],
+            "description": "빠짐없이 읽은 마지막 수집의 시각",
             "title": "Last Success At"
+          },
+          "partially_unread": {
+            "default": false,
+            "description": "일부 행을 읽지 못한 수집의 집합인지",
+            "title": "Partially Unread",
+            "type": "boolean"
           },
           "source": {
             "title": "Source",
@@ -580,6 +600,15 @@
             "description": "경로는 시작점, 경계는 면 안의 한 점이다",
             "title": "Latitude"
           },
+          "lists": {
+            "default": [],
+            "description": "이 장소가 든 추천 명단",
+            "items": {
+              "$ref": "#/components/schemas/ExportPlaceListEntry"
+            },
+            "title": "Lists",
+            "type": "array"
+          },
           "longitude": {
             "anyOf": [
               {
@@ -590,6 +619,16 @@
               }
             ],
             "title": "Longitude"
+          },
+          "map_place_ids": {
+            "default": [],
+            "description": "같은 곳을 가리키는 kor-travel-map의 다른 자료. 확인한 것만 있다",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Map Place Ids",
+            "type": "array"
           },
           "name": {
             "title": "Name",
@@ -616,6 +655,14 @@
               }
             ],
             "title": "Phone Number"
+          },
+          "photos": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ExportPlacePhoto"
+            },
+            "title": "Photos",
+            "type": "array"
           },
           "place_id": {
             "description": "바뀌지 않는 장소 번호. kor-travel-map에서 온 장소는 Map의 `feature_id`와 같다",
@@ -828,6 +875,15 @@
             "description": "경로는 시작점, 경계는 면 안의 한 점이다",
             "title": "Latitude"
           },
+          "lists": {
+            "default": [],
+            "description": "이 장소가 든 추천 명단",
+            "items": {
+              "$ref": "#/components/schemas/ExportPlaceListEntry"
+            },
+            "title": "Lists",
+            "type": "array"
+          },
           "longitude": {
             "anyOf": [
               {
@@ -838,6 +894,16 @@
               }
             ],
             "title": "Longitude"
+          },
+          "map_place_ids": {
+            "default": [],
+            "description": "같은 곳을 가리키는 kor-travel-map의 다른 자료. 확인한 것만 있다",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Map Place Ids",
+            "type": "array"
           },
           "name": {
             "title": "Name",
@@ -864,6 +930,14 @@
               }
             ],
             "title": "Phone Number"
+          },
+          "photos": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ExportPlacePhoto"
+            },
+            "title": "Photos",
+            "type": "array"
           },
           "place_id": {
             "description": "바뀌지 않는 장소 번호. kor-travel-map에서 온 장소는 Map의 `feature_id`와 같다",
@@ -964,6 +1038,93 @@
           "truncated"
         ],
         "title": "ExportPlaceList",
+        "type": "object"
+      },
+      "ExportPlaceListEntry": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "source_name": {
+            "description": "명단을 만든 곳. 화면에 적을 출처",
+            "title": "Source Name",
+            "type": "string"
+          },
+          "source_url": {
+            "description": "명단을 알린 곳의 주소",
+            "title": "Source Url",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "provider",
+          "source_name",
+          "source_url"
+        ],
+        "title": "ExportPlaceListEntry",
+        "type": "object"
+      },
+      "ExportPlacePhoto": {
+        "properties": {
+          "attribution": {
+            "description": "사진마다 화면에 적을 출처",
+            "title": "Attribution",
+            "type": "string"
+          },
+          "license": {
+            "title": "License",
+            "type": "string"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "month": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "촬영한 달(`YYYYMM`)",
+            "title": "Month"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "title",
+          "attribution",
+          "license"
+        ],
+        "title": "ExportPlacePhoto",
         "type": "object"
       },
       "ExportSourceDataset": {
@@ -1230,6 +1391,104 @@
           "coordinates"
         ],
         "title": "ExportSourceGeometry",
+        "type": "object"
+      },
+      "ForestPlaceList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ForestPlaceListItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "source_url": {
+            "title": "Source Url",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "source_name",
+          "source_url",
+          "items"
+        ],
+        "title": "ForestPlaceList",
+        "type": "object"
+      },
+      "ForestPlaceListItem": {
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "dataset_title": {
+            "title": "Dataset Title",
+            "type": "string"
+          },
+          "name": {
+            "description": "명단에 적힌 이름",
+            "title": "Name",
+            "type": "string"
+          },
+          "place_id": {
+            "format": "uuid",
+            "title": "Place Id",
+            "type": "string"
+          },
+          "place_name": {
+            "title": "Place Name",
+            "type": "string"
+          },
+          "retired": {
+            "title": "Retired",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "place_id",
+          "name",
+          "place_name",
+          "dataset_title",
+          "retired"
+        ],
+        "title": "ForestPlaceListItem",
+        "type": "object"
+      },
+      "ForestPlaceLists": {
+        "properties": {
+          "lists": {
+            "items": {
+              "$ref": "#/components/schemas/ForestPlaceList"
+            },
+            "title": "Lists",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lists"
+        ],
+        "title": "ForestPlaceLists",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -5489,6 +5748,19 @@
             ],
             "title": "Job Status"
           },
+          "last_applied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "저장한 자료를 원천과 마지막으로 맞춘 시각. 일부를 읽지 못한 수집도 넣는다",
+            "title": "Last Applied At"
+          },
           "last_started_at": {
             "anyOf": [
               {
@@ -5526,6 +5798,12 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "partially_unread": {
+            "default": false,
+            "description": "저장한 자료가 일부를 읽지 못한 수집의 것인지",
+            "title": "Partially Unread",
+            "type": "boolean"
           },
           "source": {
             "title": "Source",
@@ -5646,7 +5924,7 @@
             "type": "number"
           },
           "same_spot": {
-            "description": "모두 한자리에 있어 확대해도 풀리지 않는다",
+            "description": "끝까지 확대해도 풀리지 않는다",
             "title": "Same Spot",
             "type": "boolean"
           }
@@ -6118,6 +6396,7 @@
             "type": "string"
           },
           "nearby_trails": {
+            "description": "직선거리 20km 안의 산길. 가까운 순서로 5개까지이고 없으면 비어 있다",
             "items": {
               "$ref": "#/components/schemas/PublicNearby"
             },
@@ -6663,6 +6942,19 @@
             "title": "Items",
             "type": "array"
           },
+          "last_applied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "저장한 자료를 원천과 마지막으로 맞춘 시각. 일부를 읽지 못한 수집도 넣는다",
+            "title": "Last Applied At"
+          },
           "last_attempt_failed": {
             "title": "Last Attempt Failed",
             "type": "boolean"
@@ -6678,6 +6970,12 @@
               }
             ],
             "title": "Last Success At"
+          },
+          "partially_unread": {
+            "default": false,
+            "description": "저장한 자료가 일부를 읽지 못한 수집의 것인지",
+            "title": "Partially Unread",
+            "type": "boolean"
           },
           "reference_date": {
             "anyOf": [
@@ -7497,6 +7795,35 @@
         "summary": "Update Admin Settings"
       }
     },
+    "/v1/forest/place-lists": {
+      "get": {
+        "description": "추천 명단과 거기에 든 장소. 내용은 저장소의 파일로만 바꾼다.",
+        "operationId": "place_lists_v1_forest_place_lists_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForestPlaceLists"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          }
+        },
+        "summary": "Place Lists"
+      }
+    },
     "/v1/forest/providers": {
       "get": {
         "operationId": "forest_providers_v1_forest_providers_get",
@@ -7527,7 +7854,7 @@
     },
     "/v1/forest/source-features/{dataset}": {
       "get": {
-        "description": "마지막으로 성공한 수집의 항목. 이름, 주소, 숲길 이름으로 찾고 시도와 자료로 거른다.",
+        "description": "저장한 항목. 이름, 주소, 숲길 이름으로 찾고 시도와 자료로 거른다.",
         "operationId": "source_features_v1_forest_source_features__dataset__get",
         "parameters": [
           {
@@ -10955,6 +11282,18 @@
             }
           },
           {
+            "description": "추천 명단에 든 곳만",
+            "in": "query",
+            "name": "listed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "추천 명단에 든 곳만",
+              "title": "Listed",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "query",
             "name": "limit",
             "required": false,
@@ -11119,6 +11458,101 @@
           }
         },
         "summary": "Places By Id",
+        "tags": [
+          "service-places"
+        ]
+      }
+    },
+    "/v1/service/exports/places/containing": {
+      "get": {
+        "description": "이 좌표를 덮는 국립공원과 보호지역. 작은 면이 앞이다. 없으면 빈 목록이다. 자르지 않는다.",
+        "operationId": "areas_containing_v1_service_exports_places_containing_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "latitude",
+            "required": true,
+            "schema": {
+              "maximum": 39.5,
+              "minimum": 32,
+              "title": "Latitude",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "longitude",
+            "required": true,
+            "schema": {
+              "maximum": 133,
+              "minimum": 123,
+              "title": "Longitude",
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportPlaceList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "요청 검증 오류"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. 선택 확장 code와 Retry-After를 본다",
+            "headers": {
+              "Retry-After": {
+                "description": "다시 요청하기 전 기다릴 초. 본문 code가 있을 때 함께 준다.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Areas Containing",
         "tags": [
           "service-places"
         ]

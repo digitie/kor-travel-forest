@@ -10,9 +10,11 @@ kor-travel-map이 숲·산 원천 데이터를 provider에 직접 묻지 않고 
 뜻이고, 소비자는 거기 없는 행을 사라진 것으로 다뤄도 된다. 그 전제가 서지 않으면 503이다.
 
 - 참조 데이터(숲·산 원천)는 **마지막 성공 수집 시각**으로만 판정한다. 성공이 stale
-  기준(`REFERENCE_STALE_AFTER`) 안이면 그 뒤의 시도가 실패했어도 마지막 성공 수집의 집합을 200으로
+  기준(`reference_stale_after`) 안이면 그 뒤의 시도가 실패했어도 마지막 성공 수집의 집합을 200으로
   낸다(실패한 시도는 저장 transaction을 되돌려 그 집합을 바꾸지 않는다). 그 사실은
   `collection.last_attempt_failed`로 알린다. 성공이 없거나 기준을 넘었으면 503이다.
+- 원천을 끝까지 받았지만 일부 행을 읽지 못한 수집(지금은 산사태 예보만 있다)은 읽은 행을 반영하고 실패로 남는다. 기준은 그 시각부터 센다. 이 집합에
+  남은 항목은 원천에서 사라졌을 수 있고, `collection.partially_unread`로 알린다.
 
 200 본문의 `collection.failed`·`stale`은 언제나 false다. 한 응답 안의 상태 행과 데이터 행은
 REPEATABLE READ 한 snapshot에서 읽는다.
@@ -60,9 +62,12 @@ from app.services.source_geometry import to_geojson
 
 SERVICE_TOKEN_HEADER = "x-kor-travel-forest-service-token"
 MIN_SERVICE_TOKEN_LENGTH = 32
-#: 참조 데이터 stale 기준 — 마지막 **성공** 수집에서 이만큼 지나면 503(그 사이의 실패한 시도는 503 사유가
-#: 아니다). 데이터셋마다 정기 주기의 3배다.
-REFERENCE_STALE_AFTER = {key: 3 * dataset.interval for key, dataset in DATASETS.items()}
+#: 참조 데이터 stale 기준 — 집합을 원천과 마지막으로 맞춘 때(`last_applied_at`)에서 이만큼 지나면 503(그 사이의 실패한
+#: 시도는 503 사유가 아니다). 데이터셋마다 그때의 정기 주기의 3배다.
+def reference_stale_after(source: str, moment: datetime | None = None) -> timedelta:
+    return 3 * DATASETS[source].interval_at(moment or now_utc())
+
+
 #: stale 503의 `Retry-After` 힌트 계산에 쓰는 수집 한 번의 예상 수행 시간. 진행 중인 수집은 시작 + 이 시간,
 #: 아니면 다음 예정 + 이 시간 뒤에 새 성공을 기대한다(ADR-013 개정 2026-11-24).
 EXPECTED_RUN_DURATION = timedelta(minutes=10)
@@ -285,7 +290,7 @@ def _require_current(
     문구는 예전과 같다.
     """
     detail = f"{collection.source} 수집이 최근에 성공하지 않았습니다."
-    if collection.last_success_at is None:
+    if collection.last_applied_at is None:
         raise unavailable(ProblemCode.EXPORT_NO_HISTORY, detail)
     if collection.failed or collection.stale:
         raise unavailable(ProblemCode.EXPORT_SOURCE_NOT_CURRENT, detail, retry_after=source_retry_after_seconds(
@@ -307,15 +312,17 @@ async def _state(session: AsyncSession, source: str) -> ForestCollectionState | 
 
 
 def _reference_collection(source: str, state: ForestCollectionState | None) -> ExportCollectionState:
-    """참조 데이터는 마지막 성공 수집의 나이로만 판정한다(ADR-013 결정 3). `last_attempt_failed`는 사실만 알린다.
+    """참조 데이터는 저장한 집합의 나이로만 판정한다(ADR-013 결정 3). `last_attempt_failed`는 사실만 알린다.
 
     실패한 시도는 저장 transaction을 되돌리므로 마지막 성공 수집의 집합이 그대로 남는다. 성공이 stale 기준
-    안이면 그 집합을 내고(`failed=false`, `last_attempt_failed=true`), 기준을 넘으면 `stale`로 503이다.
+    안이면 그 집합을 내고(`failed=false`, `last_attempt_failed=true`), 기준을 넘으면 `stale`로 503이다. 읽은 행을 반영하고
+    실패로 끝난 수집은 자료가 새것이므로 그 시각부터 센다. 못 읽는 행 하나 때문에 발효 중인 예보가 통째로 사라지면 안 된다.
     """
-    last_success: datetime | None = serialize_utc(state.last_success_at) if state and state.last_success_at else None
-    stale = last_success is None or now_utc() - last_success > REFERENCE_STALE_AFTER[source]
+    applied = serialize_utc(state.last_applied_at) if state and state.last_applied_at else None
     return ExportCollectionState(
-        source=source, last_success_at=last_success, failed=False, stale=stale,
+        source=source, last_success_at=serialize_utc(state.last_success_at) if state and state.last_success_at else None,
+        last_applied_at=applied, partially_unread=bool(state and state.last_partial_at), failed=False,
+        stale=applied is None or now_utc() - applied > reference_stale_after(source),
         last_attempt_failed=bool(state and state.last_error),
     )
 

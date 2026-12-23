@@ -64,7 +64,7 @@ Dagster 화면은 공용 `https://dagster.digitie.mywire.org`다. forest 전용 
 | `DATA_GO_KR_SERVICE_KEY` | 숲길 지점과 산사태 예보 수집만 실패한다. 기동과 다른 수집은 그대로다. 첫 배포에는 비워 둬도 된다. 화면에서 저장해도 된다 |
 | `FOREST_ADMIN_WRITE_TOKEN` | 관리 화면의 조회와 실행이 모두 막힌다 |
 | `KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY` | 화면에서 제공자 키를 저장하지 못한다(503) |
-| `FOREST_SERVICE_EXPORT_TOKEN` | Map이 내보내기를 읽지 못한다. Map은 같은 서버의 `127.0.0.1:12402`로 이 토큰을 보내 읽는다. gateway로는 읽지 않으므로 `FOREST_EXPORT_CONSUMER_CIDR`은 비워 둔다 |
+| `FOREST_SERVICE_EXPORT_TOKEN` | PinVi가 숲·산 장소를 읽지 못한다. PinVi는 같은 서버의 `127.0.0.1:12402`로 이 토큰을 보내 읽는다. PinVi에도 같은 값을 넣고, 다른 서비스의 토큰과는 달라야 한다. gateway로는 읽지 않으므로 `FOREST_EXPORT_CONSUMER_CIDR`은 비워 둔다 |
 | `KT_OPS_LIVE_TICKET_SECRET`, `KT_OPS_LIVE_ALLOWED_ORIGINS`, `FOREST_OPS_LIVE_URL` | 실시간 로그가 열리지 않는다 |
 | `OPS_TELEMETRY_ENABLED=true` | 운영 콘솔의 조회가 막히고 호출 기록이 쌓이지 않는다 |
 | `OPS_BRIDGE_ENABLED=true` | 수집 실행의 변화가 운영 콘솔에 바로 나타나지 않는다. 위의 `OPS_TELEMETRY_ENABLED`도 켜야 한다 |
@@ -136,7 +136,7 @@ gateway는 nginx 공식 이미지를 그대로 쓴다. 기동 명령이 `--pull 
 `shelter_collection_job`(22), `campground_collection_job`(54), `restroom_collection_job`(600), `geosite_collection_job`(248),
 `park_trail_collection_job`(1,890, 저장 476), `protected_area_collection_job`(1,516, 저장 472)을 실행한다. 모두 파일이고 키가 필요 없다. 뒤의 둘은 도형을 읽느라 1~2분 걸린다.
 그다음 `mountain_trail_collection_job`(57,060, 저장 14,255, 약 5분), `dulle_trail_collection_job`(26, 저장 24),
-`landslide_forecast_collection_job`(약 10,600, 저장 약 130, 키가 필요하다)을 실행한다. 등산로는 탐방로 다음에, 둘레길은 숲길 코스 다음에 실행해야 같은 길을 가려낸다.
+`landslide_forecast_collection_job`(2026-12-23에 10,563, 저장은 끝난 지 7일이 안 된 것만이라 0건일 수 있다. 키가 필요하다)을 실행한다. 등산로는 탐방로 다음에, 둘레길은 숲길 코스 다음에 실행해야 같은 길을 가려낸다.
 일정 시각은 [숲·산 원천 수집](../architecture/forest-sources.md)에 있다.
 
 ### 수집 일정 켜기
@@ -238,7 +238,7 @@ q restore --snapshot <파일>        # 적어 둔 상태로 되돌린다
   `FOREST_DAGSTER_NATIVE_RECOVERY_REPOSITORY_ORIGIN_ID`를 처음 넣거나 지우는 배포는 목록이 바뀌어 Manager의 확인에서 거절된다. [일정과 센서가 늘어나는 배포](#일정과-센서가-늘어나는-배포)의 순서를 따른다.
 - `--expect-stopped`는 정지한 것이 맞다고 확인한 일정이나 센서마다 하나씩 붙인다. 붙이지 않은 정지 항목이 있으면 멈춘다.
 - 종료 코드 2는 상태가 예상과 다르다는 뜻이고 3은 시간 안에 끝나지 않았다는 뜻이다. 어느 쪽이든 실행을 강제로 끝내지 않고 원인을 본다.
-- 오래 걸리는 일정만 먼저 멈추는 `pause-long`, `drain-long`이 있지만, 산사태 예보 말고는 모두 한 달에 한 번이라 쓸 일이 없다.
+- 오래 걸리는 일정만 먼저 멈추는 `pause-long`, `drain-long`이 있지만, 산사태 예보(한 시간이나 네 시간마다) 말고는 모두 한 달에 한 번이라 쓸 일이 없다.
 
 ### 일정과 센서가 늘어나는 배포
 
@@ -281,6 +281,32 @@ Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 �
 6이 거절되면 이전 이미지로 되돌리기 전에 새 이미지로 `alembic downgrade 0001_initial`을 먼저 실행한다. 명령은 Manager의
 [forest 등록 문서](https://github.com/digitie/kor-travel-docker-manager/blob/main/docs/forest-onboarding.md) 4.1절에 있다. 장소 번호 표가 지워지지만 Map 번호를 이어받기
 전이면 잃는 것이 없다. forest 번호는 다시 만들어도 같다. Map 번호를 이어받은 뒤에는 되돌리지 말고 고친 새 이미지로 나아간다.
+
+### 0003_place_extras 배포와 되돌리기
+
+일정과 센서의 이름이 그대로이므로 `apply-core-candidate`로 바꾼다. 스키마를 바꾸는 배포라 순서가 정해져 있다.
+
+1. `snapshot`, `pause`, `drain`으로 일정과 센서를 멈추고 도는 실행이 끝나기를 기다린다.
+2. 새 이미지로 `migrate`를 한 번 돌린다. 떠 있는 옛 백엔드는 계속 동작하지만 다시 시작하면 뜨지 않는다. 3을 바로 이어서 한다.
+3. `apply-core-candidate`를 `--dry-run`, `--confirm` 순서로 실행한다. 실행 상태 기록의 `schema_revisions`는 `0003_place_extras`다.
+4. 멈춘 것을 `restore`로 되돌리고 관리 화면과 공개 지도를 바꾼다.
+5. 배포한 날 `0003_place_extras`를 배포 기록에 적는다.
+6. 탐방로, 경계, 산림청 등산로, 둘레길을 차례로 받고 Map 번호를 이어받은 뒤 [추천 명단과 사진](#추천-명단과-사진)을 넣는다.
+
+**되돌릴 때는 스키마를 먼저 내린다.** 백엔드는 DB의 스키마 판이 자기 것과 다르면 뜨지 않는다. 옛 이미지로 바로 바꾸면 API가 멈춘다.
+
+**PinVi를 forest로 바꾼 뒤라면 PinVi의 forest 주소를 먼저 비운다.** 바꾸기 전이면 할 일이 없다. 그다음 아래를 한다.
+
+1. 일정과 센서를 멈추고 백엔드와 코드 서버를 멈춘다.
+2. **새 이미지로** 스키마를 내린다. 옛 이미지에는 `0003_place_extras` 파일이 없어 내리지 못한다.
+
+   ```bash
+   core run --rm --no-deps migrate alembic downgrade 0002_place_ids
+   ```
+3. 옛 이미지로 백엔드와 코드 서버를 띄우고 Manager에 등록한다. 관리 화면과 공개 지도도 앞 이미지로 바꾼다.
+4. 멈춘 것을 `restore`로 되돌린다.
+
+지워지는 것은 추천 명단, 사진, 같은 곳의 번호, 일부만 읽은 수집의 시각이다. 다시 올린 뒤 명령을 한 번 돌리면 채워지고, 시각은 다음 수집이 적는다. 이어받은 장소 번호와 그동안 받은 자료는 남는다.
 
 ## 배포 뒤 확인
 
@@ -340,7 +366,8 @@ docker save <이미지 이름> | zstd -3 > forest-public.tar.zst     # 옮기고
 
 자동으로 되돌리지 않는다. 스키마가 이미 올라갔으면 옛 코드가 새 스키마에서 돌지 않을 수 있다.
 
-- 코드 서버와 백엔드: 이번 배포가 스키마를 바꾸지 않았으면 직전 이미지로 같은 명령을 다시 실행한다. 바꿨으면 고친 버전을 앞으로 올린다.
+- 코드 서버와 백엔드: 이번 배포가 스키마를 바꾸지 않았으면 직전 이미지로 같은 명령을 다시 실행한다. 바꿨으면 고친 버전을 앞으로 올리거나, 새 이미지로 스키마를 먼저 내린
+  뒤 직전 이미지로 바꾼다([0003의 순서](#0003_place_extras-배포와-되돌리기)).
 - 관리 화면: 직전 이미지 ID로 같은 스크립트를 다시 실행한다. 비밀번호 변경 기능이 없는 옛 이미지로는 돌아갈 수 없다. 스크립트는 그 이미지를
   만든 커밋의 것을 쓴다. `d8d9822f`까지의 이미지는 [따로 정한 순서](#d8d9822f까지의-관리-화면으로-되돌릴-때)를 따른다.
 - 자료까지 되돌려야 하면 [백업과 복원](../architecture/backup-restore.md)을 따른다.
@@ -450,6 +477,33 @@ python -m app.deploy.place_ids
 
 Map의 번호는 PinVi를 바꾸기 전에 이어받는다. 목록을 뽑는 쿼리는 [설계](../design/2026-12-22-forest-public-map.md#map-목록-뽑기)에 있다. 먼저 결과만 보고, 잇지 못한 장소를
 확인한 뒤 `--apply`를 붙인다.
+
+탐방로, 경계, 산림청 등산로, 둘레길은 서로 견주므로 `park_trail_collection_job`, `protected_area_collection_job`, `mountain_trail_collection_job`,
+`dulle_trail_collection_job` 순서로 받은 뒤 이어받는다. 받지 않은 자료가 목록에 있으면 아무것도 바꾸지 않고 멈춘다. 이미 이어받은 자료가 목록에 다시 있어도 된다.
+
+#### 추천 명단과 사진
+
+`0003_place_extras`를 올리고 Map 번호를 모두 이어받은 뒤 실행한다. 추천 명단, 관광사진, 같은 곳의 Map 번호를 저장소의 `place_extras.json`대로 맞춘다. 먼저 `--apply` 없이 건수를 본다.
+가리키는 장소가 하나라도 없으면 아무것도 바꾸지 않고 멈춘다. 다시 실행해도 결과가 같다. **`retired_places`가 비어 있지 않으면 `--apply`를 하지 않고 멈춘다.**
+원천에서 사라진 장소에 명단이나 사진이 붙은 것이다. 어느 장소로 옮길지 사람이 정한다.
+
+```bash
+python -m app.deploy.place_extras --apply
+```
+
+내용을 고칠 때는 파일을 고쳐 배포하고 다시 실행한다. 갱신하는 수집은 없다.
+
+#### 이름이 바뀐 장소
+
+수목원, 산림복지, 대피소, 지질명소, 탐방로는 원천이 번호를 주지 않아 이름으로 식별자를 만든다. 이름이 바뀌면 옛 항목은 은퇴하고 새 항목이 생겨, 저장된 여행에서는
+없어진 곳으로 보인다. 수집 결과에 은퇴한 항목이 있으면 확인한다.
+
+```bash
+python -m app.deploy.place_ids --renamed                       # 은퇴한 곳에서 200m 안에 새로 생긴 곳
+python -m app.deploy.place_ids --move <옛 번호> <새 번호>          # 옮길 수를 보고, 맞으면 --apply를 붙인다
+```
+
+같은 곳인지 사람이 확인하고 하나씩 옮긴다. 옛 번호는 새 장소의 다른 번호가 된다.
 
 ## 보안 기준
 

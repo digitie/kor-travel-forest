@@ -6,10 +6,13 @@ from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
+
+KST = ZoneInfo("Asia/Seoul")
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +48,12 @@ class Selection:
     cleared: Mapping[str, int] = field(default_factory=dict)
     #: 직전에 있던 식별자가 이번에 없는 이유를 아는가. 아는 부재는 축소 가드가 세지 않는다.
     explains_absent: Callable[[str, Collection[str]], bool] = lambda _previous, _present: False
+    #: 읽지 못한 행이 있어 이번 결과로는 부재를 믿을 수 없는 이유. 있으면 읽은 항목만 반영하고 실행은 실패로 끝낸다.
+    unread: str | None = None
+    #: `unread`일 때 이번에 없는 항목을 그대로 둘지. 저장한 식별자와 속성을 받는다.
+    keeps_absent: Callable[[str, Mapping[str, Any]], bool] = lambda _key, _attributes: True
+    #: 이미 저장돼 있으면 이번 값으로 덮지 않을 식별자. 값을 짐작한 항목이다.
+    guessed: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if self.received != len(self.records) + sum(self.excluded.values()):
@@ -97,8 +106,10 @@ class SourceDataset:
     job_name: str
     trigger: str
     #: 수집 주기. 신선도 판정과 관리 화면이 쓴다. 실제 일정은 `cron`이고 기본 정지다.
+    #: 계절마다 주기가 다르면 긴 쪽이다. 지금의 주기는 `interval_at`이 준다.
     interval: timedelta
-    cron: str
+    #: 식 하나, 또는 달을 나눈 식 여러 개. 한국 시각이다.
+    cron: str | tuple[str, ...]
     completeness_fields: tuple[str, ...]
     fetch: Callable[[FetchContext], Awaitable[Fetched]]
     #: 받은 것을 고른다. worker thread에서 돈다. DB와 네트워크를 쓰지 않는다.
@@ -108,3 +119,15 @@ class SourceDataset:
     needs_service_key: bool = False
     #: 자료가 말하는 날(`YYYY-MM-DD`). 받은 날과 여러 해 차이가 난다. 항목마다 기준일이 있거나 계속 바뀌는 자료는 비운다.
     reference_date: str | None = None
+    #: 거짓이면 이번에 없는 항목을 은퇴시키지 않고 번호와 함께 지운다. 저장할 것이 하나도 없어도 성공이다.
+    keeps_history: bool = True
+    #: 더 자주 받는 달(한국 시각)과 그때의 주기.
+    busy_months: frozenset[int] = frozenset()
+    busy_interval: timedelta | None = None
+
+    def interval_at(self, moment: datetime) -> timedelta:
+        """그 시각의 수집 주기. 자주 받는 달이 시작돼도 앞 주기 하나가 지난 뒤부터 짧은 주기를 쓴다. 그 전에는 받은 적이 없는 것이 정상이다."""
+        if self.busy_interval is None:
+            return self.interval
+        months = {when.astimezone(KST).month for when in (moment, moment - self.interval)}
+        return self.busy_interval if months <= self.busy_months else self.interval

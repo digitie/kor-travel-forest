@@ -53,6 +53,8 @@ TRAIL_SUBSETS = (TOP_100_SUBSET, "15108080", "15098179")
 RESTROOM_MIN_ZOOM = 11.0
 #: 이 확대 단계부터 산을 묶지 않는다. 지도에서 산 이름이 사라지지 않게 한다. 산끼리는 여기서 겹치지 않는다.
 TRAIL_MIN_ZOOM = 9.0
+#: 지도를 가장 크게 확대한 단계. 웹의 MAX_ZOOM과 같다.
+MAX_ZOOM = 18.0
 SAME_FOREST_METERS, SAME_SPOT_METERS = 1000.0, 50.0
 #: 이름이나 위치가 달라 위의 기준으로는 가려지지 않는 같은 휴양림. 위치도의 식별자 → 표준데이터의 식별자.
 #: 두 자료의 주소와 전화번호를 하나씩 견줘 정했다. 비슷해 보인다고 더하지 않는다.
@@ -262,6 +264,14 @@ def clusters_of(places: Sequence[Place], zoom: float, limit: int | None = None) 
     return clusters
 
 
+def stays_together(members: Sequence[Place]) -> bool:
+    """끝까지 확대해도 한 묶음으로 남는가. 그러면 누를 때 확대하지 않고 고르는 목록을 연다."""
+    longitudes, latitudes = [place.longitude for place in members], [place.latitude for place in members]
+    if max(longitudes) - min(longitudes) > 0.001 or max(latitudes) - min(latitudes) > 0.001:
+        return False
+    return [len(cluster.members) for cluster in clusters_of(members, MAX_ZOOM)] == [len(members)]
+
+
 def _grouped(places: Sequence[Place], zoom: float, pixels: float, keep_trails: bool) -> list[Cluster]:
     scale = 512 * 2 ** (math.floor(zoom * 2) / 2)
     points = [_pixel(place.longitude, place.latitude, scale) for place in places]
@@ -304,6 +314,12 @@ def search(catalog: Catalog, word: str, kinds: Iterable[Kind], limit: int) -> li
 
 def nearest(place: Place | Course, candidates: Iterable[Place], limit: int, within: float = math.inf) -> list[tuple[Place, float]]:
     ranked = sorted(((other, distance(place, other)) for other in candidates), key=lambda pair: pair[1])
+    return [pair for pair in ranked[:limit] if pair[1] <= within]
+
+
+def nearest_trails(place: Place, trails: Iterable[Trail], limit: int, within: float) -> list[tuple[Place, float]]:
+    """가까운 산길. 산길에 든 코스 가운데 가장 가까운 코스의 출발점까지 잰다. 긴 길의 가운데는 길에서 멀 수 있다."""
+    ranked = sorted(((trail.place, min(distance(place, course) for course in trail.courses)) for trail in trails), key=lambda pair: pair[1])
     return [pair for pair in ranked[:limit] if pair[1] <= within]
 
 

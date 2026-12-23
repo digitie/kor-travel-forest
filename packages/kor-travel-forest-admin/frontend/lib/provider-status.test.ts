@@ -10,6 +10,8 @@ test("정상과 비활성은 확인 필요 집계에서 제외한다", () => {
 });
 
 test("축소 거부는 원인 미상 실패와 다른 문구로 저장하지 않았음을 알린다", () => {
+  expect(providerErrorMessage({error_code: "source_schema_drift", partially_unread: true})).toContain("일부를 읽지 못한");
+  expect(providerErrorMessage({error_code: "source_schema_drift"})).not.toContain("일부를 읽지 못한");
   const refused = providerErrorMessage({error_code: "source_feature_shrink_refused"});
   expect(refused).toContain("저장하지 않았습니다");
   expect(refused).toContain("마지막 정상 자료는 그대로");

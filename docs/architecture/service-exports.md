@@ -20,6 +20,8 @@
 - 데이터셋의 현재 집합을 `id` 순서로 준다. `limit`은 1~1000이고 기본은 500이다. 다음 페이지는 응답의 cursor를 그대로 넣어 부른다.
   도형이 큰 자료는 도형의 합이 3MB(WKB)를 넘기 전에 쪽을 나눈다. 받은 수가 `limit`보다 적어도 끝이 아니다. `has_more`를 본다.
 - `collection`에 마지막 성공 시각과 `last_attempt_failed`가 있다. 뒤의 값이 참이어도 집합은 마지막 성공 수집 그대로다.
+- `partially_unread`가 참이면 원천을 끝까지 받았지만 일부 행을 읽지 못한 집합이다. 지금은 산사태 예보만 그럴 수 있다. 읽은 행은 새것이고, 원천에서 사라진 항목이 남아
+  있을 수 있다. `last_applied_at`이 그 수집의 시각이고, 아래 기한은 이 시각부터 센다. 빠짐없이 읽었으면 `last_success_at`과 같다.
 - `dataset`에는 제공자, 종류, 분류, 출처가 있다. 항목에는 원천 식별자, 좌표, 속성, 원본 dict와 해시가 있다.
 - 한 응답의 상태와 항목은 같은 snapshot에서 읽는다. 페이지마다 따로 판정하므로 중간에 503이 나오면 처음부터 다시 읽는다.
 - `Accept-Encoding: gzip`이면 512바이트 이상인 본문을 압축한다.
@@ -27,12 +29,12 @@
 
 ## 503 응답
 
-200은 "마지막 성공 수집의 현재 집합"이라는 뜻이다. 이를 증명할 수 없으면 503과 `code`, `Retry-After`를 준다. 소비자는 503을 받으면 아무것도 지우지 않는다.
+200은 "마지막 성공 수집의 현재 집합"이라는 뜻이다. `partially_unread`면 읽은 행까지 반영한 집합이다. 이를 증명할 수 없으면 503과 `code`, `Retry-After`를 준다. 소비자는 503을 받으면 아무것도 지우지 않는다.
 
 | `code` | 뜻 | `Retry-After`(초) |
 |---|---|---|
-| `EXPORT_NO_HISTORY` | 성공한 수집이 한 번도 없다 | 수집 상태로 계산, 60~3600 |
-| `EXPORT_SOURCE_NOT_CURRENT` | 마지막 성공이 수집 주기의 3배를 넘었다(월간 자료 93일) | 수집 상태로 계산, 60~3600 |
+| `EXPORT_NO_HISTORY` | 저장한 집합이 한 번도 없다 | 수집 상태로 계산, 60~3600 |
+| `EXPORT_SOURCE_NOT_CURRENT` | `last_applied_at`이 수집 주기의 3배를 넘었다(월간 자료 93일) | 수집 상태로 계산, 60~3600 |
 | `EXPORT_BUSY` | DB 잠금이나 본문 만들기 자리를 기다리다 상한을 넘었다 | 10 |
 | `EXPORT_PREPARE_TIMEOUT` | 조회나 요청 전체가 시간 상한을 넘었다 | 60 |
 | `TRANSIENT_DB` | DB에 잠시 접속할 수 없다 | 15 |
@@ -56,15 +58,20 @@ PinVi 서버가 쓴다. 인증과 시간 상한은 위와 같고 코드의 정�
 
 | 경로 | 내용 | 상한 |
 |---|---|---|
-| `/v1/service/exports/places?bbox=&dataset=` | 범위 안의 장소 | 500개 |
+| `/v1/service/exports/places?bbox=&dataset=&listed=` | 범위 안의 장소. `listed=true`면 추천 명단에 든 곳만 | 500개 |
 | `/v1/service/exports/places/search?q=&dataset=` | 이름 검색 | 2자 이상, 50개 |
 | `/v1/service/exports/places/batch?id=&id=` | 번호 여러 개를 한꺼번에 | 100개 |
+| `/v1/service/exports/places/containing?latitude=&longitude=` | 좌표를 덮는 국립공원과 보호지역. 작은 면이 앞이다 | 없음 |
 | `/v1/service/exports/places/{place_id}?geometry=true` | 상세. `geometry`를 주면 경로의 선도 낸다 | 1개 |
 
 - **번호 규칙**: forest 번호는 `UUIDv5(6f0c3d0e-5b0f-5c53-9f55-1a7f2a1d7c11, "데이터셋|원천 식별자")`다. DB를 새로 만들어도 같다. 규칙이 바뀌면 저장된 여행이
   장소를 찾지 못하므로 시험 `test_place_numbers_never_change`가 실제 값으로 고정한다. 원천 식별자를 만드는 법은 [숲·산 원천 수집](forest-sources.md)에 있다.
 - 이어받은 번호와 forest 번호를 모두 받는다. 응답의 `place_id`는 대표 번호다.
 - 범위 조회와 검색은 지금 있는 장소만 준다. 상한을 넘으면 자르고 `truncated`를 참으로 준다. 번호로 물으면 은퇴한 장소도 마지막 내용과 은퇴 시각을 함께 준다.
+- 장소마다 `lists`(든 추천 명단), `photos`(관광사진과 출처), `map_place_ids`(같은 곳을 가리키는 Map의 다른 자료)를 함께 준다. 없으면 빈 목록이다. 정본은
+  `backend/app/services/place_extras.json`이다([고치는 법](../runbooks/deployment.md#추천-명단과-사진)).
+- `map_place_ids`는 이름, 시군구, 주소(주소가 없는 자료는 읍면동)가 맞는 것과 하나씩 확인한 것만 적었다. 큰 산, 섬, 국립공원처럼 한 점으로 나타내기 어려운 곳은 없다. 소비자는
+  같은 응답에 forest 장소가 있을 때만 그 Map 장소를 숨긴다.
 - 수집이 오래 멈춰도 503으로 막지 않는다. 이 조회는 집합을 맞추는 데 쓰지 않으므로 빠진 장소가 삭제로 이어지지 않는다.
 
 ## 배포 뒤 확인

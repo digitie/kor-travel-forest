@@ -84,6 +84,7 @@ const DOMAIN_LINKS = [
   ["/forests/courses", "숲길 코스", "등산·둘레길 코스의 선"],
   ["/forests/points", "숲길 지점", "전망·편의·안내 지점"],
   ["/forests/facilities", "휴양·공원 시설", "수목원·국립공원 시설 위치"],
+  ["/forests/lists", "추천 명단", "명단에 든 숲·산 장소"],
 ] as const;
 
 export function OperationsHome() {

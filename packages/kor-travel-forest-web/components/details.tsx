@@ -90,9 +90,9 @@ export function TrailDetails({ trail, sort, onSort, onCourse, ...common }: Commo
 
 export function CourseDetails({ trail, course, sort, onCourse, onShare, ...common }: Common & { trail: Trail; course: Course; sort: Sort; onCourse: (id: string) => void; onShare: (name: string) => void }) {
   const [longitude, latitude] = course.lines[0][0];
-  const title = courseTitle(trail, course), rise = climb(course)?.split("\u00a0");
+  const title = courseTitle(trail, course);
   const others = sortCourses(trail, sort).filter(other => other.id !== course.id);
-  const numbers = [["길이", km(course.length_meters)], ...rise ? [rise] : [], ...course.highest_meters == null ? [] : [["가장 높은 곳", `${course.highest_meters.toLocaleString()}m`]],
+  const numbers = [["길이", km(course.length_meters)], ...climb(course), ...course.highest_meters == null ? [] : [["가장 높은 곳", `${course.highest_meters.toLocaleString()}m`]],
     course.is_loop ? ["돌아오는 길", "원점"] : ["끝나는 곳", "다른 곳"]];
   return <>
     <Head {...common}>

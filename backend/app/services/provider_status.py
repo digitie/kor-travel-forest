@@ -13,9 +13,10 @@ from app.services.source_features import DATASETS
 
 async def provider_status(session: AsyncSession, settings: Settings) -> ProviderStatusResponse:
     keyed = bool(settings.data_go_kr_service_key)
+    now = now_utc()
     # 켜고 끄는 일은 Dagster 일정이 맡는다(기본 정지).
     catalog = [(dataset.key, dataset.title, dataset.job_name, dataset.trigger, keyed or not dataset.needs_service_key,
-                int(dataset.interval.total_seconds())) for dataset in DATASETS.values()]
+                int(dataset.interval_at(now).total_seconds())) for dataset in DATASETS.values()]
     triggers = {row[3] for row in catalog}
     ranked = select(CollectionRun.id, func.row_number().over(partition_by=CollectionRun.trigger, order_by=(CollectionRun.started_at.desc(), CollectionRun.id.desc())).label("rank")).where(CollectionRun.trigger.in_(triggers), CollectionRun.status != "skipped").subquery()
     runs = (await session.scalars(select(CollectionRun).join(ranked, CollectionRun.id == ranked.c.id).where(ranked.c.rank == 1))).all()
@@ -43,8 +44,10 @@ async def provider_status(session: AsyncSession, settings: Settings) -> Provider
         items.append(ProviderCollectionStatus(source=source, name=name, job_name=job, job_status=run.status if run else None, enabled=enabled,
             status=status, interval_seconds=interval, last_started_at=serialize_utc(last_started) if last_started else None,
             last_success_at=serialize_utc(last_success) if last_success else None,
+            last_applied_at=serialize_utc(applied) if (applied := state.last_applied_at if state else last_success) else None,
+            partially_unread=bool(state and state.last_partial_at),
             error_code=((state.last_error_code if state else None) or COLLECTION_FAILED).lower() if failed else (
                 "field_completeness_degraded" if completeness_status == "degraded" else None),
             field_completeness_status=completeness_status if completeness_status in {"ok", "degraded"} else None,
             degraded_fields=degraded_fields))
-    return ProviderStatusResponse(generated_at=now_utc(), items=items)
+    return ProviderStatusResponse(generated_at=now, items=items)

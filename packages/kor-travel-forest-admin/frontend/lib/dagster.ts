@@ -31,10 +31,31 @@ export function statusLabel(value: string): string {
 }
 /** 상한 태그가 없는 실행의 정체 기준. */
 const DEFAULT_RUN_BUDGET_SECONDS = 3600;
-export function scheduleDescription(cron: string) {
-  const [minute, hour, day, month, weekday] = cron.split(" ");
+/** Dagster는 식이 여러 개인 일정을 JSON 배열 글자로 준다. 달마다 주기가 다른 일정이다. */
+function cronList(cron: string): string[] {
+  if (!cron.startsWith("[")) return [cron];
+  try {
+    const parsed: unknown = JSON.parse(cron);
+    return Array.isArray(parsed) && parsed.every(item => typeof item === "string") ? parsed : [cron];
+  } catch {
+    return [cron];
+  }
+}
+export function scheduleDescription(cron: string): string {
+  const crons = cronList(cron);
+  if (crons.length > 1) {
+    const parts = crons.map(item => {
+      const fields = item.split(" ");
+      const months = fields[3] ?? "";
+      if (fields.length !== 5 || !/^\d+(-\d+)?(,\d+(-\d+)?)*$/.test(months)) return null;
+      return `${months.replaceAll("-", "~").replaceAll(",", "·")}월 ${scheduleDescription([...fields.slice(0, 3), "*", fields[4]].join(" "))}`;
+    });
+    return parts.includes(null) ? "개별 실행 규칙 (상세 확인)" : parts.join(", ");
+  }
+  const [minute, hour, day, month, weekday] = (crons[0] ?? "").split(" ");
   if (day !== "*" || month !== "*" || weekday !== "*") return "개별 실행 규칙 (상세 확인)";
   if (minute?.startsWith("*/") && hour === "*") return `${minute.slice(2)}분마다`;
+  if (/^\d+$/.test(minute ?? "") && hour === "*") return `매시 ${minute}분`;
   if (/^\d+$/.test(minute ?? "") && hour?.startsWith("*/")) return `${hour.slice(2)}시간마다 ${minute}분`;
   if (/^\d+$/.test(minute ?? "") && /^\d+(,\d+)*$/.test(hour ?? "")) return `매일 ${hour.split(",").map((value) => `${value.padStart(2, "0")}:${minute.padStart(2, "0")}`).join(" · ")}`;
   return "개별 실행 규칙 (상세 확인)";
