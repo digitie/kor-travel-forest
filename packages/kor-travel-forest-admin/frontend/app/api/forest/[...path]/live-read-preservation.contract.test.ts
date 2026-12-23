@@ -1,13 +1,13 @@
 import { NextRequest } from "next/server";
 import { afterEach, expect, test, vi } from "vitest";
-import { createSessionValue } from "@/lib/session";
+import { adminSession } from "@/lib/session";
 import { GET } from "./route";
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 async function authenticated(path: string) {
  vi.stubEnv("FOREST_UI_USER", "fixture-admin");
  vi.stubEnv("FOREST_UI_PASSWORD", "fixture-only-password");
  vi.stubEnv("FOREST_UI_SESSION_SECRET", "fixture-session-secret-32-characters-long");
- const session = await createSessionValue("fixture-admin");
+ const session = await adminSession().issue("fixture-admin");
  return new NextRequest(`http://forest.test/api/forest/${path}`, { headers: { cookie: `kor_travel_forest_admin_session=${session}` } });
 }
 test.each(["forest/source-features/krforest_recreation_forests?limit=100&q=수지%20%26%20중앙&cursor=a%2Fb%2B%3D", "forest/providers",

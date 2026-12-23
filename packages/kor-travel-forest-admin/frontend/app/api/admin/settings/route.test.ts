@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createSessionValue } from "@/lib/session";
+import { adminSession } from "@/lib/session";
 import { GET as getMe } from "../me/route";
 import { GET as getEvents } from "../auth-events/route";
 import { GET, PATCH } from "./route";
@@ -10,7 +10,7 @@ const TOKEN = "w".repeat(40);
 
 async function request(method: string, url: string, { origin = "http://forest.test", body, authorized = true, extra = {} }:
   { origin?: string; body?: object; authorized?: boolean; extra?: Record<string, string> } = {}) {
-  const cookie = authorized ? await createSessionValue("admin") : "";
+  const cookie = authorized ? await adminSession().issue("admin") : "";
   return new NextRequest(`http://forest.test${url}`, { method,
     headers: { origin, cookie: `kor_travel_forest_admin_session=${cookie}`, ...(body ? { "content-type": "application/json" } : {}), ...extra },
     ...(body ? { body: JSON.stringify(body) } : {}) });

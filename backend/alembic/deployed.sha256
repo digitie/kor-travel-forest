@@ -2,3 +2,4 @@
 # 여기 적힌 파일은 고치거나 지울 수 없고, 적힌 줄도 지울 수 없다(CI).
 6d091a419c7cd50e9c567449efe219576089378ac7c02d0a9ac8b48b95ba1dd0  0001_initial.py
 382d8ea1155117d7c05ada9e42f3af25161387f12f0b8f895042f718d2828974  0002_place_ids.py
+c2cc1b8375b1c0955cad36993e5411ff71ee72c33a2b6576b0e0e48080b7bddd  0003_place_extras.py

@@ -18,7 +18,7 @@ from app.services.source_features import DATASETS, RECREATION_FORESTS
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-TOKEN = "s" * 40
+TOKEN = "forest-test-token-Zq7Lw2Xc9Rb4Tn6Vm1"
 HEADERS = {"X-Kor-Travel-Forest-Service-Token": TOKEN}
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -99,12 +99,30 @@ def test_allowed_clients_widen_only_by_cidr(test_settings: Settings) -> None:
         Settings(service_export_allowed_clients_csv="127.0.0.1,not-a-network")
 
 
-def test_exports_stay_closed_when_the_token_is_short(test_settings: Settings) -> None:
-    test_settings.forest_service_export_token = "short"
+def test_exports_stay_closed_without_a_token_and_unusable_tokens_stop_the_app(test_settings: Settings) -> None:
     with TestClient(create_app(test_settings), client=LOOPBACK_CLIENT) as client:
-        response = client.get(EXPORT_PATH,
-                              headers={"X-Kor-Travel-Forest-Service-Token": "short"})
-    assert response.status_code == 404
+        assert client.get(EXPORT_PATH, headers={**HEADERS}).status_code == 404
+        assert client.get(EXPORT_PATH, headers={"X-Kor-Travel-Forest-Service-Token": ""}).status_code == 404
+    for name in ("forest_service_export_token", "forest_service_export_token_next"):
+        with pytest.raises(ValueError, match="too_short") as caught:
+            create_app(test_settings.model_copy(update={name: "short-value"}))
+        assert "short-value" not in str(caught.value)
+
+
+def test_current_and_next_tokens_both_open_every_export_while_changing(test_settings: Settings) -> None:
+    """토큰을 바꾸는 동안 부르는 쪽이 옛 토큰을 쓰든 새 토큰을 쓰든 끊기지 않는다."""
+    new = TOKEN[::-1]
+    test_settings.forest_service_export_token, test_settings.forest_service_export_token_next = TOKEN, new
+    name = "X-Kor-Travel-Forest-Service-Token"
+    with TestClient(create_app(test_settings), client=LOOPBACK_CLIENT) as client:
+        for path in (EXPORT_PATH, "/v1/service/exports/places/search?q=산림", "/v1/service/exports/places/lists/6f0c3d0e-5b0f-5c53-9f55-1a7f2a1d7c11"):
+            for token in (TOKEN, new):
+                answer = client.get(path, headers={name: token})
+                assert answer.status_code in {200, 404, 503} and answer.json().get("detail") != "Not Found", (path, answer.text)
+            # 앞단과 앱이 서로 다른 값을 볼 수 있어, 헤더가 둘이면 맞는 값이 있어도 막는다.
+            assert client.get(path, headers=[(name, TOKEN), (name, new)]).json()["detail"] == "Not Found"
+        used = client.app.state.service_token_usage.exposition().decode()
+    assert 'forest_service_token_requests_total{key="exports",slot="next"} 3' in used
 
 
 def test_gateway_requires_consumer_allowlist_for_service_exports() -> None:

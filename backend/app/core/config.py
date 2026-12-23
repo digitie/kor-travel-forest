@@ -32,14 +32,16 @@ class Settings(BaseSettings):
     #: 관리 화면 로그인 기록(`admin_auth_events`) 보존 일수. 기록할 때 이보다 오래된 행을 지운다.
     #: 기본 365일(Weather와 같다 — 소유자 최종 결정 대기, 2026-12-18).
     admin_auth_event_retention_days: int = Field(default=365, ge=1, le=3650)
-    #: 관리자 설정 provider 키의 저장 시 암호화 key(env `FOREST_CREDENTIAL_ENCRYPTION_KEY` =
+    #: 관리자 설정 provider 키의 저장 시 암호화 키(env `FOREST_CREDENTIAL_ENCRYPTION_KEY` =
     #: `kortravelcommon.secrets.credential_key_env_name("FOREST_")`). 쉼표로 구분한 Fernet key 목록, 첫 key로 암호화한다.
     #: 없으면 키 저장(PATCH)은 503 `SECRET_KEY_MISSING`이고 실효 키는 env다. API·Dagster 둘 다 같은 값이 필요하다.
     forest_credential_encryption_key: SecretStr | None = None
-    # kor-travel-map 등 내부 서비스가 `/v1/service/exports/*`를 읽는 토큰(ADR-013). 32자 미만이면
-    # 경로 전체가 404다. 허용 Host는 loopback 이름만 — 외부 reverse proxy(pr-api)를 거친 요청은
+    # kor-travel-map 등 내부 서비스가 `/v1/service/exports/*`를 읽는 토큰(ADR-013). 없으면 경로 전체가 404이고,
+    # 짧거나 예시 값이면 앱이 뜨지 않는다. 허용 Host는 loopback 이름만 — 외부 reverse proxy(pr-api)를 거친 요청은
     # 토큰이 맞아도 닫힌다.
     forest_service_export_token: str | None = None
+    #: 토큰을 바꾸는 동안 함께 받는 다음 토큰.
+    forest_service_export_token_next: str | None = None
     #: export에 접속할 수 있는 peer 주소 대역(CIDR). Host 헤더가 아니라 실제 접속 주소로 판정한다.
     service_export_allowed_clients_csv: str = "127.0.0.1/32,::1/128"
     #: 필드 채움률 게이트(`services/field_completeness.py`): 직전 성공 기준선보다 채움률이 이 값(절대 비율)보다 더 떨어진
@@ -105,8 +107,8 @@ class Settings(BaseSettings):
     ops_dagster_graphql_url: str = "http://127.0.0.1:11002/graphql"
     #: 공용 instance에서 읽을 코드 위치(관리 UI `lib/dagster-scope.ts`의 `DAGSTER_LOCATION_NAME`과 같다).
     ops_dagster_location: str = "kor-travel-forest"
-    #: 관리자 설정의 provider 키 덮어쓰기 상태(env 원래 값·마지막 확인 시각). `app.services.runtime_settings`만 쓴다.
-    _provider_key_state: Any = PrivateAttr(default=None)
+    #: 이 프로세스의 외부 API 키 저장소. `app.services.provider_keys.worker_keys`만 쓴다.
+    _provider_keys: Any = PrivateAttr(default=None)
 
     @field_validator("forest_credential_encryption_key")
     @classmethod

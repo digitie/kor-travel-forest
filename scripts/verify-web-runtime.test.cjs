@@ -104,8 +104,8 @@ test("non-root 사용자가 읽을 수 없는 server.js는 거절", (t) => {
 const sha = "a".repeat(40);
 const goodEnv = { NODE_ENV: "production", HOME: "/home/node", HOSTNAME: "0.0.0.0", PORT: "12405",
   FOREST_ADMIN_RELEASE_SHA: sha };
-const goodIdentity = { uid: 1000, gid: 1000, node: "26.13.1" };
-const pkg = { engines: { node: "26.13.1" } };
+const goodIdentity = { uid: 1000, gid: 1000, node: "26.15.1" };
+const pkg = { engines: { node: "26.15.1" } };
 test("실제 관측 필드의 정상 profile 허용", () => {
   verifyIdentity(goodIdentity, goodEnv, pkg, sha, "forest-admin-web");
 });

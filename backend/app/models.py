@@ -4,6 +4,9 @@ import uuid
 from datetime import datetime
 from typing import Any
 
+from kortravelcommon.collection_load import collection_load_tables
+from kortravelcommon.provider_keys import provider_key_table
+from kortravelcommon.schedule_settings import schedule_settings_table
 from sqlalchemy import (
     JSON,
     BigInteger,
@@ -113,27 +116,15 @@ class ForestCollectionState(Base):
         return self.last_partial_at or self.last_success_at
 
 
-class RuntimeSetting(Base):
-    """관리자 설정 화면에서 바꾼 런타임 설정(키-값). 지금은 provider 키만 쓴다(`app.services.runtime_settings`).
-
-    값이 있으면 같은 이름의 env 설정보다 우선한다. 행이 없으면 env로 돌아간다. 값은 공용 `kortravelcommon.secrets`
-    `SecretCipher`(Fernet)의 암호문만 둔다 — 평문은 CHECK로도 막는다(Fernet token은 `gAAAAA`로 시작한다). `hint`는 상태 표시용
-    끝 4자(`secret_hint`, 짧으면 null)로, key 없이도 설정 상태를 답하려고 저장 때 남긴다.
-    """
-
-    __tablename__ = "runtime_settings"
-    __table_args__ = (
-        CheckConstraint("ciphertext LIKE 'gAAAAA%'", name="ck_runtime_settings_ciphertext"),
-    )
-    key: Mapped[str] = mapped_column(String(64), primary_key=True)
-    ciphertext: Mapped[str] = mapped_column(Text)
-    hint: Mapped[str | None] = mapped_column(String(8), nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    updated_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
+#: 관리 화면에서 저장한 외부 API 키의 암호문. 열과 CHECK는 공용 선언이 정한다.
+runtime_settings = provider_key_table(Base.metadata)
+#: 관리 화면에서 바꾼 수집 주기, 수집 실행이 쓴 자원과 실시간 화면을 보는 중인지. 셋 다 열은 공용이 정한다.
+schedule_settings = schedule_settings_table(Base.metadata)
+collection_loads = collection_load_tables(Base.metadata)
 
 
 class RuntimeSettingAudit(Base):
-    """런타임 설정 변경 감사 기록. 비밀 값은 `[REDACTED]`로만 남긴다."""
+    """외부 API 키를 저장하거나 지운 기록. 키의 이름만 남기고 값은 남기지 않는다."""
 
     __tablename__ = "runtime_setting_audits"
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), Identity(), primary_key=True)
@@ -240,6 +231,10 @@ class PlaceList(Base):
     provider: Mapped[str] = mapped_column(String(80))
     source_name: Mapped[str] = mapped_column(Text)
     source_url: Mapped[str] = mapped_column(Text)
+    #: 바뀌지 않는 명단 번호. kor-travel-map의 `collection_id`와 같다. `0004`를 올린 뒤 명단을 다시 넣을 때까지 비어 있다.
+    list_id: Mapped[uuid.UUID | None] = mapped_column(unique=True)
+    #: 명단의 모든 장소에 붙이는 설명.
+    item_summary: Mapped[str | None] = mapped_column(Text)
 
 
 class PlaceListItem(Base):
@@ -248,9 +243,12 @@ class PlaceListItem(Base):
 
     list_key: Mapped[str] = mapped_column(ForeignKey("place_lists.list_key", ondelete="CASCADE"), primary_key=True)
     place_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("place_ids.place_id", ondelete="RESTRICT"), primary_key=True)
+    #: 원래 명단의 순서. 나머지 장소가 Map에 있어 번호가 건너뛴다.
     position: Mapped[int] = mapped_column(Integer)
     #: 명단에 적힌 이름. 장소 이름과 다를 수 있다.
     name: Mapped[str] = mapped_column(Text)
+    #: 바뀌지 않는 항목 번호. kor-travel-map의 `curation_item_id`와 같다.
+    item_id: Mapped[uuid.UUID | None] = mapped_column(unique=True)
 
 
 class PlacePhoto(Base):

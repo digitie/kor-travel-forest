@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createSessionValue, SESSION_COOKIE } from "@/lib/session";
+import { adminSession, SESSION_COOKIE } from "@/lib/session";
 import { GET, POST } from "./route";
 
 const origin = "https://forest-admin.test";
@@ -26,7 +26,7 @@ afterEach(() => {
 
 async function adminRequest(path: string, init: NonNullable<ConstructorParameters<typeof NextRequest>[1]> = {}) {
   const headers = new Headers(init.headers);
-  const cookie = await createSessionValue("admin");
+  const cookie = await adminSession().issue("admin");
   headers.set("cookie", `${SESSION_COOKIE}=${cookie}`);
   return new NextRequest(`${origin}/api/ops/${path}`, { ...init, headers });
 }
@@ -57,7 +57,7 @@ describe("Ops BFF", () => {
     }));
     vi.stubGlobal("fetch", fetchMock);
     const request = await adminRequest("logs?source=system&page_size=10",
-      { headers: { "x-request-id": "browser", "x-forest-admin-token": "fake", "x-forest-admin-actor": "fake" } });
+      { headers: { "x-request-id": "browser", "x-forest-admin-token": "fake", "x-forest-admin-actor": "fake", "x-forest-admin-actor-name": "fake" } });
     const response = await GET(request, context("logs"));
     expect(response.status).toBe(200);
     const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
@@ -67,6 +67,7 @@ describe("Ops BFF", () => {
     const headers = new Headers(init.headers);
     expect(headers.get("x-forest-admin-token")).toBe(token);
     expect(headers.get("x-forest-admin-actor")).toMatch(/^[a-f0-9]{64}$/);
+    expect(headers.get("x-forest-admin-actor-name")).toBe("admin");
     expect(headers.get("x-request-id")).not.toBe("browser");
     expect(headers.get("cookie")).toBeNull();
     expect(response.headers.get("x-request-id")).toBe(headers.get("x-request-id"));
@@ -98,6 +99,17 @@ describe("Ops BFF", () => {
     expect(upstream).toHaveBeenCalledTimes(1);
     expect(String(upstream.mock.calls[0][0])).toBe(`http://127.0.0.1:12402/v1/ops/${path}`);
     expect(upstream.mock.calls[0][1].headers.get("x-forest-admin-token")).toBe(token);
+  });
+
+  it("forwards a cron with spaces to the collection preview and nothing else", async () => {
+    const upstream = vi.fn().mockResolvedValue(Response.json({ data: {} }));
+    vi.stubGlobal("fetch", upstream);
+    const path = "collections/shelter_collection_job_schedule";
+    expect((await GET(await adminRequest(`${path}/preview?cron=30+2+20+*+*`), context(`${path}/preview`))).status).toBe(200);
+    expect(upstream.mock.calls[0][0].searchParams.get("cron")).toBe("30 2 20 * *");
+    expect((await GET(await adminRequest(`${path}?cron=x`), context(path))).status).toBe(422);
+    expect((await GET(await adminRequest(`${path}/edit`), context(`${path}/edit`))).status).toBe(404);
+    expect(upstream).toHaveBeenCalledTimes(1);
   });
 
   it("requires first-party JSON actions and forwards idempotency and replay", async () => {

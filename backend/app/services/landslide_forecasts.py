@@ -71,7 +71,7 @@ class ForecastRows:
 async def fetch_landslide_forecasts(context: FetchContext, *, transport: httpx.AsyncBaseTransport | None = None) -> Fetched:
     key = context.settings.data_go_kr_service_key
     if not key:
-        raise MissingServiceKeyError(f"{context.source}: DATA_GO_KR_SERVICE_KEY가 없습니다")
+        raise MissingServiceKeyError(f"{context.source}: DATA_GO_KR_SERVICE_KEY를 쓸 수 없습니다(없거나 저장한 값을 읽지 못함)")
     borrowed = ProviderTransport(transport)
     client = ForestClient(api_key=key, http_transport=borrowed)
     rows: list[LandslideForecastIssue] = []

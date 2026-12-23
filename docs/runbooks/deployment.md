@@ -64,10 +64,10 @@ Dagster 화면은 공용 `https://dagster.digitie.mywire.org`다. forest 전용 
 | `DATA_GO_KR_SERVICE_KEY` | 숲길 지점과 산사태 예보 수집만 실패한다. 기동과 다른 수집은 그대로다. 첫 배포에는 비워 둬도 된다. 화면에서 저장해도 된다 |
 | `FOREST_ADMIN_WRITE_TOKEN` | 관리 화면의 조회와 실행이 모두 막힌다 |
 | `KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY` | 화면에서 제공자 키를 저장하지 못한다(503) |
-| `FOREST_SERVICE_EXPORT_TOKEN` | PinVi가 숲·산 장소를 읽지 못한다. PinVi는 같은 서버의 `127.0.0.1:12402`로 이 토큰을 보내 읽는다. PinVi에도 같은 값을 넣고, 다른 서비스의 토큰과는 달라야 한다. gateway로는 읽지 않으므로 `FOREST_EXPORT_CONSUMER_CIDR`은 비워 둔다 |
+| `FOREST_SERVICE_EXPORT_TOKEN` | PinVi가 숲·산 장소를 읽지 못한다. 32자보다 짧거나 예시 값이면 백엔드가 뜨지 않는다. PinVi는 같은 서버의 `127.0.0.1:12402`로 이 토큰을 보내 읽는다. PinVi에도 같은 값을 넣고, 다른 서비스의 토큰과는 달라야 한다. gateway로는 읽지 않으므로 `FOREST_EXPORT_CONSUMER_CIDR`은 비워 둔다 |
 | `KT_OPS_LIVE_TICKET_SECRET`, `KT_OPS_LIVE_ALLOWED_ORIGINS`, `FOREST_OPS_LIVE_URL` | 실시간 로그가 열리지 않는다 |
 | `OPS_TELEMETRY_ENABLED=true` | 운영 콘솔의 조회가 막히고 호출 기록이 쌓이지 않는다 |
-| `OPS_BRIDGE_ENABLED=true` | 수집 실행의 변화가 운영 콘솔에 바로 나타나지 않는다. 위의 `OPS_TELEMETRY_ENABLED`도 켜야 한다 |
+| `OPS_BRIDGE_ENABLED=true` | 수집 실행의 변화가 운영 콘솔에 바로 나타나지 않는다. 저장만 되고 반영되지 않은 수집 주기를 1분마다 다시 반영하는 일도 멈춘다. 위의 `OPS_TELEMETRY_ENABLED`도 켜야 한다 |
 
 `KT_OPS_LIVE_TICKET_SECRET`은 32바이트 이상이고 `FOREST_ADMIN_WRITE_TOKEN`과 달라야 한다. `KT_OPS_LIVE_ALLOWED_ORIGINS`는 관리 화면의 주소,
 `FOREST_OPS_LIVE_URL`은 `wss://<forest-api 도메인>/v1/ops/live`다. `KT_OPS_PROMETHEUS_URL`과 Telegram 값은 비워 둘 수 있다. Manager에 forest를 등록한 뒤
@@ -253,7 +253,7 @@ q restore --snapshot <파일>        # 적어 둔 상태로 되돌린다
 `dulle_trail_collection_job`, `landslide_forecast_collection_job`
 
 배포 스크립트의 Dagster 버전 검사를 바꾼 #37은 이미지에 들어가는 것이 없다. 둘을 모두 병합한 커밋 하나로 이미지를 만들어 한 번에 배포한다. 공용 Dagster host를 올리는 작업과는
-겹치지 않게 한다. forest의 Dagster는 host보다 낮은 같은 minor라 어느 쪽을 먼저 해도 된다. 한쪽이 끝나고 공용 Dagster가 `healthy`인 것을 본 뒤 다른 쪽을 시작한다.
+겹치지 않게 한다. forest의 Dagster는 host와 같거나 낮아야 하므로 forest의 버전을 올리는 배포에서는 **host를 먼저 올린다.** 한쪽이 끝나고 공용 Dagster가 `healthy`인 것을 본 뒤 다른 쪽을 시작한다.
 
 Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 늘 때마다 Manager를 고치고 다시 설치해야 한다. 새 이미지가 자기 일정과 센서 목록을 파일로 내고, Manager가
 "사라진 것이 없고, 늘어난 것은 모두 그 목록에 있으며, 늘어난 일정은 정지 상태"인지만 확인하면 설치를 되풀이하지 않아도 된다. 이 변경은 Manager의 일이고
@@ -308,10 +308,23 @@ Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 �
 
 지워지는 것은 추천 명단, 사진, 같은 곳의 번호, 일부만 읽은 수집의 시각이다. 다시 올린 뒤 명령을 한 번 돌리면 채워지고, 시각은 다음 수집이 적는다. 이어받은 장소 번호와 그동안 받은 자료는 남는다.
 
+### 0004_place_list_ids 배포와 되돌리기
+
+순서와 되돌리는 법은 [0003](#0003_place_extras-배포와-되돌리기)과 같다. 되돌릴 때는 `alembic downgrade 0003_place_extras`다. 다른 점은 다음과 같다.
+
+- 시작하기 전에 공용 Dagster host의 버전이 `backend/pyproject.toml`의 `dagster`와 같거나 높은지 확인한다. 낮으면 host를 먼저 올린다. forest가 더 높으면 함께 쓰는 모든 앱의 Dagster 화면이
+  영향을 받는다.
+- 운영 백업과 겹치지 않는 시각에 한다. 스키마는 명단 표를 잠가야 바꿀 수 있는데, 백업은 끝날 때까지 그 표를 읽는다. 5초 안에 잠그지 못하면 `lock timeout`으로
+  실패하고 바뀐 것은 없다. 백업이나 오래 읽는 연결이 끝난 뒤 다시 실행한다. 내릴 때도 같다.
+- 백엔드를 바꾼 뒤 [추천 명단과 사진](#추천-명단과-사진) 명령을 **한 번 더** 실행한다. `--apply` 없이 먼저 돌려 `retired_places`가 비어 있는지 보고, 비어 있을 때만
+  `--apply`를 붙인다. 그 전에는 명단 조회가 503이고, 나머지 조회는 그대로다.
+- 이 조회를 쓰는 PinVi는 그 뒤에 배포한다.
+- 내리면 관리 화면에서 바꾼 수집 주기와 부하 기록이 지워진다. 수집은 코드의 기본 주기로 돈다. 다시 올려도 돌아오지 않으므로 바꾼 주기는 내리기 전에 적어 둔다.
+
 ## 배포 뒤 확인
 
 1. `/health`가 200이고 `release_sha`가 배포한 커밋인가. 첫 배포에서는 `seeded`가 `false`다.
-2. 관리 화면에 로그인되고 데이터셋 목록이 보이는가.
+2. 관리 화면에 로그인되고 데이터셋 목록이 보이는가. 비밀번호 저장소를 읽지 못하면 로그인뿐 아니라 관리 화면 전체가 503 안내 화면이 된다.
 3. 공용 Dagster 화면에서 `kor-travel-forest`가 정상으로 실렸는가.
 4. 토큰 없는 내보내기 요청이 거절되는가. 바깥 주소로 확인한다.
 5. 내보내기 응답: `./scripts/post-deploy-warm.sh`. Manager 명령이 마지막에 부른다.
@@ -401,11 +414,11 @@ docker save <이미지 이름> | zstd -3 > forest-public.tar.zst     # 옮기고
   둔다. 백엔드와 코드 서버가 같은 값을 받는다.
 - 만드는 법: `python -c "from kortravelcommon.secrets import SecretCipher; print(SecretCipher.generate_key())"`
 - 키를 저장한 뒤에는 바꾸거나 지우지 않는다. 바꾸면 저장한 값을 풀지 못한다. 이때 환경 변수의 키로 대신하지 않는다.
-- 교체 순서: `OLD,NEW`로 배포 → `NEW,OLD`로 배포 → 백엔드 컨테이너에서 `python -m app.services.runtime_settings rotate` → `NEW`만 남기고 배포.
+- 교체 순서: `OLD,NEW`로 배포 → `NEW,OLD`로 배포 → 백엔드 컨테이너에서 `python -m app.services.provider_keys rotate` → `NEW`만 남기고 배포.
 
 ## DB 접속 예산
 
-공용 PostgreSQL은 여러 앱이 함께 쓴다. forest가 상시 여는 접속은 최대 15개다.
+공용 PostgreSQL은 여러 앱이 함께 쓴다. forest가 여는 접속은 최대 16개다.
 
 | 쓰는 곳 | 최대 |
 |---|---:|
@@ -414,6 +427,7 @@ docker save <이미지 이름> | zstd -3 > forest-public.tar.zst     # 옮기고
 | 백엔드 운영 콘솔의 단독 실행 잠금 | 1 |
 | 수집 실행 하나에 3, 동시에 하나까지 | 3 |
 | 회수 센서 | 2 |
+| 코드 서버의 부하 기록(수집이 도는 동안 15초에 한 번씩 잠깐) | 1 |
 
 아래는 사람이 실행할 때만 잠깐 더 쓴다. 겹치지 않게 한다.
 
@@ -421,6 +435,7 @@ docker save <이미지 이름> | zstd -3 > forest-public.tar.zst     # 옮기고
 |---|---:|
 | 배포할 때의 `migrate` | 1 |
 | 백업 또는 복원(한 번에 하나) | 1 |
+| 코드 서버가 뜨거나 수집 주기를 바꿀 때 저장한 주기를 읽기 | 1 |
 
 수집이 없을 때는 최대 12개다. 동시 실행 수는 Manager의 공용 Dagster 설정이 정한다. pool 크기를 바꾸면 이 표와 Manager의 접속 예산 문서를 함께 고친다. 공용 Dagster가 forest의 실행을 기록하는 접속은 Manager
 쪽에서 센다.
@@ -451,13 +466,26 @@ DB까지 함께 버리는 실험은 `docker compose -f docker-compose.live.yml u
 
 ## 로그인 제한을 주소별로 바꾸기
 
-`FOREST_UI_TRUST_PROXY`는 앞단 프록시가 전달한 클라이언트 주소를 로그인 제한에 쓸지 정한다. 앞단 설정을 확인한 뒤 바꾼다. 확인하고 되돌리는 방법은 Manager의
+`FOREST_UI_TRUSTED_PROXY_HOPS`는 관리 화면 앞에 있는 프록시의 수(0~5)다. 1이면 바로 앞 프록시가 적은 주소를 로그인 제한에 쓴다. 비우면 옛 이름
+`FOREST_UI_TRUST_PROXY`(`true`는 1)를 쓴다. 앞단 설정을 확인한 뒤 바꾼다. 확인하고 되돌리는 방법은 Manager의
 [forest 등록 문서](https://github.com/digitie/kor-travel-docker-manager/blob/main/docs/forest-onboarding.md) 4절 10번에 있다. 값은 관리 화면 컨테이너를 만들 때만 읽으므로
 바꾼 뒤 관리 화면을 다시 만든다. 앞단 프록시를 바꾸면 다시 확인한다.
 
+## 접근 토큰 바꾸기
+
+백엔드는 `FOREST_SERVICE_EXPORT_TOKEN`과 `FOREST_SERVICE_EXPORT_TOKEN_NEXT`를 함께 받는다. 평소에는 뒤의 값을 비운다. 순서는 공용
+[접근 키 문서](https://github.com/digitie/kor-travel-common/blob/main/docs/runbooks/api-callers.md)의 "끊김 없이 바꾸기"를 따른다. 배포하기 전에 백엔드 이미지로
+값을 보이지 않고 확인한다.
+
+```bash
+python -m kortravelcommon.service_tokens FOREST_SERVICE_EXPORT_TOKEN
+```
+
+옛 토큰이 아직 쓰이는지는 지표 `forest_service_token_last_used_timestamp_seconds{key="exports",slot="current"}`로 본다.
+
 ## 스키마
 
-- 배포한 파일은 고치지 않고 새 파일을 더한다. `0001_initial`과 `0002_place_ids`는 2026-12-23에 배포했으므로 다음은 `0003`이다.
+- 배포한 파일은 고치지 않고 새 파일을 더한다. `0003_place_extras`까지 2026-12-23에 배포했으므로 다음은 `0004`다.
 - CI가 이를 막는다. 기준은 `backend/alembic/deployed.sha256`이다. **스키마를 올린 배포가 끝나면** 배포한 커밋을 적어 PR로 올린다.
   그때부터 그 파일은 고칠 수 없다.
 
@@ -488,6 +516,7 @@ Map의 번호는 PinVi를 바꾸기 전에 이어받는다. 목록을 뽑는 쿼
 원천에서 사라진 장소에 명단이나 사진이 붙은 것이다. 어느 장소로 옮길지 사람이 정한다.
 
 ```bash
+python -m app.deploy.place_extras              # 먼저 본다. retired_places가 비어 있어야 한다
 python -m app.deploy.place_extras --apply
 ```
 

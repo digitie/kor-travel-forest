@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { createSessionValue, SESSION_COOKIE } from "@/lib/session";
+import { adminSession, SESSION_COOKIE } from "@/lib/session";
 import { POST } from "./route";
 
 const origin = "https://ops.test";
@@ -25,7 +25,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 async function request(headers: HeadersInit = {}, authenticated = true) {
   const input = new Headers({ origin, "sec-fetch-site": "same-origin", ...headers });
-  if (authenticated) input.set("cookie", `${SESSION_COOKIE}=${await createSessionValue("admin")}`);
+  if (authenticated) input.set("cookie", `${SESSION_COOKIE}=${await adminSession().issue("admin")}`);
   return new NextRequest(`${origin}/api/ops/live-ticket?sub=browser-supplied`, { method: "POST", headers: input });
 }
 

@@ -19,6 +19,7 @@ test.each([
   ["/collections", "/ops/x/collections"],
   ["/ops/x/collections", "/ops/x/collections"],
   ["/ops/x/collections/runs/example", "/ops/x/collections"],
+  ["/ops/x/schedules/load", "/ops/x/schedules"],
   ["/api-test", "/api-test"],
   ["/settings", "/settings"],
   ["/forests/courses/trail/1", "/forests/courses"],

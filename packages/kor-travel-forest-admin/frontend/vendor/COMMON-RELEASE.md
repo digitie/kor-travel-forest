@@ -1,3 +1,23 @@
+# Common UI 1.10.0
+
+- 제작 커밋 921bb02bf8ca8affde867f4aa4f0e4ead1f6c512
+- Common CI 정책 a2cb7f65fe8bec251cd8af3b0dd67daa044c970c
+- kor-travel-toast-1.10.0.tgz SHA-256 963eb62531318f635dca87fd530d8aaf2210a2677700c97d2ddb8a567431647c
+- kor-travel-tokens-1.10.0.tgz SHA-256 8a1b12e8fb61d5d75519da6c275c0229bde4eb54ebcfcab6ceafddc6664fe9cd
+- kor-travel-ui-1.10.0.tgz SHA-256 260d66bb4f5954f84ee2a631b58273ce472b1fb7b7559d66470475ad1f86d5a9
+
+## 이전 기록
+
+# Common UI 1.9.0
+
+- 제작 커밋 38e00854b93ba5364a1252a1c17eb8f506c4094c
+- Common CI 정책 a0b37b4a87d5d820147889f0ca8f01b56d4fbcce
+- kor-travel-toast-1.9.0.tgz SHA-256 2a0b436aac9c8d3660e88338ee3177e6f775d89b77dddd634997ff2dc4148613
+- kor-travel-tokens-1.9.0.tgz SHA-256 b2812061b95e4d08024b667d8a7cba13a78693d9ac9c443bb37cf7cba5ae2e26
+- kor-travel-ui-1.9.0.tgz SHA-256 b140886f066ade53a84884bdd34a9ecdd7ab07d1b8a4d6762f5b88e6f81f91c2
+
+## 이전 기록
+
 # Common UI 1.8.1
 
 - 제작 커밋 2713a975164042cc7a0e388b90298305951dff92

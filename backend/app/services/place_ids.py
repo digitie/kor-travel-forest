@@ -185,12 +185,14 @@ def _distance(a: MapPlace, b: ForestPlace) -> float | None:
 
 
 def former_ids(dataset: str, name: str, raw: Mapping[str, Any]) -> dict[str, str]:
+    """이 항목으로 합쳐진 구간. 짝이 없어 `_kept`로 남긴 행에는 구간이 없다."""
+    segments = raw.get("segments", ())
     if dataset == "knps_trails":
-        return {number: name for segment in raw["segments"] if (number := segment.get("국립공원관리번호"))}
+        return {number: name for segment in segments if (number := segment.get("국립공원관리번호"))}
     if dataset == "krforest_mountain_trails":
         # 구간의 이름은 `산 노선`이고, 노선이 없거나 산과 같으면 산 이름뿐이었다.
         return {segment["source_id"]: " ".join(dict.fromkeys(filter(None, (segment.get("MNTN_NM"), segment.get("PMNTN_NM")))))
-                for segment in raw["segments"]}
+                for segment in segments}
     return {}
 
 

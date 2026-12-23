@@ -91,7 +91,8 @@ def test_ops_actions_follow_roles() -> None:
         return ops_live.action_access(settings, ops_live.AdminPrincipal("sub", scopes, frozenset(roles))).actions
 
     assert actions({"viewer"}) == frozenset()
-    assert actions({"operator"}) == frozenset(ADMIN_ACTIONS) - {"run.force_terminate"}
+    assert actions({"operator"}) == frozenset(ADMIN_ACTIONS) - {
+        "run.force_terminate", "schedule.set_cron", "schedule.clear_cron"}
     assert actions({"admin"}) == frozenset(ADMIN_ACTIONS)
     # 역할 필드를 주지 않은 기존 생성은 예전 단일 관리자다.
     assert ops_live.action_access(settings, ops_live.AdminPrincipal("sub", scopes)).actions == frozenset(ADMIN_ACTIONS)
@@ -175,7 +176,7 @@ def test_admin_identity(required_client: TestClient) -> None:
 def test_without_production_flag_missing_header_is_legacy_admin(tmp_path: Path) -> None:
     with _client(tmp_path, required=False) as client:
         assert client.get("/v1/admin/me", headers=_headers(None)).json()["roles"] == [{"key": "admin", "label": "관리자"}]
-        assert client.patch("/v1/admin/settings", headers=_headers(None), json={}).status_code == 200
+        assert client.patch("/v1/admin/settings", headers=_headers(None), json={"provider_keys": {}}).status_code == 200
         # 형식이 틀린 헤더는 강제 여부와 무관하게 403이다.
         assert client.patch("/v1/admin/settings", headers=_headers("root"), json={}).status_code == 403
         assert client.patch("/v1/admin/settings", headers=_headers("viewer"), json={}).status_code == 403

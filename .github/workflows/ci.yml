@@ -16,9 +16,9 @@ jobs:
   common-policy:
     permissions:
       contents: read
-    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@b477339549d1679c609916be22471f674e9de681
+    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@a2cb7f65fe8bec251cd8af3b0dd67daa044c970c
     with:
-      common-ref: b477339549d1679c609916be22471f674e9de681
+      common-ref: a2cb7f65fe8bec251cd8af3b0dd67daa044c970c
       frontends: >-
         [{"package":"packages/kor-travel-forest-admin/frontend/package.json","lock":"packages/kor-travel-forest-admin/frontend/package-lock.json","workspace":"","profile":"web"},
         {"package":"packages/kor-travel-forest-web/package.json","lock":"packages/kor-travel-forest-web/package-lock.json","workspace":"","profile":"web"}]
@@ -111,7 +111,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: digitie/kor-travel-common
-          ref: b477339549d1679c609916be22471f674e9de681
+          ref: a2cb7f65fe8bec251cd8af3b0dd67daa044c970c
           fetch-depth: 0
           path: .common-python-policy
           persist-credentials: false
@@ -123,7 +123,7 @@ jobs:
           --json common-python-application-report.json
       - uses: astral-sh/setup-uv@v6
         with:
-          version: "0.11.21"
+          version: "0.14.0"
       - run: uv sync --extra dev --locked
       - run: uv run alembic -c alembic.ini upgrade head
       # 스키마·계약 검사는 shard 1에서 한 번만 한다.
@@ -132,6 +132,8 @@ jobs:
       # docs/openapi.json은 Map 호출 계약의 정본이다(ADR-013 결정 6, Map은 vendoring하지 않는다).
       - if: matrix.shard == 1
         run: uv run python ../scripts/export_openapi.py --check
+      - if: matrix.shard == 1
+        run: uv run python -m kortravelcommon.collection_spec app.services.collection_catalog:CATALOG
       # 모든 shard가 같은 전체 수집 목록·저장 소요 시간으로 같은 파일 단위 계획을 만든다.
       - name: Plan shard
         env:
@@ -228,12 +230,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "26.13.1"
+          node-version: "26.15.1"
           cache: npm
           cache-dependency-path: packages/kor-travel-forest-admin/frontend/package-lock.json
       - run: node --test ../../../scripts/verify-web-runtime.test.cjs
       - run: |
-          npm install --global npm@12.0.1
+          npm install --global npm@12.2.3
           npm ci --engine-strict
       - run: npm run check:dependencies
       - run: npm run doctor
@@ -263,11 +265,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "26.13.1"
+          node-version: "26.15.1"
           cache: npm
           cache-dependency-path: packages/kor-travel-forest-web/package-lock.json
       - run: |
-          npm install --global npm@12.0.1
+          npm install --global npm@12.2.3
           npm ci --engine-strict
       - run: npm run check:dependencies
       - run: npm run doctor

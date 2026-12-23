@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import ClassVar
 
 import pytest
+from kortravelcommon.service_tokens import MIN_SERVICE_TOKEN_LENGTH
 
 from app import service_exports
 from app.deploy import export_smoke
@@ -31,7 +32,7 @@ _SCRIPTS = next(
 def test_smoke_constants_match_the_export_router():
     # smoke 모듈은 표준 라이브러리만 쓰므로 값을 복제한다. 원본과 어긋나면 운영 smoke가 404를 설정 오류로 오판한다.
     assert export_smoke.TOKEN_HEADER == service_exports.SERVICE_TOKEN_HEADER
-    assert export_smoke.MIN_TOKEN_LENGTH == service_exports.MIN_SERVICE_TOKEN_LENGTH
+    assert export_smoke.MIN_TOKEN_LENGTH == MIN_SERVICE_TOKEN_LENGTH
 
 
 def test_smoke_routes_are_pinned():

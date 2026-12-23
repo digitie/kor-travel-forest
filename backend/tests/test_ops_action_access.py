@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock, call
 from uuid import uuid4
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from httpx import ASGITransport, AsyncClient
 from kortravelcommon.ops.action_store import ActionBegin, ActionRecord
 from kortravelcommon.ops.cursor import CursorCodec
@@ -20,7 +20,7 @@ from app.core.config import Settings
 from app.core.ops_reads import OpsReads
 
 TOKEN = "t" * 40
-ACTOR = "operator"
+ACTOR = "a" * 64  # 관리 화면 서버는 이름이 아니라 해시를 보낸다
 BODY = {"action": "failure.ack", "target": {"kind": "signature", "id": "sig"}}
 
 
@@ -101,6 +101,24 @@ async def test_capabilities_follow_current_scopes_registration_and_actor(api, mo
     }
 
 
+@pytest.mark.parametrize(("sent", "name"), [
+    ("admin", "admin"), ("%EA%B4%80%EB%A6%AC%EC%9E%90", "관리자"), ("%EA%B4%80" * 200, "관" * 200),
+    (None, None), ("", None), ("%0A", None), ("admin%00", None), ("a" * 201, None), ("%61" * 601, None),
+])
+def test_only_a_short_printable_display_name_is_taken(sent, name):
+    headers = [] if sent is None else [(ops_live.ACTOR_NAME_HEADER.encode(), sent.encode())]
+    assert ops_live.actor_name_from(Request({"type": "http", "headers": headers})) == name
+
+
+async def test_the_display_name_never_grants_anything(api):
+    client, settings, sub, _ = api
+    settings.forest_ops_action_grants = {sub: frozenset({"failure.ack"})}
+    named = {ops_live.ACTOR_NAME_HEADER: ACTOR, ops_live.ACTOR_HEADER: "b" * 64}
+    assert (await client.get("/capabilities", headers=named)).json()["data"]["actions"] == []
+    named = {ops_live.ACTOR_NAME_HEADER: "other"}
+    assert (await client.get("/capabilities", headers=named)).json()["data"]["actions"] == ["failure.ack"]
+
+
 async def test_foreign_run_rejected_before_related_reads(api, monkeypatch):
     client, _, _, rest = api
     run_id = str(uuid4())
@@ -150,7 +168,7 @@ async def test_foreign_record_and_revocation_during_observation(api):
     rest.actions.observed.assert_not_awaited()
     rest.actions.store.get.return_value = record
 
-    async def revoke(_record):
+    async def revoke(_record, _actor_name=None):
         settings.forest_ops_action_grants = {}
         return ops_actions.Decision("unchanged")
 

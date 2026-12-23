@@ -40,10 +40,11 @@ it("관리자 세션과 Origin을 검증하고 교체 뒤 초기 해시로 돌�
   vi.stubEnv("FOREST_ADMIN_WRITE_TOKEN", undefined);
   const signIn = (password: string) => login(request("login", "", { username: actor, password }));
   try {
+    const cookieOf = (response: Response) => response.headers.get("set-cookie")!.split(";")[0];
     const session = await signIn(current);
     expect(session.status).toBe(200);
-    const cookie = session.headers.get("set-cookie")!.split(";")[0];
-    const read = () => GET(request("password", cookie));
+    let cookie = cookieOf(session);
+    const read = (device = cookie) => GET(request("password", device));
     const off = await read();
     expect(off.status).toBe(200);
     expect(await off.json()).toEqual({ state: "unconfigured" });
@@ -73,7 +74,14 @@ it("관리자 세션과 Origin을 검증하고 교체 뒤 초기 해시로 돌�
     cross.headers.set("origin", "https://other.test");
     expect((await POST(cross)).status).toBe(403);
     expect(await (await read()).json()).toEqual({ version: 0 });
-    expect(await (await POST(change())).json()).toEqual({ version: 1 });
+    const otherDevice = cookieOf(await signIn(current));
+    expect((await read(otherDevice)).status).toBe(200);
+    const changed = await POST(change());
+    expect(await changed.json()).toEqual({ version: 1 });
+    // 바꾼 기기만 새 세션을 받고, 먼저 로그인한 기기는 모두 끊긴다.
+    expect([(await read()).status, (await read(otherDevice)).status]).toEqual([401, 401]);
+    cookie = cookieOf(changed);
+    expect((await read()).status).toBe(200);
     expect((await POST(change())).status).toBe(409);
     expect((await signIn(current)).status).toBe(401);
     vi.stubEnv("FOREST_UI_PASSWORD", undefined);

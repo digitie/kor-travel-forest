@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from kortravelcommon.settings import AuthEventOutcome, AuthEventType, SecretStatusError
+from kortravelcommon.settings import AuthEventOutcome, AuthEventType
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -205,6 +205,26 @@ class ExportPlaceBatch(BaseModel):
     items: list[ExportPlaceBatchItem]
 
 
+class ExportListedPlace(BaseModel):
+    item_id: UUID = Field(description="바뀌지 않는 항목 번호. kor-travel-map의 `curation_item_id`와 같다")
+    position: int = Field(description="원래 명단의 순서. kor-travel-map에 남은 장소의 자리는 비어 있다")
+    name: str = Field(description="명단에 적힌 이름")
+    place: ExportPlace
+
+
+class ExportPlaceListDetail(BaseModel):
+    """추천 명단 가운데 숲·산 장소만. 같은 명단의 나머지 장소는 kor-travel-map에 있다."""
+
+    list_id: UUID = Field(description="바뀌지 않는 명단 번호. kor-travel-map의 `collection_id`와 같다")
+    key: str
+    title: str
+    provider: str
+    source_name: str
+    source_url: str
+    item_summary: str = Field(description="명단의 모든 장소에 붙이는 설명")
+    items: list[ExportListedPlace] = Field(description="명단의 순서대로. 은퇴한 장소도 `retired_at`과 함께 있다")
+
+
 class ForestPlaceListItem(BaseModel):
     place_id: UUID
     name: str = Field(description="명단에 적힌 이름")
@@ -261,46 +281,10 @@ class SourceFeatureList(BaseModel):
     items: list[SourceFeatureItem]
 
 
-# --- 관리자 설정(provider 키·로그인 기록). 이벤트와 오류 값은 `kortravelcommon.settings`를 따른다. ---
+# --- 관리 화면 로그인 기록. 이벤트와 오류 값은 `kortravelcommon.settings`를 따른다. ---
 
 #: 로그 줄·표에 그대로 보여도 안전한 출력 가능 문자(제어 문자 없음).
 AdminPrintableText = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[^\x00-\x1f\x7f]*$")]
-
-
-class SecretStatus(BaseModel):
-    """비밀 값 상태(`kortravelcommon.settings.SecretStatus.to_dict()`와 같은 모양). 원문은 내지 않는다 — `hint`는 끝 4자이고
-    값이 12자 미만이거나 없으면 null이다."""
-
-    configured: bool
-    hint: str | None = None
-    error: SecretStatusError | None = Field(default=None, description=(
-        "저장한 값은 있는데 지금 읽을 수 없는 이유(공용 `SecretStatusError`, common AC-16). `SECRET_KEY_MISSING`: 암호화 key 없음, "
-        "`SECRET_DECRYPT_FAILED`: 지금 key 목록으로 복호화 못 함. 이때 그 키는 env로 넘어가지 않고 비어 있다. 정상이면 null."))
-
-
-class ProviderKeySetting(BaseModel):
-    key: str = Field(description="설정 키(허용 목록). PATCH 본문의 키와 같다.")
-    label: str
-    env_var: str = Field(description="DB 값이 없을 때 쓰는 env 이름")
-    source: Literal["db", "env", "none"] = Field(description="값의 출처. 저장값(db)이 env보다 우선한다(읽지 못하면 `error`).")
-    status: SecretStatus
-    updated_at: datetime | None = Field(default=None, description="DB 값을 마지막으로 바꾼 시각(UTC). env·none이면 null.")
-    updated_by: str | None = None
-
-
-class AdminSettingsResponse(BaseModel):
-    provider_keys: list[ProviderKeySetting]
-    writable: bool = Field(description=(
-        "DB에 키를 저장할 수 있는가. 암호화 key(`FOREST_CREDENTIAL_ENCRYPTION_KEY`, 공용 `kortravelcommon.secrets`)가 "
-        "없거나 틀리면 false이고 PATCH 저장은 503 `SECRET_KEY_MISSING`이다(지우기·상태 조회는 된다)."))
-
-
-class AdminSettingsUpdate(BaseModel):
-    """`provider_keys`의 빈 값은 '유지'다. `clear_provider_keys`는 DB 값을 지워 env로 되돌린다."""
-
-    model_config = ConfigDict(extra="forbid")
-    provider_keys: dict[str, str | None] = Field(default_factory=dict, max_length=16)
-    clear_provider_keys: list[str] = Field(default_factory=list, max_length=16)
 
 
 class AuthEventRecord(BaseModel):

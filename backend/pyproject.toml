@@ -8,18 +8,18 @@ version = "0.1.0"
 description = "Integrated domestic travel forest data API"
 requires-python = ">=3.12"
 dependencies = [
-  "kor-travel-common[dagster,ops,secrets,web] @ git+https://github.com/digitie/kor-travel-common.git@450f50ceafdf110adc4866e456c11ab979371869#subdirectory=packages/py/kor-travel-common",
+  "kor-travel-common[dagster,ops,secrets,web] @ git+https://github.com/digitie/kor-travel-common.git@921bb02bf8ca8affde867f4aa4f0e4ead1f6c512#subdirectory=packages/py/kor-travel-common",
   "aiosqlite>=0.22,<1.0",
   "alembic==1.20.1",
   "asyncpg==0.32.0",
-  # Dagster 계열은 공용 Dagster 제어 평면의 호스트(Manager `docker/dagster-host`, 1.13.24)와 **같은 버전**으로 고정한다.
+  # Dagster 계열은 공용 Dagster 제어 평면의 호스트(Manager `docker/dagster-host`, 1.13.35)와 **같은 버전**으로 고정한다.
   # 공용 webserver는 code-server의 dagster가 호스트보다 높으면 unhealthy가 되고(전 테넌트), 배포·전환 스크립트는
   # 다르면 멈춘다. 호스트를 올릴 때 함께 올린다(uv.lock도).
-  "dagster==1.13.24",
-  "dagster-postgres==0.29.24",
-  "dagster-webserver==1.13.24",
-  "fastapi==0.165.0",
-  "httpx==0.28.1",
+  "dagster==1.13.35",
+  "dagster-postgres==0.29.35",
+  "dagster-webserver==1.13.35",
+  "fastapi==0.168.4",
+  "httpx==0.29.0",
   "python-datagokr-api @ git+https://github.com/digitie/python-datagokr-api@15663cd1d3db64ddd52d0ba6776b4aeeb72a127e",
   # 수목원, 산림복지, 등산로, 둘레길, 산사태. SHP를 읽는다.
   "python-krforest-api @ git+https://github.com/digitie/python-krforest-api@64890741fd8c323e9a5400ece5601ea5232a9cd4",
@@ -29,13 +29,13 @@ dependencies = [
   "python-multipart>=0.0.32,<1.0",
   "pydantic==2.14.4",
   "pydantic-core==2.50.5",
-  "pydantic-settings==2.16.3",
+  "pydantic-settings==2.16.4",
   "psycopg2-binary>=2.9,<3.0",
   # 탐방로 구간을 코스로 잇고 경계를 고친다. 수집할 때만 쓴다.
   "pyproj>=3.7,<4.0",
   "shapely>=2.1,<3.0",
-  "sqlalchemy==2.1.9",
-  "uvicorn[standard]==0.54.0",
+  "sqlalchemy==2.1.10",
+  "uvicorn[standard]==0.58.0",
 ]
 
 [project.optional-dependencies]

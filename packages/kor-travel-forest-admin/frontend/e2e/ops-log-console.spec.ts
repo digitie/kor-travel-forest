@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { captureLogSearchPosition, expectLogControls, expectMobileLogDetail } from "@kor-travel/ui/ops-browser-test";
 import { LOOPBACK_HOSTS, shared } from "../playwright.shared";
+import { signIn } from "./signed-in";
 
 const origin = new URL(shared.use.baseURL);
 if (!LOOPBACK_HOSTS.includes(origin.hostname)) throw new Error("격리 시험은 loopback에서만 실행합니다.");
@@ -14,8 +15,7 @@ const row = { source: "request", app: "forest", log_id: "r_test", request_id: id
 
 async function fixtures(page: Page, allowed = true) {
   const calls: string[] = [];
-  await page.context().addCookies([{ name: "kor_travel_forest_admin_session", value: "isolated-e2e",
-    url: origin.origin, httpOnly: true, sameSite: "Strict" }]);
+  await signIn(page, origin.origin);
   await page.route("**/api/ops/**", route => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/ops/capabilities") {

@@ -1,6 +1,7 @@
 import { expectCallTimeline, expectInboundCall } from "@kor-travel/ui/ops-browser-test";
 import { expect, test, type Page } from "@playwright/test";
 import { LOOPBACK_HOSTS, shared } from "../playwright.shared";
+import { signIn } from "./signed-in";
 
 const origin = new URL(shared.use.baseURL);
 if (!LOOPBACK_HOSTS.includes(origin.hostname)) throw new Error("격리 시험은 loopback에서만 실행합니다.");
@@ -19,8 +20,7 @@ const aggregate = { window_from: "2026-12-13T00:30:00Z", window_to: at,
 
 async function setup(page: Page, capabilities = ["calls", "logs", "dagster"]) {
   const reads: URL[] = [];
-  await page.context().addCookies([{ name: "kor_travel_forest_admin_session", value: "isolated-e2e",
-    url: origin.origin, httpOnly: true, sameSite: "Strict" }]);
+  await signIn(page, origin.origin);
   await page.route("**/api/ops/**", route => {
     const url = new URL(route.request().url());
     const name = url.pathname.slice("/api/ops/".length);

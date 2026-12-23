@@ -205,25 +205,44 @@ class OpsDagster:
                      *filters.get("tags", [])],
         }
 
-    async def _send(self, name: str, document: str, variables: Mapping[str, Any]) -> dict[str, Any]:
+    async def _send(
+        self, name: str, document: str, variables: Mapping[str, Any], *, seconds: float = 10,
+    ) -> dict[str, Any]:
+        """응답 본문 전체. `errors`는 부르는 쪽이 본다."""
         try:
             url = _graphql_url(self.url)
             if self.client is None:
                 self.client = httpx.AsyncClient(follow_redirects=False, trust_env=False)
             response = await bounded_request(
                 self.client, "POST", url, json={"query": document, "operationName": name, "variables": variables},
-                max_response_bytes=4 * 1024 * 1024, total_timeout_seconds=10,
+                max_response_bytes=4 * 1024 * 1024, total_timeout_seconds=seconds,
+                # 따로 주지 않으면 httpx가 5초 동안 답이 없을 때 끊는다.
+                timeout=httpx.Timeout(seconds, connect=5),
             )
             response.raise_for_status()
             payload = response.json()
         except (httpx.HTTPError, ValueError, TimeoutError) as exc:
             raise DagsterUnavailable(type(exc).__name__) from exc
-        if not isinstance(payload, dict) or payload.get("errors") or not isinstance(payload.get("data"), dict):
+        if not isinstance(payload, dict):
+            raise DagsterUnavailable("GRAPHQL_ERROR")
+        return payload
+
+    async def _data(self, name: str, document: str, variables: Mapping[str, Any]) -> dict[str, Any]:
+        payload = await self._send(name, document, variables)
+        if payload.get("errors") or not isinstance(payload.get("data"), dict):
             raise DagsterUnavailable("GRAPHQL_ERROR")
         return payload["data"]
 
     async def execute(self, name: str, variables: Mapping[str, Any]) -> dict[str, Any]:
-        return await self._send(name, DOCUMENTS[name], variables)
+        return await self._data(name, DOCUMENTS[name], variables)
+
+    async def common(self, document: str, variables: Mapping[str, Any]) -> dict[str, Any]:
+        """공용 수집 화면이 만든 문서를 보내고 응답 본문 전체를 돌려준다. 사용자 입력은 변수에만 들어간다."""
+        match = re.match(r"\s*(?:query|mutation)\s+(\w+)", document)
+        if match is None:
+            raise ValueError("이름 없는 Dagster 문서입니다.")
+        # 주기를 저장하면 코드 위치를 다시 읽는다. 그동안 답이 오지 않는다.
+        return await self._send(match.group(1), document, variables, seconds=30)
 
     async def catalog(self) -> dict[str, Any]:
         data = await self.execute("KtOpsForestCatalog", {"selector": self.selector})
@@ -309,7 +328,7 @@ class OpsDagster:
                     {"key": key, "value": value} for key, value in correlation_tags.items()
                 ]]
                 variables = {**variables, "params": {**params, "executionMetadata": metadata}}
-            return {"data": await self._send(name, document, variables)}
+            return {"data": await self._data(name, document, variables)}
 
         return str(await execute_run_action(
             common_graphql, run_id=UUID(run_id), action=RunAction.REEXECUTE,

@@ -7,12 +7,12 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from kortravelcommon.dagster_ops import RunControlError
-from kortravelcommon.ops.action_handler import ActionAccess
+from kortravelcommon.ops.action_handler import ActionAccess, ActionDecision
 from kortravelcommon.ops.action_store import ActionRecord, ActionStore, params_need_operator
 from kortravelcommon.ops.actions import (
     DEFAULT_ACTION_TIERS,
@@ -23,6 +23,7 @@ from kortravelcommon.ops.actions import (
     result_http_status,
     run_tags,
 )
+from kortravelcommon.ops.collection_console import COLLECTION_ACTIONS, CollectionConsole
 from kortravelcommon.ops.dagster_actions import DAGSTER_TARGETS, validate_dagster_action
 from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
 from kortravelcommon.ops.events import emit_event
@@ -41,12 +42,13 @@ from app.core.ops_dagster import (
 ADMIN_ACTIONS = (
     "job.launch", "run.cancel", "run.force_terminate", "run.reexecute",
     "schedule.start", "schedule.stop", "sensor.start", "sensor.stop",
-    "failure.ack", "failure.mute", "failure.unmute",
+    "failure.ack", "failure.mute", "failure.unmute", *COLLECTION_ACTIONS,
 )
 TIERS = {name: DEFAULT_ACTION_TIERS[name] for name in ADMIN_ACTIONS}
 TARGETS = {
     "job.launch": "job",
     **{name: kind for name, kind in DAGSTER_TARGETS.items() if name in ADMIN_ACTIONS},
+    **COLLECTION_ACTIONS,
     **{name: "signature" for name in FAILURE_TARGETS if name in ADMIN_ACTIONS},
 }
 INSTIGATION = {
@@ -156,12 +158,21 @@ def validate(request: OpsActionRequest, action_id: str) -> OpsActionRequest:
     elif request.action in DAGSTER_TARGETS:
         if error := validate_dagster_action(normalized):
             reject(error)
-    elif request.params:
+    elif request.params and request.action not in COLLECTION_ACTIONS:  # 수집 주기는 수집 화면이 따로 검사한다.
         reject("BAD_PARAMS")
     return normalized
 
 
+def collection_decision(found: ActionDecision) -> Decision:
+    if found.result == "rejected":
+        raise OpsError(found.rejected_status, found.code or "ACTION_REJECTED", result="rejected")
+    return Decision(found.result, found.code, found.effect, found.asynchronous)
+
+
 class ForestActions:
+    #: 수집 화면. 이 객체의 원장을 받아 만들므로 `OpsRest`가 나중에 넣는다.
+    collections: CollectionConsole
+
     def __init__(self, engine: AsyncEngine, dagster: OpsDagster, *, key: bytes) -> None:
         self.engine = engine
         self.dagster = dagster
@@ -194,9 +205,14 @@ class ForestActions:
             return await self.store.begin(actor=actor, action_id=action_id, body=body,
                                           tier=TIERS[request.action], request_id=request_id)
 
-    async def dispatch(self, req: OpsActionRequest, actor: str, action_id: str, request_id: str | None) -> Decision:
+    async def dispatch(self, req: OpsActionRequest, actor: str, action_id: str, request_id: str | None,
+                       actor_name: str | None = None) -> Decision:
         if req.action.startswith("failure."):
             return await self.failure(req, actor)
+        if req.action in COLLECTION_ACTIONS:
+            # 권한은 라우터가 이미 확인했다. 여기서는 누가 바꿨는지만 넘긴다.
+            caller = ActionAccess(actor, frozenset(), frozenset(), actor_name=actor_name)
+            return collection_decision(await self.collections.execute(caller, req))
         if req.action in INSTIGATION:
             return await self.instigation(req)
         if req.action == "job.launch":
@@ -353,8 +369,16 @@ class ForestActions:
                              kind=f"signature.{verb}", data={"signature": signature, "state": state})
         return Decision("accepted")
 
-    async def observed(self, record: ActionRecord) -> Decision | None:
+    async def observed(self, record: ActionRecord, actor_name: str | None = None) -> Decision | None:
         try:
+            if record.action in COLLECTION_ACTIONS:
+                found = await self.collections.observe(record)
+                if found is None:
+                    return None
+                decision = collection_decision(found)
+                # 자기 요청만 다시 확인하므로 지금 이름이 그때 이름이다.
+                return (replace(decision, effect={**decision.effect, "actor_name": actor_name})
+                        if decision.effect and actor_name else decision)
             if record.action == "job.launch":
                 run = await self.launch_match(record.target_id, record.actor, record.action_id)
                 return self.run_decision(run, "accepted") if run else None
@@ -379,10 +403,11 @@ class ForestActions:
         return None
 
     async def finalize(self, *, actor: str, action_id: str, token: str, req: OpsActionRequest,
-                       request_id: str | None, observed: Decision | None = None) -> ActionRecord:
+                       request_id: str | None, observed: Decision | None = None,
+                       actor_name: str | None = None) -> ActionRecord:
         try:
             async with asyncio.timeout(ACTION_TIMEOUT):
-                decision = observed or await self.dispatch(req, actor, action_id, request_id)
+                decision = observed or await self.dispatch(req, actor, action_id, request_id, actor_name)
         except OpsError as exc:
             await self.store.complete(actor=actor, action_id=action_id, token=token,
                                       result="rejected", http_status=exc.status)

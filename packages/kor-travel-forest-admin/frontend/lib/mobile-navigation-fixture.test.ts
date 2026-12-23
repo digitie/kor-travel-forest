@@ -1,19 +1,21 @@
 import { afterEach, expect, test, vi } from "vitest";
-import type { BrowserContext, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { openIsolatedMenuPage, requireLoopbackOrigin } from "../e2e/mobile-navigation-fixture";
+import { signIn } from "../e2e/signed-in";
 
-afterEach(() => vi.unstubAllEnvs());
+vi.mock("../e2e/signed-in", () => ({ signIn: vi.fn() }));
+
+afterEach(() => { vi.unstubAllEnvs(); vi.mocked(signIn).mockClear(); });
 
 function fakePage() {
-  const addCookies = vi.fn<BrowserContext["addCookies"]>().mockResolvedValue(undefined);
   const dispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
   const route = vi.fn<Page["route"]>().mockResolvedValue({
     dispose,
     [Symbol.asyncDispose]: dispose,
   });
   const goto = vi.fn<Page["goto"]>().mockResolvedValue(null);
-  const context = vi.fn(() => ({ addCookies }));
-  return { page: { context, route, goto } as unknown as Page, addCookies, route, goto, context };
+  const context = vi.fn();
+  return { page: { context, route, goto } as unknown as Page, route, goto, context };
 }
 
 for (const env of [undefined, "http://127.0.0.1:12405"]) {
@@ -22,7 +24,7 @@ for (const env of [undefined, "http://127.0.0.1:12405"]) {
     const fake = fakePage();
     await expect(openIsolatedMenuPage(fake.page, "https://menu-guard.invalid")).rejects.toThrow("loopback");
     expect(fake.context).not.toHaveBeenCalled();
-    expect(fake.addCookies).not.toHaveBeenCalled();
+    expect(signIn).not.toHaveBeenCalled();
     expect(fake.route).not.toHaveBeenCalled();
     expect(fake.goto).not.toHaveBeenCalled();
   });
@@ -36,19 +38,18 @@ test.each([
   const fake = fakePage();
   await expect(openIsolatedMenuPage(fake.page, baseURL)).rejects.toThrow("loopback");
   expect(fake.context).not.toHaveBeenCalled();
-  expect(fake.addCookies).not.toHaveBeenCalled();
+  expect(signIn).not.toHaveBeenCalled();
   expect(fake.route).not.toHaveBeenCalled();
   expect(fake.goto).not.toHaveBeenCalled();
 });
 
 test.each(["http://127.0.0.1:12405", "https://localhost:3456", "http://[::1]:12405"])(
-  "검증한 실제 caller %s에만 쿠키·API 모의 응답·절대 경로를 결박한다", async (baseURL) => {
+  "검증한 실제 caller %s에만 로그인·API 모의 응답·절대 경로를 결박한다", async (baseURL) => {
     vi.stubEnv("E2E_BASE_URL", "https://ignored-environment.invalid");
     const fake = fakePage();
     await openIsolatedMenuPage(fake.page, baseURL);
     const origin = requireLoopbackOrigin(baseURL);
-    expect(fake.addCookies).toHaveBeenCalledTimes(1);
-    expect(fake.addCookies.mock.calls[0][0]).toEqual([expect.objectContaining({ url: origin })]);
+    expect(vi.mocked(signIn).mock.calls).toEqual([[fake.page, origin]]);
     expect(fake.route).toHaveBeenCalledTimes(2);
     expect(fake.goto).toHaveBeenCalledWith(origin + "/forests/recreation");
   },
@@ -59,7 +60,7 @@ test.each(["https://menu-guard.invalid/forests/recreation", "//menu-guard.invali
     const fake = fakePage();
     await expect(openIsolatedMenuPage(fake.page, "http://localhost:12405", path)).rejects.toThrow("origin");
     expect(fake.context).not.toHaveBeenCalled();
-    expect(fake.addCookies).not.toHaveBeenCalled();
+    expect(signIn).not.toHaveBeenCalled();
     expect(fake.route).not.toHaveBeenCalled();
     expect(fake.goto).not.toHaveBeenCalled();
   },

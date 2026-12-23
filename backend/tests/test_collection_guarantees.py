@@ -499,7 +499,7 @@ def dagster_module(test_settings, network, run_db, monkeypatch):
 
     run_db(prepare)
     test_settings.data_go_kr_service_key = SECRET
-    monkeypatch.setattr(module, "_settings", lambda: test_settings)
+    monkeypatch.setattr(module, "_settings", lambda _dataset: test_settings)
 
     async def no_wait(_seconds):
         return None

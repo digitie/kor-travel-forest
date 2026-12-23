@@ -6,14 +6,14 @@ import {
 } from "@kor-travel/ui/ops";
 import {
   BellIcon, CalendarClockIcon, ChartNoAxesCombinedIcon, HeartPulseIcon, LayoutDashboardIcon, ListTreeIcon,
-  ListChecksIcon, MapPinIcon, NetworkIcon, WorkflowIcon,
+  ListChecksIcon, NetworkIcon, WorkflowIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useState, type ReactNode } from "react";
 
 import { onAdminLogout } from "@/lib/admin-logout";
 import { accessKey, opsHref, type ForestCapabilities } from "@/lib/ops-console-client";
-import { OPS_EXTENSIONS, OPS_EXTENSIONS_LABEL } from "./admin-nav";
+import { COLLECTION_SCHEDULES, OPS_EXTENSIONS, OPS_EXTENSIONS_LABEL } from "./admin-nav";
 import { useOpsResource } from "./ops-console-resource";
 import { opsQuery } from "./ops-menu";
 import { PageHeader } from "./page-header";
@@ -85,8 +85,11 @@ const icons = {
   calls: <NetworkIcon aria-hidden="true" className="size-4" />,
   logs: <ListTreeIcon aria-hidden="true" className="size-4" />,
 };
-const extensions = Object.entries(OPS_EXTENSIONS).map(([id, { href, title }]) => ({
-  id, href, label: title, icon: id === "collections" ? <ListChecksIcon aria-hidden="true" className="size-4" /> : <MapPinIcon aria-hidden="true" className="size-4" />,
+const extensionIcons = {
+  collections: <ListChecksIcon aria-hidden="true" className="size-4" />,
+};
+const extensions = (Object.keys(OPS_EXTENSIONS) as (keyof typeof OPS_EXTENSIONS)[]).map(id => ({
+  id, href: OPS_EXTENSIONS[id].href, label: OPS_EXTENSIONS[id].title, icon: extensionIcons[id],
 }));
 
 export function useOpsAccess() {
@@ -103,6 +106,7 @@ export function useOpsGroups() {
   // 앱 전용 링크 그룹(id `ops-extensions`, common AC-2) 이름. 기본 "운영 도구" 대신 이 앱의 수집 상태 화면을 가리킨다.
   const groups = opsMenuGroups({
     capabilities: state?.data?.capabilities ?? [], routes, extensions, extensionsLabel: OPS_EXTENSIONS_LABEL, icons,
+    collections: COLLECTION_SCHEDULES.href,
   });
   if (state?.error || state?.denied) {
     groups.unshift({ id: "menu-recovery", label: "운영 메뉴 조회 실패", items: [
@@ -121,7 +125,7 @@ export function HomeOpsMenu() {
   return <AppMenu selection="solid" orientation="vertical" groups={groups} label="운영 바로가기" linkComponent={AdminMenuLink} />;
 }
 
-export function OpsExtensionHeader({ section }: { section: keyof typeof OPS_EXTENSIONS }) {
-  const { title, description } = OPS_EXTENSIONS[section];
+export function OpsExtensionHeader({ section }: { section: keyof typeof OPS_EXTENSIONS | "schedules" }) {
+  const { title, description } = section === "schedules" ? COLLECTION_SCHEDULES : OPS_EXTENSIONS[section];
   return <PageHeader title={title} description={description} />;
 }

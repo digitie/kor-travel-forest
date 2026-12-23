@@ -117,59 +117,6 @@
         "title": "AdminRoleLabel",
         "type": "object"
       },
-      "AdminSettingsResponse": {
-        "properties": {
-          "provider_keys": {
-            "items": {
-              "$ref": "#/components/schemas/ProviderKeySetting"
-            },
-            "title": "Provider Keys",
-            "type": "array"
-          },
-          "writable": {
-            "description": "DB에 키를 저장할 수 있는가. 암호화 key(`FOREST_CREDENTIAL_ENCRYPTION_KEY`, 공용 `kortravelcommon.secrets`)가 없거나 틀리면 false이고 PATCH 저장은 503 `SECRET_KEY_MISSING`이다(지우기·상태 조회는 된다).",
-            "title": "Writable",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "provider_keys",
-          "writable"
-        ],
-        "title": "AdminSettingsResponse",
-        "type": "object"
-      },
-      "AdminSettingsUpdate": {
-        "additionalProperties": false,
-        "description": "`provider_keys`의 빈 값은 '유지'다. `clear_provider_keys`는 DB 값을 지워 env로 되돌린다.",
-        "properties": {
-          "clear_provider_keys": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 16,
-            "title": "Clear Provider Keys",
-            "type": "array"
-          },
-          "provider_keys": {
-            "additionalProperties": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "maxProperties": 16,
-            "title": "Provider Keys",
-            "type": "object"
-          }
-        },
-        "title": "AdminSettingsUpdate",
-        "type": "object"
-      },
       "AuthEventCreate": {
         "additionalProperties": false,
         "description": "관리 BFF(서버 쪽 login/logout route)만 관리자 토큰으로 보낸다. 시각은 API가 정한다.",
@@ -402,6 +349,7 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -522,6 +470,37 @@
           "last_attempt_failed"
         ],
         "title": "ExportCollectionState",
+        "type": "object"
+      },
+      "ExportListedPlace": {
+        "properties": {
+          "item_id": {
+            "description": "바뀌지 않는 항목 번호. kor-travel-map의 `curation_item_id`와 같다",
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "명단에 적힌 이름",
+            "title": "Name",
+            "type": "string"
+          },
+          "place": {
+            "$ref": "#/components/schemas/ExportPlace"
+          },
+          "position": {
+            "description": "원래 명단의 순서. kor-travel-map에 남은 장소의 자리는 비어 있다",
+            "title": "Position",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "item_id",
+          "position",
+          "name",
+          "place"
+        ],
+        "title": "ExportListedPlace",
         "type": "object"
       },
       "ExportPlace": {
@@ -1037,6 +1016,62 @@
           "truncated"
         ],
         "title": "ExportPlaceList",
+        "type": "object"
+      },
+      "ExportPlaceListDetail": {
+        "description": "추천 명단 가운데 숲·산 장소만. 같은 명단의 나머지 장소는 kor-travel-map에 있다.",
+        "properties": {
+          "item_summary": {
+            "description": "명단의 모든 장소에 붙이는 설명",
+            "title": "Item Summary",
+            "type": "string"
+          },
+          "items": {
+            "description": "명단의 순서대로. 은퇴한 장소도 `retired_at`과 함께 있다",
+            "items": {
+              "$ref": "#/components/schemas/ExportListedPlace"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "list_id": {
+            "description": "바뀌지 않는 명단 번호. kor-travel-map의 `collection_id`와 같다",
+            "format": "uuid",
+            "title": "List Id",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "source_url": {
+            "title": "Source Url",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "list_id",
+          "key",
+          "title",
+          "provider",
+          "source_name",
+          "source_url",
+          "item_summary",
+          "items"
+        ],
+        "title": "ExportPlaceListDetail",
         "type": "object"
       },
       "ExportPlaceListEntry": {
@@ -2502,6 +2537,925 @@
         "title": "OpsCatalogLocation",
         "type": "object"
       },
+      "OpsCollection": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_actions": {
+            "items": {
+              "$ref": "#/components/schemas/OpsAllowedAction"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "applied": {
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "cadence": {
+            "anyOf": [
+              {
+                "enum": [
+                  "retry",
+                  "resume",
+                  "check"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cadence"
+          },
+          "crowd": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsCollectionCrowd"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "crowded_runs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crowded Runs"
+          },
+          "current": {
+            "$ref": "#/components/schemas/OpsCronView"
+          },
+          "default": {
+            "$ref": "#/components/schemas/OpsCronView"
+          },
+          "edit": {
+            "$ref": "#/components/schemas/OpsCollectionEdit"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "kind_label": {
+            "title": "Kind Label",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "last_load": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsCollectionLoad"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsCollectionRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "matches_recommended": {
+            "title": "Matches Recommended",
+            "type": "boolean"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "next_run_may_skip": {
+            "title": "Next Run May Skip",
+            "type": "boolean"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "provides": {
+            "title": "Provides",
+            "type": "string"
+          },
+          "recent_together": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recent Together"
+          },
+          "recommended": {
+            "$ref": "#/components/schemas/OpsRecommendedCron"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "schedule": {
+            "title": "Schedule",
+            "type": "string"
+          },
+          "seasonal": {
+            "title": "Seasonal",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "schedule",
+          "label",
+          "kind",
+          "kind_label",
+          "provides",
+          "current",
+          "default",
+          "recommended",
+          "matches_recommended",
+          "seasonal",
+          "cadence",
+          "enabled",
+          "next_run_at",
+          "next_run_may_skip",
+          "last_run",
+          "last_load",
+          "crowded_runs",
+          "crowd",
+          "recent_together",
+          "edit",
+          "revision",
+          "applied",
+          "problem",
+          "allowed_actions"
+        ],
+        "title": "OpsCollection",
+        "type": "object"
+      },
+      "OpsCollectionAbout": {
+        "additionalProperties": false,
+        "description": "수집 설명. 정본은 앱의 `CollectionSpec`이다.",
+        "properties": {
+          "apply": {
+            "$ref": "#/components/schemas/OpsCollectionLink"
+          },
+          "docs": {
+            "$ref": "#/components/schemas/OpsCollectionLink"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/OpsCollectionQuota"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "source_update": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Update"
+          },
+          "terms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terms"
+          },
+          "to_confirm": {
+            "items": {
+              "type": "string"
+            },
+            "title": "To Confirm",
+            "type": "array"
+          }
+        },
+        "required": [
+          "source",
+          "source_update",
+          "terms",
+          "to_confirm",
+          "apply",
+          "docs",
+          "quota"
+        ],
+        "title": "OpsCollectionAbout",
+        "type": "object"
+      },
+      "OpsCollectionChange": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "applied": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "at",
+          "actor",
+          "reason",
+          "before",
+          "after",
+          "applied"
+        ],
+        "title": "OpsCollectionChange",
+        "type": "object"
+      },
+      "OpsCollectionCrowd": {
+        "additionalProperties": false,
+        "description": "많이 겹치는 회차. 가장 많이 겹치는 회차의 수와 상대를 적는다.",
+        "properties": {
+          "at": {
+            "items": {
+              "type": "string"
+            },
+            "title": "At",
+            "type": "array"
+          },
+          "others": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Others",
+            "type": "array"
+          },
+          "together": {
+            "title": "Together",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "together",
+          "others"
+        ],
+        "title": "OpsCollectionCrowd",
+        "type": "object"
+      },
+      "OpsCollectionDetail": {
+        "additionalProperties": false,
+        "description": "`GET {ops}/collections/{schedule}`의 `data`.",
+        "properties": {
+          "about": {
+            "$ref": "#/components/schemas/OpsCollectionAbout"
+          },
+          "calls_yesterday": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calls Yesterday"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/OpsCollectionChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "collection": {
+            "$ref": "#/components/schemas/OpsCollection"
+          },
+          "loads": {
+            "items": {
+              "$ref": "#/components/schemas/OpsCollectionLoad"
+            },
+            "title": "Loads",
+            "type": "array"
+          },
+          "recommended_crowded_runs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Crowded Runs"
+          },
+          "usual": {
+            "items": {
+              "$ref": "#/components/schemas/OpsCollectionUsual"
+            },
+            "title": "Usual",
+            "type": "array"
+          }
+        },
+        "required": [
+          "collection",
+          "about",
+          "calls_yesterday",
+          "recommended_crowded_runs",
+          "loads",
+          "usual",
+          "changes"
+        ],
+        "title": "OpsCollectionDetail",
+        "type": "object"
+      },
+      "OpsCollectionEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "editable": {
+            "items": {
+              "enum": [
+                "interval",
+                "time",
+                "switch"
+              ],
+              "type": "string"
+            },
+            "title": "Editable",
+            "type": "array"
+          },
+          "locked_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked Reason"
+          },
+          "max_interval_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Interval Seconds"
+          },
+          "min_interval_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Interval Seconds"
+          }
+        },
+        "required": [
+          "editable",
+          "locked_reason",
+          "min_interval_seconds",
+          "max_interval_seconds"
+        ],
+        "title": "OpsCollectionEdit",
+        "type": "object"
+      },
+      "OpsCollectionLink": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "enum": [
+              "url",
+              "not_required",
+              "to_confirm",
+              "none"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "state",
+          "url"
+        ],
+        "title": "OpsCollectionLink",
+        "type": "object"
+      },
+      "OpsCollectionList": {
+        "additionalProperties": false,
+        "description": "`GET {ops}/collections`의 `data`.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OpsCollection"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OpsCollectionList",
+        "type": "object"
+      },
+      "OpsCollectionLive": {
+        "additionalProperties": false,
+        "description": "`GET {ops}/collections/live`의 `data`. `server`는 서버 전체, `db`는 이 앱의 DB다.",
+        "properties": {
+          "db": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsLiveDatabase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/OpsLiveRun"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "server": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsLiveServer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "server",
+          "db",
+          "runs"
+        ],
+        "title": "OpsCollectionLive",
+        "type": "object"
+      },
+      "OpsCollectionLoad": {
+        "additionalProperties": false,
+        "description": "실행 하나가 쓴 자원. DB 값은 이 실행의 연결만 센 추정이다.",
+        "properties": {
+          "cpu_seconds": {
+            "title": "Cpu Seconds",
+            "type": "number"
+          },
+          "db_active_seconds": {
+            "title": "Db Active Seconds",
+            "type": "number"
+          },
+          "db_lock_seconds": {
+            "title": "Db Lock Seconds",
+            "type": "number"
+          },
+          "db_read_bytes": {
+            "title": "Db Read Bytes",
+            "type": "integer"
+          },
+          "db_wal_bytes": {
+            "title": "Db Wal Bytes",
+            "type": "integer"
+          },
+          "peak_rss_bytes": {
+            "title": "Peak Rss Bytes",
+            "type": "integer"
+          },
+          "read_bytes": {
+            "title": "Read Bytes",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "together": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Together"
+          },
+          "unusual": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unusual",
+            "type": "array"
+          },
+          "write_bytes": {
+            "title": "Write Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id",
+          "started_at",
+          "seconds",
+          "cpu_seconds",
+          "peak_rss_bytes",
+          "read_bytes",
+          "write_bytes",
+          "db_active_seconds",
+          "db_lock_seconds",
+          "db_read_bytes",
+          "db_wal_bytes",
+          "unusual"
+        ],
+        "title": "OpsCollectionLoad",
+        "type": "object"
+      },
+      "OpsCollectionPreview": {
+        "additionalProperties": false,
+        "description": "`GET {ops}/collections/{schedule}/preview`의 `data`. 아무것도 바꾸지 않는다.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsPreviewSide"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "before": {
+            "$ref": "#/components/schemas/OpsPreviewSide"
+          },
+          "blockers": {
+            "items": {
+              "$ref": "#/components/schemas/OpsScheduleIssue"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
+          "daily_share": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Share"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "timeline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsCollectionTimeline"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timeline_before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsTimelineRow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/OpsScheduleIssue"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "before",
+          "after",
+          "daily_share",
+          "blockers",
+          "warnings",
+          "timeline",
+          "timeline_before",
+          "revision"
+        ],
+        "title": "OpsCollectionPreview",
+        "type": "object"
+      },
+      "OpsCollectionQuota": {
+        "additionalProperties": false,
+        "properties": {
+          "daily_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Limit"
+          },
+          "daily_share": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Share"
+          },
+          "state": {
+            "enum": [
+              "known",
+              "not_required",
+              "to_confirm",
+              "none"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "daily_limit",
+          "daily_share"
+        ],
+        "title": "OpsCollectionQuota",
+        "type": "object"
+      },
+      "OpsCollectionRun": {
+        "additionalProperties": false,
+        "properties": {
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "status",
+          "started_at",
+          "seconds"
+        ],
+        "title": "OpsCollectionRun",
+        "type": "object"
+      },
+      "OpsCollectionTimeline": {
+        "additionalProperties": false,
+        "description": "`GET {ops}/collections/timeline`의 `data`. 하루(00~24시)다.",
+        "properties": {
+          "counts": {
+            "items": {
+              "$ref": "#/components/schemas/OpsTimelineCount"
+            },
+            "title": "Counts",
+            "type": "array"
+          },
+          "crowd_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crowd Limit"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "now": {
+            "title": "Now",
+            "type": "string"
+          },
+          "recent_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recent Max"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/OpsTimelineRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "now",
+          "crowd_limit",
+          "recent_max",
+          "rows",
+          "counts",
+          "missing"
+        ],
+        "title": "OpsCollectionTimeline",
+        "type": "object"
+      },
+      "OpsCollectionUsual": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "high": {
+            "title": "High",
+            "type": "number"
+          },
+          "typical": {
+            "title": "Typical",
+            "type": "number"
+          }
+        },
+        "required": [
+          "field",
+          "typical",
+          "high"
+        ],
+        "title": "OpsCollectionUsual",
+        "type": "object"
+      },
       "OpsConcurrency": {
         "additionalProperties": false,
         "properties": {
@@ -2721,6 +3675,34 @@
           "health"
         ],
         "title": "OpsContainer",
+        "type": "object"
+      },
+      "OpsCronView": {
+        "additionalProperties": false,
+        "description": "화면에 보일 주기. `text`를 크게, `notes`(다른 계절, 실제 실행 시각)를 아래 줄에 적는다.",
+        "properties": {
+          "cron": {
+            "title": "Cron",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cron",
+          "text",
+          "notes"
+        ],
+        "title": "OpsCronView",
         "type": "object"
       },
       "OpsDagsterDiagnostics": {
@@ -3069,6 +4051,91 @@
           "meta"
         ],
         "title": "OpsEnvelope[OpsCatalog]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsCollectionDetail_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsCollectionDetail"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsCollectionDetail]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsCollectionList_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsCollectionList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsCollectionList]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsCollectionLive_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsCollectionLive"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsCollectionLive]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsCollectionPreview_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsCollectionPreview"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsCollectionPreview]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsCollectionTimeline_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsCollectionTimeline"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsCollectionTimeline]",
         "type": "object"
       },
       "OpsEnvelope_OpsDagsterDiagnostics_": {
@@ -3581,6 +4648,18 @@
       "OpsHost": {
         "additionalProperties": false,
         "properties": {
+          "cpu_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Count"
+          },
           "cpu_pct": {
             "anyOf": [
               {
@@ -3864,6 +4943,25 @@
         "title": "OpsJobStats",
         "type": "object"
       },
+      "OpsLiveDatabase": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "integer"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "waiting"
+        ],
+        "title": "OpsLiveDatabase",
+        "type": "object"
+      },
       "OpsLiveEvent": {
         "additionalProperties": false,
         "description": "이벤트 envelope. 휘발 topic은 `seq`가 null.",
@@ -4004,6 +5102,212 @@
           "reason"
         ],
         "title": "OpsLiveResetItem",
+        "type": "object"
+      },
+      "OpsLiveRun": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "title": "App",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "load": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsLiveRunLoad"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "long_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Long Seconds"
+          },
+          "own": {
+            "title": "Own",
+            "type": "boolean"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "typical_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Typical Seconds"
+          }
+        },
+        "required": [
+          "run_id",
+          "app",
+          "own",
+          "schedule",
+          "label",
+          "started_at",
+          "typical_seconds",
+          "long_seconds",
+          "load"
+        ],
+        "title": "OpsLiveRun",
+        "type": "object"
+      },
+      "OpsLiveRunLoad": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu_cores": {
+            "title": "Cpu Cores",
+            "type": "number"
+          },
+          "db_active": {
+            "title": "Db Active",
+            "type": "integer"
+          },
+          "db_sessions": {
+            "title": "Db Sessions",
+            "type": "integer"
+          },
+          "db_waiting": {
+            "title": "Db Waiting",
+            "type": "integer"
+          },
+          "read_per_second": {
+            "title": "Read Per Second",
+            "type": "number"
+          },
+          "rss_bytes": {
+            "title": "Rss Bytes",
+            "type": "integer"
+          },
+          "write_per_second": {
+            "title": "Write Per Second",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cpu_cores",
+          "rss_bytes",
+          "read_per_second",
+          "write_per_second",
+          "db_sessions",
+          "db_active",
+          "db_waiting"
+        ],
+        "title": "OpsLiveRunLoad",
+        "type": "object"
+      },
+      "OpsLiveServer": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Count"
+          },
+          "cpu_pct": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Pct"
+          },
+          "io_wait_pct": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Io Wait Pct"
+          },
+          "mem_total_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mem Total Bytes"
+          },
+          "mem_used_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mem Used Bytes"
+          }
+        },
+        "required": [
+          "cpu_pct",
+          "cpu_count",
+          "mem_used_bytes",
+          "mem_total_bytes",
+          "io_wait_pct"
+        ],
+        "title": "OpsLiveServer",
         "type": "object"
       },
       "OpsLogLine": {
@@ -4521,6 +5825,56 @@
         "title": "OpsPressure",
         "type": "object"
       },
+      "OpsPreviewSide": {
+        "additionalProperties": false,
+        "properties": {
+          "calls_per_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calls Per Day"
+          },
+          "crowded": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Crowded",
+            "type": "array"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "runs_per_day": {
+            "title": "Runs Per Day",
+            "type": "integer"
+          },
+          "view": {
+            "$ref": "#/components/schemas/OpsCronView"
+          }
+        },
+        "required": [
+          "view",
+          "runs_per_day",
+          "calls_per_day",
+          "crowded",
+          "next_run_at"
+        ],
+        "title": "OpsPreviewSide",
+        "type": "object"
+      },
       "OpsProblem": {
         "additionalProperties": true,
         "description": "M3 problem+json + 운영 확장 멤버 `result`·`action_id`(§4.9).",
@@ -4667,6 +6021,43 @@
           "parse_status"
         ],
         "title": "OpsReceipt",
+        "type": "object"
+      },
+      "OpsRecommendedCron": {
+        "additionalProperties": false,
+        "properties": {
+          "cron": {
+            "title": "Cron",
+            "type": "string"
+          },
+          "decided_by_owner": {
+            "title": "Decided By Owner",
+            "type": "boolean"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cron",
+          "text",
+          "notes",
+          "reason",
+          "decided_by_owner"
+        ],
+        "title": "OpsRecommendedCron",
         "type": "object"
       },
       "OpsResources": {
@@ -5216,6 +6607,26 @@
         "title": "OpsSchedule",
         "type": "object"
       },
+      "OpsScheduleIssue": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "OpsScheduleIssue",
+        "type": "object"
+      },
       "OpsSchedules": {
         "additionalProperties": false,
         "properties": {
@@ -5478,6 +6889,30 @@
         "title": "OpsTimeline",
         "type": "object"
       },
+      "OpsTimelineCount": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "count"
+        ],
+        "title": "OpsTimelineCount",
+        "type": "object"
+      },
       "OpsTimelineItem": {
         "additionalProperties": false,
         "properties": {
@@ -5528,6 +6963,106 @@
           "summary"
         ],
         "title": "OpsTimelineItem",
+        "type": "object"
+      },
+      "OpsTimelineRow": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "title": "App",
+            "type": "string"
+          },
+          "cadence": {
+            "anyOf": [
+              {
+                "enum": [
+                  "retry",
+                  "resume",
+                  "check"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cadence"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "long_seconds": {
+            "title": "Long Seconds",
+            "type": "number"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "own": {
+            "title": "Own",
+            "type": "boolean"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/OpsTimelineRun"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "schedule": {
+            "title": "Schedule",
+            "type": "string"
+          },
+          "seasonal": {
+            "title": "Seasonal",
+            "type": "boolean"
+          },
+          "typical_seconds": {
+            "title": "Typical Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "app",
+          "own",
+          "schedule",
+          "label",
+          "seasonal",
+          "cadence",
+          "typical_seconds",
+          "long_seconds",
+          "runs",
+          "next_run_at"
+        ],
+        "title": "OpsTimelineRow",
+        "type": "object"
+      },
+      "OpsTimelineRun": {
+        "additionalProperties": false,
+        "properties": {
+          "may_skip": {
+            "title": "May Skip",
+            "type": "boolean"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "may_skip"
+        ],
+        "title": "OpsTimelineRun",
         "type": "object"
       },
       "OpsTransaction": {
@@ -5822,15 +7357,20 @@
         "title": "ProviderCollectionStatus",
         "type": "object"
       },
-      "ProviderKeySetting": {
+      "ProviderKeyItem": {
+        "additionalProperties": false,
+        "description": "외부 API 키 하나의 상태.",
         "properties": {
           "env_var": {
-            "description": "DB 값이 없을 때 쓰는 env 이름",
             "title": "Env Var",
             "type": "string"
           },
+          "env_visible": {
+            "description": "API가 이 환경 변수를 볼 수 있는가. 거짓이면 `none`은 저장하지 않았다는 뜻이다.",
+            "title": "Env Visible",
+            "type": "boolean"
+          },
           "key": {
-            "description": "설정 키(허용 목록). PATCH 본문의 키와 같다.",
             "title": "Key",
             "type": "string"
           },
@@ -5839,7 +7379,7 @@
             "type": "string"
           },
           "source": {
-            "description": "값의 출처. 저장값(db)이 env보다 우선한다(읽지 못하면 `error`).",
+            "description": "쓰는 값의 출처. `db`는 관리 화면에서 저장한 값, `env`는 환경 설정이다.",
             "enum": [
               "db",
               "env",
@@ -5849,7 +7389,7 @@
             "type": "string"
           },
           "status": {
-            "$ref": "#/components/schemas/SecretStatus"
+            "$ref": "#/components/schemas/ProviderKeySecretStatus"
           },
           "updated_at": {
             "anyOf": [
@@ -5861,7 +7401,6 @@
                 "type": "null"
               }
             ],
-            "description": "DB 값을 마지막으로 바꾼 시각(UTC). env·none이면 null.",
             "title": "Updated At"
           },
           "updated_by": {
@@ -5880,10 +7419,108 @@
           "key",
           "label",
           "env_var",
+          "env_visible",
           "source",
           "status"
         ],
-        "title": "ProviderKeySetting",
+        "title": "ProviderKeyItem",
+        "type": "object"
+      },
+      "ProviderKeySecretStatus": {
+        "additionalProperties": false,
+        "description": "저장한 값의 상태. 값은 담지 않는다.",
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "enum": [
+                  "SECRET_KEY_MISSING",
+                  "SECRET_DECRYPT_FAILED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "저장한 값을 풀 수 없는 까닭. 이때 환경 설정의 값으로 대신하지 않는다.",
+            "title": "Error"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "maxLength": 4,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "끝 네 글자",
+            "title": "Hint"
+          }
+        },
+        "required": [
+          "configured"
+        ],
+        "title": "ProviderKeySecretStatus",
+        "type": "object"
+      },
+      "ProviderKeySettings": {
+        "additionalProperties": false,
+        "description": "관리 화면의 응답. 순서는 앱이 정한 허용 목록의 순서다.",
+        "properties": {
+          "provider_keys": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderKeyItem"
+            },
+            "title": "Provider Keys",
+            "type": "array"
+          },
+          "writable": {
+            "description": "암호화 키가 있어 새 값을 저장할 수 있는가. 지우기는 거짓이어도 된다.",
+            "title": "Writable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "writable",
+          "provider_keys"
+        ],
+        "title": "ProviderKeySettings",
+        "type": "object"
+      },
+      "ProviderKeyUpdate": {
+        "additionalProperties": false,
+        "description": "이름별 값. 빠진 이름과 빈 값은 그대로 두고 ``null``은 저장한 값을 지운다.\n\n형식이 틀리면 받은 값을 뺀 오류를 낸다. FastAPI의 기본 422 응답은 오류의 ``input``을 그대로\n싣기 때문에, 이름을 잘못 적은 요청의 키가 응답과 로그에 남을 수 있다.",
+        "properties": {
+          "provider_keys": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "format": "password",
+                  "type": "string",
+                  "writeOnly": true
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "이름 → 값. 빈 값은 그대로 두고 `null`은 저장한 값을 지운다.",
+            "maxProperties": 64,
+            "title": "Provider Keys",
+            "type": "object"
+          }
+        },
+        "required": [
+          "provider_keys"
+        ],
+        "title": "ProviderKeyUpdate",
         "type": "object"
       },
       "ProviderStatusResponse": {
@@ -6689,47 +8326,6 @@
           }
         },
         "title": "RecoveryInput",
-        "type": "object"
-      },
-      "SecretStatus": {
-        "description": "비밀 값 상태(`kortravelcommon.settings.SecretStatus.to_dict()`와 같은 모양). 원문은 내지 않는다 — `hint`는 끝 4자이고\n값이 12자 미만이거나 없으면 null이다.",
-        "properties": {
-          "configured": {
-            "title": "Configured",
-            "type": "boolean"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "enum": [
-                  "SECRET_KEY_MISSING",
-                  "SECRET_DECRYPT_FAILED"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "저장한 값은 있는데 지금 읽을 수 없는 이유(공용 `SecretStatusError`, common AC-16). `SECRET_KEY_MISSING`: 암호화 key 없음, `SECRET_DECRYPT_FAILED`: 지금 key 목록으로 복호화 못 함. 이때 그 키는 env로 넘어가지 않고 비어 있다. 정상이면 null.",
-            "title": "Error"
-          },
-          "hint": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Hint"
-          }
-        },
-        "required": [
-          "configured"
-        ],
-        "title": "SecretStatus",
         "type": "object"
       },
       "SourceFeatureExportPage": {
@@ -7678,7 +9274,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminSettingsResponse"
+                  "$ref": "#/components/schemas/ProviderKeySettings"
                 }
               }
             },
@@ -7723,7 +9319,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AdminSettingsUpdate"
+                "$ref": "#/components/schemas/ProviderKeyUpdate"
               }
             }
           },
@@ -7734,7 +9330,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminSettingsResponse"
+                  "$ref": "#/components/schemas/ProviderKeySettings"
                 }
               }
             },
@@ -8890,6 +10486,296 @@
           }
         },
         "summary": "운영 콘솔 제공 화면·topic·동작",
+        "tags": [
+          "ops"
+        ]
+      }
+    },
+    "/v1/ops/collections": {
+      "get": {
+        "operationId": "ops_read_collections_v1_ops_collections_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsCollectionList_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OpsProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsProblem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          }
+        },
+        "summary": "수집 목록",
+        "tags": [
+          "ops"
+        ]
+      }
+    },
+    "/v1/ops/collections/live": {
+      "get": {
+        "operationId": "ops_read_collection_live_v1_ops_collections_live_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsCollectionLive_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OpsProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsProblem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          }
+        },
+        "summary": "지금 도는 수집",
+        "tags": [
+          "ops"
+        ]
+      }
+    },
+    "/v1/ops/collections/timeline": {
+      "get": {
+        "operationId": "ops_read_collection_timeline_v1_ops_collections_timeline_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsCollectionTimeline_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OpsProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsProblem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          }
+        },
+        "summary": "하루 시간표",
+        "tags": [
+          "ops"
+        ]
+      }
+    },
+    "/v1/ops/collections/{schedule}": {
+      "get": {
+        "operationId": "ops_read_collection_v1_ops_collections__schedule__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsCollectionDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OpsProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsProblem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          }
+        },
+        "summary": "수집 상세",
+        "tags": [
+          "ops"
+        ]
+      }
+    },
+    "/v1/ops/collections/{schedule}/preview": {
+      "get": {
+        "operationId": "ops_read_collection_preview_v1_ops_collections__schedule__preview_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsCollectionPreview_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OpsProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsProblem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          }
+        },
+        "summary": "주기를 바꾸기 전 확인",
         "tags": [
           "ops"
         ]
@@ -11552,6 +13438,89 @@
           }
         },
         "summary": "Areas Containing",
+        "tags": [
+          "service-places"
+        ]
+      }
+    },
+    "/v1/service/exports/places/lists/{list_id}": {
+      "get": {
+        "description": "추천 명단 하나와 거기 든 숲·산 장소. 자르지 않는다.",
+        "operationId": "listed_places_v1_service_exports_places_lists__list_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "list_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "List Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportPlaceListDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "요청 검증 오류"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. 선택 확장 code와 Retry-After를 본다",
+            "headers": {
+              "Retry-After": {
+                "description": "다시 요청하기 전 기다릴 초. 본문 code가 있을 때 함께 준다.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Listed Places",
         "tags": [
           "service-places"
         ]

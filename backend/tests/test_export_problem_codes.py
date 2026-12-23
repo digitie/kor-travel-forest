@@ -11,12 +11,14 @@ import asyncio
 import socket
 import ssl
 import threading
+import traceback
 from datetime import timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
@@ -319,6 +321,21 @@ def test_unreachable_database_is_503_transient_on_export_and_500_elsewhere(expor
 # DB 엔진 옵션
 
 
+@pytest.mark.parametrize("collector", [False, True], ids=["api", "collector"])
+async def test_database_errors_do_not_carry_query_values(test_settings, collector) -> None:
+    values = {"word": "찾는 말", "latitude": 37.123456}
+    engine, factory = create_engine_and_session_factory(test_settings.database_url, collector=collector)
+    try:
+        async with factory() as session:
+            with pytest.raises(DBAPIError) as raised:
+                await session.execute(text("SELECT 1 FROM no_such_table WHERE name = :word AND latitude = :latitude"), values)
+    finally:
+        await engine.dispose()
+    message = "".join(traceback.format_exception(raised.value))
+    assert "no_such_table" in message
+    assert not [value for value in values.values() if str(value) in message]
+
+
 def test_api_engine_bounds_connect_and_pool_wait_and_names_connections(monkeypatch) -> None:
     captured: dict[str, dict] = {}
 
@@ -544,6 +561,7 @@ def test_every_export_503_carries_a_code_at_runtime(export_client, refused_datab
         "/v1/service/exports/places": "/v1/service/exports/places?bbox=126,37,127,38",
         "/v1/service/exports/places/batch": f"/v1/service/exports/places/batch?id={uuid4()}",
         "/v1/service/exports/places/containing": "/v1/service/exports/places/containing?latitude=37.6&longitude=127",
+        "/v1/service/exports/places/lists/{list_id}": f"/v1/service/exports/places/lists/{uuid4()}",
         "/v1/service/exports/places/search": "/v1/service/exports/places/search?q=%EB%B6%81%ED%95%9C%EC%82%B0",
         "/v1/service/exports/places/{place_id}": f"/v1/service/exports/places/{uuid4()}",
         "/v1/service/exports/source-features/{dataset}": EXPORT_PATH,

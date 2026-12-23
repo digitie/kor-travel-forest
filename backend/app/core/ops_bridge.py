@@ -29,7 +29,8 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import Mapping
+import time
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -438,6 +439,10 @@ class FailureRecorder(TerminalRunMonitor):
             )
 
 
+#: 저장한 수집 주기와 실제 일정을 견주는 간격(초).
+RECONCILE_SECONDS = 60
+
+
 class TelegramAlertSender:
     """`ops_console.ops_alert_delivery`의 보낼 행을 Telegram으로 보낸다(leader만, commit 뒤)."""
 
@@ -454,19 +459,30 @@ class TelegramAlertSender:
     def enabled(self) -> bool:
         return bool(self.token and self.chat_id)
 
+    def _client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(timeout=httpx.Timeout(5.0), transport=self._transport, trust_env=False)
+
+    async def _send(self, client: httpx.AsyncClient, message: str) -> str | None:
+        assert self.token and self.chat_id
+        return await telegram_request(
+            client, token=self.token, chat_id=self.chat_id, message=message,
+            policy=TelegramPolicy(timeout=5, size=16_384, network="upper", rejected="TELEGRAM_ERROR"),
+        )
+
+    async def notify(self, message: str) -> None:
+        """실패 서명이 없는 알림 하나를 바로 보낸다. 설정이 없으면 보내지 않는다."""
+        if not self.enabled:
+            return
+        async with self._client() as client:
+            if error := await self._send(client, message):
+                _LOGGER.warning("ops alert not delivered (%s)", error)
+
     async def sweep(self, engine: AsyncEngine, *, limit: int = 5) -> int:
-        token, chat = self.token, self.chat_id
-        if not token or not chat:
+        if not self.enabled:
             return 0
-        kwargs: dict[str, Any] = {"transport": self._transport, "trust_env": False}
-        async with httpx.AsyncClient(timeout=httpx.Timeout(5.0), **kwargs) as client:
+        async with self._client() as client:
             async def send(alert: GroupAlert) -> str | None:
-                return await telegram_request(
-                    client, token=token, chat_id=chat, message=alert.message,
-                    policy=TelegramPolicy(
-                        timeout=5, size=16_384, network="upper", rejected="TELEGRAM_ERROR",
-                    ),
-                )
+                return await self._send(client, alert.message)
 
             return await sweep_groups(
                 engine, LEDGER, send, app=self.app, limit=limit, maximum=DELIVERY_MAX_ATTEMPTS,
@@ -486,9 +502,11 @@ class OpsBridge:
     """API lifespan task — common 브리지의 leader 루프 + 경보 sweeper."""
 
     def __init__(
-        self, settings: Settings, *, engine: AsyncEngine, hub: LiveHub | None = None
+        self, settings: Settings, *, engine: AsyncEngine, hub: LiveHub | None = None,
+        reconcile: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
-        """`engine`은 운영 콘솔이 함께 쓰는 것이다."""
+        """`engine`은 운영 콘솔이 함께 쓰는 것이다. `reconcile`은 leader가 1분마다 부른다."""
+        self._reconcile, self._next_reconcile = reconcile, 0.0
         self.settings = settings
         self.engine = engine
         url = _graphql_url(settings.ops_dagster_graphql_url)
@@ -557,8 +575,22 @@ class OpsBridge:
                     raise
                 except Exception:
                     _LOGGER.warning("ops alert sweep failed", exc_info=True)
+                await self._reconcile_schedules()
             with suppress(TimeoutError):
                 await asyncio.wait_for(self._stop.wait(), timeout=interval)
+
+    async def _reconcile_schedules(self) -> None:
+        """저장했지만 Dagster에 실리지 않은 수집 주기를 다시 반영한다."""
+        if self._reconcile is None or time.monotonic() < self._next_reconcile:
+            return
+        self._next_reconcile = time.monotonic() + RECONCILE_SECONDS
+        token = writing_var.set(True)  # 1분마다 도는 확인은 운영 호출 집계에서 제외한다.
+        try:
+            await self._reconcile()
+        except Exception as exc:  # noqa: BLE001 - 다음 차례에 다시 본다. 원문에는 내부 주소가 있을 수 있다.
+            _LOGGER.warning("ops schedule reconcile failed (%s)", type(exc).__name__)
+        finally:
+            writing_var.reset(token)
 
     async def stop(self) -> None:
         self._stop.set()

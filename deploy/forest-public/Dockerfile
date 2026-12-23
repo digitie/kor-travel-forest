@@ -1,10 +1,10 @@
 # 공개 지도: 정적 파일을 빌드해 nginx에 담는다. 실행 이미지에는 Node가 없다.
-FROM --platform=$BUILDPLATFORM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS builder
+FROM --platform=$BUILDPLATFORM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS builder
 WORKDIR /app
 COPY packages/kor-travel-forest-web/package.json packages/kor-travel-forest-web/package-lock.json packages/kor-travel-forest-web/.npmrc ./
 COPY packages/kor-travel-forest-web/vendor ./vendor
 RUN --mount=type=cache,id=kor-travel-web-npm-v2,target=/root/.npm,sharing=locked \
-    npm install --global npm@12.0.1 && npm ci --engine-strict --prefer-offline --no-audit --no-fund
+    npm install --global npm@12.2.3 && npm ci --engine-strict --prefer-offline --no-audit --no-fund
 # 둘 다 브라우저에 그대로 나가는 값이다. 지도 키는 관리 화면과 같은 값이다.
 ARG NEXT_PUBLIC_FOREST_API_URL
 ARG NEXT_PUBLIC_VWORLD_API_KEY

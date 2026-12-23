@@ -2,11 +2,19 @@ import { pbkdf2Sync, randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { resetAuthEventLimitsForTests } from "@/lib/admin-auth-events";
-import { resetLoginRateLimitForTests } from "@/lib/rate-limit";
+import { SESSION_AUDIENCE } from "@/lib/session";
 import { POST } from "./route";
 
-function request(body: object) { return new NextRequest("http://forest.test/api/auth/login", { method: "POST", headers: { origin: "http://forest.test", "content-type": "application/json" }, body: JSON.stringify(body) }); }
+/** 시험끼리 실패 횟수가 섞이지 않게 공용 메모리 저장소를 비운다. */
+function resetLoginLimit() {
+  const root = globalThis as unknown as Record<symbol, Map<string, unknown> | undefined>;
+  for (const scope of ["client", "shared"]) root[Symbol.for(`kor-travel.admin-login-limit:${SESSION_AUDIENCE}:${scope}`)]?.clear();
+}
+
+function request(body: object, client?: string) {
+  const headers = { origin: "http://forest.test", "content-type": "application/json", ...(client ? { "x-forwarded-for": client } : {}) };
+  return new NextRequest("http://forest.test/api/auth/login", { method: "POST", headers, body: JSON.stringify(body) });
+}
 
 beforeEach(() => {
   vi.stubEnv("FOREST_UI_USER", "admin");
@@ -16,15 +24,14 @@ beforeEach(() => {
   vi.stubEnv("FOREST_UI_PUBLIC_ORIGIN", "http://forest.test");
 });
 afterEach(() => {
-  resetLoginRateLimitForTests();
-  resetAuthEventLimitsForTests();
+  resetLoginLimit();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 
 describe("POST /api/auth/login", () => {
-  it("상한 초과도 잘못된 로그인으로 집계하고 제한에 도달하면 본문을 읽지 않는다", async () => {
-    vi.stubEnv("FOREST_UI_TRUST_PROXY", "true");
+  it("너무 큰 본문은 실패로 세지 않고, 같은 주소의 실패가 쌓이면 막는다", async () => {
+    vi.stubEnv("FOREST_UI_TRUSTED_PROXY_HOPS", "1");
     const fromClient = (body: object) => {
       const attempt = request(body);
       attempt.headers.set("x-forwarded-for", "192.0.2.1");
@@ -32,11 +39,9 @@ describe("POST /api/auth/login", () => {
     };
     const credentials = { username: "admin", password: "correct" };
     const invalid = fromClient({ ...credentials, padding: "x".repeat(1_048_576) });
-    expect((await POST(invalid)).status).toBe(401);
-    for (let i = 0; i < 4; i++) expect((await POST(fromClient({}))).status).toBe(401);
-    const blocked = fromClient(credentials);
-    expect((await POST(blocked)).status).toBe(429);
-    expect(blocked.bodyUsed).toBe(false);
+    expect((await POST(invalid)).status).toBe(413);
+    for (let i = 0; i < 5; i++) expect((await POST(fromClient({}))).status).toBe(401);
+    expect((await POST(fromClient(credentials))).status).toBe(429);
   });
   it.each([undefined, "false"])("프록시 설정이 %s여도 반복된 실패를 제한하고 전달된 주소로 피할 수 없다", async trust => {
     vi.stubEnv("FOREST_UI_TRUST_PROXY", trust);
@@ -60,25 +65,28 @@ describe("POST /api/auth/login", () => {
   it("성공·실패 로그인을 기록하고 기록 API 오류로 로그인을 막지 않는다", async () => {
     vi.stubEnv("FOREST_ADMIN_WRITE_TOKEN", "t".repeat(40));
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    // 실패 기록은 주소마다 1분에 20건까지다. 앞 시험과 섞이지 않게 다른 주소를 쓴다.
+    vi.stubEnv("FOREST_UI_TRUSTED_PROXY_HOPS", "1");
     const fetchMock = vi.fn(async () => new Response("{}", { status: 503 }));
     vi.stubGlobal("fetch", fetchMock);
-    expect((await POST(request({ username: "admin", password: "wrong" }))).status).toBe(401);
-    expect((await POST(request({ username: "admin", password: "correct" }))).status).toBe(200);
+    expect((await POST(request({ username: "admin", password: "wrong" }, "192.0.2.50"))).status).toBe(401);
+    expect((await POST(request({ username: "admin", password: "correct" }, "192.0.2.50"))).status).toBe(200);
     const bodies = fetchMock.mock.calls.map(call => JSON.parse(String((call as unknown as [URL, RequestInit])[1].body)));
     expect(bodies).toEqual([
-      { type: "login", outcome: "failure", username: "admin", reason: "invalid_credentials", client: null },
-      { type: "login", outcome: "success", username: "admin", reason: null, client: null },
+      { type: "login", outcome: "failure", username: "admin", reason: "invalid_credentials", client: "192.0.2.50" },
+      { type: "login", outcome: "success", username: "admin", reason: null, client: "192.0.2.50" },
     ]);
     expect(JSON.stringify(bodies)).not.toContain("correct");
     vi.unstubAllGlobals();
   });
   it("설정된 관리자 이름이 아닌 입력 아이디는 기록하지 않는다", async () => {
     vi.stubEnv("FOREST_ADMIN_WRITE_TOKEN", "t".repeat(40));
+    vi.stubEnv("FOREST_UI_TRUSTED_PROXY_HOPS", "1");
     const fetchMock = vi.fn(async () => new Response("{}", { status: 201 }));
     vi.stubGlobal("fetch", fetchMock);
-    expect((await POST(request({ username: "s3cret-typed-in-id", password: "wrong" }))).status).toBe(401);
+    expect((await POST(request({ username: "s3cret-typed-in-id", password: "wrong" }, "192.0.2.51"))).status).toBe(401);
     const body = JSON.parse(String((fetchMock.mock.calls[0] as unknown as [URL, RequestInit])[1].body));
-    expect(body).toMatchObject({ type: "login", outcome: "failure", username: null, reason: "invalid_credentials" });
+    expect(body).toMatchObject({ type: "login", outcome: "failure", username: "다른 아이디", reason: "invalid_credentials" });
     vi.unstubAllGlobals();
   });
   it("다른 origin과 잘못된 암호를 거부한다", async () => {
@@ -121,11 +129,26 @@ describe("POST /api/auth/login", () => {
     expect(other.status).toBe(200);
     expect(other.headers.get("set-cookie")).toContain("HttpOnly");
   });
+  it.each([["", "true"], ["0", "true"]])("새 프록시 설정이 비었을 때만 옛 이름을 읽는다(%s)", async (hops, legacy) => {
+    vi.stubEnv("FOREST_UI_TRUSTED_PROXY_HOPS", hops);
+    vi.stubEnv("FOREST_UI_TRUST_PROXY", legacy);
+    vi.stubEnv("FOREST_ADMIN_WRITE_TOKEN", "t".repeat(40));
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const attempt = request({ username: "admin", password: "correct" });
+    attempt.headers.set("x-forwarded-for", "192.0.2.1");
+    expect((await POST(attempt)).status).toBe(200);
+    const [target, init] = fetchMock.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(target.pathname).toBe("/v1/admin/auth-events");
+    expect(new Headers(init.headers).get("x-forest-admin-token")).toBe("t".repeat(40));
+    expect(JSON.parse(String(init.body)).client).toBe(hops === "0" ? null : "192.0.2.1");
+    vi.unstubAllGlobals();
+  });
   it("잘못된 해시를 평문으로 대조하지 않고 세션을 발급하지 않는다", async () => {
     const invalid = "pbkdf2_sha256$invalid";
     vi.stubEnv("FOREST_UI_PASSWORD", invalid);
     const response = await POST(request({ username: "admin", password: invalid }));
-    expect(response.status).toBe(401);
+    expect(response.status).toBe(503);
     expect(response.headers.has("set-cookie")).toBe(false);
   });
 });

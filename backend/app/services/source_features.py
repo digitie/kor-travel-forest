@@ -26,7 +26,7 @@ from hashlib import sha256
 from typing import Any
 
 from kortravelcommon.retrying import RetryPolicy, acall_with_retries
-from sqlalchemy import bindparam, delete, insert, select, text, update
+from sqlalchemy import and_, bindparam, delete, insert, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -436,7 +436,9 @@ async def replace_source_features(
         SourceFeature.name, SourceFeature.latitude, SourceFeature.longitude,
         SourceFeature.geometry_wkb.is_not(None).label("has_geometry"),
         *([SourceFeature.attributes_json] if selection.unread else ()),
-    ).where(*scope))).all()}
+    ).where(SourceFeature.source == dataset.key, or_(SourceFeature.subset.is_not_distinct_from(subset), and_(
+        # Map에서 이어받을 때 짝이 없어 남긴 행은 어느 자료의 것인지 모른다. 원천에 다시 나타나면 이 행을 되살린다.
+        SourceFeature.subset.is_(None), SourceFeature.retired_at.is_not(None)))))).all()}
     active = {key for key, row in stored.items() if row.retired_at is None}
     present = {record.source_entity_id for record in selection.records}
     kept = {key for key, row in stored.items() if key not in present and selection.keeps_absent(key, row.attributes_json)} \
@@ -476,7 +478,7 @@ async def replace_source_features(
                               "first_seen_at": collected_at, "last_seen_at": collected_at, "changed_at": collected_at})
             elif row.retired_at is not None or row.content_hash != values["content_hash"]:
                 del values["source_entity_id"]
-                changed.append({**values, "row_id": row.id})
+                changed.append({**values, "subset": subset, "row_id": row.id})
         if changed:
             # 항목마다 다른 열은 executemany 매개변수의 이름으로 SET에 들어간다.
             await connection.execute(update(table).where(table.c.id == bindparam("row_id")).values(

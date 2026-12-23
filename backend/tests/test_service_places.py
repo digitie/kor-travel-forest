@@ -18,9 +18,11 @@ from app.models import PlaceId, SourceFeature
 from app.services.place_ids import (
     DatasetNotCollectedError, ForestPlace, MapPlace, PlaceMoveError, assign_place_ids, forest_place_id, import_map_places, match_places,
     move_place_ids, rename_candidates)
+from app.services.source_feature_types import Selection, SourceFeatureRecord
+from app.services.source_features import DATASETS, replace_source_features
 from app.services.source_geometry import encode_lines
 
-TOKEN = "s" * 40
+TOKEN = "forest-test-token-Zq7Lw2Xc9Rb4Tn6Vm1"
 HEADERS = {"X-Kor-Travel-Forest-Service-Token": TOKEN}
 PATH = "/v1/service/exports/places"
 PARKS, COURSES, AREAS = "knps_restrooms", "krmount_courses", "knps_protected_areas"
@@ -120,6 +122,56 @@ def test_map_numbers_are_inherited_once_and_old_numbers_still_resolve(client):
     assert client.get(f"{PATH}/{forest_place_id(PARKS, '2')}").json()["aliases"] == []
     # 다음 수집은 대표 번호를 되돌리지 않는다.
     assert run(client, lambda session: assign_place_ids(session, PARKS, now_utc())) == 0
+
+
+SEGMENTED = {
+    "knps_trails": {"국립공원관리번호": "7"},
+    "krforest_mountain_trails": {"source_id": "7", "MNTN_NM": "가야산", "PMNTN_NM": "옛 구간"},
+}
+
+
+@pytest.mark.parametrize("dataset", [*SEGMENTED, COURSES])
+def test_inheriting_again_with_unmatched_places_changes_nothing(client, dataset):
+    """구간을 이은 자료에 짝이 없는 장소가 남아 있어도 다시 실행할 수 있다. 남긴 행에는 구간 정보가 없다."""
+    seed(client, feature(dataset, "course", "옛 구간", 36.0, 127.0, raw_item_json={"segments": [SEGMENTED.get(dataset, {})]}))
+    merged = map_place("가야산 옛 구간" if dataset == "krforest_mountain_trails" else "옛 구간", 36.0, 127.0, key="7", dataset=dataset)
+    lost = [map_place(f"없어진 길 {index}", 34.0 + index, 126.5, key=f"gone-{index}", dataset=dataset) for index in range(2)]
+    counts, first = run(client, lambda session: import_map_places(session, [merged, *lost], now_utc()))
+    assert counts[dataset]["not_found"] == 2 and {row["feature_id"] for row in first} == {str(place.feature_id) for place in lost}
+
+    async def stored(session):
+        return [[tuple(row) for row in (await session.execute(select(*table.__table__.columns).order_by(table.__table__.c[key]))).all()]
+                for table, key in ((SourceFeature, "id"), (PlaceId, "place_id"))]
+
+    before = run(client, stored)
+    again, unmatched = run(client, lambda session: import_map_places(session, [merged, *lost], now_utc() + timedelta(days=1)))
+    assert run(client, stored) == before
+    assert (again[dataset]["already_linked"], again[dataset]["inherited"], unmatched) == (3, 0, [])
+
+
+@pytest.mark.parametrize(("dataset", "subset"), [("krforest_mountain_trails", None), (COURSES, "15098177")])
+def test_an_unmatched_place_comes_back_with_its_number(client, dataset, subset):
+    """원천에 같은 식별자가 다시 나타나면 남겨 둔 행을 되살린다. 자료가 나뉜 데이터셋도 같다."""
+    def record(key, latitude):
+        return SourceFeatureRecord(key, f"길 {key}", {"segments": []}, "0" * 32, latitude=latitude, longitude=127.0,
+                                   geometry_wkb=encode_lines([[(127.0, latitude), (127.0, latitude + 0.01)]]))
+
+    def collect(*records):
+        return run(client, lambda session: replace_source_features(
+            session, DATASETS[dataset], Selection(records, len(records)), now_utc(), max_absent_ratio=0.1, subset=subset))
+
+    stays, back = record(f"{subset}:a", 36.0), record(f"{subset}:b", 37.0)
+    collect(stays)
+    lost = map_place(back.name, 37.0, 127.0, key=back.source_entity_id, dataset=dataset)
+    run(client, lambda session: import_map_places(session, [lost], now_utc()))
+    kept = client.get(f"{PATH}/{lost.feature_id}").json()
+    assert kept["retired_at"] and kept["attributes"] == {}
+    assert collect(stays)["changed"] == 0
+    result = collect(stays, back)
+    assert (result["added"], result["changed"], result["retired"]) == (0, 1, 0)
+    shown = client.get(f"{PATH}/{lost.feature_id}").json()
+    assert (shown["place_id"], shown["retired_at"], shown["subset"]) == (str(lost.feature_id), None, subset)
+    assert collect(stays, back)["changed"] == 0
 
 
 def test_numbers_are_not_imported_before_the_dataset_is_collected(client):
