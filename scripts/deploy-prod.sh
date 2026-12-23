@@ -96,7 +96,10 @@ fi
 # FD 9는 아래 remote 배포 자식에도 상속되어 빌드가 끝날 때까지 잠금을 유지한다.
 RELEASE_LOCK_PATH="/home/digitie/apps/.kor-travel-forest-build/.kor-travel-forest-deploy.lock"
 [[ ! -L "${RELEASE_LOCK_PATH}" ]] || { echo "Refusing deployment: symlink lock." >&2; exit 2; }
+# 새로 만들 때도 소유자만 쓸 수 있게 한다. 이미 있는 파일의 권한은 바뀌지 않는다.
+previous_umask="$(umask)"; umask 077
 exec 9>"${RELEASE_LOCK_PATH}"
+umask "${previous_umask}"
 flock -n 9 || { echo "Refusing deployment: shared checkout is being changed." >&2; exit 2; }
 
 [[ "${REMOTE_STAGE}" =~ ^/home/digitie/apps/\.kor-travel-forest-build/forest-deploy\.[A-Za-z0-9_]+$ && ! -L "${REMOTE_STAGE}" ]] || { echo "Invalid owned stage." >&2; exit 2; }

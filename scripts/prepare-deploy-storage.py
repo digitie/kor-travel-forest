@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+import stat
 import subprocess
 import tempfile
 import sys
@@ -12,6 +13,29 @@ import sys
 APP = Path("/home/digitie/apps/kor-travel-forest")
 # n150은 SSD 하나(root filesystem)를 쓴다. checkout은 rsync --delete 대상이라 그 밖에 둔다.
 BUILD = Path("/home/digitie/apps/.kor-travel-forest-build")
+
+LOCK = ".kor-travel-forest-deploy.lock"
+
+
+def _others_can_write(path: Path) -> bool:
+    return bool(path.lstat().st_mode & (stat.S_IWGRP | stat.S_IWOTH))
+
+
+def validate_permissions(app: Path, build: Path) -> None:
+    """Manager가 교체 직전에 보는 조건을 복사하기 전에 본다. 상위 폴더와 잠금 파일을 소유자만 쓸 수 있어야 한다."""
+    for directory in {*app.parents, *build.parents}:
+        info = directory.lstat()
+        sticky = info.st_uid == 0 and info.st_mode & stat.S_ISVTX
+        if _others_can_write(directory) and not sticky:
+            raise ValueError("parent directory writable by group or others")
+    lock = build / LOCK
+    if not os.path.lexists(lock):
+        return
+    info = lock.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
+        raise ValueError("unsafe deploy lock file")
+    if _others_can_write(lock):
+        raise ValueError("deploy lock writable by group or others")
 
 
 def validate_storage(app: Path, build: Path) -> Path:
@@ -22,6 +46,7 @@ def validate_storage(app: Path, build: Path) -> Path:
     metadata = stage_root.stat()
     if metadata.st_uid != os.getuid() or metadata.st_mode & 0o777 != 0o700:
         raise ValueError("unsafe staging owner or mode")
+    validate_permissions(resolved, stage_root)
     environment = (resolved / ".env.prod").resolve(strict=True)
     if not environment.is_file():
         raise ValueError("environment absent")
@@ -53,8 +78,10 @@ def main(argv=None) -> int:
         if not args.check_only:
             # mkdtemp는 기존 경로를 재사용하지 않으며 mode0700으로 만든다.
             print(tempfile.mkdtemp(prefix="forest-deploy.", dir=root))
-    except (OSError, ValueError, subprocess.SubprocessError):
-        print("배포 거절: 승인된 checkout과 staging 효과 검증 실패.", file=sys.stderr)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        # ValueError의 문구는 위에서 정한 고정 문구뿐이다. 다른 오류는 경로가 섞일 수 있어 종류만 적는다.
+        reason = str(exc) if type(exc) is ValueError else type(exc).__name__
+        print(f"배포 거절: 승인된 checkout과 staging 효과 검증 실패. reason={reason}", file=sys.stderr)
         return 2
     return 0
 

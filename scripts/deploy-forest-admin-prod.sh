@@ -115,7 +115,10 @@ readonly admin_deploy_mode prebuilt_admin_id prebuilt_gateway_id
 # backend 동기화·빌드와 Dagster Compose 교체가 끝날 때까지 같은 checkout을 건드리지 않는다.
 release_lock_path="/home/digitie/apps/.kor-travel-forest-build/.kor-travel-forest-deploy.lock"
 [[ ! -L "${release_lock_path}" ]] || { echo "Refusing deployment: symlink lock." >&2; exit 2; }
+# 새로 만들 때도 소유자만 쓸 수 있게 한다. 이미 있는 파일의 권한은 바뀌지 않는다.
+previous_umask="$(umask)"; umask 077
 exec 9>"${release_lock_path}"
+umask "${previous_umask}"
 flock -n 9 || { echo "공유 checkout을 다른 배포가 변경 중입니다." >&2; exit 2; }
 port_from_env() {
   local key="$1" fallback="$2" line value
