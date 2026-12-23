@@ -36,7 +36,8 @@ Map의 값과 같은지, `SERVICE_EXPORT_ALLOWED_CLIENTS_CSV`에 접속 주소�
 
 1. 그 데이터셋의 일정과 센서 `forest_collection_rerun`이 켜져 있는지 본다.
 2. 마지막 실행이 실패했으면 [실패 종류](../architecture/collection.md#실패-종류)대로 원인을 고치고 손으로 한 번 실행한다. 성공하면 15분쯤 뒤 경보가 풀린다.
-3. `KorTravelForestSourceStateUnknown`이면 데이터가 아니라 지표를 읽지 못하는 것이다. `forest_metrics_errors_total`의 `source_freshness`와 DB 연결을 본다.
+3. `KorTravelForestSourceStateUnknown`은 데이터 나이가 하나도 나오지 않는다는 뜻이다. 성공한 수집이 하나도 없으면(새로 만든 DB) 첫 수집 뒤 풀린다. 수집한 적이
+   있으면 지표를 읽지 못하는 것이다. `forest_metrics_errors_total`의 `source_freshness`와 DB 연결을 본다.
 
 ## 수집은 성공인데 채움률 경보가 있다
 
