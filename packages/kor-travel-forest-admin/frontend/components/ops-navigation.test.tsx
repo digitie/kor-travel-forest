@@ -43,7 +43,7 @@ test("홈과 주요 메뉴가 공통 그룹·순서·라벨·경로를 공유하
   expect(texts.slice(0, 2)).toEqual(["홈", "자연휴양림"]);
   const opsAndSystem = [
     "운영 개요", "Dagster 카탈로그", "실패 알림", "스케줄·센서", "데이터셋 신선도",
-    "자원·실시간 지표", "API 호출", "로그·요청 타임라인", "수집 상태",
+    "자원·실시간 지표", "API 호출", "로그·요청 타임라인", "수집 상태", "수집 일정",
     "설정", "API 점검", "로그인·관리자 감사", "비밀번호·키",
   ];
   expect(texts.slice(-opsAndSystem.length)).toEqual(opsAndSystem);
@@ -56,7 +56,7 @@ test("홈과 주요 메뉴가 공통 그룹·순서·라벨·경로를 공유하
       ["실패 알림", "/ops?view=failures"], ["스케줄·센서", "/ops?view=schedules"],
       ["데이터셋 신선도", "/ops?view=datasets"], ["자원·실시간 지표", "/ops?view=resources"],
       ["API 호출", "/ops?view=calls"], ["로그·요청 타임라인", "/ops?view=logs"],
-      ["수집 상태", "/ops/x/collections"],
+      ["수집 상태", "/ops/x/collections"], ["수집 일정", "/ops/x/schedules"],
     ]);
     expect(menu.getAllByText(/^(수집 파이프라인|모니터링|숲·산 운영 도구)$/).map(node => node.textContent))
       .toEqual(["수집 파이프라인", "모니터링", "숲·산 운영 도구"]);

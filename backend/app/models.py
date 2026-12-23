@@ -4,7 +4,9 @@ import uuid
 from datetime import datetime
 from typing import Any
 
+from kortravelcommon.collection_load import collection_load_tables
 from kortravelcommon.provider_keys import provider_key_table
+from kortravelcommon.schedule_settings import schedule_settings_table
 from sqlalchemy import (
     JSON,
     BigInteger,
@@ -116,6 +118,9 @@ class ForestCollectionState(Base):
 
 #: 관리 화면에서 저장한 외부 API 키의 암호문. 열과 CHECK는 공용 선언이 정한다.
 runtime_settings = provider_key_table(Base.metadata)
+#: 관리 화면에서 바꾼 수집 주기, 수집 실행이 쓴 자원과 실시간 화면을 보는 중인지. 셋 다 열은 공용이 정한다.
+schedule_settings = schedule_settings_table(Base.metadata)
+collection_loads = collection_load_tables(Base.metadata)
 
 
 class RuntimeSettingAudit(Base):

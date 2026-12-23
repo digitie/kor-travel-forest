@@ -17,14 +17,18 @@ from dagster import (
     DagsterExecutionInterruptedError, DagsterRunStatus, DefaultScheduleStatus, DefaultSensorStatus, Definitions, Failure,
     RunRequest, RunsFilter, SkipReason, op, sensor,
 )
-from sqlalchemy.engine import make_url
+from sqlalchemy import text
+from sqlalchemy.engine import Engine, make_url
 from kortravelcommon.dagster_deadline import remaining_run_seconds
+from kortravelcommon.dagster_schedule_settings import load_schedule_settings
 from kortravelcommon.dagster_schedules import schedule_factory
 from kortravelcommon.deadline import call_with_deadline
 from kortravelcommon.dagster import PROJECT_TAG, RecoveryPolicy, infrastructure_retry_sensor, reconciliation_sensor
+from kortravelcommon.collection_sampler import mark_current_run, start_collection_sampler
 from kortravelcommon.dagster_catch_up import regular_schedule_running
 from kortravelcommon.dagster_jobs import JobFactory
 from kortravelcommon.provider_keys import ProviderKeyUnavailable
+from kortravelcommon.schedule_settings import ScheduleSetting, read_settings
 
 from app.dagster import recovery
 from app.dagster.native_recovery import with_native_recovery
@@ -36,7 +40,9 @@ from app.dagster.recovery import (
 from app.core.config import Settings, get_settings
 from app.core import ops_console
 from app.core.log_redaction import forward_logs, install_request_log_redaction, secret_forms
-from app.db.session import create_engine_and_session_factory
+from app.db.session import create_engine_and_session_factory, create_sync_engine
+from app.models import collection_loads, schedule_settings
+from app.services.collection_catalog import CATALOG, schedule_name
 from app.services.collection_failures import (
     COLLECTION_FAILED, RERUN_LIMIT, RunDeadlineExceeded, failure_code, rerun_delay, run_deadline,
 )
@@ -463,6 +469,7 @@ def _source_feature_job(dataset: SourceDataset):
     @op(name=f"collect_{dataset.job_name.removesuffix('_collection_job')}")
     @_redact_op_errors
     def collect_source_features(context) -> dict[str, Any]:
+        mark_current_run(context.run_id, context.job_name)
         with collection_owner(context.run_id, context.instance):
             try:
                 settings = _settings(dataset)
@@ -491,13 +498,31 @@ def _source_feature_job(dataset: SourceDataset):
 SOURCE_FEATURE_JOBS = {key: _source_feature_job(dataset) for key, dataset in DATASETS.items()}
 
 
-def _cron(value: str | tuple[str, ...]) -> Any:
-    """Dagster는 식 여러 개를 목록으로 받는다."""
-    return value if isinstance(value, str) else list(value)
+@functools.cache
+def _sync_engine() -> Engine:
+    """코드 서버가 저장한 주기를 읽고 부하를 적는 연결. 쓸 때만 하나 연다."""
+    return create_sync_engine(get_settings().database_url)
 
 
-_regular_schedules = {
-    job.name: _stopped_schedule(job=job, cron_schedule=_cron(DATASETS[key].cron)) for key, job in SOURCE_FEATURE_JOBS.items()}
+def _saved_schedules() -> dict[str, ScheduleSetting]:
+    with _sync_engine().begin() as conn:
+        if conn.dialect.name == "postgresql":
+            conn.execute(text("SET LOCAL statement_timeout = '5s'"))
+        return read_settings(conn, schedule_settings)
+
+
+_saved = load_schedule_settings(_saved_schedules, CATALOG.specs)
+
+
+def _regular_schedule(dataset: SourceDataset, job: Any) -> Any:
+    """관리 화면에서 바꾼 주기가 있으면 그것으로, 없으면 `DATASETS`의 cron으로 만든다."""
+    name = schedule_name(dataset)
+    return _stopped_schedule(job=job, name=name, cron_schedule=_saved.cron(name, dataset.cron),
+                             metadata=_saved.metadata(name), should_execute=_saved.should_execute(name))
+
+
+_regular_schedules = {job.name: _regular_schedule(DATASETS[key], job) for key, job in SOURCE_FEATURE_JOBS.items()}
+start_collection_sampler(_sync_engine, collection_loads)
 
 
 @sensor(name="forest_collection_rerun", jobs=list(SOURCE_FEATURE_JOBS.values()), minimum_interval_seconds=RERUN_INTERVAL_SECONDS,

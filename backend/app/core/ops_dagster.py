@@ -225,6 +225,13 @@ class OpsDagster:
     async def execute(self, name: str, variables: Mapping[str, Any]) -> dict[str, Any]:
         return await self._send(name, DOCUMENTS[name], variables)
 
+    async def common(self, document: str, variables: Mapping[str, Any]) -> dict[str, Any]:
+        """공용 코드가 만든 문서를 보낸다. 사용자 입력은 변수에만 들어간다."""
+        match = re.match(r"\s*(?:query|mutation)\s+(\w+)", document)
+        if match is None:
+            raise ValueError("이름 없는 Dagster 문서입니다.")
+        return await self._send(match.group(1), document, variables)
+
     async def catalog(self) -> dict[str, Any]:
         data = await self.execute("KtOpsForestCatalog", {"selector": self.selector})
         repo = data.get("repositoryOrError") or {}

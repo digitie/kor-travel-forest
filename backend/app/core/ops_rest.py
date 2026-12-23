@@ -21,6 +21,7 @@ from fastapi.routing import APIRoute
 from kortravelcommon.ops.action_handler import ActionAccess
 from kortravelcommon.ops.action_store import REPLAY_HEADERS, ActionRecord
 from kortravelcommon.ops.actions import action_problem, parse_idempotency_key, result_http_status
+from kortravelcommon.ops.collection_console import COLLECTION_ACTIONS
 from kortravelcommon.ops.cursor import CursorCodec, query_fingerprint
 from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
 from kortravelcommon.ops.dagster_events import EventCursorError, matches_event, next_event_cursor
@@ -38,6 +39,7 @@ from kortravelcommon.ops.models import (
     OpsSourceStatus,
     to_kst_iso,
 )
+from kortravelcommon.ops.read_router import OpsReaders, build_ops_read_router
 from kortravelcommon.ops.request_id import current_request_id, is_valid_request_id
 from kortravelcommon.ops.resource_router import can_read_resources
 from kortravelcommon.sync_freshness import FreshnessInputs, freshness_state
@@ -50,6 +52,7 @@ from app.core.ops_actions import (
     instigator_disabled, run_actions, validate,
 )
 from app.core.ops_bridge import run_trigger
+from app.core.ops_collections import build_collections
 from app.core.ops_dagster import ACTIVE, LAUNCHABLE, OpsDagster, instigator_state, instigator_status, tags_for, uuid_text, valid_name
 from app.core.ops_log_console import PERIODS, LogLevel, Source, stored_logs, stored_timeline
 from app.core.ops_models import (
@@ -217,6 +220,13 @@ class OpsRest:
             return hmac.digest(db_url.encode(), f"kor-travel-forest/ops/{purpose}/v1".encode(), hashlib.sha256)
         self.reads = OpsReads(self.engine, CursorCodec({"k1": key("cursor")}, "k1")) if self.engine else None
         self.actions = ForestActions(self.engine, self.dagster, key=key("action-fingerprint")) if self.engine else None
+        self.collections, applier = build_collections(
+            runtime.settings, engine=lambda: self.engine, dagster=self.dagster, resources=self.resources,
+            audit=self.actions.store if self.actions else None,
+        )
+        if self.actions is not None:
+            self.actions.collections = self.collections
+            runtime.reconcile_schedules = applier.reconcile
 
     async def aclose(self) -> None:
         await self.dagster.aclose()
@@ -422,6 +432,8 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
         if body.action in TIERS and not access_for(caller).permits(body.action):
             raise OpsError(403, "FORBIDDEN", result="rejected", action_id=action_id)
         body = validate(body, action_id)
+        if body.action in COLLECTION_ACTIONS and (error := rest.collections.validate(body)):
+            raise OpsError(422, error, result="rejected", action_id=action_id)
         begin = await rest.actions.begin(caller.sub, action_id, body, request_id())
         if begin.kind == "replay":
             return action_response(request, checked(caller, begin.record), replay=True)
@@ -481,6 +493,14 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
         outcome = await rest.actions.finalize(actor=caller.sub, action_id=action_id, token=token, req=retry,
                                               request_id=record.request_id, observed=observed)
         return action_response(request, checked(caller, outcome))
+
+    async def collection_reader(auth: Principal = Depends(authenticate)) -> ActionAccess | None:
+        return access_for(auth) if rest.enabled and ops_live.SCOPE_READ in auth.scopes else None
+
+    router.include_router(build_ops_read_router(
+        OpsReaders(**rest.collections.readers()), authenticate=collection_reader,
+        request_id=lambda _request: request_id(), denied_status=404,
+    ))
 
     @router.get("/resources", response_model=OpsEnvelope[OpsResources], responses=READ_ERRORS)
     async def resources(request: Request, caller: Principal = Depends(principal)):

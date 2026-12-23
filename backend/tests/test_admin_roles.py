@@ -91,7 +91,8 @@ def test_ops_actions_follow_roles() -> None:
         return ops_live.action_access(settings, ops_live.AdminPrincipal("sub", scopes, frozenset(roles))).actions
 
     assert actions({"viewer"}) == frozenset()
-    assert actions({"operator"}) == frozenset(ADMIN_ACTIONS) - {"run.force_terminate"}
+    assert actions({"operator"}) == frozenset(ADMIN_ACTIONS) - {
+        "run.force_terminate", "schedule.set_cron", "schedule.clear_cron"}
     assert actions({"admin"}) == frozenset(ADMIN_ACTIONS)
     # 역할 필드를 주지 않은 기존 생성은 예전 단일 관리자다.
     assert ops_live.action_access(settings, ops_live.AdminPrincipal("sub", scopes)).actions == frozenset(ADMIN_ACTIONS)

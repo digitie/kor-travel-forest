@@ -53,6 +53,7 @@ export const OPS_EXTENSIONS_LABEL = "숲·산 운영 도구";
 
 export const OPS_EXTENSIONS = {
   collections: { href: "/ops/x/collections", title: "수집 상태", description: "모든 제공기관의 연결·수집 상태와 Dagster 실행 기록을 확인합니다. 활성 설정과 실제 수집 성공을 구분합니다." },
+  schedules: { href: "/ops/x/schedules", title: "수집 일정", description: "언제 무엇을 받는지, 다른 작업과 겹치는지, 메모리와 DB를 얼마나 쓰는지 보고 받는 날짜와 시각을 바꿉니다." },
 } as const;
 
 const navItems = [

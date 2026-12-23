@@ -100,6 +100,17 @@ describe("Ops BFF", () => {
     expect(upstream.mock.calls[0][1].headers.get("x-forest-admin-token")).toBe(token);
   });
 
+  it("forwards a cron with spaces to the collection preview and nothing else", async () => {
+    const upstream = vi.fn().mockResolvedValue(Response.json({ data: {} }));
+    vi.stubGlobal("fetch", upstream);
+    const path = "collections/shelter_collection_job_schedule";
+    expect((await GET(await adminRequest(`${path}/preview?cron=30+2+20+*+*`), context(`${path}/preview`))).status).toBe(200);
+    expect(upstream.mock.calls[0][0].searchParams.get("cron")).toBe("30 2 20 * *");
+    expect((await GET(await adminRequest(`${path}?cron=x`), context(path))).status).toBe(422);
+    expect((await GET(await adminRequest(`${path}/edit`), context(`${path}/edit`))).status).toBe(404);
+    expect(upstream).toHaveBeenCalledTimes(1);
+  });
+
   it("requires first-party JSON actions and forwards idempotency and replay", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response("{}", {
       status: 202, headers: { "content-type": "application/json", "idempotency-replayed": "true", "retry-after": "2" },

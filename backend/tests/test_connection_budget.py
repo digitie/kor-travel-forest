@@ -10,6 +10,8 @@ URL = "postgresql+asyncpg://user:pw@db.invalid/forest"
 LEADER = 1
 #: 공용 Dagster가 forest 실행을 한 번에 하나만 돌린다(Manager 설정).
 CONCURRENT_RUNS = 1
+#: 코드 서버가 수집 부하를 적을 때 여는 접속(pool 없음).
+LOAD_SAMPLER = 1
 
 
 async def test_the_most_connections_forest_can_open(monkeypatch) -> None:
@@ -28,4 +30,4 @@ async def test_the_most_connections_forest_can_open(monkeypatch) -> None:
     backend = limit["api"] + limit["ops"] + LEADER
     run = limit["collector"] + limit["telemetry"]
     recovery_sensor = limit["collector"]
-    assert backend + CONCURRENT_RUNS * run + recovery_sensor == 15
+    assert backend + CONCURRENT_RUNS * run + recovery_sensor + LOAD_SAMPLER == 16

@@ -5,8 +5,8 @@ import {
   OPS_NAV_ITEMS, opsMenuGroups,
 } from "@kor-travel/ui/ops";
 import {
-  BellIcon, CalendarClockIcon, ChartNoAxesCombinedIcon, HeartPulseIcon, LayoutDashboardIcon, ListTreeIcon,
-  ListChecksIcon, MapPinIcon, NetworkIcon, WorkflowIcon,
+  BellIcon, CalendarClockIcon, CalendarRangeIcon, ChartNoAxesCombinedIcon, HeartPulseIcon, LayoutDashboardIcon, ListTreeIcon,
+  ListChecksIcon, NetworkIcon, WorkflowIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useState, type ReactNode } from "react";
@@ -85,8 +85,12 @@ const icons = {
   calls: <NetworkIcon aria-hidden="true" className="size-4" />,
   logs: <ListTreeIcon aria-hidden="true" className="size-4" />,
 };
-const extensions = Object.entries(OPS_EXTENSIONS).map(([id, { href, title }]) => ({
-  id, href, label: title, icon: id === "collections" ? <ListChecksIcon aria-hidden="true" className="size-4" /> : <MapPinIcon aria-hidden="true" className="size-4" />,
+const extensionIcons = {
+  collections: <ListChecksIcon aria-hidden="true" className="size-4" />,
+  schedules: <CalendarRangeIcon aria-hidden="true" className="size-4" />,
+};
+const extensions = (Object.keys(OPS_EXTENSIONS) as (keyof typeof OPS_EXTENSIONS)[]).map(id => ({
+  id, href: OPS_EXTENSIONS[id].href, label: OPS_EXTENSIONS[id].title, icon: extensionIcons[id],
 }));
 
 export function useOpsAccess() {

@@ -191,6 +191,8 @@ class OpsRuntime:
             limits=LIVE_LIMITS,
         )
         self.bridge: OpsBridge | None = None
+        #: 저장한 수집 주기를 다시 반영하는 함수. 브리지 leader가 부른다.
+        self.reconcile_schedules: Callable[[], Awaitable[None]] | None = None
 
     def capabilities(self) -> list[str]:
         return ["live"] if self.live else []
@@ -204,7 +206,8 @@ class OpsRuntime:
             try:
                 from app.core.ops_bridge import OpsBridge
 
-                self.bridge = OpsBridge(self.settings, engine=self.engine, hub=self.hub if self.live else None)
+                self.bridge = OpsBridge(self.settings, engine=self.engine, hub=self.hub if self.live else None,
+                                        reconcile=self.reconcile_schedules)
                 self.bridge.start()
             except Exception as exc:  # noqa: BLE001 - 브리지 실패가 API를 멈추지 않는다
                 _log.warning("운영 콘솔 Dagster 브리지를 켜지 못했다(%s) — 브리지 없이 기동한다", type(exc).__name__)
