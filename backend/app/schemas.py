@@ -205,6 +205,26 @@ class ExportPlaceBatch(BaseModel):
     items: list[ExportPlaceBatchItem]
 
 
+class ExportListedPlace(BaseModel):
+    item_id: UUID = Field(description="바뀌지 않는 항목 번호. kor-travel-map의 `curation_item_id`와 같다")
+    position: int = Field(description="원래 명단의 순서. kor-travel-map에 남은 장소의 자리는 비어 있다")
+    name: str = Field(description="명단에 적힌 이름")
+    place: ExportPlace
+
+
+class ExportPlaceListDetail(BaseModel):
+    """추천 명단 가운데 숲·산 장소만. 같은 명단의 나머지 장소는 kor-travel-map에 있다."""
+
+    list_id: UUID = Field(description="바뀌지 않는 명단 번호. kor-travel-map의 `collection_id`와 같다")
+    key: str
+    title: str
+    provider: str
+    source_name: str
+    source_url: str
+    item_summary: str = Field(description="명단의 모든 장소에 붙이는 설명")
+    items: list[ExportListedPlace] = Field(description="명단의 순서대로. 은퇴한 장소도 `retired_at`과 함께 있다")
+
+
 class ForestPlaceListItem(BaseModel):
     place_id: UUID
     name: str = Field(description="명단에 적힌 이름")

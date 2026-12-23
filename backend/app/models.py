@@ -240,6 +240,10 @@ class PlaceList(Base):
     provider: Mapped[str] = mapped_column(String(80))
     source_name: Mapped[str] = mapped_column(Text)
     source_url: Mapped[str] = mapped_column(Text)
+    #: 바뀌지 않는 명단 번호. kor-travel-map의 `collection_id`와 같다. `0004`를 올린 뒤 명단을 다시 넣을 때까지 비어 있다.
+    list_id: Mapped[uuid.UUID | None] = mapped_column(unique=True)
+    #: 명단의 모든 장소에 붙이는 설명.
+    item_summary: Mapped[str | None] = mapped_column(Text)
 
 
 class PlaceListItem(Base):
@@ -248,9 +252,12 @@ class PlaceListItem(Base):
 
     list_key: Mapped[str] = mapped_column(ForeignKey("place_lists.list_key", ondelete="CASCADE"), primary_key=True)
     place_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("place_ids.place_id", ondelete="RESTRICT"), primary_key=True)
+    #: 원래 명단의 순서. 나머지 장소가 Map에 있어 번호가 건너뛴다.
     position: Mapped[int] = mapped_column(Integer)
     #: 명단에 적힌 이름. 장소 이름과 다를 수 있다.
     name: Mapped[str] = mapped_column(Text)
+    #: 바뀌지 않는 항목 번호. kor-travel-map의 `curation_item_id`와 같다.
+    item_id: Mapped[uuid.UUID | None] = mapped_column(unique=True)
 
 
 class PlacePhoto(Base):

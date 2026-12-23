@@ -19,8 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.time_utils import serialize_utc
-from app.models import PlaceId, PlaceListItem, SourceFeature
-from app.schemas import ExportPlace, ExportPlaceBatch, ExportPlaceBatchItem, ExportPlaceDetail, ExportPlaceList
+from app.models import PlaceId, PlaceList, PlaceListItem, SourceFeature
+from app.schemas import (ExportListedPlace, ExportPlace, ExportPlaceBatch, ExportPlaceBatchItem, ExportPlaceDetail, ExportPlaceList,
+                         ExportPlaceListDetail)
 from app.service_exports import begin_snapshot, bounded, end_snapshot, require_service_access
 from app.services.containing_areas import ContainingAreas
 from app.services.place_extras import Extras, read_extras
@@ -167,6 +168,29 @@ def build_service_place_router(settings: Settings, get_db: Callable[..., AsyncIt
         ids = await areas.find(session, longitude, latitude)
         rows = (await session.execute(_active().where(SourceFeature.id.in_(ids)))).all() if ids else []
         return await _list(session, sorted(rows, key=lambda row: ids.index(row.id)), len(rows))
+
+    @router.get("/lists/{list_id}", response_model=ExportPlaceListDetail, responses={
+        404: {"description": "숲·산 장소가 든 명단이 아니다"}, 503: {"description": "명단을 아직 넣지 않았다"}})
+    @bounded
+    async def listed_places(list_id: UUID, session: AsyncSession = Depends(get_db)) -> ExportPlaceListDetail:
+        """추천 명단 하나와 거기 든 숲·산 장소. 자르지 않는다."""
+        await begin_snapshot(session)
+        # 넣기 전에 404를 주면 소비자가 "숲·산 장소가 없는 명단"으로 읽고 그 장소를 빠뜨린다.
+        if not (await session.scalars(select(PlaceList.list_id).where(PlaceList.list_id.is_not(None)).limit(1))).first():
+            raise HTTPException(503, "추천 명단을 아직 넣지 않았습니다.")
+        found = (await session.execute(select(*PlaceList.__table__.columns).where(PlaceList.list_id == list_id))).one_or_none()
+        if found is None:
+            raise HTTPException(404, "숲·산 장소가 든 명단이 아닙니다.")
+        items = (await session.execute(select(PlaceListItem.item_id, PlaceListItem.position, PlaceListItem.name, PlaceListItem.place_id)
+                 .where(PlaceListItem.list_key == found.list_key).order_by(PlaceListItem.position, PlaceListItem.item_id))).all()
+        rows = await _resolve(session, [item.place_id for item in items])
+        extras = await read_extras(session, {row.id for row in rows.values()})
+        await end_snapshot(session)
+        return ExportPlaceListDetail(
+            list_id=list_id, key=found.list_key, **{name: getattr(found, name) for name in (
+                "title", "provider", "source_name", "source_url", "item_summary")},
+            items=[ExportListedPlace(item_id=item.item_id, position=item.position, name=item.name,
+                                     place=ExportPlace(**_place(rows[item.place_id], extras))) for item in items])
 
     @router.get("/{place_id}", response_model=ExportPlaceDetail, responses={404: {"description": "모르는 장소 번호"}})
     @bounded

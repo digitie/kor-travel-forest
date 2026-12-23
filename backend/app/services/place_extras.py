@@ -5,6 +5,8 @@ kor-travel-map에서 숲·산을 지우기 전에 옮겨 온 것이다(2026-12-2
 
 장소는 번호로 가리킨다. 이름이 바뀐 장소로 번호를 옮기면(`move_place_ids`) 여기 적은 것도 따라간다.
 
+**명단은 Map과 나누어 갖는다.** 같은 명단의 나머지 장소는 Map에 있다. PinVi가 둘을 한 명단으로 합칠 수 있게 명단 번호, 항목 번호, 원래 순서를 Map과 같게 적는다.
+
 **같은 곳의 Map 번호**는 이름, 시군구, 주소(없으면 읍면동)가 맞는 것과 하나씩 확인한 것만 적는다. 관광공사나 고캠핑처럼 Map에 남는 자료의 장소다. 큰
 산, 섬, 국립공원처럼 한 점으로 나타내기 어려운 곳은 적지 않는다. PinVi가 한 곳을 두 번 보여 주지 않는 데 쓴다. 비어 있어도 된다.
 """
@@ -47,9 +49,10 @@ def read_file(path: Path = PATH) -> dict[type, list[dict[str, Any]]]:
     photos: dict[UUID, int] = defaultdict(int)
     rows: dict[type, list[dict[str, Any]]] = {PlaceList: [], PlaceListItem: [], PlacePhoto: [], PlaceMapTwin: []}
     for entry in data["lists"]:
-        rows[PlaceList].append({"list_key": entry["key"], **{name: entry[name] for name in ("title", "provider", "source_name", "source_url")}})
-        rows[PlaceListItem] += [{"list_key": entry["key"], "place_id": UUID(number), "position": position, "name": name}
-                                for position, (number, name) in enumerate(entry["places"])]
+        rows[PlaceList].append({"list_key": entry["key"], "list_id": UUID(entry["id"]), **{
+            name: entry[name] for name in ("title", "provider", "source_name", "source_url", "item_summary")}})
+        rows[PlaceListItem] += [{"list_key": entry["key"], "place_id": UUID(number), "position": position, "name": name, "item_id": UUID(item)}
+                                for number, name, position, item in entry["places"]]
     for entry in data["photos"]:
         number = UUID(entry["place_id"])
         rows[PlacePhoto].append({**entry, "place_id": number, "position": photos[number]})

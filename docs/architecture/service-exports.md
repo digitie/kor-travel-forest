@@ -62,6 +62,7 @@ PinVi 서버가 쓴다. 인증과 시간 상한은 위와 같고 코드의 정�
 | `/v1/service/exports/places/search?q=&dataset=` | 이름 검색 | 2자 이상, 50개 |
 | `/v1/service/exports/places/batch?id=&id=` | 번호 여러 개를 한꺼번에 | 100개 |
 | `/v1/service/exports/places/containing?latitude=&longitude=` | 좌표를 덮는 국립공원과 보호지역. 작은 면이 앞이다 | 없음 |
+| `/v1/service/exports/places/lists/{list_id}` | 추천 명단 하나와 거기 든 숲·산 장소 전부 | 없음 |
 | `/v1/service/exports/places/{place_id}?geometry=true` | 상세. `geometry`를 주면 경로의 선도 낸다 | 1개 |
 
 - **번호 규칙**: forest 번호는 `UUIDv5(6f0c3d0e-5b0f-5c53-9f55-1a7f2a1d7c11, "데이터셋|원천 식별자")`다. DB를 새로 만들어도 같다. 규칙이 바뀌면 저장된 여행이
@@ -70,6 +71,8 @@ PinVi 서버가 쓴다. 인증과 시간 상한은 위와 같고 코드의 정�
 - 범위 조회와 검색은 지금 있는 장소만 준다. 상한을 넘으면 자르고 `truncated`를 참으로 준다. 번호로 물으면 은퇴한 장소도 마지막 내용과 은퇴 시각을 함께 준다.
 - 장소마다 `lists`(든 추천 명단), `photos`(관광사진과 출처), `map_place_ids`(같은 곳을 가리키는 Map의 다른 자료)를 함께 준다. 없으면 빈 목록이다. 정본은
   `backend/app/services/place_extras.json`이다([고치는 법](../runbooks/deployment.md#추천-명단과-사진)).
+- **명단 조회**(`lists/{list_id}`): 한 명단의 나머지 장소는 kor-travel-map에 있다. 명단 번호, 항목 번호(`item_id`), 순서(`position`)가 Map과 같아 소비자가 하나로 합칠 수 있다.
+  숲·산 장소가 없는 명단은 404다. 명단을 아직 넣지 않았으면 404가 아니라 503이다. 소비자가 "숲·산 장소가 없다"로 읽지 않게 한다. 은퇴한 장소도 `retired_at`과 함께 준다.
 - `map_place_ids`는 이름, 시군구, 주소(주소가 없는 자료는 읍면동)가 맞는 것과 하나씩 확인한 것만 적었다. 큰 산, 섬, 국립공원처럼 한 점으로 나타내기 어려운 곳은 없다. 소비자는
   같은 응답에 forest 장소가 있을 때만 그 Map 장소를 숨긴다.
 - 수집이 오래 멈춰도 503으로 막지 않는다. 이 조회는 집합을 맞추는 데 쓰지 않으므로 빠진 장소가 삭제로 이어지지 않는다.
