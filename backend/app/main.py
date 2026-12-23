@@ -14,7 +14,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import FileResponse, JSONResponse
 from kortravelcommon.health import ProbeFailure, bounded_probe
+from kortravelcommon.ops.redaction import Redactor
 from kortravelcommon.validation import safe_validation_errors
+from kortravelcommon.web.access_log import install_access_log_redaction
 from kortravelcommon.web.security_headers import apply_security_headers
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from sqlalchemy import exists, select
@@ -126,6 +128,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     provider_keys = api_keys(engine, resolved_settings, on_change=hide_provider_keys)
     _install_exception_log_redaction(provider_keys.secret_values())
+    # uvicorn은 접근 로그에 주소를 query까지 쓴다. 키와 함께 이용자의 위치일 수 있는 좌표도 가린다.
+    install_access_log_redaction(
+        Redactor(extra_query_params=("latitude", "longitude", "bbox")), loggers=("uvicorn.access",))
     # 운영 콘솔 실시간 채널·Dagster 브리지(PR②). 설정이 없으면 live는 꺼진 채 경로만 있다(OpenAPI 고정).
     ops_runtime = ops_live.OpsRuntime(resolved_settings, fallback_engine=engine)
     ops_api = ops_rest.OpsRest(ops_runtime)
