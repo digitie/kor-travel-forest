@@ -48,6 +48,12 @@ class Selection:
     cleared: Mapping[str, int] = field(default_factory=dict)
     #: 직전에 있던 식별자가 이번에 없는 이유를 아는가. 아는 부재는 축소 가드가 세지 않는다.
     explains_absent: Callable[[str, Collection[str]], bool] = lambda _previous, _present: False
+    #: 읽지 못한 행이 있어 이번 결과로는 부재를 믿을 수 없는 이유. 있으면 읽은 항목만 반영하고 실행은 실패로 끝낸다.
+    unread: str | None = None
+    #: `unread`일 때 이번에 없는 항목을 그대로 둘지. 저장한 식별자와 속성을 받는다.
+    keeps_absent: Callable[[str, Mapping[str, Any]], bool] = lambda _key, _attributes: True
+    #: 이미 저장돼 있으면 이번 값으로 덮지 않을 식별자. 값을 짐작한 항목이다.
+    guessed: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if self.received != len(self.records) + sum(self.excluded.values()):

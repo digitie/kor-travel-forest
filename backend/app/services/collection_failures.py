@@ -69,6 +69,10 @@ class SourceFileError(RuntimeError):
     """제공기관이 파일을 주지 않았거나 파일 정보의 형식이 바뀌었다. 문장에는 자료 번호와 라이브러리의 고정 문구만 넣는다."""
 
 
+class PartlyUnreadError(SourceFileError):
+    """읽지 못한 행이 있다. 읽은 항목은 이미 반영했고, 없어 보이는 항목은 그대로 두었다."""
+
+
 class ShrunkSourceFeatureSetError(RuntimeError):
     """이유를 모르는 부재가 상한을 넘었다. 직전 집합을 그대로 둔다."""
 

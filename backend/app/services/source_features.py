@@ -36,6 +36,7 @@ from app.services.collection_failures import (
     ChangedSourceFeatureSetError,
     EmptySourceFeatureSetError,
     IncompleteSourceCollectionError,
+    PartlyUnreadError,
     ShrunkSourceFeatureSetError,
     failure_code,
     is_transient,
@@ -434,10 +435,13 @@ async def replace_source_features(
         SourceFeature.id, SourceFeature.source_entity_id, SourceFeature.content_hash, SourceFeature.retired_at,
         SourceFeature.name, SourceFeature.latitude, SourceFeature.longitude,
         SourceFeature.geometry_wkb.is_not(None).label("has_geometry"),
+        *([SourceFeature.attributes_json] if selection.unread else ()),
     ).where(*scope))).all()}
     active = {key for key, row in stored.items() if row.retired_at is None}
     present = {record.source_entity_id for record in selection.records}
-    absent = active - present
+    kept = {key for key, row in stored.items() if key not in present and selection.keeps_absent(key, row.attributes_json)} \
+        if selection.unread else set()
+    absent = active - present - kept
     unexplained = sorted(key for key in absent if not selection.explains_absent(key, present))
     explained = len(absent) - len(unexplained)
     if len(unexplained) > _allowed_losses(len(active), max_absent_ratio):
@@ -449,7 +453,7 @@ async def replace_source_features(
 
     gone = absent
     if not dataset.keeps_history:
-        gone, absent = stored.keys() - present, set()
+        gone, absent = stored.keys() - present - kept, set()
         for keys in _batches(sorted(gone)):
             ids = [stored[key].id for key in keys]
             await session.execute(delete(PlaceId).where(PlaceId.source_feature_id.in_(ids)).execution_options(synchronize_session=False))
@@ -465,6 +469,8 @@ async def replace_source_features(
         added, changed = [], []
         for record in records:
             values, row = _values(record), stored.get(record.source_entity_id)
+            if row is not None and row.retired_at is None and record.source_entity_id in selection.guessed:
+                continue
             if row is None:
                 added.append({**values, "source": dataset.key, "subset": subset, "revision": 1,
                               "first_seen_at": collected_at, "last_seen_at": collected_at, "changed_at": collected_at})
@@ -479,7 +485,10 @@ async def replace_source_features(
             await connection.execute(insert(table), added)
         counts["added"] += len(added)
         counts["changed"] += len(changed)
-    await session.execute(update(SourceFeature).where(*scope, SourceFeature.retired_at.is_(None)).values(
+    # 그대로 둔 항목은 이번에 본 것이 아니다.
+    unseen = [stored[key].id for key in kept]
+    await session.execute(update(SourceFeature).where(
+        *scope, SourceFeature.retired_at.is_(None), *([SourceFeature.id.not_in(unseen)] if unseen else ())).values(
         last_seen_at=collected_at).execution_options(synchronize_session=False))
     await assign_place_ids(session, dataset.key, collected_at)
     return {"received": selection.received, "stored": len(selection.records), **counts,
@@ -585,13 +594,17 @@ class SourceFeatureCollectionService:
                 parse_status="success", parse_error=None,
             ))
             state = await get_or_create_state(session, dataset.key)
-            state.last_success_at = received_at
-            state.last_error = state.last_error_code = None
+            unread = "; ".join(selection.unread for selection, _item in loaded.values() if selection.unread)
+            if not unread:
+                state.last_success_at = received_at
+                state.last_error = state.last_error_code = None
             state.updated_at = now_utc()
             finished = await session.get(CollectionRun, run_id)
-            finished.status = "success"
+            finished.status = "failed" if unread else "success"
             finished.finished_at = now_utc()
             await session.commit()
+            if unread:
+                raise PartlyUnreadError(f"{dataset.key}: {unread}")
             return {"status": "success", "run_id": run_id, **summary}
         except (Exception, asyncio.CancelledError) as exc:
             await session.rollback()

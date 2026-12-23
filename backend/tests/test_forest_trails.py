@@ -30,7 +30,7 @@ from sqlalchemy import func, select
 from app.core.time_utils import now_utc
 from app.db.session import create_engine_and_session_factory, init_database
 from app.main import create_app
-from app.models import PlaceId, SourceFeature
+from app.models import CollectionRun, PlaceId, SourceFeature
 from app.services import forest_trails
 from app.services.collection_failures import MissingServiceKeyError, SourceFileError, failure_code, rerun_delay
 from app.services.forest_trails import ReferenceLine, TrailFile, select_dulle_trails, select_mountain_trails, to_segments
@@ -240,57 +240,114 @@ def test_every_forecast_page_is_read_or_the_collection_fails(monkeypatch, test_s
     if max_pages > 1:
         fetched = asyncio.run(call)
         assert len(fetched.items.rows) == 3 and fetched.provenance == {
-            "pages": 2, "source_rows": 3, "unreadable": 0, "no_end": 0, "unreadable_end": 0} and asked == [1, 2]
+            "pages": 2, "source_rows": 3, "unreadable_old": 0, "no_end": 0, "unreadable_recent": 0} and asked == [1, 2]
     else:
         with pytest.raises(SourceFileError):
             asyncio.run(call)
 
 
-@pytest.mark.parametrize("change", [
-    {"frstFrcstIssuDt": "26년 12월 13일"}, {"frstFrcstIssuDt": None}, {"ocrnFrcstIssuInsttNm": " "}, {"frcstIssuKindNm": None},
-    {"lastFrcstRmvDt": "26년 12월 13일"}])
-def test_a_changed_source_format_fails_instead_of_looking_empty(change):
-    good, bad = (forecasts(row).rows[0] for row in ({}, change))
-    assert check_readable("예보", [good] * 9_990 + [bad] * 10)["no_end"] == 0  # 몇 건은 원천의 실수로 본다.
-    with pytest.raises(SourceFileError, match="읽지 못했습니다"):
-        check_readable("예보", [good] * 9_989 + [bad] * 11)
+UNREADABLE = {"발령 시각": {"frstFrcstIssuDt": "26년 12월"}, "빈 발령 시각": {"frstFrcstIssuDt": None}, "기관": {"ocrnFrcstIssuInsttNm": " "},
+              "종류": {"frcstIssuKindNm": None}, "해제 시각": {"lastFrcstRmvDt": "26년 12월"}}
+LANDSLIDE = "krforest_landslide_forecast_issues"
+
+
+@pytest.mark.parametrize("name", UNREADABLE)
+def test_only_a_few_old_rows_may_be_unreadable(name):
+    """지난 예보 몇 건은 원천의 실수로 본다. 넘으면 표기가 바뀐 것이다. 발령 시각을 읽지 못하면 지난 예보인지 알 수 없다."""
+    old = {"frstFrcstIssuDt": "2020-08-01 10:00:00", "lastFrcstRmvDt": "2020-08-02 10:00:00"}
+    good, bad = (forecasts({**old, **row}).rows[0] for row in ({}, UNREADABLE[name]))
+    dated = "발령 시각" not in name
+    counts = check_readable("예보", [good] * 9_990 + [bad] * 10)
+    assert (counts["unreadable_old"], counts["unreadable_recent"]) == ((10, 0) if dated else (0, 10))
+    if dated:
+        with pytest.raises(SourceFileError, match=f"{name} 11건"):
+            check_readable("예보", [good] * 9_989 + [bad] * 11)
 
 
 def test_a_renamed_end_field_fails_but_forecasts_without_an_end_do_not():
     ended, automatic = (forecasts(row).rows[0] for row in ({}, {"lastFrcstRmvDt": None}))
-    assert check_readable("예보", [ended] * 6 + [automatic] * 4) == {"unreadable": 0, "no_end": 4, "unreadable_end": 0}
+    assert check_readable("예보", [ended] * 6 + [automatic] * 4) == {"unreadable_old": 0, "no_end": 4, "unreadable_recent": 0}
     with pytest.raises(SourceFileError, match="해제 시각이 없습니다"):
         check_readable("예보", [automatic] * 10)
 
 
-def test_unreadable_forecasts_do_not_delete_the_stored_ones(monkeypatch, test_settings):
+def _collect_forecasts(monkeypatch, test_settings, rounds: list[list[dict]]) -> list[tuple[str | None, dict[str, dict]]]:
+    """원천 응답을 차례로 받는다. 차례마다 실패 문구와 저장된 예보(기관 이름 → 속성)를 돌려준다."""
     monkeypatch.setattr("app.services.landslide_forecasts.MIN_SOURCE_ROWS", 1)
-    key, row = "krforest_landslide_forecast_issues", FIXTURE["landslide_forecasts"][0]
-    now = now_utc().astimezone(timezone(timedelta(hours=9)))
-    good = {**row, "frstFrcstIssuDt": f"{now - timedelta(hours=2):%Y-%m-%d %H:%M:%S}", "lastFrcstRmvDt": f"{now:%Y-%m-%d %H:%M:%S}"}
-    old = {**row, "frstFrcstIssuDt": "2020-08-01 10:00:00", "lastFrcstRmvDt": "2020-08-02 10:00:00"}
 
     async def body(app):
-        kept = []
+        seen = []
         async with app.state.session_factory() as session:
-            for items, fails in (([good], False), ([{**good, "frstFrcstIssuDt": "26년 12월"}], True), ([old], False)):
+            for items in rounds:
                 async def fetch(context, items=items):
                     return await fetch_landslide_forecasts(replace(context, settings=SimpleNamespace(data_go_kr_service_key="k" * 20)),
                         transport=httpx.MockTransport(lambda _request: httpx.Response(200, json={"response": {
                             "header": {"resultCode": "00", "resultMsg": "NORMAL SERVICE."},
-                            "body": {"items": {"item": items}, "numOfRows": 1000, "pageNo": 1, "totalCount": 1}}})))
+                            "body": {"items": {"item": items}, "numOfRows": 1000, "pageNo": 1, "totalCount": len(items)}}})))
 
-                call = SourceFeatureCollectionService(test_settings, replace(DATASETS[key], fetch=fetch)).collect(session)
-                if fails:
-                    with pytest.raises(SourceFileError):
-                        await call
-                else:
-                    await call
-                kept.append(await session.scalar(select(func.count()).select_from(SourceFeature).where(SourceFeature.source == key)))
-        return kept
+                error = None
+                try:
+                    await SourceFeatureCollectionService(test_settings, replace(DATASETS[LANDSLIDE], fetch=fetch)).collect(session)
+                except SourceFileError as exc:
+                    error = str(exc)
+                    assert failure_code(exc) == "SOURCE_SCHEMA_DRIFT" and rerun_delay(exc) is None
+                run = await session.scalar(select(CollectionRun).order_by(CollectionRun.id.desc()).limit(1))
+                state = next(item for item in (await provider_status(session, test_settings)).items if item.source == LANDSLIDE)
+                assert (run.status, run.error_message, state.error_code) == (
+                    ("failed", f"PartlyUnreadError: {error}", "source_schema_drift") if error else ("success", None, None))
+                rows = (await session.scalars(select(SourceFeature).where(SourceFeature.source == LANDSLIDE))).all()
+                assert await session.scalar(select(func.count()).select_from(PlaceId)) == len(rows)
+                seen.append((error, {row.attributes_json["issuing_institution"]: row.attributes_json for row in rows}))
+                await session.rollback()
+        return seen
 
+    test_settings.data_go_kr_service_key = "k" * 20
     with TestClient(create_app(test_settings), client=("127.0.0.1", 50000)) as client:
-        assert client.portal.call(body, client.app) == [1, 1, 0]
+        return client.portal.call(body, client.app)
+
+
+def _issued(institution: str, *, hours: float, lasts: float | None = 24, **change) -> dict:
+    """`hours`시간 전에 발령해 `lasts`시간 이어지는 예보."""
+    start = now_utc().astimezone(timezone(timedelta(hours=9))) - timedelta(hours=hours)
+    return {**FIXTURE["landslide_forecasts"][0], "ocrnFrcstIssuInsttNm": institution, "frstFrcstIssuDt": f"{start:%Y-%m-%d %H:%M:%S}",
+            "lastFrcstRmvDt": None if lasts is None else f"{start + timedelta(hours=lasts):%Y-%m-%d %H:%M:%S}", **change}
+
+
+@pytest.mark.parametrize("name", UNREADABLE)
+def test_unreadable_recent_rows_keep_the_stored_forecasts_and_still_let_new_ones_in(monkeypatch, test_settings, name):
+    towns = [f"강원특별자치도 시험{index}군" for index in range(5)]
+    stored = [_issued(town, hours=2) for town in towns]
+    broken = [{**row, **UNREADABLE[name]} for row in stored]
+    new = _issued("경상북도 울릉군", hours=1)
+    # 이력이 길어 다섯 건은 0.1%보다 훨씬 적다.
+    history = [_issued("전라남도 구례군", hours=24 * 900 + index) for index in range(6_000)]
+    first, second, third = _collect_forecasts(monkeypatch, test_settings, [stored, [*history, *broken, new], [*history, *stored, new]])
+    assert first[0] is None and set(first[1]) == set(towns)
+    assert f"5건을 읽지 못했습니다({name.removeprefix('빈 ')} 5건)" in second[0] and "시험" not in second[0]
+    assert set(second[1]) == {*towns, "경상북도 울릉군"}
+    # 해제 시각만 읽지 못했으면 저장해 둔 해제 시각을 지킨다.
+    assert all(second[1][town] == first[1][town] for town in towns)
+    assert third[0] is None and third[1] == second[1]
+
+
+def test_stored_forecasts_leave_by_their_own_time_while_a_row_is_unreadable(monkeypatch, test_settings):
+    week = 24 * 7
+    going, renewed = _issued("강원특별자치도 가군", hours=5), _issued("강원특별자치도 나군", hours=week + 30, lasts=week + 60)
+    unread = _issued("강원특별자치도 다군", hours=1, frcstIssuKindNm=None)
+    first, second = _collect_forecasts(monkeypatch, test_settings, [
+        [going, renewed],
+        # 가군은 보이지 않고, 나군은 원천이 7일 전에 끝났다고 고쳤다.
+        [_issued("강원특별자치도 나군", hours=week + 30, lasts=1), unread]])
+    assert set(first[1]) == {"강원특별자치도 가군", "강원특별자치도 나군"}
+    assert second[0] and set(second[1]) == {"강원특별자치도 가군"}
+    late = now_utc() + timedelta(days=9)
+    monkeypatch.setattr("app.services.landslide_forecasts.now_utc", lambda: late)
+    assert _collect_forecasts(monkeypatch, test_settings, [[unread]])[0][1] == {}
+
+
+def test_a_new_forecast_with_an_unreadable_end_is_shown_as_going_on(monkeypatch, test_settings):
+    [(error, stored)] = _collect_forecasts(monkeypatch, test_settings, [[_issued("강원특별자치도 가군", hours=1, lastFrcstRmvDt="26년 12월")]])
+    assert error and stored["강원특별자치도 가군"]["is_end_assumed"]
 
 
 def test_forecasts_need_a_key(test_settings):
