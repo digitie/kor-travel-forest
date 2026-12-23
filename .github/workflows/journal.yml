@@ -22,20 +22,20 @@ permissions:
 # common-ref는 Common 정책 커밋이다(프런트 정책 핀과 같다).
 jobs:
   fragments:
-    uses: digitie/kor-travel-common/.github/workflows/fragments-check.yml@a0b37b4a87d5d820147889f0ca8f01b56d4fbcce
+    uses: digitie/kor-travel-common/.github/workflows/fragments-check.yml@077057c7506e095b49091d49b3c1cdd9e2ba721b
     with:
       name: journal
-      common-ref: a0b37b4a87d5d820147889f0ca8f01b56d4fbcce
+      common-ref: 077057c7506e095b49091d49b3c1cdd9e2ba721b
       config: docs/fragments.toml
   vendored:
-    uses: digitie/kor-travel-common/.github/workflows/vendored-copies-check.yml@a0b37b4a87d5d820147889f0ca8f01b56d4fbcce
+    uses: digitie/kor-travel-common/.github/workflows/vendored-copies-check.yml@077057c7506e095b49091d49b3c1cdd9e2ba721b
     with:
       name: common copies
-      common-ref: a0b37b4a87d5d820147889f0ca8f01b56d4fbcce
+      common-ref: 077057c7506e095b49091d49b3c1cdd9e2ba721b
       manifest: kor-travel-common.vendored.json
   task-ledger:
-    uses: digitie/kor-travel-common/.github/workflows/task-ledger-check.yml@a0b37b4a87d5d820147889f0ca8f01b56d4fbcce
+    uses: digitie/kor-travel-common/.github/workflows/task-ledger-check.yml@077057c7506e095b49091d49b3c1cdd9e2ba721b
     with:
       name: task ledger
-      common-ref: a0b37b4a87d5d820147889f0ca8f01b56d4fbcce
+      common-ref: 077057c7506e095b49091d49b3c1cdd9e2ba721b
       config: docs/task-ledger.toml
