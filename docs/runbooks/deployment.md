@@ -253,7 +253,7 @@ q restore --snapshot <파일>        # 적어 둔 상태로 되돌린다
 `dulle_trail_collection_job`, `landslide_forecast_collection_job`
 
 배포 스크립트의 Dagster 버전 검사를 바꾼 #37은 이미지에 들어가는 것이 없다. 둘을 모두 병합한 커밋 하나로 이미지를 만들어 한 번에 배포한다. 공용 Dagster host를 올리는 작업과는
-겹치지 않게 한다. forest의 Dagster는 host보다 낮은 같은 minor라 어느 쪽을 먼저 해도 된다. 한쪽이 끝나고 공용 Dagster가 `healthy`인 것을 본 뒤 다른 쪽을 시작한다.
+겹치지 않게 한다. forest의 Dagster는 host와 같거나 낮아야 하므로 forest의 버전을 올리는 배포에서는 **host를 먼저 올린다.** 한쪽이 끝나고 공용 Dagster가 `healthy`인 것을 본 뒤 다른 쪽을 시작한다.
 
 Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 늘 때마다 Manager를 고치고 다시 설치해야 한다. 새 이미지가 자기 일정과 센서 목록을 파일로 내고, Manager가
 "사라진 것이 없고, 늘어난 것은 모두 그 목록에 있으며, 늘어난 일정은 정지 상태"인지만 확인하면 설치를 되풀이하지 않아도 된다. 이 변경은 Manager의 일이고
@@ -310,16 +310,21 @@ Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 �
 
 ### 0004_place_list_ids 배포와 되돌리기
 
-순서와 되돌리는 법은 [0003](#0003_place_extras-배포와-되돌리기)과 같다. 되돌릴 때는 `alembic downgrade 0003_place_extras`다. 다른 점은 셋이다.
+순서와 되돌리는 법은 [0003](#0003_place_extras-배포와-되돌리기)과 같다. 되돌릴 때는 `alembic downgrade 0003_place_extras`다. 다른 점은 다음과 같다.
 
-- 백엔드를 바꾼 뒤 [추천 명단과 사진](#추천-명단과-사진) 명령을 **한 번 더** 실행한다. 그 전에는 명단 조회가 503이고, 나머지 조회는 그대로다.
+- 시작하기 전에 공용 Dagster host의 버전이 `backend/pyproject.toml`의 `dagster`와 같거나 높은지 확인한다. 낮으면 host를 먼저 올린다. forest가 더 높으면 함께 쓰는 모든 앱의 Dagster 화면이
+  영향을 받는다.
+- 운영 백업과 겹치지 않는 시각에 한다. 스키마는 명단 표를 잠가야 바꿀 수 있는데, 백업은 끝날 때까지 그 표를 읽는다. 5초 안에 잠그지 못하면 `lock timeout`으로
+  실패하고 바뀐 것은 없다. 백업이나 오래 읽는 연결이 끝난 뒤 다시 실행한다. 내릴 때도 같다.
+- 백엔드를 바꾼 뒤 [추천 명단과 사진](#추천-명단과-사진) 명령을 **한 번 더** 실행한다. `--apply` 없이 먼저 돌려 `retired_places`가 비어 있는지 보고, 비어 있을 때만
+  `--apply`를 붙인다. 그 전에는 명단 조회가 503이고, 나머지 조회는 그대로다.
 - 이 조회를 쓰는 PinVi는 그 뒤에 배포한다.
 - 내리면 관리 화면에서 바꾼 수집 주기와 부하 기록이 지워진다. 수집은 코드의 기본 주기로 돈다. 다시 올려도 돌아오지 않으므로 바꾼 주기는 내리기 전에 적어 둔다.
 
 ## 배포 뒤 확인
 
 1. `/health`가 200이고 `release_sha`가 배포한 커밋인가. 첫 배포에서는 `seeded`가 `false`다.
-2. 관리 화면에 로그인되고 데이터셋 목록이 보이는가.
+2. 관리 화면에 로그인되고 데이터셋 목록이 보이는가. 비밀번호 저장소를 읽지 못하면 로그인뿐 아니라 관리 화면 전체가 503 안내 화면이 된다.
 3. 공용 Dagster 화면에서 `kor-travel-forest`가 정상으로 실렸는가.
 4. 토큰 없는 내보내기 요청이 거절되는가. 바깥 주소로 확인한다.
 5. 내보내기 응답: `./scripts/post-deploy-warm.sh`. Manager 명령이 마지막에 부른다.
@@ -480,7 +485,7 @@ python -m kortravelcommon.service_tokens FOREST_SERVICE_EXPORT_TOKEN
 
 ## 스키마
 
-- 배포한 파일은 고치지 않고 새 파일을 더한다. `0001_initial`과 `0002_place_ids`는 2026-12-23에 배포했으므로 다음은 `0003`이다.
+- 배포한 파일은 고치지 않고 새 파일을 더한다. `0003_place_extras`까지 2026-12-23에 배포했으므로 다음은 `0004`다.
 - CI가 이를 막는다. 기준은 `backend/alembic/deployed.sha256`이다. **스키마를 올린 배포가 끝나면** 배포한 커밋을 적어 PR로 올린다.
   그때부터 그 파일은 고칠 수 없다.
 
@@ -511,6 +516,7 @@ Map의 번호는 PinVi를 바꾸기 전에 이어받는다. 목록을 뽑는 쿼
 원천에서 사라진 장소에 명단이나 사진이 붙은 것이다. 어느 장소로 옮길지 사람이 정한다.
 
 ```bash
+python -m app.deploy.place_extras              # 먼저 본다. retired_places가 비어 있어야 한다
 python -m app.deploy.place_extras --apply
 ```
 

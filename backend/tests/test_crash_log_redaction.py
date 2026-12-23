@@ -58,14 +58,14 @@ def test_uncaught_route_exception_log_is_redacted(tmp_path, caplog) -> None:
     assert _secret_free(text), text
 
 
-def test_access_log_hides_keys_and_coordinates(tmp_path) -> None:
+def test_access_log_hides_keys_coordinates_and_search_text(tmp_path) -> None:
     create_app(_settings(tmp_path))
     record = logging.LogRecord(
         "uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d',
         ("127.0.0.1:1", "GET", "/v1/service/exports/places/containing?latitude=37.123456&longitude=127.654321"
-         "&bbox=127.1111,37.2222,127.3333,37.4444&serviceKey=RAW%2BKEY%2Fabc%3D%3D&limit=20", "1.1", 200), None)
+         "&bbox=127.1111,37.2222,127.3333,37.4444&q=%EB%B6%81%ED%95%9C%EC%82%B0&serviceKey=RAW%2BKEY%2Fabc%3D%3D&limit=20", "1.1", 200), None)
     assert logging.getLogger("uvicorn.access").filter(record)
     line = record.getMessage()
     assert _secret_free(line)
-    assert not [value for value in ("37.123456", "127.654321", "127.1111", "37.4444") if value in line], line
+    assert not [value for value in ("37.123456", "127.654321", "127.1111", "37.4444", "%EB%B6%81") if value in line], line
     assert "/v1/service/exports/places/containing?latitude=" in line and "limit=20" in line and "200" in line

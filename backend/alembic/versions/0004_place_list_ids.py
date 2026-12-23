@@ -66,7 +66,12 @@ _COLLECTION_TABLES = (
 )
 
 
+#: 명단을 오래 읽는 연결이 있으면 잠금을 기다리는 동안 뒤에 온 조회도 모두 막힌다. 잡지 못하면 아무것도 바꾸지 않고 실패한다.
+_LOCK_TIMEOUT = "SET LOCAL lock_timeout = '5s'"
+
+
 def upgrade() -> None:
+    op.execute(_LOCK_TIMEOUT)
     op.execute("ALTER TABLE place_lists ADD COLUMN list_id uuid CONSTRAINT place_lists_list_id_key UNIQUE, ADD COLUMN item_summary text")
     op.execute("ALTER TABLE place_list_items ADD COLUMN item_id uuid CONSTRAINT place_list_items_item_id_key UNIQUE")
     for statement in _COLLECTION_TABLES:
@@ -74,6 +79,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute(_LOCK_TIMEOUT)
     op.execute("DROP TABLE collection_run_load_watch, collection_run_load, dagster_schedule_settings")
     op.execute("ALTER TABLE place_list_items DROP COLUMN item_id")
     op.execute("ALTER TABLE place_lists DROP COLUMN item_summary, DROP COLUMN list_id")
