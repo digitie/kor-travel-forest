@@ -25,7 +25,7 @@ dependencies = [
   "python-krforest-api @ git+https://github.com/digitie/python-krforest-api@64890741fd8c323e9a5400ece5601ea5232a9cd4",
   "python-krmount-api @ git+https://github.com/digitie/python-krmount-api@d55e39d1a2bada3ca7d7ef4b53c6d70952ddb613",
   # 국립공원 시설, 지질명소, 탐방로, 경계. SHP를 읽으려면 geo extra가 필요하다.
-  "python-knps-api[geo] @ git+https://github.com/digitie/python-knps-api@10b1363ee3c0a5773d42d3f1c41a8963765f0f89",
+  "python-knps-api[geo] @ git+https://github.com/digitie/python-knps-api@03d7b5aac6343e03b5ba77570c2ec73d5201efc4",
   "python-multipart>=0.0.32,<1.0",
   "pydantic==2.14.4",
   "pydantic-core==2.50.5",
