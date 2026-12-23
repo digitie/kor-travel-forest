@@ -48,7 +48,7 @@ test("로그인 기록·키 상태를 보이고 조회 역할은 키를 바꿀 �
   await waitFor(() => expect(container.querySelector('[data-slot="auth-event-row"]')).not.toBeNull());
   expect(calls.some(call => call.url === "/api/auth/password")).toBe(false);
   // 사유 코드는 한국어 문구로 보인다.
-  expect(container.textContent).toContain("아이디 또는 비밀번호 불일치");
+  expect(container.textContent).toContain("아이디나 비밀번호가 틀림");
   expect(container.textContent).not.toContain("invalid_credentials");
   await waitFor(() => expect(container.textContent).toContain("관리자만 변경할 수 있습니다."));
   // 조회 역할에는 읽기 전용 상태 하나만 보인다(같은 목록을 두 번 그리지 않는다).
@@ -181,7 +181,7 @@ test("관리자는 저장한 값을 지우고, 서버가 거절한 이유를 본
   await waitFor(() => expect(bodies).toEqual([{ provider_keys: { data_go_kr_service_key: null } }]));
   await waitFor(() => expect(document.body.textContent).toContain("다른 사람이 키를 바꾸는 중입니다."));
   expect(document.body.textContent).not.toContain("내부 문구");
-  expect(container.textContent).toContain("몰려서 적지 않은 기록 3건");
+  expect(container.textContent).toContain("기록 3건 생략");
 });
 
 test("저장값을 읽지 못한 키는 공용 상태(읽을 수 없음·사유)로 보인다", async () => {

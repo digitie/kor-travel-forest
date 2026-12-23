@@ -1,5 +1,6 @@
 // 메뉴 정본. AdminShell(사이드바)과 PageHeader(섹션 라벨)가 같은 그룹·라우트를 쓴다.
 // 이 파일에는 JSX가 없어 PageHeader와 AdminShell이 서로 순환 import하지 않는다.
+import { OPS_COLLECTIONS_LABEL } from "@kor-travel/ui/ops";
 import {
   ChartNoAxesCombinedIcon,
   HomeIcon,
@@ -51,9 +52,11 @@ export const SYSTEM_NAV = {
 /** 운영 콘솔 앱 전용 링크 그룹(`ops-extensions`)의 표시 이름(common `opsMenuGroups({ extensionsLabel })`). */
 export const OPS_EXTENSIONS_LABEL = "숲·산 운영 도구";
 
+/** 수집 일정. 메뉴 이름과 자리는 공용 `opsMenuGroups({ collections })`가 정한다. */
+export const COLLECTION_SCHEDULES = { href: "/ops/x/schedules", title: OPS_COLLECTIONS_LABEL, description: "언제 무엇을 받는지, 다른 작업과 겹치는지, 메모리와 DB를 얼마나 쓰는지 보고 받는 날짜와 시각을 바꿉니다." };
+
 export const OPS_EXTENSIONS = {
   collections: { href: "/ops/x/collections", title: "수집 상태", description: "모든 제공기관의 연결·수집 상태와 Dagster 실행 기록을 확인합니다. 활성 설정과 실제 수집 성공을 구분합니다." },
-  schedules: { href: "/ops/x/schedules", title: "수집 일정", description: "언제 무엇을 받는지, 다른 작업과 겹치는지, 메모리와 DB를 얼마나 쓰는지 보고 받는 날짜와 시각을 바꿉니다." },
 } as const;
 
 const navItems = [
@@ -103,7 +106,7 @@ export function getAdminPageHeading(pathname: string | null | undefined): { titl
   if (pathname === "/ops") return PAGE_HEADINGS["/ops"];
   if (pathname) {
     if (isActive(pathname, "/collections")) return OPS_EXTENSIONS.collections;
-    const extension = Object.values(OPS_EXTENSIONS).find(item => isActive(pathname, item.href));
+    const extension = [...Object.values(OPS_EXTENSIONS), COLLECTION_SCHEDULES].find(item => isActive(pathname, item.href));
     if (extension) return extension;
   }
   const item = getActiveAdminItem(pathname);

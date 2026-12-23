@@ -19,19 +19,6 @@ const SAVE_ERROR: Record<string, string> = {
   PROVIDER_KEYS_UNAVAILABLE: "저장소를 읽거나 쓰지 못했습니다. 잠시 뒤 다시 시도하세요.",
 };
 
-/** 로그인 기록 사유 코드의 화면 문구(API·BFF가 남기는 코드). */
-const REASON_LABEL: Record<string, string> = {
-  invalid_credentials: "아이디 또는 비밀번호 불일치",
-  rate_limited: "시도 횟수 초과",
-  not_configured: "로그인 설정 없음",
-  misconfigured: "로그인 설정 오류",
-  session_state_unavailable: "세션 상태를 확인하지 못함",
-  rate_limit_unavailable: "시도 횟수를 확인하지 못함",
-  password_state_unavailable: "비밀번호 저장소를 읽지 못함",
-  invalid_origin: "허용하지 않은 주소에서 요청",
-  invalid_json: "요청 형식 오류",
-  body_too_large: "요청이 너무 큼",
-};
 const PAGE = 50;
 
 class HttpError extends Error {
@@ -49,15 +36,6 @@ async function readJson<T>(response: Response): Promise<T> {
 async function readJsonFrom<T>(url: string, signal?: AbortSignal): Promise<T> {
   return readJson<T>(await fetch(url, { cache: "no-store", signal }));
 }
-
-/** `records_dropped.3`은 짧은 시간에 몰려 적지 않은 기록의 수다. */
-function reasonLabel(reason: string) {
-  const dropped = /^records_dropped\.(\d+)$/.exec(reason);
-  return dropped ? `몰려서 적지 않은 기록 ${dropped[1]}건` : REASON_LABEL[reason] ?? reason;
-}
-
-const withReasonLabels = (rows: readonly AuthEventRow[]) =>
-  rows.map(row => ({ ...row, reason: row.reason ? reasonLabel(row.reason) : row.reason }));
 
 /** 역할 설정 오류(403)는 일반 실패와 구분해 알린다. */
 function failureMessage(error: unknown, what: string) {
@@ -126,7 +104,7 @@ function AuthEventsSection({ sessionKey }: { sessionKey: string }) {
   return (
     <AuthEventSection sessionKey={sessionKey} rowsSessionKey={first.data?.sessionKey ?? null}
       title="로그인 기록" description="관리 화면 로그인·로그아웃 결과입니다(최신순, KST)."
-      rows={first.data ? withReasonLabels([...first.data.page.items, ...older.rows]) : null} loading={first.loading}>
+      rows={first.data ? [...first.data.page.items, ...older.rows] : null} loading={first.loading}>
       {first.data && older.next !== null ? <LoadMoreEvents state={older.state} onLoad={() => void older.loadMore()} /> : null}
     </AuthEventSection>
   );

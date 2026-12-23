@@ -66,7 +66,7 @@ test("닫힌 셸은 운영 콘솔과 기존 경로와 단일 공통 제목을 �
     expect(labels).not.toContain("운영");
     const links = [...nav().querySelectorAll("a")];
     expect(links.slice(0, 6).map(link => link.getAttribute("href"))).toEqual(["/", "/forests/recreation", "/forests/courses", "/forests/points", "/forests/facilities", "/forests/lists"]);
-    expect(links.slice(-7).map(link => link.getAttribute("href"))).toEqual(["/ops", "/ops/x/collections", "/ops/x/schedules", "/settings", "/api-test", "/settings/audit", "/settings/credentials"]);
+    expect(links.slice(-7).map(link => link.getAttribute("href"))).toEqual(["/ops", "/ops/x/schedules", "/ops/x/collections", "/settings", "/api-test", "/settings/audit", "/settings/credentials"]);
     expect(links.slice(-4).map(link => link.textContent)).toEqual(["설정", "API 점검", "로그인·관리자 감사", "비밀번호·키"]);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.querySelectorAll("h1")).toHaveLength(1);
