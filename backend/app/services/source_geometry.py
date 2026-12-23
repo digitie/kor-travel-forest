@@ -1,19 +1,22 @@
-"""경로 도형을 WKB로 저장하고 GeoJSON으로 돌려준다. 좌표는 배정밀도 그대로다.
+"""경로와 경계 도형을 WKB로 저장하고 GeoJSON으로 돌려준다. 좌표는 배정밀도 그대로다.
 
 GPX 원천은 한 번에 약 390만 점이라 GeoJSON으로 저장하면 몇 배가 된다. WKB는 kor-travel-map이 쓰는 shapely의 결과와 바이트까지
 같다(작은 엔디언, 2차원, WGS84 경도·위도). 구간이 하나면 LineString, 여럿이면 MultiLineString이다. 구간을 잇지 않는다.
+
+경계는 Polygon이나 MultiPolygon이다. 만드는 쪽(`app/services/national_park_routes.py`)이 shapely로 같은 모양의 WKB를 만든다. 읽을 때는
+shapely가 필요 없다.
 """
 
 from __future__ import annotations
 
 import struct
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from app.services.source_feature_identity import haversine_meters
 
 Line = Sequence[tuple[float, float]]
-_LINE, _MULTI_LINE = 2, 5
+_LINE, _POLYGON, _MULTI_LINE, _MULTI_POLYGON = 2, 3, 5, 6
 
 
 def in_korea(longitude: float, latitude: float) -> bool:
@@ -41,17 +44,32 @@ def _read_line(data: bytes, offset: int) -> tuple[list[tuple[float, float]], int
     return list(struct.iter_unpack("<2d", data[start:end])), end
 
 
+def _read_polygon(data: bytes, offset: int) -> tuple[list[list[tuple[float, float]]], int]:
+    order, kind, rings = struct.unpack_from("<BII", data, offset)
+    if (order, kind) != (1, _POLYGON):
+        raise ValueError("지원하지 않는 도형입니다")
+    offset, polygon = offset + 9, []
+    for _ in range(rings):
+        start = offset + 4
+        offset = start + 16 * struct.unpack_from("<I", data, offset)[0]
+        polygon.append(list(struct.iter_unpack("<2d", data[start:offset])))
+    return polygon, offset
+
+
 def to_geojson(data: bytes) -> dict[str, Any]:
     kind = struct.unpack_from("<I", data, 1)[0]
     if kind == _LINE:
         return {"type": "LineString", "coordinates": _read_line(data, 0)[0]}
-    if kind != _MULTI_LINE:
+    if kind == _POLYGON:
+        return {"type": "Polygon", "coordinates": _read_polygon(data, 0)[0]}
+    if kind not in (_MULTI_LINE, _MULTI_POLYGON):
         raise ValueError("지원하지 않는 도형입니다")
-    offset, lines = 9, []
+    read: Callable[[bytes, int], tuple[list, int]] = _read_line if kind == _MULTI_LINE else _read_polygon
+    offset, parts = 9, []
     for _ in range(struct.unpack_from("<I", data, 5)[0]):
-        line, offset = _read_line(data, offset)
-        lines.append(line)
-    return {"type": "MultiLineString", "coordinates": lines}
+        part, offset = read(data, offset)
+        parts.append(part)
+    return {"type": "MultiLineString" if kind == _MULTI_LINE else "MultiPolygon", "coordinates": parts}
 
 
 def length_meters(lines: Sequence[Line]) -> float:

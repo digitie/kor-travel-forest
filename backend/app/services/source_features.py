@@ -6,7 +6,7 @@
 1. 자료(`subsets`)마다 원천을 끝까지 받고 저장할 항목을 고른다. 일시 오류는 간격을 늘리며 다시 받는다. 이 동안 DB
    transaction을 잡지 않는다. 하나가 실패해도 나머지를 받아 보지만, 모두 받지 못하면 여기서 끝낸다.
 2. 한 transaction을 연다. 자료마다 0건이거나 이유를 모르는 부재가 상한을 넘으면 실패다. 일부만 받은 결과로 기존 항목을 내리지
-   않는다.
+   않는다. 식별자가 다른 장소를 가리키거나 위치 값이 사라져도 실패다.
 3. 새 항목을 넣고, 바뀐 항목의 개정 번호를 올리고, 사라진 항목에 `retired_at`을 적는다.
 4. 필드 채움률을 판정하고 마지막 성공 시각과 함께 확정한다. 앞 실행이 받아 둔 것을 다시 썼으면 그것을 받은 시각을 적는다.
 
@@ -18,7 +18,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Awaitable, Callable, Iterator, Sequence
+from collections import defaultdict
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 from hashlib import sha256
@@ -32,6 +33,7 @@ from app.core.config import Settings
 from app.core.time_utils import now_utc
 from app.models import CollectionRun, RawApiResponse, SourceFeature
 from app.services.collection_failures import (
+    ChangedSourceFeatureSetError,
     EmptySourceFeatureSetError,
     IncompleteSourceCollectionError,
     ShrunkSourceFeatureSetError,
@@ -41,10 +43,22 @@ from app.services.collection_failures import (
 from app.services.fetch_pages import forget_saved_pages
 from app.services.field_completeness import CompletenessSpec, record_field_completeness
 from app.services.collection_state import get_or_create_state
+from app.services.forest_places import fetch_arboretums, fetch_welfare, select_arboretums, select_welfare
+from app.services.forest_trails import fetch_dulle_trails, fetch_mountain_trails, select_dulle_trails, select_mountain_trails
+from app.services.landslide_forecasts import fetch_landslide_forecasts, select_landslide_forecasts
 from app.services.mountain_courses import COURSE_SUBSETS, fetch_courses, select_courses
+from app.services.national_park_routes import fetch_areas, fetch_trails, select_areas, select_trails
+from app.services.national_parks import (
+    fetch_facilities,
+    fetch_geosites,
+    select_facilities,
+    select_geosites,
+    select_shelters,
+)
+from app.services.place_ids import SAME_ID_DISTANCE_M, assign_place_ids, name_key
 from app.services.recreation_forests import fetch_recreation_forests, select_recreation_forests
 from app.services.schema_drift import provider_secrets, run_error_message
-from app.services.source_feature_identity import make_payload_hash
+from app.services.source_feature_identity import haversine_meters, make_payload_hash
 from app.services.source_feature_types import (
     FetchContext,
     Fetched,
@@ -59,8 +73,12 @@ logger = logging.getLogger(__name__)
 
 #: 파일 하나를 받는 재시도. 월 1회 수집이라 길게 기다려도 되지만 한 실행 안에서 끝낸다.
 FETCH_RETRY_POLICY = RetryPolicy(max_attempts=4, base_seconds=15, cap_seconds=300, max_retry_after_seconds=600)
-#: 직전 집합이 이보다 작으면 부재 비율을 보지 않는다.
-ABSENT_RATIO_BASELINE = 20
+#: 작은 집합에서 한 번에 사라져도 되는 수. 큰 집합은 설정의 비율로 본다.
+SMALL_SET_LOSSES = 2
+#: 같은 곳으로 보는 거리. 이보다 멀리 옮겨 다른 식별자의 자리와 이름을 물려받으면 번호가 다시 매겨진 것이다.
+SAME_PLACE_M = 50.0
+#: 비면 지도에서 사라지는 값과 이름. 채움률 검사의 차단 설정과 관계없이 늘 확인한다.
+POSITION_FIELDS = {"latitude": "위도", "longitude": "경도", "geometry_wkb": "도형"}
 #: 한 번에 보내는 행 수. 코스 도형이 커서 나눠 쓴다.
 WRITE_BATCH = 1000
 
@@ -72,7 +90,7 @@ RECREATION_FORESTS = SourceDataset(
     entity_type="recreation_forest",
     kind="place",
     category="03030000",
-    attribution="공공데이터포털 전국휴양림표준데이터",
+    attribution="공공데이터포털(자치단체 제공) 전국휴양림표준데이터",
     source_url="https://www.data.go.kr/data/15013111/standard.do",
     job_name="recreation_forest_collection_job",
     trigger="dagster_recreation_forest",
@@ -122,8 +140,194 @@ TRAIL_POINTS = SourceDataset(
     needs_service_key=True,
 )
 
-DATASETS: dict[str, SourceDataset] = {
-    dataset.key: dataset for dataset in (RECREATION_FORESTS, MOUNTAIN_COURSES, TRAIL_POINTS)}
+ARBORETUMS = SourceDataset(
+    key="krforest_arboretums",
+    title="수목원·휴양림 위치도",
+    reference_date="2019-12-24",
+    provider="python-krforest-api",
+    entity_type="arboretum",
+    kind="place",
+    category="01030000",
+    attribution="산림청 휴양림·수목원 위치도",
+    source_url="https://www.forest.go.kr/kfsweb/kfi/kfs/trail/huyang.do?mn=NKFS_06_08_02",
+    job_name="arboretum_collection_job",
+    trigger="dagster_arboretum",
+    interval=timedelta(days=31),
+    cron="15 4 4 * *",
+    completeness_fields=("latitude", "longitude", "region_name", "address", "phone_number"),
+    fetch=fetch_arboretums,
+    select=select_arboretums,
+)
+
+FOREST_WELFARE = SourceDataset(
+    key="krforest_welfare",
+    title="산림복지시설",
+    provider="python-krforest-api",
+    entity_type="forest_welfare",
+    kind="place",
+    category="01000000",
+    attribution="한국산림복지진흥원 소속기관 현황",
+    source_url="https://www.data.go.kr/data/15061976/fileData.do",
+    job_name="forest_welfare_collection_job",
+    trigger="dagster_forest_welfare",
+    interval=timedelta(days=31),
+    cron="15 3 10 * *",
+    completeness_fields=("latitude", "longitude", "region_name", "address", "phone_number"),
+    fetch=fetch_welfare,
+    select=select_welfare,
+)
+
+
+def _national_park(
+    name: str, title: str, category: str, minute: int, data_id: str, published: str,
+    select: Callable[..., Selection],
+) -> SourceDataset:
+    """국립공원공단 시설 자료. 같은 날 5분 간격으로 받는다. `published`는 제공기관이 파일에 적은 기준일이다."""
+    return SourceDataset(
+        key=f"knps_{name}s",
+        title=title,
+        provider="python-knps-api",
+        entity_type="knps_facility",
+        kind="place",
+        category=category,
+        attribution=f"국립공원공단 {title}",
+        reference_date=published,
+        source_url=f"https://www.data.go.kr/data/{data_id}/fileData.do",
+        job_name=f"{name}_collection_job",
+        trigger=f"dagster_{name}",
+        interval=timedelta(days=31),
+        cron=f"{minute} 3 3 * *",
+        completeness_fields=("latitude", "longitude", "address"),
+        fetch=fetch_facilities,
+        select=select,
+    )
+
+
+VISITOR_CENTERS = _national_park("visitor_center", "국립공원 탐방안내소", "01060101", 45, "15003445", "2014-12-19", select_facilities)
+RESTROOMS = _national_park("restroom", "국립공원 화장실", "05060000", 50, "15003468", "2014-12-19", select_facilities)
+CAMPGROUNDS = _national_park("campground", "국립공원 야영장", "03060100", 55, "15003469", "2014-12-19", select_facilities)
+SHELTERS = _national_park("shelter", "국립공원 대피소", "03080100", 40, "2982556", "2023-09-28", select_shelters)
+
+GEOSITES = SourceDataset(
+    key="knps_geosites",
+    title="국가지질공원 지질명소",
+    provider="python-knps-api",
+    entity_type="geosite",
+    kind="place",
+    category="01000000",
+    attribution="국립공원공단 국가지질공원 지질명소",
+    reference_date="2024-09-23",
+    source_url="https://www.data.go.kr/data/15137890/fileData.do",
+    job_name="geosite_collection_job",
+    trigger="dagster_geosite",
+    interval=timedelta(days=31),
+    cron="15 3 11 * *",
+    completeness_fields=("latitude", "longitude", "address"),
+    fetch=fetch_geosites,
+    select=select_geosites,
+)
+
+PARK_TRAILS = SourceDataset(
+    key="knps_trails",
+    title="국립공원 탐방로",
+    provider="python-knps-api",
+    entity_type="knps_trail_course",
+    kind="route",
+    category="01020103",
+    attribution="국립공원공단 국립공원 탐방로",
+    reference_date="2017-09-28",
+    source_url="https://www.data.go.kr/data/15003467/fileData.do",
+    job_name="park_trail_collection_job",
+    trigger="dagster_park_trail",
+    interval=timedelta(days=31),
+    cron="5 4 3 * *",
+    completeness_fields=("latitude", "longitude", "geometry_wkb"),
+    fetch=fetch_trails,
+    select=select_trails,
+)
+
+#: 국립공원 23곳과 여행에 쓰는 보호지역. 분류는 항목의 `attributes.category_code`가 앞선다.
+PROTECTED_AREAS = SourceDataset(
+    key="knps_protected_areas",
+    title="국립공원과 보호지역 경계",
+    provider="python-knps-api",
+    entity_type="knps_facility",
+    kind="area",
+    category="01020000",
+    attribution="국립공원공단 한국보호지역",
+    reference_date="2016-12-31",
+    source_url="https://www.data.go.kr/data/15127921/fileData.do",
+    job_name="protected_area_collection_job",
+    trigger="dagster_protected_area",
+    interval=timedelta(days=31),
+    cron="15 4 3 * *",
+    completeness_fields=("latitude", "longitude", "geometry_wkb"),
+    fetch=fetch_areas,
+    select=select_areas,
+)
+
+#: 국립공원 탐방로와 숲길 코스보다 뒤에 받는다. 두 자료와 같은 길을 가려낸다.
+MOUNTAIN_TRAILS = SourceDataset(
+    key="krforest_mountain_trails",
+    title="등산로",
+    provider="python-krforest-api",
+    entity_type="mountain_trail_course",
+    kind="route",
+    category="01080500",
+    attribution="산림청 등산로정보",
+    reference_date="2016-12-31",
+    source_url="https://www.forest.go.kr/kfsweb/kfi/kfs/trail/trailInformation.do?pblicDataId=PBD0000041&tabs=3&mn=NKFS_06_08_02",
+    job_name="mountain_trail_collection_job",
+    trigger="dagster_mountain_trail",
+    interval=timedelta(days=31),
+    cron="15 3 17 * *",
+    completeness_fields=("latitude", "longitude", "geometry_wkb", "region_name"),
+    fetch=fetch_mountain_trails,
+    select=select_mountain_trails,
+)
+
+DULLE_TRAILS = SourceDataset(
+    key="krforest_dulle_trails",
+    title="지리산 둘레길",
+    provider="python-krforest-api",
+    entity_type="dulle_trail_segment",
+    kind="route",
+    category="01080500",
+    attribution="산림청 숲길정보",
+    reference_date="2012-10-10",
+    source_url="https://www.forest.go.kr/kfsweb/kfi/kfs/trail/treeRoad.do?pblicDataId=PBD0000031&tabs=3&mn=NKFS_06_08_02",
+    job_name="dulle_trail_collection_job",
+    trigger="dagster_dulle_trail",
+    interval=timedelta(days=31),
+    cron="15 4 17 * *",
+    completeness_fields=("latitude", "longitude", "geometry_wkb"),
+    fetch=fetch_dulle_trails,
+    select=select_dulle_trails,
+)
+
+LANDSLIDE_FORECASTS = SourceDataset(
+    key="krforest_landslide_forecast_issues",
+    title="산사태 예보",
+    provider="python-krforest-api",
+    entity_type="landslide_forecast_issue",
+    kind="notice",
+    category="99000000",
+    attribution="산림청 산사태 예보발령 정보",
+    source_url="https://www.data.go.kr/data/15074798/openapi.do",
+    job_name="landslide_forecast_collection_job",
+    trigger="dagster_landslide_forecast",
+    interval=timedelta(hours=4),
+    cron="20 1,5,9,13,17,21 * * *",
+    completeness_fields=("region_name",),
+    fetch=fetch_landslide_forecasts,
+    select=select_landslide_forecasts,
+    needs_service_key=True,
+)
+
+DATASETS: dict[str, SourceDataset] = {dataset.key: dataset for dataset in (
+    RECREATION_FORESTS, ARBORETUMS, FOREST_WELFARE, MOUNTAIN_COURSES, TRAIL_POINTS,
+    VISITOR_CENTERS, SHELTERS, CAMPGROUNDS, RESTROOMS, GEOSITES,
+    PARK_TRAILS, PROTECTED_AREAS, MOUNTAIN_TRAILS, DULLE_TRAILS, LANDSLIDE_FORECASTS)}
 
 
 def _values(record: SourceFeatureRecord) -> dict[str, Any]:
@@ -145,6 +349,68 @@ def _batches(rows: Sequence[Any]) -> Iterator[Sequence[Any]]:
     return (rows[start:start + WRITE_BATCH] for start in range(0, len(rows), WRITE_BATCH))
 
 
+def _allowed_losses(count: int, ratio: float) -> float:
+    """이유 없이 잃어도 되는 수. 작은 집합은 비율로 재면 하나만 줄어도 막히므로 `SMALL_SET_LOSSES`까지 둔다. 전부를 잃을 수는 없다."""
+    return max(count * ratio, min(SMALL_SET_LOSSES, count - 1))
+
+
+def _some(keys: Iterable[str]) -> str:
+    """거절 문구에 적을 식별자. 세 개까지 적는다."""
+    listed = list(keys)
+    return ", ".join(listed[:3]) + (" 등" if len(listed) > 3 else "")
+
+
+def _refuse_changed_places(label: str, stored: Mapping[str, Any], records: Sequence[SourceFeatureRecord]) -> None:
+    """같은 식별자가 다른 장소를 가리키면 거절한다. 원천이 번호를 다시 매긴 것이다.
+
+    그대로 저장하면 이미 알린 장소 번호가 다른 곳을 가리킨다. 은퇴한 항목도 번호가 남아 있어 함께 본다. 아래 둘 가운데 하나면 다른 장소다.
+
+    - 이름이 다르고 `SAME_ID_DISTANCE_M`보다 멀리 옮겼다. 이름만 바뀌었거나 위치만 고친 것은 받는다.
+    - `SAME_PLACE_M`보다 멀리 옮겨 다른 식별자가 있던 자리와 이름을 그대로 물려받았다. `간이화장실`처럼 이름이 같은 곳이 많은 자료는 이것으로만 드러난다.
+    """
+    def spot(item: Any) -> tuple[str, float, float]:
+        return name_key(item.name), round(item.latitude, 6), round(item.longitude, 6)
+
+    held: dict[tuple[str, float, float], set[str]] = defaultdict(set)
+    for key, row in stored.items():
+        if None not in (row.latitude, row.longitude):
+            held[spot(row)].add(key)
+    changed = []
+    for record in records:
+        key = record.source_entity_id
+        row = stored.get(key)
+        if row is None or None in (row.latitude, row.longitude, record.latitude, record.longitude):
+            continue
+        apart = haversine_meters((row.latitude, row.longitude), (record.latitude, record.longitude))
+        renamed = name_key(row.name) != name_key(record.name)
+        if (renamed and apart > SAME_ID_DISTANCE_M) or (apart > SAME_PLACE_M and held.get(spot(record), set()) - {key}):
+            changed.append(key)
+    if changed:
+        raise ChangedSourceFeatureSetError(
+            f"{label}: 원천 식별자 {len(changed)}개({_some(changed)})가 직전과 다른 장소를 가리킵니다. 직전 집합을 유지합니다")
+
+
+def _refuse_lost_positions(
+    label: str, dataset: SourceDataset, active: Sequence[Any], records: Sequence[SourceFeatureRecord], ratio: float,
+) -> None:
+    """위치나 도형이 모두 비었거나 있던 것이 크게 줄면 거절한다.
+
+    채움률 검사의 차단 설정과 관계없이 본다. 일부가 빈 것은 축소 검사와 같은 비율을 쓰고, 모두 빈 것은 비율을 올려도 받지 않는다.
+    """
+    present = {record.source_entity_id: record for record in records}
+    for name, title in POSITION_FIELDS.items():
+        if name not in dataset.completeness_fields:
+            continue
+        if all(getattr(record, name) is None for record in records):
+            raise ChangedSourceFeatureSetError(f"{label}: 받은 {len(records)}건의 {title} 값이 모두 비었습니다. 직전 집합을 유지합니다")
+        had = [row.source_entity_id for row in active if row.source_entity_id in present
+               and (row.has_geometry if name == "geometry_wkb" else getattr(row, name) is not None)]
+        lost = sorted(key for key in had if getattr(present[key], name) is None)
+        if len(lost) > _allowed_losses(len(had), ratio):
+            raise ChangedSourceFeatureSetError(
+                f"{label}: {title} 값이 있던 {len(had)}건 중 {len(lost)}건이 비었습니다(상한 {ratio:.0%}, {_some(lost)}). 직전 집합을 유지합니다")
+
+
 async def replace_source_features(
     session: AsyncSession, dataset: SourceDataset, selection: Selection, collected_at: datetime,
     *, max_absent_ratio: float, subset: str | None = None,
@@ -161,16 +427,20 @@ async def replace_source_features(
     scope = (SourceFeature.source == dataset.key, SourceFeature.subset.is_not_distinct_from(subset))
     stored = {row.source_entity_id: row for row in (await session.execute(select(
         SourceFeature.id, SourceFeature.source_entity_id, SourceFeature.content_hash, SourceFeature.retired_at,
+        SourceFeature.name, SourceFeature.latitude, SourceFeature.longitude,
+        SourceFeature.geometry_wkb.is_not(None).label("has_geometry"),
     ).where(*scope))).all()}
     active = {key for key, row in stored.items() if row.retired_at is None}
     present = {record.source_entity_id for record in selection.records}
     absent = active - present
-    explained = sum(selection.explains_absent(key, present) for key in absent)
-    unexplained = len(absent) - explained
-    if len(active) >= ABSENT_RATIO_BASELINE and unexplained > len(active) * max_absent_ratio:
+    unexplained = sorted(key for key in absent if not selection.explains_absent(key, present))
+    explained = len(absent) - len(unexplained)
+    if len(unexplained) > _allowed_losses(len(active), max_absent_ratio):
         raise ShrunkSourceFeatureSetError(
-            f"{label}: 직전 {len(active)}건 중 {unexplained}건이 이유 없이 사라졌습니다"
-            f"(상한 {max_absent_ratio:.0%}). 직전 집합을 유지합니다")
+            f"{label}: 직전 {len(active)}건 중 {len(unexplained)}건이 이유 없이 사라졌습니다"
+            f"(상한 {max_absent_ratio:.0%}, {_some(unexplained)}). 직전 집합을 유지합니다")
+    _refuse_changed_places(label, stored, selection.records)
+    _refuse_lost_positions(label, dataset, [row for row in stored.values() if row.retired_at is None], selection.records, max_absent_ratio)
 
     for keys in _batches(sorted(absent)):
         await session.execute(update(SourceFeature).where(SourceFeature.id.in_([stored[key].id for key in keys])).values(
@@ -199,6 +469,7 @@ async def replace_source_features(
         counts["changed"] += len(changed)
     await session.execute(update(SourceFeature).where(*scope, SourceFeature.retired_at.is_(None)).values(
         last_seen_at=collected_at).execution_options(synchronize_session=False))
+    await assign_place_ids(session, dataset.key, collected_at)
     return {"received": selection.received, "stored": len(selection.records), **counts,
             "retired": len(absent), "retired_explained": explained}
 
@@ -254,7 +525,7 @@ class SourceFeatureCollectionService:
                 counts = await replace_source_features(
                     session, self.dataset, selection, collected_at, subset=subset,
                     max_absent_ratio=self.settings.source_feature_max_absent_ratio)
-            except (ShrunkSourceFeatureSetError, EmptySourceFeatureSetError) as exc:
+            except (ShrunkSourceFeatureSetError, EmptySourceFeatureSetError, ChangedSourceFeatureSetError) as exc:
                 refused[subset] = exc
                 continue
             results[subset] = {**counts, "excluded": dict(selection.excluded), "cleared": dict(selection.cleared),

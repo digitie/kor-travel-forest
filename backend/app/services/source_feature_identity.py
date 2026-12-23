@@ -32,6 +32,14 @@ _SIDO_NAMES = tuple(sorted({
     "경남": "경상남도", "경상남": "경상남도", "제주": "제주특별자치도",
 }.items(), key=lambda item: -len(item[0])))
 
+#: 행정 코드 앞 두 자리 → 시도. 강원과 전북은 특별자치도가 되기 전의 코드도 쓴다.
+_SIDO_CODES = {
+    "11": "서울", "26": "부산", "27": "대구", "28": "인천", "29": "광주", "30": "대전", "31": "울산", "36": "세종", "41": "경기",
+    "42": "강원", "51": "강원", "43": "충북", "44": "충남", "45": "전북", "52": "전북", "46": "전남", "47": "경북", "48": "경남",
+    "49": "제주", "50": "제주",
+}
+_CURRENT_SIDO_NAMES = frozenset(name for _prefix, name in _SIDO_NAMES)
+
 
 def normalize_korean_text(value: str | None) -> str | None:
     """NFKC로 맞추고 공백을 하나로 줄인다. 빈 문자열은 None이다."""
@@ -47,6 +55,15 @@ def current_sido_name(value: str | None) -> str | None:
     if not text:
         return None
     return next((name for prefix, name in _SIDO_NAMES if text.startswith(prefix)), text)
+
+
+def is_sido_name(value: str | None) -> bool:
+    return value in _CURRENT_SIDO_NAMES
+
+
+def sido_name_from_code(code: str | None) -> str | None:
+    """행정 코드의 앞 두 자리로 찾은 시도 이름."""
+    return current_sido_name(_SIDO_CODES.get((code or "")[:2]))
 
 
 def make_payload_hash(data: Any) -> str:

@@ -136,4 +136,5 @@ def test_offline_script_is_one_transaction():
         pytest.skip("PostgreSQL 스크립트를 만든다")
     script = _alembic(url, "upgrade", "head", "--sql")
     assert script.count("BEGIN;") == 1 and script.count("COMMIT;") == 1 and "CONCURRENTLY" not in script
-    assert f"VALUES ('{ALEMBIC_HEAD}')" in script
+    # 마지막 문장이 판 번호를 최신으로 바꾼다.
+    assert f"SET version_num='{ALEMBIC_HEAD}'" in script.rsplit("\n\n", 3)[1]

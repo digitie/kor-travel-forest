@@ -539,13 +539,20 @@ def test_every_export_503_carries_a_code_at_runtime(export_client, refused_datab
     c = export_client
     routes = sorted(path for path, item in c.app.openapi()["paths"].items()
                     if path.startswith("/v1/service/exports/") and "get" in item)
-    assert routes == ["/v1/service/exports/source-features/{dataset}"]
+    # DB를 읽는 데까지 가는 요청.
+    targets = {
+        "/v1/service/exports/places": "/v1/service/exports/places?bbox=126,37,127,38",
+        "/v1/service/exports/places/batch": f"/v1/service/exports/places/batch?id={uuid4()}",
+        "/v1/service/exports/places/search": "/v1/service/exports/places/search?q=%EB%B6%81%ED%95%9C%EC%82%B0",
+        "/v1/service/exports/places/{place_id}": f"/v1/service/exports/places/{uuid4()}",
+        "/v1/service/exports/source-features/{dataset}": EXPORT_PATH,
+    }
+    assert routes == list(targets)
     lenient = TestClient(c.app, client=LOOPBACK_CLIENT, raise_server_exceptions=False)
     seen: dict[str, set[str]] = {}
 
     def call(path):
-        target = path.format(dataset=SOURCE)
-        response = lenient.get(target, headers=HEADERS)
+        response = lenient.get(targets[path], headers=HEADERS)
         if response.status_code == 503:
             body = response.json()
             assert re.fullmatch(r"[A-Z][A-Z0-9_]*", str(body.get("code"))), (path, body)

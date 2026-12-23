@@ -15,6 +15,7 @@ Compose project는 `kor-travel-forest` 하나다. DB와 Dagster 화면·예약 �
 | `dagster-code-server` | 같음 | 수집 실행 |
 | `forest-api-gateway` | `docker-compose.forest-admin.yml` | 바깥에서 부르는 API의 허용 목록 |
 | `forest-admin-web` | 같음 | 관리 화면 |
+| `forest-public` | `docker-compose.forest-public.yml` | 공개 지도 웹과 공개 API의 허용 목록. 따로 켜고 끈다 |
 
 ### 포트와 도메인
 
@@ -24,9 +25,11 @@ Compose project는 `kor-travel-forest` 하나다. DB와 Dagster 화면·예약 �
 | 12402 | 백엔드 | 없음 | `PUBLIC_API_PORT` |
 | 12405 | 관리 화면 | `forest` | `FOREST_PUBLIC_WEB_PORT` |
 | 12406 | 코드 서버(loopback) | 없음 | 고정 |
-| 12404, 12407, 12408 | 예약만 | `fr-api`(12407), `fr`(12408) | 없음 |
+| 12407 | 공개 API gateway | `fr-api` | `FOREST_MAP_API_PORT` |
+| 12408 | 공개 지도 웹 | `fr` | `FOREST_MAP_WEB_PORT` |
+| 12404 | 캐시용으로 비워 둔다 | 없음 | 없음 |
 
-공개 웹(`fr`)과 공개 API(`fr-api`)는 코드가 없고 띄우지 않는다. 숲·산 공개 지도를 만들 때 이 번호와 이름을 쓴다. 12404는 캐시용으로 비워 둔다.
+공개 웹(`fr`)과 공개 API(`fr-api`)는 [공개 지도](#공개-지도)를 켤 때만 뜬다.
 
 Dagster 화면은 공용 `https://dagster.digitie.mywire.org`다. forest 전용 Dagster 도메인은 없다. 관리 화면의 링크는
 `NEXT_PUBLIC_FOREST_DAGSTER_URL`을 빌드할 때 넣으면 바꿀 수 있다.
@@ -58,7 +61,7 @@ Dagster 화면은 공용 `https://dagster.digitie.mywire.org`다. forest 전용 
 
 | 이름 | 없으면 |
 |---|---|
-| `DATA_GO_KR_SERVICE_KEY` | 숲길 지점 수집이 실패한다. 화면에서 저장해도 된다 |
+| `DATA_GO_KR_SERVICE_KEY` | 숲길 지점과 산사태 예보 수집만 실패한다. 기동과 다른 수집은 그대로다. 첫 배포에는 비워 둬도 된다. 화면에서 저장해도 된다 |
 | `FOREST_ADMIN_WRITE_TOKEN` | 관리 화면의 조회와 실행이 모두 막힌다 |
 | `FOREST_UI_TRUST_PROXY=true` | 로그인 시도를 주소별이 아니라 전체를 합쳐 제한한다 |
 | `KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY` | 화면에서 제공자 키를 저장하지 못한다(503) |
@@ -121,7 +124,7 @@ gateway는 nginx 공식 이미지를 그대로 쓴다. 기동 명령이 `--pull 
 7. **배포한 날, 다른 PR보다 먼저** 배포한 `0001_initial`을 [배포 기록](#스키마)에 적은 PR을 병합한다. 그때부터 CI가 이 파일의 수정을 막는다.
    이 PR이 들어갈 때까지 `backend/alembic`을 바꾸는 PR은 받지 않는다. 그 사이에는 이미 배포한 파일을 고쳐도 CI가 통과한다.
 
-수집 일정 세 개와 재실행 센서 `forest_collection_rerun`은 정지 상태로 올라온다. Map이 forest의 자료로 바꾼 뒤에 켠다. 첫 일정을 켤 때 재실행 센서도
+수집 일정과 재실행 센서 `forest_collection_rerun`은 정지 상태로 올라온다. Map이 forest의 자료로 바꾼 뒤에 켠다. 첫 일정을 켤 때 재실행 센서도
 켠다. 첫 배포 때는 관리 화면에서 아래 순서로 작업을 하나씩 한 번 실행해 본다. 앞의 것이 성공한 뒤에 다음을 실행한다. 상태 볼륨에 실행 기록이 하나도
 없으면 다음 배포 명령이 거절되므로 이 단계를 빼지 않는다.
 
@@ -130,6 +133,13 @@ gateway는 nginx 공식 이미지를 그대로 쓴다. 기동 명령이 `--pull 
 | 1 | `recreation_forest_collection_job` | 186 | 파일 하나. 제공자 키가 필요 없다. 저장과 화면을 먼저 확인한다 | 매월 4일 04:05 |
 | 2 | `mountain_course_collection_job` | 26,641 | 파일 여섯 개. 키가 필요 없다 | 매월 16일 03:15 |
 | 3 | `trail_point_collection_job` | 31,927 | `DATA_GO_KR_SERVICE_KEY`가 필요하다. 504로 실패하면 같은 날 다시 실행한다. 받은 페이지부터 이어받는다 | 매월 15일 03:15 |
+
+위의 셋 다음에 `arboretum_collection_job`(212), `forest_welfare_collection_job`(16), `visitor_center_collection_job`(112),
+`shelter_collection_job`(22), `campground_collection_job`(54), `restroom_collection_job`(600), `geosite_collection_job`(248),
+`park_trail_collection_job`(1,890, 저장 476), `protected_area_collection_job`(1,516, 저장 472)을 실행한다. 모두 파일이고 키가 필요 없다. 뒤의 둘은 도형을 읽느라 1~2분 걸린다.
+그다음 `mountain_trail_collection_job`(57,060, 저장 14,255, 약 5분), `dulle_trail_collection_job`(26, 저장 24),
+`landslide_forecast_collection_job`(약 10,600, 저장 약 130, 키가 필요하다)을 실행한다. 등산로는 탐방로 다음에, 둘레길은 숲길 코스 다음에 실행해야 같은 길을 가려낸다.
+일정 시각은 [숲·산 원천 수집](../architecture/forest-sources.md)에 있다.
 
 일정은 날짜가 이른 것부터 하나씩 켠다(휴양림, 숲길 지점, 숲길 코스). 켜기 전에 Map이 같은 원천을 받지 않는지 확인하고, 켠 일정이 예약한 날에 성공한 뒤
 다음을 켠다. 세 날짜가 달라 한 달 안에 모두 켤 수 있다.
@@ -220,10 +230,40 @@ q restore --snapshot <파일>        # 적어 둔 상태로 되돌린다
 ```
 
 - 새 버전의 일정과 센서 목록이 운영과 같아야 한다. 이름은 `backend/tests/test_dagster_definitions.py`가 고정한다. 데이터셋을 더하거나 뺀 배포, 그리고
-  `FOREST_DAGSTER_NATIVE_RECOVERY_REPOSITORY_ORIGIN_ID`를 처음 넣거나 지우는 배포는 목록이 바뀌어 Manager의 확인에서 거절된다. 따로 계획한다.
+  `FOREST_DAGSTER_NATIVE_RECOVERY_REPOSITORY_ORIGIN_ID`를 처음 넣거나 지우는 배포는 목록이 바뀌어 Manager의 확인에서 거절된다. [일정과 센서가 늘어나는 배포](#일정과-센서가-늘어나는-배포)의 순서를 따른다.
 - `--expect-stopped`는 정지한 것이 맞다고 확인한 일정이나 센서마다 하나씩 붙인다. 붙이지 않은 정지 항목이 있으면 멈춘다.
 - 종료 코드 2는 상태가 예상과 다르다는 뜻이고 3은 시간 안에 끝나지 않았다는 뜻이다. 어느 쪽이든 실행을 강제로 끝내지 않고 원인을 본다.
-- 오래 걸리는 일정만 먼저 멈추는 `pause-long`, `drain-long`이 있지만, 지금 일정은 모두 한 달에 한 번이라 쓸 일이 없다.
+- 오래 걸리는 일정만 먼저 멈추는 `pause-long`, `drain-long`이 있지만, 산사태 예보 말고는 모두 한 달에 한 번이라 쓸 일이 없다.
+
+### 일정과 센서가 늘어나는 배포
+
+데이터셋을 더하면 일정 하나와 센서 `forest_infra_retry_…` 하나가 함께 늘어난다. 이런 배포는 `apply-core-candidate`만으로 할 수 없다. 교체한 뒤 이름 목록이
+전과 다르다고 거절한다. 아래 순서로 한다.
+
+숲·산 이전 PR은 일정을 3개에서 15개로, 센서를 5개에서 17개로 늘리고 `0002_place_ids`를 더한다. 늘어나는 이름은 다음 12개 작업의 `<작업>_schedule`(정지)과
+`forest_infra_retry_<작업>`(켜짐)이다.
+
+`arboretum_collection_job`, `forest_welfare_collection_job`, `visitor_center_collection_job`, `shelter_collection_job`, `campground_collection_job`,
+`restroom_collection_job`, `geosite_collection_job`, `park_trail_collection_job`, `protected_area_collection_job`, `mountain_trail_collection_job`,
+`dulle_trail_collection_job`, `landslide_forecast_collection_job`
+
+Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 늘 때마다 Manager를 고치고 다시 설치해야 한다. 새 이미지가 자기 일정과 센서 목록을 파일로 내고, Manager가
+"사라진 것이 없고, 늘어난 것은 모두 그 목록에 있으며, 늘어난 일정은 정지 상태"인지만 확인하면 설치를 되풀이하지 않아도 된다. 이 변경은 Manager의 일이고
+아직 하지 않았다.
+
+1. 첫 배포를 끝내고 [배포 기록](#스키마) PR을 병합한다. 그 뒤에 이 PR을 병합한다. 기록이 먼저 없으면 CI가 막는다.
+2. Manager에서 늘어나는 이름을 허용하는 변경을 먼저 병합하고 설치한다. transport에 쓰는 방법과 같다. 이름은 `backend/tests/test_dagster_definitions.py`의 목록과
+   글자까지 같아야 한다. 이 변경이 없으면 여기서 멈춘다.
+3. 새 이미지를 만들고 DB를 백업한다.
+4. 위의 `snapshot`, `pause`, `drain`으로 일정과 센서를 멈추고 도는 실행이 끝나기를 기다린다.
+5. 새 이미지로 `migrate`를 한 번 돌리고 [장소 번호](#장소-번호)를 채운다. 도는 백엔드는 계속 동작하지만 다시 시작하면 뜨지 않는다. 이전 이미지는
+   스키마 판이 자기 것과 같을 때만 기동하기 때문이다. 그래서 6을 바로 이어서 한다.
+6. `apply-core-candidate`를 `--dry-run`, `--confirm` 순서로 실행한다. 실행 상태 기록의 `schema_revisions`는 `0002_place_ids`다.
+7. 공용 Dagster에서 forest의 일정 15개와 센서 17개가 보이는지 확인하고 `restore`로 전에 있던 것을 되돌린다. 새 일정은 정지, 새 재시도 센서는 켜짐이어야 한다.
+8. 배포한 날 `0002_place_ids`를 배포 기록에 적는다. 새 작업을 하나씩 실행해 본다.
+
+6이 거절되면 이전 이미지로 되돌리기 전에 새 이미지로 `alembic downgrade 0001_initial`을 먼저 실행한다. 장소 번호 표가 지워지지만 Map 번호를 이어받기 전이면
+잃는 것이 없다. forest 번호는 다시 만들어도 같다. Map 번호를 이어받은 뒤에는 되돌리지 말고 고친 새 이미지로 나아간다.
 
 ## 배포 뒤 확인
 
@@ -242,6 +282,36 @@ q restore --snapshot <파일>        # 적어 둔 상태로 되돌린다
 | 일부를 줄 수 없음(5) | 아직 수집하지 않았거나 낡았다. 배포 문제가 아니다 |
 | 닿지 않음(1) | 포트와 컨테이너를 본다 |
 
+## 공개 지도
+
+첫 배포와 수집이 끝난 뒤에 켠다. 컨테이너는 `forest-public` 하나이고 백엔드(`12402`)의 `/v1/public/`만 읽는다. 끄려면 이 compose만 내린다. 수집과 관리
+화면은 그대로다.
+
+**켜기 전에 확인한다.**
+
+- 공개 도메인으로 제한한 VWorld 브라우저 키를 따로 받는다. 관리 화면의 키를 쓰지 않는다.
+- **앞단 HTTPS 프록시가 `X-Forwarded-For`에 접속한 사람의 주소를 적는지 확인한다.** 적지 않으면 모든 사람이 한 주소로 보여 속도 제한(초당 10건)을 함께 쓴다.
+- 자료마다 마지막 성공 수집이 있고, Map 번호를 이어받았다([장소 번호](#장소-번호)). 번호를 이어받기 전에 켜면 나눈 주소가 나중에 옛 번호가 된다. 옛
+  번호로도 열린다.
+
+| 이름 | 값 |
+|---|---|
+| `FOREST_MAP_TRUSTED_PROXY` | 앞단 프록시의 주소. 비우면 켜지지 않는다. 저장소에 적지 않는다 |
+| `FOREST_MAP_VWORLD_API_KEY` | 공개 도메인용 지도 키. 빌드할 때 이미지에 들어간다 |
+| `FOREST_MAP_WEB_ORIGIN`, `FOREST_MAP_API_ORIGIN` | 두 공개 주소. API 주소는 이미지에도 들어가므로 바꾸면 다시 빌드한다 |
+| `FOREST_MAP_IMAGE`, `FOREST_MAP_RELEASE_SHA` | 이미지 이름과 소스 커밋 |
+
+이미지는 개발 PC에서 만들어 파일로 옮긴다. 서버에서는 만들지 않는다.
+
+```bash
+docker compose -f docker-compose.forest-public.yml build                          # 개발 PC
+docker compose -f docker-compose.forest-public.yml up -d --no-build --wait        # 운영 서버
+curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:12408/                # 200
+curl -fsS 'http://127.0.0.1:12407/v1/public/sources' | head -c 200                # 자료 목록
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:12407/v1/admin/me       # 404
+docker compose -f docker-compose.forest-public.yml down                           # 끄기
+```
+
 ## 되돌리기
 
 자동으로 되돌리지 않는다. 스키마가 이미 올라갔으면 옛 코드가 새 스키마에서 돌지 않을 수 있다.
@@ -255,7 +325,7 @@ q restore --snapshot <파일>        # 적어 둔 상태로 되돌린다
 ## gateway 설정
 
 `deploy/forest-admin/api-gateway.conf.template`은 파일을 그대로 연결해 쓴다. 파일을 바꿔도 돌고 있는 nginx에는 반영되지 않으므로 관리 화면 배포가 gateway를
-항상 다시 만든다. 바꾼 뒤에는 `python3 scripts/gateway-probe.py`로 열린 경로와 닫힌 경로를 확인한다.
+항상 다시 만든다. 공개 지도의 `deploy/forest-public/nginx.conf.template`은 이미지에 들어가므로 바꾸면 이미지를 다시 만든다. 바꾼 뒤에는 `python3 scripts/gateway-probe.py`로 열린 경로와 닫힌 경로를 확인한다.
 
 ## 제공자 키의 암호화 키
 
@@ -335,6 +405,17 @@ DB까지 함께 버리는 실험은 `docker compose -f docker-compose.live.yml u
   ```
 - 아직 배포하지 않은 변경은 새 파일 하나에 모은다. 배포 기록이 없는 파일이 둘이면 CI가 실패한다. 기록을 잊은 것도 이때 드러난다.
 - 컨테이너는 스스로 스키마를 올리지 않는다. 운영에서는 `migrate`만 올린다.
+
+### 장소 번호
+
+`0002_place_ids`를 올린 뒤 백엔드 컨테이너에서 한 번 실행한다. 이미 저장된 항목에 번호를 붙인다. 다음 수집에서도 붙지만 그때까지 장소 조회에 나오지 않는다.
+
+```bash
+python -m app.deploy.place_ids
+```
+
+Map의 번호는 PinVi를 바꾸기 전에 이어받는다. 목록을 뽑는 쿼리는 [설계](../design/2026-12-22-forest-public-map.md#map-목록-뽑기)에 있다. 먼저 결과만 보고, 잇지 못한 장소를
+확인한 뒤 `--apply`를 붙인다.
 
 ## 보안 기준
 

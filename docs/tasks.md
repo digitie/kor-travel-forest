@@ -11,19 +11,28 @@
   켜고 확인하고 되돌리는 방법은 [배포 런북](runbooks/deployment.md#로그인-제한을-주소별로-바꾸기)에 있다.
 - [ ] **FOREST-TRAIL-SOURCES / P1 / Forest** — 배포한 뒤 숲길 지점 두 자료를 한 번씩 끝까지 받은 것을 확인한다. 월간 일정은 Map이 직접 수집을 끈 뒤 켠다. 504가 이어지면 다음 실행이
   실패한 페이지부터 받는다([숲·산 원천 수집](architecture/forest-sources.md)).
-- [ ] **FOREST-SOURCES-MIGRATION / P1 / Forest·Map** — 다음 수집기를 만든다. 순서는 수목원, 산림복지, 국립공원, 산사태, 등산로·둘레길이다. 코스 계산과
-  중복 규칙도 함께 가져온다. 자연휴양림과 숲길은 끝났다.
+- [ ] **FOREST-LANDSLIDE-LIVE / P2 / Forest** — 산사태 예보를 한 번 받아 실제 API의 건수와 형식을 확인한다. 수집기는 저장된 원천 행으로만 확인했다. **일정을 켜기 전에 소유자
+  확인을 받는다.** 하루 약 66번을 부르며, 소유자가 승인한 호출(숲길 지점, 한 달 약 33번)에 들어 있지 않다([호출 수](architecture/forest-sources.md#산사태-예보)).
 - [ ] **FOREST-SCRIPT-PAGE / P3 / Forest** — HTTP 200으로 `<script>`만 오는 응답도 일시 오류로 다룰지 정한다. 지금은 `<html>`이나 `<!doctype html>`로 시작하는
   본문만 다시 받고, 나머지는 원천 형식 변경으로 멈춘다. 실제로 온 응답을 보고 정한다.
+- [ ] **FOREST-MANAGER-NAMES / P1 / Manager** — 숲·산 이전 PR을 배포하기 전에 늘어나는 일정 12개와 센서 12개의 이름을 Manager가 허용하게 한다
+  ([런북](runbooks/deployment.md#일정과-센서가-늘어나는-배포)).
 - [ ] **FOREST-ALERTS / P2 / Forest·Manager** — 일정을 켤 때 데이터셋이 45일 넘게 갱신되지 않으면 알리는 경보를 더한다. 지금은 일정이 정지라 넣지 않았다.
 
 ## Map과 PinVi
 
-- [ ] **FOREST-MAP-EXPORT / P2 / Forest·Map** — Map이 forest의 내보내기로 받게 한다. `feature_id`가 그대로인지 전부 비교한 뒤 Map의 직접 수집을 끄고 forest 일정을 켠다.
-- [ ] **FOREST-PINVI-DIRECT / P2 / Forest·PinVi** — 상세부터 직접 읽고, 새 결정 기록 뒤 지도와 검색도 직접 읽는다. 저장된 여행 장소의 id 연결이 먼저다.
-- [ ] **FOREST-PUBLIC-MAP / P2 / Forest** — 숲·산 공개 지도를 새로 만든다. 포트 12407·12408과 `fr`, `fr-api`를 쓴다. 다시 쓸 수 있는 옛 코드는
-  [계획](plans/forest-data-migration.md#다시-쓸-수-있는-코드)에 적었다.
-- [ ] **FOREST-MAP-REMOVAL / P3 / Map** — PinVi 직결이 안정된 뒤 Map에서 숲·산 항목과 그 문서를 지운다.
+- [ ] **FOREST-PINVI-DIRECT / P2 / Forest·PinVi** — 장소 조회 API와 번호 이어받기는 만들었다. PinVi가 상세, 지도, 검색 순서로 바꾼다([설계](design/2026-12-22-forest-public-map.md#4-pinvi가-직접-읽기)).
+- [ ] **FOREST-PUBLIC-MAP / P2 / Forest·Manager** — 숲·산 공개 지도를 띄운다. 코드는 만들었다. 첫 배포와 수집이 끝나고 아래 셋이 갖춰지면
+  [런북](runbooks/deployment.md#공개-지도)대로 켠다.
+  - [ ] 공개 도메인으로 제한한 VWorld 브라우저 키를 소유자가 발급한다.
+  - [ ] 앞단 프록시가 `X-Forwarded-For`에 접속한 사람의 주소를 적는지 확인한다.
+  - [ ] 위의 `FOREST-MANAGER-NAMES`를 끝낸다.
+- [ ] **FOREST-PLACE-RENAME / P2 / Forest** — 이름이 바뀌면 장소 번호가 끊기는 자료(수목원, 산림복지, 대피소, 지질명소, 탐방로)의 새 항목에 옛 번호를 잇는 절차를 만든다.
+  PinVi를 연결하기 전에 필요하다.
+- [ ] **FOREST-COMMON-UX-PALETTE / P3 / Common·Forest** — `consumer_adoption.py`에 색 파일을 지정하는 옵션을 더한다. common #308과 #310이 병합된 뒤에 한다. 그 뒤
+  `common-adoption.yml`이 `ux_lint.py`를 직접 부르는 단계를 지운다.
+- [ ] **FOREST-COMMON-MAP-PARTS / P3 / Common·Forest** — 공개 지도의 부품 가운데 [후보](design/2026-12-22-forest-public-map.md#공용으로-올릴-후보)를 common에 올릴지 정한다.
+- [ ] **FOREST-MAP-REMOVAL / P3 / Map** — [조건](design/2026-12-22-forest-public-map.md#5-map에서-지워도-되는-조건)을 모두 확인한 뒤 Map에서 숲·산 항목과 그 문서를 지운다.
 
 ## 저장소 정리
 

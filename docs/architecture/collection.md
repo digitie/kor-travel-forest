@@ -39,6 +39,7 @@
 | `PROVIDER_AUTH` | HTTP 401·403, 본문 코드 20·21·30~33, 키 없음 | 아니요 |
 | `SOURCE_SCHEMA_DRIFT` | 응답이나 파일의 형식 변경 | 아니요 |
 | `SOURCE_FEATURE_EMPTY`, `SOURCE_FEATURE_SHRINK_REFUSED` | 0건, 이유 없는 대량 부재 | 아니요 |
+| `SOURCE_FEATURE_CHANGE_REFUSED` | 원천 식별자가 다른 장소를 가리키거나 위치 값이 사라짐 | 아니요 |
 | `FIELD_COMPLETENESS_BLOCKED` | 필드 채움률 검사가 저장을 막음 | 아니요 |
 | `RUN_WORKER_LOST` | 수집 프로세스가 죽음 | 센서 `forest_infra_retry_<작업>`이 한 번 |
 | `COLLECTION_FAILED` | 그 밖 | 아니요 |

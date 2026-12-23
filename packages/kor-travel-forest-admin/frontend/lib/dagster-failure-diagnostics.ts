@@ -16,6 +16,7 @@ export const REASONS: Record<string, [reason: string, action: string]> = {
   FIELD_COMPLETENESS_DEGRADED: ["수집은 성공했지만 채워져 있던 원천 필드가 비어 들어왔습니다(필드 채움률 저하).", "원천 응답 규격(필드 이름 변경)과 provider 라이브러리를 확인하세요. 자료는 저장했습니다."],
   SOURCE_SCHEMA_DRIFT: ["원천 응답의 형식이 바뀌어 읽지 못했습니다.", "원천 응답 규격과 provider 라이브러리를 고친 뒤 다시 실행하세요. 마지막 정상 자료는 그대로입니다."],
   SOURCE_FEATURE_SHRINK_REFUSED: ["원천이 준 건수가 저장된 건수보다 크게 줄어 이번 결과를 저장하지 않았습니다.", "원천의 실제 감소인지 확인하세요. 마지막 정상 자료는 그대로입니다."],
+  SOURCE_FEATURE_CHANGE_REFUSED: ["원천 번호가 다른 장소를 가리키거나 위치 값이 비어 이번 결과를 저장하지 않았습니다.", "원천이 번호를 다시 매겼는지, 좌표 열이 바뀌었는지 확인하세요. 마지막 정상 자료는 그대로입니다."],
   SOURCE_FEATURE_EMPTY: ["원천이 저장할 자료를 하나도 주지 않았습니다.", "원천에서 자료가 보이는지 확인하세요. 마지막 정상 자료는 그대로입니다."],
   PROVIDER_AUTH: ["제공기관 인증 또는 접근 권한이 거절됐습니다.", "서비스 활용신청과 키를 확인하세요. 즉시 반복 호출하지 않습니다."],
   PROVIDER_RATE_LIMIT: ["제공기관 호출 한도에 도달했습니다.", "초당 한도는 잠시 뒤, 일일 한도는 초기화 뒤에 다시 실행하세요. 정규 일정과 재실행 센서가 켜져 있으면 몇 시간 뒤 자동으로 다시 실행합니다."],
@@ -30,6 +31,10 @@ export const REASONS: Record<string, [reason: string, action: string]> = {
 const STAGES: Record<string, string> = { provider_parse: "제공기관 응답 해석" };
 const STEPS: Record<string, string> = {
   collect_recreation_forest: "자연휴양림 수집", collect_mountain_course: "숲길 코스 수집", collect_trail_point: "숲길 지점 수집",
+  collect_arboretum: "수목원·휴양림 위치도 수집", collect_forest_welfare: "산림복지시설 수집", collect_visitor_center: "국립공원 탐방안내소 수집",
+  collect_shelter: "국립공원 대피소 수집", collect_campground: "국립공원 야영장 수집", collect_restroom: "국립공원 화장실 수집",
+  collect_geosite: "지질명소 수집", collect_park_trail: "국립공원 탐방로 수집", collect_protected_area: "국립공원·보호지역 경계 수집",
+  collect_mountain_trail: "등산로 수집", collect_dulle_trail: "지리산 둘레길 수집", collect_landslide_forecast: "산사태 예보 수집",
 };
 const COUNTS: Record<string, string> = { received: "수신", stored: "저장", added: "추가", changed: "변경", retired: "사라짐" };
 const countFormat = new Intl.NumberFormat("ko-KR");
@@ -54,6 +59,7 @@ function codeFor(message: string) {
   // Dagster run monitoring·외부 실패 표시: 작업자가 결과 없이 사라진 실행(op 예외가 아니다).
   if (/Detected run worker status|marked as failed from outside the execution context/.test(message)) return "RUN_WORKER_LOST";
   if (/ShrunkSourceFeatureSetError/.test(message)) return "SOURCE_FEATURE_SHRINK_REFUSED";
+  if (/ChangedSourceFeatureSetError/.test(message)) return "SOURCE_FEATURE_CHANGE_REFUSED";
   if (/RunDeadlineExceeded/.test(message)) return "RUN_DEADLINE_EXCEEDED";
   if (/quota|rate.?limit|\b429\b/i.test(message)) return "PROVIDER_RATE_LIMIT";
   if (/AuthError|인증.*거절|등록되지 않은 서비스키/.test(message)) return "PROVIDER_AUTH";

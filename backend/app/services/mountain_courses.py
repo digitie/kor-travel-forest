@@ -15,6 +15,7 @@ import httpx
 from krmount import MountClient, Track, iter_gpx
 
 from app.services.collection_failures import SourceFileError
+from app.services.elevation import elevation_profile
 from app.services.provider_transport import ProviderTransport
 from app.services.source_feature_identity import make_payload_hash
 from app.services.source_feature_types import FetchContext, Fetched, SelectContext, Selection, SourceFeatureRecord
@@ -29,6 +30,8 @@ COURSE_SUBSETS = {
     "15108080": "국가숲길",
     "15108086": "전국 주요 봉우리",
 }
+#: 포털의 자료 설명이 밝힌 기준일. 자료마다 다르다. 설명에서 확인하지 못한 두 종주길은 비운다.
+COURSE_DATES = {"15098177": "2022-01-12", "15098179": "2022-01-12", "15108080": "2026-10-14", "15108086": "2022-11-16"}
 #: 산 이름과 대표 코스를 정하는 유일한 자료.
 TOP_100_SUBSET = "15098177"
 
@@ -72,8 +75,10 @@ def _course(subset: str, track: Track) -> SourceFeatureRecord | str:
         latitude=latitude, longitude=longitude,
         attributes={
             "member": track.member, "mountain_name": mountain, "is_representative": False,
+            "reference_date": COURSE_DATES.get(subset),
             "part_count": len(lines), "point_count": sum(map(len, lines)), "length_meters": round(length_meters(lines), 1),
             "elevation_min": min(elevations, default=None), "elevation_max": max(elevations, default=None),
+            **elevation_profile([[(point.lon, point.lat, point.ele) for point in segment] for segment in track.segments]),
         },
         raw=raw, raw_payload_hash=make_payload_hash(raw), geometry_wkb=geometry,
     )
@@ -104,4 +109,7 @@ def select_courses(archive: bytes, context: SelectContext) -> Selection:
             records.append(course)
     if context.subset == TOP_100_SUBSET:
         records = _with_representatives(records, context.representatives)
-    return Selection(records=tuple(records), received=len(records) + sum(excluded.values()), excluded=dict(excluded))
+    return Selection(records=tuple(records), received=len(records) + sum(excluded.values()), excluded=dict(excluded),
+                     # 폴더 구성이 달라 산 이름을 알 수 없는 코스. 저장은 하고 산길 목록에는 넣지 않는다.
+                     cleared={"no_mountain_name": sum(record.attributes["mountain_name"] is None for record in records)}
+                     if context.subset == TOP_100_SUBSET else {})

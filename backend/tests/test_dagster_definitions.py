@@ -11,6 +11,13 @@ from app.dagster.definitions import definitions
 from app.services.source_features import SourceFeatureCollectionService
 
 JOB = "recreation_forest_collection_job"
+JOBS = {
+    "recreation_forest_collection_job", "arboretum_collection_job", "forest_welfare_collection_job",
+    "mountain_course_collection_job", "trail_point_collection_job", "visitor_center_collection_job",
+    "shelter_collection_job", "campground_collection_job", "restroom_collection_job", "geosite_collection_job",
+    "park_trail_collection_job", "protected_area_collection_job", "mountain_trail_collection_job",
+    "dulle_trail_collection_job", "landslide_forecast_collection_job",
+}
 
 
 def test_native_disabled_retry_sensors_target_only_idempotent_jobs():
@@ -19,7 +26,7 @@ def test_native_disabled_retry_sensors_target_only_idempotent_jobs():
     Definitions.validate_loadable(definitions)
     sensors = definitions.get_repository_def().sensor_defs
     retry_sensors = [item for item in sensors if item.name.startswith("forest_infra_retry_")]
-    expected = {"recreation_forest_collection_job", "mountain_course_collection_job", "trail_point_collection_job"}
+    expected = JOBS
     assert {item.name.removeprefix("forest_infra_retry_") for item in retry_sensors} == expected
     assert all(item.default_status.name == "RUNNING" for item in retry_sensors)
     assert all(item.minimum_interval_seconds == 60 for item in retry_sensors)
@@ -27,13 +34,8 @@ def test_native_disabled_retry_sensors_target_only_idempotent_jobs():
 
 
 def test_dagster_definitions_register_every_collection_domain() -> None:
-    job_names = {
-        "recreation_forest_collection_job",
-        "mountain_course_collection_job",
-        "trail_point_collection_job",
-    }
-    assert {definitions.get_job_def(name).name for name in job_names} == job_names
-    assert {job.name for job in definitions.jobs} == job_names
+    assert {definitions.get_job_def(name).name for name in JOBS} == JOBS
+    assert {job.name for job in definitions.jobs} == JOBS
 
 
 def test_every_schedule_starts_stopped_and_code_server_never_migrates() -> None:
@@ -53,15 +55,10 @@ def test_schedule_and_sensor_names_are_fixed_for_deployment() -> None:
     """Manager는 배포 전후의 일정·센서 이름이 같은지 본다. 여기를 바꾸는 배포는 일반 교체 명령으로 할 수 없다(docs/runbooks/deployment.md)."""
     repository = definitions.get_repository_def()
     assert {item.name: item.default_status.name for item in repository.schedule_defs} == {
-        "recreation_forest_collection_job_schedule": "STOPPED",
-        "mountain_course_collection_job_schedule": "STOPPED",
-        "trail_point_collection_job_schedule": "STOPPED",
-    }
+        f"{job}_schedule": "STOPPED" for job in JOBS}
     assert {item.name: item.default_status.name for item in repository.sensor_defs} == {
         "forest_worker_recovery": "RUNNING",
-        "forest_infra_retry_recreation_forest_collection_job": "RUNNING",
-        "forest_infra_retry_mountain_course_collection_job": "RUNNING",
-        "forest_infra_retry_trail_point_collection_job": "RUNNING",
+        **{f"forest_infra_retry_{job}": "RUNNING" for job in JOBS},
         "forest_collection_rerun": "STOPPED",
     }
 

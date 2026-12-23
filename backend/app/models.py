@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import uuid
 from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
     JSON,
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     Float,
@@ -17,6 +19,7 @@ from sqlalchemy import (
     LargeBinary,
     Text,
     UniqueConstraint,
+    Uuid,
     literal,
     text,
 )
@@ -164,6 +167,8 @@ class SourceFeature(Base):
         UniqueConstraint("source", "source_entity_id", name="uq_source_features_entity"),
         CheckConstraint("(latitude IS NULL) = (longitude IS NULL)", name="ck_source_features_point"),
         Index("ix_source_features_active", "source", "id", postgresql_where=text("retired_at IS NULL")),
+        Index("ix_source_features_position", "latitude", "longitude",
+              postgresql_where=text("retired_at IS NULL AND latitude IS NOT NULL")),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -194,6 +199,28 @@ class SourceFeature(Base):
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PlaceId(Base):
+    """밖에 알리는 장소 번호. 한 항목에 여럿일 수 있고 그중 하나가 대표다(ADR-023).
+
+    항목을 처음 저장할 때 번호를 하나 만든다. kor-travel-map에서 넘어온 장소는 Map의 번호를 이어받아 대표로 삼는다. 한 번 알린 번호는
+    지우지 않는다. 항목이 은퇴해도, Map에서 여럿이던 장소가 하나로 합쳐져도 옛 번호로 찾을 수 있다.
+    """
+
+    __tablename__ = "place_ids"
+    __table_args__ = (
+        CheckConstraint("origin IN ('forest', 'map')", name="ck_place_ids_origin"),
+        Index("ix_place_ids_feature", "source_feature_id"),
+        Index("uq_place_ids_primary", "source_feature_id", unique=True,
+              postgresql_where=text("is_primary"), sqlite_where=text("is_primary")),
+    )
+
+    place_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    source_feature_id: Mapped[int] = mapped_column(ForeignKey("source_features.id", ondelete="RESTRICT"))
+    origin: Mapped[str] = mapped_column(String(10))
+    is_primary: Mapped[bool] = mapped_column(Boolean)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class SourceFetchPage(Base):

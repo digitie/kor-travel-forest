@@ -31,7 +31,9 @@ from kortravelcommon.web.problems import ProblemException
 from app.services import runtime_settings
 from app.db.ops_console_restore import reset_restored_ledger
 from app.db.session import ALEMBIC_HEAD, create_engine_and_session_factory, init_database
+from app.public_api import build_public_router
 from app.service_exports import build_service_export_router
+from app.service_places import build_service_place_router
 from app.services.source_feature_routes import build_source_feature_router
 from app.models import ForestCollectionState
 from app.schemas import (
@@ -399,6 +401,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # 이력 없음·실패·stale이면 503이다(ADR-013).
             # 일시 DB 불가(pool·접속·PG 기동 중)는 export 경로에서 503 TRANSIENT_DB다(ADR-013 개정 2026-11-24).
             ("/v1/service/exports/source-features/{dataset}", "get"): (404, 503),
+            **{(f"/v1/public/{path}", "get"): (429, 503) for path in (
+                "map", "search", "sources", "places/{place_id}", "trails/{trail_id}")},
+            ("/v1/service/exports/places", "get"): (404, 503),
+            ("/v1/service/exports/places/search", "get"): (404, 503),
+            ("/v1/service/exports/places/batch", "get"): (404, 503),
+            ("/v1/service/exports/places/{place_id}", "get"): (404, 503),
         }
         for path, path_item in schema.get("paths", {}).items():
             for method, operation in path_item.items():
@@ -586,8 +594,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lambda: refresh_provider_keys_safely(app, force=True),
     ), prefix="/v1")
     app.include_router(build_source_feature_router(get_db), prefix="/v1")
+    # 공개 지도. 로그인 없이 읽는다. 공개 gateway는 이 경로만 넘긴다.
+    app.include_router(build_public_router(get_db, get_session_factory), prefix="/v1")
     # 내부 서비스 일괄 export(ADR-013) — 서비스 토큰과 접속한 쪽의 주소(peer, 기본 loopback)로 닫힌다.
     app.include_router(build_service_export_router(resolved_settings, get_db), prefix="/v1")
+    app.include_router(build_service_place_router(resolved_settings, get_db), prefix="/v1")
     # 공용 운영 콘솔 `{ops}`(capabilities·WS live·polling).
     app.include_router(ops_live.build_ops_router(
         ops_runtime, not_found_detail=ADMIN_NOT_FOUND_DETAIL,

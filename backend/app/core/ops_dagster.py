@@ -25,7 +25,11 @@ from app.core.ops_bridge import REPOSITORY, _graphql_url
 ACTIVE = ACTIVE_RUN_STATUSES
 TERMINAL = TERMINAL_RUN_STATUSES
 LAUNCHABLE = frozenset({
-    "recreation_forest_collection_job", "mountain_course_collection_job", "trail_point_collection_job",
+    "recreation_forest_collection_job", "arboretum_collection_job", "forest_welfare_collection_job",
+    "mountain_course_collection_job", "trail_point_collection_job", "visitor_center_collection_job",
+    "shelter_collection_job", "campground_collection_job", "restroom_collection_job", "geosite_collection_job",
+    "park_trail_collection_job", "protected_area_collection_job", "mountain_trail_collection_job",
+    "dulle_trail_collection_job", "landslide_forecast_collection_job",
 })
 SOURCE_RUN_TAG = "kortravel/operator-source-run"
 SUBMISSION_TAG = "kortravel/ops-submission"

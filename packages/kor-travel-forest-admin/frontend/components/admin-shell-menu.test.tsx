@@ -56,8 +56,8 @@ test("닫힌 셸은 운영 콘솔과 기존 경로와 단일 공통 제목을 �
   try {
     // 운영 개요는 권한 조회가 끝난 뒤에만 메뉴에 추가된다.
     await waitFor(() => expect(nav().querySelector('a[href="/ops"]')).not.toBeNull());
-    expect(nav().querySelectorAll('[data-slot="app-menu-link"]')).toHaveLength(10);
-    for (const href of ["/forests/recreation", "/forests/points", "/ops", "/settings"]) expect(nav().querySelector(`a[href="${href}"]`)).not.toBeNull();
+    expect(nav().querySelectorAll('[data-slot="app-menu-link"]')).toHaveLength(11);
+    for (const href of ["/forests/recreation", "/forests/points", "/forests/facilities", "/ops", "/settings"]) expect(nav().querySelector(`a[href="${href}"]`)).not.toBeNull();
     // 공용 buildAdminMenu 순서: 홈 → 도메인 → 수집 파이프라인·모니터링·앱 전용 링크 → 시스템(common AC-1).
     const labels = [...nav().querySelectorAll('[data-slot="app-menu-group-label"]')].map(label => label.textContent);
     expect(labels[0]).toBe("숲·산");
@@ -65,7 +65,7 @@ test("닫힌 셸은 운영 콘솔과 기존 경로와 단일 공통 제목을 �
     expect(labels.at(-2)).toBe("시스템");
     expect(labels).not.toContain("운영");
     const links = [...nav().querySelectorAll("a")];
-    expect(links.slice(0, 4).map(link => link.getAttribute("href"))).toEqual(["/", "/forests/recreation", "/forests/courses", "/forests/points"]);
+    expect(links.slice(0, 5).map(link => link.getAttribute("href"))).toEqual(["/", "/forests/recreation", "/forests/courses", "/forests/points", "/forests/facilities"]);
     expect(links.slice(-6).map(link => link.getAttribute("href"))).toEqual(["/ops", "/ops/x/collections", "/settings", "/api-test", "/settings/audit", "/settings/credentials"]);
     expect(links.slice(-4).map(link => link.textContent)).toEqual(["설정", "API 점검", "로그인·관리자 감사", "비밀번호·키"]);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -144,7 +144,7 @@ test("브라우저 저장소가 막혀도 레일 접기와 링크를 사용할 �
   try {
     await act(async () => button("좌측 메뉴 접기")!.click());
     expect(menu().dataset.collapsed).toBe("true");
-    expect(nav().querySelectorAll('[data-slot="app-menu-link"]')).toHaveLength(10);
+    expect(nav().querySelectorAll('[data-slot="app-menu-link"]')).toHaveLength(11);
     await act(async () => button("좌측 메뉴 펼치기")!.click());
     expect(menu().dataset.collapsed).not.toBe("true");
   } finally { await dispose(); }
@@ -159,7 +159,7 @@ test("모바일 drawer는 모든 경로를 보이고 이동 뒤 닫으며 본문
     const drawer = document.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(drawer).not.toBeNull();
     expectShellControls(drawer, false);
-    expect(drawer.querySelectorAll('[data-slot="app-menu-link"]')).toHaveLength(10);
+    expect(drawer.querySelectorAll('[data-slot="app-menu-link"]')).toHaveLength(11);
     await act(async () => drawer.querySelector<HTMLAnchorElement>('a[href="/forests/courses"]')!.click());
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(container.querySelector('input[aria-label="본문 입력"]')).toBe(input);

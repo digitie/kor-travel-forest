@@ -67,6 +67,8 @@ REFERENCE_STALE_AFTER = {key: 3 * dataset.interval for key, dataset in DATASETS.
 #: 아니면 다음 예정 + 이 시간 뒤에 새 성공을 기대한다(ADR-013 개정 2026-11-24).
 EXPECTED_RUN_DURATION = timedelta(minutes=10)
 MAX_PAGE_SIZE = 1000
+#: 한 응답에 담는 도형의 크기(WKB). 넘으면 `limit`보다 적게 내고 다음 쪽으로 넘긴다. 탐방로 전체는 14MB라 한 응답에 담지 않는다.
+MAX_PAGE_GEOMETRY_BYTES = 3_000_000
 #: keyset cursor는 int4 PK다. 범위 밖 값은 bind 단계에서 DataError(일반 500)가 되므로 422로 막는다.
 MAX_CURSOR = 2**31 - 1
 #: snapshot **문장 하나**의 서버 상한. 페이지 SQL은 PK·보조 인덱스 조회라 평소 수십 ms다. 한 요청은 문장이 최대
@@ -108,7 +110,8 @@ def _raw_text(column: Any) -> Any:
 
 
 _SOURCE_FEATURE_COLUMNS = (
-    SourceFeature.id, SourceFeature.subset, SourceFeature.geometry_wkb, SourceFeature.source_entity_id, SourceFeature.name, SourceFeature.latitude,
+    SourceFeature.id, SourceFeature.subset, SourceFeature.geometry_wkb, SourceFeature.source_entity_id, SourceFeature.name,
+    SourceFeature.latitude,
     SourceFeature.longitude, SourceFeature.region_name, SourceFeature.address, SourceFeature.phone_number,
     SourceFeature.homepage_url, SourceFeature.operating_status, SourceFeature.revision, SourceFeature.changed_at,
     SourceFeature.first_seen_at, SourceFeature.last_seen_at, SourceFeature.raw_payload_hash,
@@ -128,7 +131,7 @@ def build_service_export_router(
     render_limiter = CapacityLimiter(RENDER_CONCURRENCY)
 
     @router.get("/source-features/{dataset}", response_model=SourceFeatureExportPage)
-    @_bounded
+    @bounded
     async def export_source_features(
         request: Request,
         dataset: str,
@@ -140,21 +143,38 @@ def build_service_export_router(
         spec = DATASETS.get(dataset)
         if spec is None:
             raise HTTPException(status_code=404, detail="Not Found")
-        await _begin_snapshot(session)
+        await begin_snapshot(session)
         state = await _state(session, dataset)
         collection = _require_current(_reference_collection(dataset, state), state)
-        rows = (await session.execute(
-            select(*_SOURCE_FEATURE_COLUMNS)
+        listed = (await session.execute(
+            select(SourceFeature.id, func.length(SourceFeature.geometry_wkb))
             .where(SourceFeature.source == dataset, SourceFeature.retired_at.is_(None),
                    SourceFeature.id > _decode_cursor(cursor))
             .order_by(SourceFeature.id).limit(limit + 1)
         )).all()
-        await _end_snapshot(session)
+        count = _page_length([size or 0 for _, size in listed[:limit]])
+        rows = () if not count else (await session.execute(
+            select(*_SOURCE_FEATURE_COLUMNS)
+            .where(SourceFeature.source == dataset, SourceFeature.retired_at.is_(None),
+                   SourceFeature.id.between(listed[0].id, listed[count - 1].id))
+            .order_by(SourceFeature.id)
+        )).all()
+        await end_snapshot(session)
         return await _render(request, session, render_limiter, partial(
-            _source_feature_page, spec, collection, rows[:limit], len(rows) > limit,
+            _source_feature_page, spec, collection, rows, len(listed) > count,
         ))
 
     return router
+
+
+def _page_length(sizes: Sequence[int]) -> int:
+    """도형 크기의 합이 상한을 넘기 전까지의 행 수. 하나가 상한보다 커도 그 하나는 낸다."""
+    total = 0
+    for index, size in enumerate(sizes):
+        total += size
+        if index and total > MAX_PAGE_GEOMETRY_BYTES:
+            return index
+    return len(sizes)
 
 
 def require_service_access(request: Request, settings: Settings) -> None:
@@ -193,7 +213,7 @@ def _timed_out() -> HTTPException:
                        retry_after=TIMEOUT_RETRY_AFTER_SECONDS)
 
 
-def _bounded(handler: Callable[..., Awaitable[Response]]) -> Callable[..., Awaitable[Response]]:
+def bounded(handler: Callable[..., Awaitable[Response]]) -> Callable[..., Awaitable[Response]]:
     """T1 handler 전체에 `REQUEST_DEADLINE_SECONDS`를 두고, snapshot 상한 초과를 원인 불명 500 대신 503으로 낸다.
 
     - 요청 전체 상한 초과 → 503 `Retry-After` 60. 진행 중인 SQL은 취소되고 연결은 `get_db`가 닫는다.
@@ -202,7 +222,7 @@ def _bounded(handler: Callable[..., Awaitable[Response]]) -> Callable[..., Await
     그 밖의 오류(이 deadline이 아닌 `TimeoutError` 포함)는 예전 그대로 올린다.
     """
     @wraps(handler)
-    async def bounded(*args: Any, **kwargs: Any) -> Response:
+    async def within_deadline(*args: Any, **kwargs: Any) -> Response:
         deadline = asyncio.timeout(REQUEST_DEADLINE_SECONDS)
         try:
             async with deadline:
@@ -218,10 +238,10 @@ def _bounded(handler: Callable[..., Awaitable[Response]]) -> Callable[..., Await
             if info is not None and info.sqlstate == QUERY_CANCELED:
                 raise _timed_out() from exc
             raise
-    return bounded
+    return within_deadline
 
 
-async def _end_snapshot(session: AsyncSession) -> None:
+async def end_snapshot(session: AsyncSession) -> None:
     """마지막 SQL 뒤 읽기 snapshot을 닫아 pool 연결을 돌려준다.
 
     읽기 전용이라 rollback이다. rollback은 세션의 ORM 객체(`state`)를 만료시키므로 이 뒤에는 ORM 속성을
@@ -238,7 +258,7 @@ async def _end_snapshot(session: AsyncSession) -> None:
         await session.invalidate()
 
 
-async def _begin_snapshot(session: AsyncSession) -> None:
+async def begin_snapshot(session: AsyncSession) -> None:
     """상태 행과 데이터 행을 한 snapshot에서 읽도록 트랜잭션을 REPEATABLE READ READ ONLY로 연다.
 
     첫 문장 전에 불러야 한다. 연결이 pool로 돌아갈 때 SQLAlchemy가 격리 수준과 READ ONLY를 되돌리고,
@@ -305,7 +325,7 @@ async def _render(
 ) -> Response:
     """`build`(DTO 구성)·JSON 직렬화·gzip을 전용 limiter 아래 worker thread에서 한다.
 
-    호출 전에 `_end_snapshot`으로 연결을 반납해 둔다 — `build`는 세션을 쓰지 않는다. `response_model`은
+    호출 전에 `end_snapshot`으로 연결을 반납해 둔다 — `build`는 세션을 쓰지 않는다. `response_model`은
     OpenAPI 문서에 그대로 남고, 본문은 FastAPI 기본 경로(`TypeAdapter.dump_json(by_alias=True)`)와 같은 바이트다.
     gzip은 요청이 받을 때만 level 1이다(Map httpx 기본 `Accept-Encoding: gzip, deflate`). slot 대기는
     `RENDER_QUEUE_TIMEOUT_SECONDS`까지이고, slot을 얻었을 때 소비자가 이미 끊었으면 구성하지 않는다.
@@ -394,6 +414,7 @@ def _source_feature_page(
         dataset=ExportSourceDataset(
             dataset=spec.key, title=spec.title, provider=spec.provider, entity_type=spec.entity_type,
             kind=spec.kind, category=spec.category, attribution=spec.attribution, source_url=spec.source_url,
+            reference_date=spec.reference_date,
             subsets=dict(spec.subsets)),
         items=[ExportSourceFeature(
             source_entity_id=row.source_entity_id, subset=row.subset, name=row.name, latitude=row.latitude, longitude=row.longitude,

@@ -2,14 +2,15 @@
 
 공공데이터포털은 점검 중에 200과 함께 안내 화면을 보낼 때가 있다. 그대로 두면 라이브러리가 "형식이 바뀐 응답"으로 읽어 사람이 고칠
 때까지 멈춘다. 503으로 바꾸면 라이브러리와 재시도 규칙이 일시 오류로 다룬다. 정상 응답은 JSON, XML, ZIP뿐이라 HTML은 언제나
-기다리던 응답이 아니다. 정상 JSON에도 `Content-Type: text/html`이 붙어 오므로 머리말이 아니라 본문의 앞부분으로 가린다.
+기다리던 응답이 아니다. 산림청처럼 파일을 받기 전에 안내 화면을 거치는 주소만 `html_urls`로 알린다. 정상 JSON에도
+`Content-Type: text/html`이 붙어 오므로 머리말이 아니라 본문의 앞부분으로 가린다.
 """
 
 from __future__ import annotations
 
 import logging
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 
 import httpx
 
@@ -38,12 +39,13 @@ class _Rest(httpx.AsyncByteStream):
 
 
 class ProviderTransport(httpx.AsyncBaseTransport):
-    def __init__(self, inner: httpx.AsyncBaseTransport | None = None) -> None:
+    def __init__(self, inner: httpx.AsyncBaseTransport | None = None, *, html_urls: Collection[str] = ()) -> None:
         self._inner = inner or httpx.AsyncHTTPTransport()
+        self._html_urls = frozenset(html_urls)
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         response = await self._inner.handle_async_request(request)
-        if response.status_code != 200:
+        if response.status_code != 200 or str(request.url.copy_with(query=None)) in self._html_urls:
             return response
         response.request = request
         try:
