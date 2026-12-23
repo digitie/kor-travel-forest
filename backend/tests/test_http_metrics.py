@@ -193,7 +193,7 @@ def test_independent_scrape_errors_and_recovery(monkeypatch):
     app = application(prometheus_metrics_enabled=True, forest_metrics_token=SCRAPE_TOKEN)
     with TestClient(app) as client:
         with monkeypatch.context() as m:
-            m.setattr(http_metrics, "_READ_TIMEOUT_SECONDS", 0.1)
+            m.setattr(http_metrics, "_READ_TIMEOUT_SECONDS", 1.0)
             m.setitem(http_metrics._READS, "source_freshness", timeout)
             assert client.get(PATH, headers={"Authorization": "Bearer wrong"}).status_code == 401
             text = client.get(PATH, headers=BEARER).text

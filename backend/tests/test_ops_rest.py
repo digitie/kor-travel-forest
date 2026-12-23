@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
@@ -14,7 +15,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from graphql import parse, validate as validate_graphql
-from kortravelcommon.dagster_webserver import create_schema
+from kortravelcommon import dagster_webserver
 from kortravelcommon.ops.actions import dagster_submission_key
 from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
 from kortravelcommon.ops.models import OpsActionRequest, OpsActionTarget
@@ -33,8 +34,12 @@ needs_pg = pytest.mark.skipif(not PG_URL.startswith("postgres") or os.getenv("KO
                              reason="PostgreSQL 운영 콘솔 통합 시험")
 
 
-def test_dagster_registry_matches_shared_server_schema() -> None:
-    schema = create_schema().graphql_schema
+def test_dagster_registry_matches_shared_server_schema(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Common 1.11.0의 webserver는 Dagster 1.13.35에서만 뜬다. 운영의 공용 호스트는 아직 1.13.24다. 스키마를 만드는 코드는 같으므로 버전
+    # 확인만 넘기고 1.13.24의 스키마와 견준다. 호스트와 forest를 1.13.35로 올리면 조건이 맞지 않아 원래 확인이 돈다(FOREST-DAGSTER-HOST).
+    if version("dagster") == "1.13.24":
+        monkeypatch.setattr(dagster_webserver, "_check_versions", lambda: None)
+    schema = dagster_webserver.create_schema().graphql_schema
     for name, document in DOCUMENTS.items():
         parsed = parse(document)
         assert parsed.definitions[0].name.value == name
