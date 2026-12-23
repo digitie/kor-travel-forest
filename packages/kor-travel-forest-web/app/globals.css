@@ -123,6 +123,9 @@
   .pin .vis { width: 30px; height: 30px; }
   .pin svg { width: 17px; height: 17px; }
   .bunch .vis { width: var(--size); height: var(--size); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  /* 산길 화면의 시설. 길을 덜 가리게 작다. 누르는 자리는 44px 그대로다(lib/spread.ts의 SMALL_PIN과 같은 크기). */
+  .small .vis { width: 22px; height: 22px; border-width: 1.5px; font-size: 12px; }
+  .small svg { width: 13px; height: 13px; }
   .chosen .vis { width: 40px; height: 40px; border-width: 3px; box-shadow: 0 0 0 3px var(--kind), 0 3px 10px var(--shadow-marker); }
   .chosen svg { width: 22px; height: 22px; }
   .marker-label { position: absolute; top: 38px; left: 50%; translate: -50% 0; color: var(--kt-brand-hover); font-size: 12.5px; font-weight: 700; line-height: 1.2; text-shadow: 0 0 3px var(--on-map), 0 0 3px var(--on-map), 0 0 3px var(--on-map), 0 0 3px var(--on-map); white-space: nowrap; pointer-events: none; }

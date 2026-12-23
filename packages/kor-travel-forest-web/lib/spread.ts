@@ -1,4 +1,4 @@
-import type { Cluster, Place } from "./api";
+import type { Cluster, MapItem, Place } from "./api";
 
 /** 이 확대 단계부터 산을 묶지 않고 이름을 적는다. 서버의 TRAIL_MIN_ZOOM과 같다. */
 export const TRAIL_ZOOM = 9;
@@ -13,6 +13,15 @@ const nameBox = (x: number, y: number, name: string): Box => ({ left: x - name.l
 const between = (box: Box, mark: Mark) => Math.hypot(Math.max(box.left - mark.x, 0, mark.x - box.right), Math.max(box.top - mark.y, 0, mark.y - box.bottom)) - mark.radius;
 const apart = (a: Box, b: Box) => Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom);
 
+/** 경위도를 그 확대 단계의 화면 픽셀로 바꾼다. */
+const pixels = (zoom: number) => {
+  const scale = 512 * 2 ** zoom;
+  return ({ longitude, latitude }: { longitude: number; latitude: number }) => {
+    const sine = Math.sin(latitude * Math.PI / 180);
+    return { x: (longitude / 360 + .5) * scale, y: (.5 - Math.log((1 + sine) / (1 - sine)) / (4 * Math.PI)) * scale };
+  };
+};
+
 const GAP = 2, NEAR = 200;
 const STEPS: [number, number][] = [[0, 0], ...[8, 16, 24, 32, 40, 48, 56, 64, 80, 96].flatMap(length =>
   Array.from({ length: 16 }, (_, turn): [number, number] => [Math.round(length * Math.cos(turn * Math.PI / 8)), Math.round(length * Math.sin(turn * Math.PI / 8))]))];
@@ -22,11 +31,7 @@ const STEPS: [number, number][] = [[0, 0], ...[8, 16, 24, 32, 40, 48, 56, 64, 80
  * 휴양림과 시설은 정확한 자리라 옮기지 않는다. 산 표식은 산길들의 가운데라 대략의 자리다. 확대하면 거리가 벌어져 제자리로 돌아온다.
  */
 export function trailOffsets(places: Place[], clusters: Cluster[], zoom: number): Map<string, [number, number]> {
-  const scale = 512 * 2 ** zoom;
-  const at = ({ longitude, latitude }: { longitude: number; latitude: number }) => {
-    const sine = Math.sin(latitude * Math.PI / 180);
-    return { x: (longitude / 360 + .5) * scale, y: (.5 - Math.log((1 + sine) / (1 - sine)) / (4 * Math.PI)) * scale };
-  };
+  const at = pixels(zoom);
   const marks: Mark[] = [
     ...places.filter(place => place.kind !== "trail").map(place => ({ ...at(place), radius: PIN / 2 })),
     ...clusters.map(cluster => ({ ...at(cluster), radius: bunchPixels(cluster.count) / 2 }))];
@@ -49,4 +54,38 @@ export function trailOffsets(places: Place[], clusters: Cluster[], zoom: number)
     offsets.set(trail.id, best);
   }
   return offsets;
+}
+
+/** 산길 화면의 시설 표식 지름(px). 길을 덜 가리도록 첫 화면의 표식보다 작다. */
+export const SMALL_PIN = 22;
+/** 지도를 가장 크게 확대한 단계. */
+export const MAX_ZOOM = 18;
+
+/**
+ * 산길 화면의 시설을 서로 겹치지 않게 묶는다. 가장 가까운 둘부터 합치고, 남은 표식이 모두 떨어지면 끝난다.
+ * 끝까지 확대해도 풀리지 않는 묶음은 `same_spot`이고, 누르면 고르는 목록이 열린다.
+ */
+export function bunchFacilities(places: Place[], zoom: number): { items: MapItem[]; clusters: Cluster[] } {
+  const size = SMALL_PIN + GAP, at = pixels(zoom), closest = pixels(MAX_ZOOM);
+  const groups = places.map(place => ({ longitude: place.longitude, latitude: place.latitude, members: [place] }));
+  for (;;) {
+    let pair: [number, number] | null = null, least = size;
+    for (let a = 0; a < groups.length; a++) for (let b = a + 1; b < groups.length; b++) {
+      const one = at(groups[a]), other = at(groups[b]), gap = Math.hypot(one.x - other.x, one.y - other.y);
+      if (gap < least) { least = gap; pair = [a, b]; }
+    }
+    if (!pair) break;
+    const [kept] = groups.splice(pair[1], 1), into = groups[pair[0]];
+    const total = into.members.length + kept.members.length;
+    for (const axis of ["longitude", "latitude"] as const) into[axis] = (into[axis] * into.members.length + kept[axis] * kept.members.length) / total;
+    into.members.push(...kept.members);
+  }
+  const clusters: Cluster[] = [], items: MapItem[] = [];
+  for (const { longitude, latitude, members } of groups) {
+    const spots = members.map(closest);
+    const stuck = spots.every(({ x, y }) => Math.hypot(x - spots[0].x, y - spots[0].y) < size);
+    items.push(...members.map(place => ({ ...place, cluster: members.length > 1 ? clusters.length : null })));
+    if (members.length > 1) clusters.push({ longitude, latitude, count: members.length, same_spot: stuck });
+  }
+  return { items, clusters };
 }

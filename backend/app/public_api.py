@@ -119,7 +119,7 @@ class PublicPlaceDetail(BaseModel):
     source: PublicSource
     trail_id: str | None = Field(default=None, description="산길 코스의 번호로 물었을 때 그 산. `/v1/public/trails/{trail_id}`")
     retired_at: datetime | None = Field(default=None, description="원천에서 사라진 것을 확인한 시각. 나머지 값은 마지막 내용이다")
-    nearby_trails: list[PublicNearby]
+    nearby_trails: list[PublicNearby] = Field(description="직선거리 20km 안의 산길. 가까운 순서로 5개까지이고 없으면 비어 있다")
 
 
 class PublicCourse(BaseModel):
@@ -151,6 +151,9 @@ class PublicSearchResult(BaseModel):
     items: list[PublicPlace]
     truncated: bool
 
+
+#: 가까운 산길로 보여 줄 직선거리(m). 자연휴양림 다섯 곳 가운데 네 곳은 이 안에 산길이 있다. 더 멀면 가깝다고 하기 어렵다.
+NEARBY_METERS = 20_000.0
 
 _WON = re.compile(r"(?<![\d,])(\d{4,})\s*원")
 
@@ -270,7 +273,7 @@ def render_place(catalog: Catalog, row: Any, place: Place | None) -> PublicPlace
     else:
         kind, icon, label = (place.kind, place.icon, place.label) if place else catalogs.PLACE_DATASETS[row.source]
     trail_id = catalog.course_trails.get(str(row.place_id))
-    near = catalogs.nearest(place, (trail.place for trail in catalog.trails.values()), 5) if place and not row.retired_at else []
+    near = catalogs.nearest(place, (trail.place for trail in catalog.trails.values()), 5, NEARBY_METERS) if place and not row.retired_at else []
     return PublicPlaceDetail(
         id=str(row.place_id), kind=kind, icon=icon, label=label, name=row.name, longitude=row.longitude, latitude=row.latitude,
         address=row.address, phone_number=row.phone_number, homepage_url=_homepage(row.homepage_url),

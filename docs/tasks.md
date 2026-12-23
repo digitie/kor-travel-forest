@@ -16,11 +16,7 @@
 
 ## Map과 PinVi
 
-- [ ] **FOREST-PINVI-DIRECT / P2 / Forest·PinVi** — 장소 조회 API와 번호 이어받기는 만들었다. PinVi가 상세, 지도, 검색 순서로 바꾼다([설계](design/2026-12-22-forest-public-map.md#4-pinvi가-직접-읽기)).
-- [ ] **FOREST-PUBLIC-MAP / P2 / Forest·Manager** — 숲·산 이전을 배포하고 공개 지도를 띄운다. 코드는 만들었다.
-  [배포 순서](runbooks/deployment.md#일정과-센서가-늘어나는-배포)를 따른다. 먼저 필요한 것은 아래 둘이다.
-  - [ ] 늘어나는 일정과 센서를 받는 Manager #777을 설치한다.
-  - [ ] 공개하는 자료의 첫 수집을 끝내고 Map 번호를 이어받는다.
+- [ ] **FOREST-PINVI-DIRECT / P1 / Forest·PinVi** — 장소 조회 API와 번호 이어받기는 만들었다. PinVi가 상세, 지도, 검색 순서로 바꾼다([설계](design/2026-12-22-forest-public-map.md#4-pinvi가-직접-읽기)).
 - [ ] **FOREST-PLACE-RENAME / P2 / Forest** — 이름이 바뀌면 장소 번호가 끊기는 자료(수목원, 산림복지, 대피소, 지질명소, 탐방로)의 새 항목에 옛 번호를 잇는 절차를 만든다.
   PinVi를 연결하기 전에 필요하다.
 - [ ] **FOREST-COMMON-UX-PALETTE / P3 / Common·Forest** — `consumer_adoption.py`에 색 파일을 지정하는 옵션을 더한다. common #308과 #310이 병합된 뒤에 한다. 그 뒤

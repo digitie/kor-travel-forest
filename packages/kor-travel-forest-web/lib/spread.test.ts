@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Place } from "./api";
-import { trailOffsets } from "./spread";
+import { bunchFacilities, trailOffsets } from "./spread";
 
 const place = (kind: Place["kind"], name: string, longitude: number, latitude = 37): Place => ({ id: name, kind, icon: kind, name, longitude, latitude, caption: "" });
 /** 확대 단계 9에서 경도 1도는 약 728px다. */
@@ -26,5 +26,29 @@ describe("산 표식 비켜 그리기", () => {
     const near = [place("trail", "대야산", 127, 37), place("forest", "숲", 127, 37 - degrees(24) * .8)];
     expect(trailOffsets(near, [], 9).get("대야산")).not.toEqual([0, 0]);
     expect(trailOffsets(near, [], 11).get("대야산")).toEqual([0, 0]);
+  });
+});
+
+describe("산길 화면의 시설 묶기", () => {
+  const shelters = [place("park", "가", 127), place("park", "나", 127 + degrees(20)), place("park", "다", 127 + degrees(42)), place("park", "라", 127 + degrees(120))];
+
+  it("겹치는 것끼리만 묶고 수를 잃지 않는다", () => {
+    const { items, clusters } = bunchFacilities(shelters, 9);
+    expect(items.map(item => [item.name, item.cluster]).sort()).toEqual([["가", 0], ["나", 0], ["다", null], ["라", null]]);
+    expect(clusters).toMatchObject([{ count: 2, same_spot: false }]);
+    expect(clusters[0].longitude).toBeCloseTo(127 + degrees(10), 6);
+  });
+
+  it("확대하면 풀린다", () => {
+    expect(bunchFacilities(shelters, 11).clusters).toEqual([]);
+  });
+
+  it("끝까지 확대해도 겹치는 곳은 고르는 목록을 연다", () => {
+    const { clusters } = bunchFacilities([place("park", "가", 127), place("park", "나", 127.00001), place("park", "다", 127)], 15);
+    expect(clusters).toMatchObject([{ count: 3, same_spot: true }]);
+  });
+
+  it("시설이 없으면 비어 있다", () => {
+    expect(bunchFacilities([], 12)).toEqual({ items: [], clusters: [] });
   });
 });

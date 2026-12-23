@@ -6117,6 +6117,7 @@
             "type": "string"
           },
           "nearby_trails": {
+            "description": "직선거리 20km 안의 산길. 가까운 순서로 5개까지이고 없으면 비어 있다",
             "items": {
               "$ref": "#/components/schemas/PublicNearby"
             },
