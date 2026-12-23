@@ -11,7 +11,7 @@ services:
       args:
         RELEASE_SHA: "${FOREST_MAP_RELEASE_SHA:-unknown}"
         NEXT_PUBLIC_FOREST_API_URL: "${FOREST_MAP_API_ORIGIN:-https://fr-api.digitie.mywire.org}"
-        NEXT_PUBLIC_VWORLD_API_KEY: "${FOREST_MAP_VWORLD_API_KEY:-}"
+        NEXT_PUBLIC_VWORLD_API_KEY: "${NEXT_PUBLIC_VWORLD_API_KEY:-}"
     restart: unless-stopped
     network_mode: host
     mem_limit: 64m

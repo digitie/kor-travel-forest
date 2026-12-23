@@ -5,7 +5,7 @@ COPY packages/kor-travel-forest-web/package.json packages/kor-travel-forest-web/
 COPY packages/kor-travel-forest-web/vendor ./vendor
 RUN --mount=type=cache,id=kor-travel-web-npm-v2,target=/root/.npm,sharing=locked \
     npm install --global npm@12.0.1 && npm ci --engine-strict --prefer-offline --no-audit --no-fund
-# 둘 다 브라우저에 그대로 나가는 값이다. 지도 키는 공개 도메인으로 제한한 것을 쓴다.
+# 둘 다 브라우저에 그대로 나가는 값이다. 지도 키는 관리 화면과 같은 값이다.
 ARG NEXT_PUBLIC_FOREST_API_URL
 ARG NEXT_PUBLIC_VWORLD_API_KEY
 ENV NEXT_PUBLIC_FOREST_API_URL=${NEXT_PUBLIC_FOREST_API_URL} NEXT_PUBLIC_VWORLD_API_KEY=${NEXT_PUBLIC_VWORLD_API_KEY} NEXT_TELEMETRY_DISABLED=1
