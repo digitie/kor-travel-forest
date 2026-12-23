@@ -464,11 +464,24 @@
         "type": "object"
       },
       "ExportCollectionState": {
-        "description": "이 export가 근거로 삼는 forest 수집의 상태. 오류 문구는 노출하지 않는다.\n\n`failed`·`stale`은 \"이 집합을 낼 수 없다\"는 503 사유라 200 본문에서는 언제나 false다.\n`last_attempt_failed`는 마지막 수집 시도가 실패했는지의 사실이다 — 참조 데이터는 마지막 성공이 stale\n기준 안이면 그 뒤 시도가 실패해도 마지막 성공 수집의 집합을 200으로 내고 이 값을 true로 둔다(ADR-013).",
+        "description": "이 export가 근거로 삼는 forest 수집의 상태. 오류 문구는 노출하지 않는다.\n\n`failed`·`stale`은 \"이 집합을 낼 수 없다\"는 503 사유라 200 본문에서는 언제나 false다.\n`last_attempt_failed`는 마지막 수집 시도가 실패했는지의 사실이다 — 참조 데이터는 마지막 성공이 stale\n기준 안이면 그 뒤 시도가 실패해도 마지막 성공 수집의 집합을 200으로 내고 이 값을 true로 둔다(ADR-013).\n`partially_unread`면 원천을 끝까지 받았지만 일부 행을 읽지 못한 집합이다. 읽은 행은 새것이고, 원천에서 사라졌을 수\n있는 항목이 남아 있다. 기한은 `last_applied_at`으로 본다.",
         "properties": {
           "failed": {
             "title": "Failed",
             "type": "boolean"
+          },
+          "last_applied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "이 집합을 원천과 마지막으로 맞춘 시각. 일부를 읽지 못한 수집도 넣는다",
+            "title": "Last Applied At"
           },
           "last_attempt_failed": {
             "title": "Last Attempt Failed",
@@ -484,7 +497,14 @@
                 "type": "null"
               }
             ],
+            "description": "빠짐없이 읽은 마지막 수집의 시각",
             "title": "Last Success At"
+          },
+          "partially_unread": {
+            "default": false,
+            "description": "일부 행을 읽지 못한 수집의 집합인지",
+            "title": "Partially Unread",
+            "type": "boolean"
           },
           "source": {
             "title": "Source",
@@ -5727,6 +5747,19 @@
             ],
             "title": "Job Status"
           },
+          "last_applied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "저장한 자료를 원천과 마지막으로 맞춘 시각. 일부를 읽지 못한 수집도 넣는다",
+            "title": "Last Applied At"
+          },
           "last_started_at": {
             "anyOf": [
               {
@@ -5764,6 +5797,12 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "partially_unread": {
+            "default": false,
+            "description": "저장한 자료가 일부를 읽지 못한 수집의 것인지",
+            "title": "Partially Unread",
+            "type": "boolean"
           },
           "source": {
             "title": "Source",
@@ -6902,6 +6941,19 @@
             "title": "Items",
             "type": "array"
           },
+          "last_applied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "저장한 자료를 원천과 마지막으로 맞춘 시각. 일부를 읽지 못한 수집도 넣는다",
+            "title": "Last Applied At"
+          },
           "last_attempt_failed": {
             "title": "Last Attempt Failed",
             "type": "boolean"
@@ -6917,6 +6969,12 @@
               }
             ],
             "title": "Last Success At"
+          },
+          "partially_unread": {
+            "default": false,
+            "description": "저장한 자료가 일부를 읽지 못한 수집의 것인지",
+            "title": "Partially Unread",
+            "type": "boolean"
           },
           "reference_date": {
             "anyOf": [
@@ -7795,7 +7853,7 @@
     },
     "/v1/forest/source-features/{dataset}": {
       "get": {
-        "description": "마지막으로 성공한 수집의 항목. 이름, 주소, 숲길 이름으로 찾고 시도와 자료로 거른다.",
+        "description": "저장한 항목. 이름, 주소, 숲길 이름으로 찾고 시도와 자료로 거른다.",
         "operationId": "source_features_v1_forest_source_features__dataset__get",
         "parameters": [
           {

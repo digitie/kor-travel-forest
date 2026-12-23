@@ -595,6 +595,7 @@ class SourceFeatureCollectionService:
             ))
             state = await get_or_create_state(session, dataset.key)
             unread = "; ".join(selection.unread for selection, _item in loaded.values() if selection.unread)
+            state.last_partial_at = received_at if unread else None
             if not unread:
                 state.last_success_at = received_at
                 state.last_error = state.last_error_code = None

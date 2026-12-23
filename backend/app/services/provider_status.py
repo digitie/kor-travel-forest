@@ -44,6 +44,8 @@ async def provider_status(session: AsyncSession, settings: Settings) -> Provider
         items.append(ProviderCollectionStatus(source=source, name=name, job_name=job, job_status=run.status if run else None, enabled=enabled,
             status=status, interval_seconds=interval, last_started_at=serialize_utc(last_started) if last_started else None,
             last_success_at=serialize_utc(last_success) if last_success else None,
+            last_applied_at=serialize_utc(applied) if (applied := state.last_applied_at if state else last_success) else None,
+            partially_unread=bool(state and state.last_partial_at),
             error_code=((state.last_error_code if state else None) or COLLECTION_FAILED).lower() if failed else (
                 "field_completeness_degraded" if completeness_status == "degraded" else None),
             field_completeness_status=completeness_status if completeness_status in {"ok", "degraded"} else None,

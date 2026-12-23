@@ -104,6 +104,15 @@ test("코스는 서버에서 거르고 고른 코스의 선을 그린다", async
   await waitFor(() => expect(requested().at(-1)).toMatch(/q=%EB.*subset=15098179/));
 });
 
+test("일부를 읽지 못한 자료는 반영한 시각과 함께 알린다", async () => {
+  vi.mocked(fetch).mockImplementation(async () => new Response(JSON.stringify({ ...list, last_success_at: null,
+    last_applied_at: "2026-12-23T03:00:00Z", partially_unread: true, last_attempt_failed: true })));
+  render(<SourceFeatureExplorer dataset="krforest_recreation_forests" />);
+  expect(await screen.findByText(/원천의 일부를 읽지 못했습니다/)).toBeTruthy();
+  expect(screen.queryByText(/최근 수집에 실패했습니다/)).toBeNull();
+  expect(screen.getByText(/수집 .*12/)).toBeTruthy();
+});
+
 test("표시 규칙과 관리 BFF 허용 경로", () => {
   expect(filterSourceFeatures(items, "춘천 자연", "")).toEqual([items[0]]);
   expect(sourceFeatureDetails(items[1])).toEqual([]);

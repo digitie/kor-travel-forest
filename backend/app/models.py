@@ -100,10 +100,17 @@ class ForestCollectionState(Base):
     source: Mapped[str] = mapped_column(String(40))
     last_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    #: 저장한 집합이 일부를 읽지 못한 수집의 것이면 그 시각. 끝까지 받아 읽은 행만 반영했고 실행은 실패로 남았다. 완전히 성공하면 비운다.
+    last_partial_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: 실패 종류의 고정 코드(`app/services/collection_failures.py`). `last_error`가 있을 때만 있다.
     last_error_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def last_applied_at(self) -> datetime | None:
+        """저장한 집합을 원천과 마지막으로 맞춘 시각. 내보내기의 기한은 이것으로 본다. 실패 표시와 경보는 `last_success_at`을 본다."""
+        return self.last_partial_at or self.last_success_at
 
 
 class RuntimeSetting(Base):

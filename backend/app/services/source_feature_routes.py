@@ -35,7 +35,7 @@ def build_source_feature_router(get_db: Callable[..., AsyncIterator[AsyncSession
         limit: Annotated[int, Query(ge=1, le=MAX_ITEMS)] = 500,
         session: AsyncSession = Depends(get_db),
     ) -> SourceFeatureList:
-        """마지막으로 성공한 수집의 항목. 이름, 주소, 숲길 이름으로 찾고 시도와 자료로 거른다."""
+        """저장한 항목. 이름, 주소, 숲길 이름으로 찾고 시도와 자료로 거른다."""
         spec = DATASETS.get(dataset)
         if spec is None:
             raise HTTPException(404, "등록하지 않은 데이터셋입니다.")
@@ -62,6 +62,8 @@ def build_source_feature_router(get_db: Callable[..., AsyncIterator[AsyncSession
             dataset=dataset, title=spec.title, attribution=spec.attribution, source_url=spec.source_url,
             reference_date=spec.reference_date,
             last_success_at=serialize_utc(state.last_success_at) if state and state.last_success_at else None,
+            last_applied_at=serialize_utc(state.last_applied_at) if state and state.last_applied_at else None,
+            partially_unread=bool(state and state.last_partial_at),
             last_attempt_failed=bool(state and state.last_error),
             total=total or 0, regions=list(regions), subsets=dict(spec.subsets),
             items=[SourceFeatureItem(

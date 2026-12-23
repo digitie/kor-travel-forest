@@ -9,6 +9,7 @@ import asyncio
 import io
 import json
 import zipfile
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
@@ -31,6 +32,7 @@ from app.core.time_utils import now_utc
 from app.db.session import create_engine_and_session_factory, init_database
 from app.main import create_app
 from app.models import CollectionRun, PlaceId, SourceFeature
+from app.service_exports import SERVICE_TOKEN_HEADER, reference_stale_after
 from app.services import forest_trails
 from app.services.collection_failures import MissingServiceKeyError, SourceFileError, failure_code, rerun_delay
 from app.services.forest_trails import ReferenceLine, TrailFile, select_dulle_trails, select_mountain_trails, to_segments
@@ -271,39 +273,48 @@ def test_a_renamed_end_field_fails_but_forecasts_without_an_end_do_not():
         check_readable("예보", [automatic] * 10)
 
 
-def _collect_forecasts(monkeypatch, test_settings, rounds: list[list[dict]]) -> list[tuple[str | None, dict[str, dict]]]:
-    """원천 응답을 차례로 받는다. 차례마다 실패 문구와 저장된 예보(기관 이름 → 속성)를 돌려준다."""
+UNREACHABLE = "원천에 닿지 않는다"
+
+
+@contextmanager
+def _forecast_app(monkeypatch, test_settings):
+    """`collect(원천이 준 행)`은 실패 문구와 저장된 예보(기관 이름 → 속성)를 돌려준다."""
     monkeypatch.setattr("app.services.landslide_forecasts.MIN_SOURCE_ROWS", 1)
-
-    async def body(app):
-        seen = []
-        async with app.state.session_factory() as session:
-            for items in rounds:
-                async def fetch(context, items=items):
-                    return await fetch_landslide_forecasts(replace(context, settings=SimpleNamespace(data_go_kr_service_key="k" * 20)),
-                        transport=httpx.MockTransport(lambda _request: httpx.Response(200, json={"response": {
-                            "header": {"resultCode": "00", "resultMsg": "NORMAL SERVICE."},
-                            "body": {"items": {"item": items}, "numOfRows": 1000, "pageNo": 1, "totalCount": len(items)}}})))
-
-                error = None
-                try:
-                    await SourceFeatureCollectionService(test_settings, replace(DATASETS[LANDSLIDE], fetch=fetch)).collect(session)
-                except SourceFileError as exc:
-                    error = str(exc)
-                    assert failure_code(exc) == "SOURCE_SCHEMA_DRIFT" and rerun_delay(exc) is None
-                run = await session.scalar(select(CollectionRun).order_by(CollectionRun.id.desc()).limit(1))
-                state = next(item for item in (await provider_status(session, test_settings)).items if item.source == LANDSLIDE)
-                assert (run.status, run.error_message, state.error_code) == (
-                    ("failed", f"PartlyUnreadError: {error}", "source_schema_drift") if error else ("success", None, None))
-                rows = (await session.scalars(select(SourceFeature).where(SourceFeature.source == LANDSLIDE))).all()
-                assert await session.scalar(select(func.count()).select_from(PlaceId)) == len(rows)
-                seen.append((error, {row.attributes_json["issuing_institution"]: row.attributes_json for row in rows}))
-                await session.rollback()
-        return seen
-
     test_settings.data_go_kr_service_key = "k" * 20
+    test_settings.forest_service_export_token = "t" * 40
+
+    async def run_once(app, items):
+        async def fetch(context):
+            if items == UNREACHABLE:
+                raise httpx.ConnectError("unreachable")
+            return await fetch_landslide_forecasts(replace(context, settings=SimpleNamespace(data_go_kr_service_key="k" * 20)),
+                transport=httpx.MockTransport(lambda _request: httpx.Response(200, json={"response": {
+                    "header": {"resultCode": "00", "resultMsg": "NORMAL SERVICE."},
+                    "body": {"items": {"item": items}, "numOfRows": 1000, "pageNo": 1, "totalCount": len(items)}}})))
+
+        async with app.state.session_factory() as session:
+            error = None
+            try:
+                await SourceFeatureCollectionService(test_settings, replace(DATASETS[LANDSLIDE], fetch=fetch)).collect(session)
+            except (SourceFileError, httpx.ConnectError) as exc:
+                error = str(exc)
+                if isinstance(exc, SourceFileError):
+                    assert failure_code(exc) == "SOURCE_SCHEMA_DRIFT" and rerun_delay(exc) is None
+            run = await session.scalar(select(CollectionRun).order_by(CollectionRun.id.desc()).limit(1))
+            state = next(item for item in (await provider_status(session, test_settings)).items if item.source == LANDSLIDE)
+            assert (run.status, state.status) == (("failed", "failed") if error else ("success", "success"))
+            assert error in {None, "unreachable"} or error in run.error_message
+            rows = (await session.scalars(select(SourceFeature).where(SourceFeature.source == LANDSLIDE))).all()
+            assert await session.scalar(select(func.count()).select_from(PlaceId)) == len(rows)
+            return error, {row.attributes_json["issuing_institution"]: row.attributes_json for row in rows}
+
     with TestClient(create_app(test_settings), client=("127.0.0.1", 50000)) as client:
-        return client.portal.call(body, client.app)
+        yield client, lambda items: client.portal.call(run_once, client.app, items)
+
+
+def _collect_forecasts(monkeypatch, test_settings, rounds: list[list[dict]]) -> list[tuple[str | None, dict[str, dict]]]:
+    with _forecast_app(monkeypatch, test_settings) as (_client, collect):
+        return [collect(items) for items in rounds]
 
 
 def _issued(institution: str, *, hours: float, lasts: float | None = 24, **change) -> dict:
@@ -348,6 +359,61 @@ def test_stored_forecasts_leave_by_their_own_time_while_a_row_is_unreadable(monk
 def test_a_new_forecast_with_an_unreadable_end_is_shown_as_going_on(monkeypatch, test_settings):
     [(error, stored)] = _collect_forecasts(monkeypatch, test_settings, [[_issued("강원특별자치도 가군", hours=1, lastFrcstRmvDt="26년 12월")]])
     assert error and stored["강원특별자치도 가군"]["is_end_assumed"]
+
+
+def test_an_unreadable_row_does_not_stop_the_export_but_a_dead_source_does(monkeypatch, test_settings):
+    """못 읽는 행이 원천에 계속 남아 있어도 읽은 예보는 새것이다. 원천을 받지 못하거나 아무것도 바꾸지 않은 실행은 기한을 늘리지 않는다."""
+    start, passed = datetime(2027, 1, 10, tzinfo=UTC), [timedelta()]
+    for module in ("app.services.source_features", "app.service_exports"):
+        monkeypatch.setattr(f"{module}.now_utc", lambda: start + passed[0])
+    limit = reference_stale_after(LANDSLIDE, start)
+    going, unread = _issued("강원특별자치도 가군", hours=1), _issued("강원특별자치도 다군", hours=1, frcstIssuKindNm=None)
+    renamed = [_issued("전라남도 구례군", hours=24 * 900 + index, frcstIssuKindNm=None) for index in range(20)]
+
+    with _forecast_app(monkeypatch, test_settings) as (client, collect):
+        def exported():
+            return client.get(f"/v1/service/exports/source-features/{LANDSLIDE}", headers={SERVICE_TOKEN_HEADER: "t" * 40})
+
+        def admin():
+            return client.get(f"/v1/forest/source-features/{LANDSLIDE}").json()
+
+        def shown(response):
+            assert response.status_code == 200, response.text
+            state = response.json()["collection"]
+            assert not state["failed"] and not state["stale"]
+            return [item["name"] for item in response.json()["items"]], state
+
+        assert exported().json()["code"] == "EXPORT_NO_HISTORY"
+        # 첫 수집부터 못 읽는 행이 있어도 읽은 예보는 나간다.
+        assert collect([going, unread])[0]
+        names, state = shown(exported())
+        assert len(names) == 1 and (state["last_success_at"], state["partially_unread"], state["last_attempt_failed"]) == (None, True, True)
+        assert collect([going])[0] is None
+        _names, state = shown(exported())
+        assert state["last_applied_at"] == state["last_success_at"] and not state["partially_unread"]
+        success = state["last_success_at"]
+        # 못 읽는 행이 계속 남은 채 기한이 여러 번 지난다.
+        for _round in range(4):
+            passed[0] += limit * 0.9
+            assert collect([going, unread])[0]
+        names, state = shown(exported())
+        assert len(names) == 1 and state["last_success_at"] == success and state["partially_unread"]
+        assert state["last_applied_at"] > success
+        page = admin()
+        assert (page["last_success_at"], page["last_applied_at"], page["partially_unread"]) == (success, state["last_applied_at"], True)
+        # 받지 못했거나 전체를 거절한 실행은 반영한 시각을 옮기지 않는다.
+        passed[0] += limit * 0.6
+        for items in (UNREACHABLE, [going, *renamed]):
+            assert collect(items)[0]
+            assert shown(exported())[1] == state
+        passed[0] += limit * 0.6
+        assert collect(UNREACHABLE)[0]
+        response = exported()
+        assert (response.status_code, response.json()["code"]) == (503, "EXPORT_SOURCE_NOT_CURRENT")
+        # 원천이 고쳐지면 모두 돌아온다.
+        assert collect([going])[0] is None
+        _names, state = shown(exported())
+        assert not state["partially_unread"] and not state["last_attempt_failed"] and state["last_success_at"] == state["last_applied_at"]
 
 
 def test_forecasts_need_a_key(test_settings):

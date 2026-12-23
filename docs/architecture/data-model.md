@@ -36,7 +36,7 @@
 ## 스키마 버전
 
 - `0001_initial`은 2026-12-23에 배포했다. 이 파일은 고치지 않는다. `0002_place_ids`가 장소 번호와 위치 인덱스를, `0003_place_extras`가
-  추천 명단, 관광사진, 같은 곳의 Map 번호를 더한다. 스키마를 바꾸면 새 파일을 만든다.
+  추천 명단, 관광사진, 같은 곳의 Map 번호, 일부만 읽은 수집의 시각(`forest_collection_states.last_partial_at`)을 더한다. 스키마를 바꾸면 새 파일을 만든다.
   배포한 파일은 `backend/alembic/deployed.sha256`에 적고 CI가 수정을 막는다([배포 런북](../runbooks/deployment.md#스키마)).
 - 적용은 한 transaction이다. 실패하면 아무것도 남지 않는다.
 - 모델과 버전 파일이 같은지는 CI의 `alembic check`가 확인한다.

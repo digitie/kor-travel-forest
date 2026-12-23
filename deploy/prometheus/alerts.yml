@@ -89,7 +89,7 @@ groups:
           severity: warning
         annotations:
           summary: "Forest landslide forecasts are out of date"
-          description: "Landslide forecasts last succeeded {{ $value | humanizeDuration }} ago; they are collected hourly from May to October and every 4 hours in other months (KST). Check that the schedule is on, then the last run of landslide_forecast_collection_job. Exports stop at 3 hours from May to October and 12 hours in other months."
+          description: "Landslide forecasts last succeeded {{ $value | humanizeDuration }} ago; they are collected hourly from May to October and every 4 hours in other months (KST). Check that the schedule is on, then the last run of landslide_forecast_collection_job. Exports stop 3 hours (May to October) or 12 hours (other months) after the last run that stored what it could read."
 
       - alert: KorTravelForestSourceStateUnknown
         expr: |

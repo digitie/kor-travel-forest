@@ -1,7 +1,7 @@
-"""장소에 덧붙이는 것: 추천 명단, 관광사진, 같은 곳의 kor-travel-map 번호.
+"""장소에 덧붙이는 것(추천 명단, 관광사진, 같은 곳의 kor-travel-map 번호)과 일부만 읽은 수집의 시각.
 
-`python -m app.deploy.place_extras`가 채운다. 새 표만 더하므로 이미 떠 있는 옛 백엔드는 그대로 돈다. 다시 뜨지는 못한다. 옛 이미지로 되돌리려면
-먼저 `0002_place_ids`로 내린다. 지워지는 것은 이 표들뿐이고 명령을 다시 돌리면 채워진다.
+표는 `python -m app.deploy.place_extras`가 채운다. 새 표와 비워 두어도 되는 열 하나만 더하므로 이미 떠 있는 옛 백엔드는 그대로 돈다. 다시 뜨지는 못한다. 옛 이미지로 되돌리려면
+먼저 `0002_place_ids`로 내린다. 지워지는 표는 명령을 다시 돌리면 채워지고, 시각은 다음 수집이 다시 적는다.
 
 Revision ID: 0003_place_extras
 Revises: 0002_place_ids
@@ -50,8 +50,10 @@ def upgrade() -> None:
     CONSTRAINT place_map_twins_place_id_fkey FOREIGN KEY (place_id) REFERENCES place_ids (place_id) ON DELETE RESTRICT
 )""")
     op.execute("CREATE INDEX ix_place_map_twins_place ON place_map_twins (place_id)")
+    op.execute("ALTER TABLE forest_collection_states ADD COLUMN last_partial_at timestamptz")
 
 
 def downgrade() -> None:
+    op.execute("ALTER TABLE forest_collection_states DROP COLUMN last_partial_at")
     for table in ("place_map_twins", "place_photos", "place_list_items", "place_lists"):
         op.drop_table(table)

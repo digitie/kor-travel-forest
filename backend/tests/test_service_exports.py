@@ -202,8 +202,8 @@ def test_export_keeps_serving_the_last_success_after_a_failed_attempt(
     body = response.json()
     assert [item["source_entity_id"] for item in body["items"]] == ["가::경기도"]
     assert body["collection"] == {
-        "source": SOURCE, "last_success_at": body["collection"]["last_success_at"],
-        "failed": False, "stale": False, "last_attempt_failed": True,
+        "source": SOURCE, "last_success_at": body["collection"]["last_success_at"], "last_applied_at": body["collection"]["last_success_at"],
+        "failed": False, "stale": False, "last_attempt_failed": True, "partially_unread": False,
     }
     assert body["collection"]["last_success_at"] is not None
     # 오류 문구는 내보내지 않는다.
