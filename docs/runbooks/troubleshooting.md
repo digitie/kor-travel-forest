@@ -30,6 +30,14 @@ Map의 값과 같은지, `SERVICE_EXPORT_ALLOWED_CLIENTS_CSV`에 접속 주소�
 
 어느 경우에도 직전 집합은 그대로 남아 있다.
 
+## 데이터셋이 45일 넘게 갱신되지 않았다는 경보가 왔다
+
+`KorTravelForestSourceStale`이다. 원천은 한 달에 한 번 받으므로 정기 수집을 한 번 놓치고 2주가 지났다는 뜻이다. 내보내기는 93일에 멈춘다.
+
+1. 그 데이터셋의 일정과 센서 `forest_collection_rerun`이 켜져 있는지 본다.
+2. 마지막 실행이 실패했으면 [실패 종류](../architecture/collection.md#실패-종류)대로 원인을 고치고 손으로 한 번 실행한다. 성공하면 15분쯤 뒤 경보가 풀린다.
+3. `KorTravelForestSourceStateUnknown`이면 데이터가 아니라 지표를 읽지 못하는 것이다. `forest_metrics_errors_total`의 `source_freshness`와 DB 연결을 본다.
+
 ## 수집은 성공인데 채움률 경보가 있다
 
 어떤 필드가 갑자기 비었다. 관리 화면의 수집 상태에서 필드 이름을 보고 원천 값을 확인한다. 정상적인 변화면 세 번 이어진 뒤 기준이 바뀐다. 규칙은

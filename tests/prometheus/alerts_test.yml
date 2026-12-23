@@ -202,3 +202,74 @@ tests:
       - eval_time: 20m
         alertname: KorTravelForestApi5xxPresent
         exp_alerts: []
+
+  # 31일 주기 안의 원천과 다른 job의 값은 알리지 않는다.
+  - interval: 1m
+    input_series:
+      - series: forest_source_last_success_age_seconds{job="kor-travel-forest-backend",source="krmount_courses"}
+        values: 2678400+60x90
+      - series: forest_source_last_success_age_seconds{job="other",source="krforest_recreation_forests"}
+        values: 9000000+60x90
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: KorTravelForestSourceStale
+        exp_alerts: []
+
+  # 막 45일이 된 때에는 알리지 않고, 넘긴 채 한 시간 이어지면 알린다.
+  - interval: 1m
+    input_series:
+      - series: forest_source_last_success_age_seconds{job="kor-travel-forest-backend",source="krmount_points"}
+        values: 3888000+60x59 3891600x5 60+60x40
+      - series: up{job="kor-travel-forest-backend"}
+        values: 1x110
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: KorTravelForestSourceStale
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: KorTravelForestSourceStale
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: KorTravelForestSourceStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: krmount_points
+            exp_annotations:
+              summary: A Forest dataset has not been refreshed for 45 days
+              description: "krmount_points last succeeded 45d 1h 0m 0s ago; it is collected monthly. Check that its schedule and forest_collection_rerun are on, then the last run of its job. Exports stop at 93 days."
+      # 수집이 성공해 나이가 돌아오면 15분 뒤 풀린다.
+      - eval_time: 90m
+        alertname: KorTravelForestSourceStale
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: KorTravelForestSourceStateUnknown
+        exp_alerts: []
+
+  # 백엔드는 응답하는데 원천 나이만 없으면 30분 뒤 알린다. 백엔드가 멈춘 것은 다른 경보가 알린다.
+  - interval: 1m
+    input_series:
+      - series: up{job="kor-travel-forest-backend"}
+        values: 1x40
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: KorTravelForestSourceStateUnknown
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: KorTravelForestSourceStateUnknown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: kor-travel-forest-backend
+            exp_annotations:
+              summary: Forest has not reported dataset freshness
+              description: The backend is reachable but no dataset age is reported, which would silence KorTravelForestSourceStale. Check the source_freshness operation in forest_metrics_errors_total.
+
+  - interval: 1m
+    input_series:
+      - series: up{job="kor-travel-forest-backend"}
+        values: 0x40
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: KorTravelForestSourceStateUnknown
+        exp_alerts: []
