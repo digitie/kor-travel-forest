@@ -2,6 +2,11 @@
 
 새것부터 적는다. 규칙은 [tasks-rule.md](tasks-rule.md)에 있다.
 
+## 2026-12-23 — 공용 기준에 맞춘 버전
+
+- [x] **FOREST-DAGSTER-HOST** — Dagster를 공용 호스트와 같은 1.13.35로 올렸다. 스키마 시험에서 버전 확인을 넘기던 부분을 지웠다.
+- [x] **FOREST-MINIMATCH** — 두 화면의 eslint를 10.17.0으로 올려 `minimatch` 11을 쓴다.
+
 ## 2026-12-23 — 숲·산 수집기와 공개 지도
 
 - [x] **FOREST-MANAGER-NAMES** — FOREST-PUBLIC-MAP으로 합쳤다. 늘어나는 일정과 센서를 받는 Manager 변경의 설치는 그 항목에서 확인한다.

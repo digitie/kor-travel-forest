@@ -108,7 +108,7 @@ def test_admin_check_runs_every_stage():
     job = load("ci.yml")["jobs"]["forest-admin"]
     assert commands(job)[1:] == [
         "node --test ../../../scripts/verify-web-runtime.test.cjs",
-        "npm install --global npm@12.0.1\nnpm ci --engine-strict",
+        "npm install --global npm@12.2.3\nnpm ci --engine-strict",
         "npm run check:dependencies", "npm run doctor", "npm run lint", "npm run type-check", "npm run test", "npm run build",
     ]
     assert not [step for step in job["steps"] if "if" in step]
@@ -117,7 +117,7 @@ def test_admin_check_runs_every_stage():
 def test_public_web_check_opens_the_deployed_image():
     job = load("ci.yml")["jobs"]["forest-web"]
     assert commands(job)[1:] == [
-        "npm install --global npm@12.0.1\nnpm ci --engine-strict",
+        "npm install --global npm@12.2.3\nnpm ci --engine-strict",
         "npm run check:dependencies", "npm run doctor", "npm run lint", "npm run type-check", "npm run test",
         "npx playwright install --with-deps chromium", "npm run image:up", "npm run test:e2e",
         """test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:12407/v1/admin/me)" = 404""",

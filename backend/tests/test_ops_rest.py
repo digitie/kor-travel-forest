@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
@@ -34,11 +33,7 @@ needs_pg = pytest.mark.skipif(not PG_URL.startswith("postgres") or os.getenv("KO
                              reason="PostgreSQL 운영 콘솔 통합 시험")
 
 
-def test_dagster_registry_matches_shared_server_schema(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Common 1.11.0의 webserver는 Dagster 1.13.35에서만 뜬다. 운영의 공용 호스트는 아직 1.13.24다. 스키마를 만드는 코드는 같으므로 버전
-    # 확인만 넘기고 1.13.24의 스키마와 견준다. 호스트와 forest를 1.13.35로 올리면 조건이 맞지 않아 원래 확인이 돈다(FOREST-DAGSTER-HOST).
-    if version("dagster") == "1.13.24":
-        monkeypatch.setattr(dagster_webserver, "_check_versions", lambda: None)
+def test_dagster_registry_matches_shared_server_schema() -> None:
     schema = dagster_webserver.create_schema().graphql_schema
     for name, document in DOCUMENTS.items():
         parsed = parse(document)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Isolated full-stack browser check. Requires the local admin production build and uv 0.11.21.
+# Isolated full-stack browser check. Requires the local admin production build and uv 0.14.0.
 set -euo pipefail
 
 admin_root="$(cd "$(dirname "$0")/.." && pwd)"
