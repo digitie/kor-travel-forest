@@ -485,7 +485,7 @@ python -m kortravelcommon.service_tokens FOREST_SERVICE_EXPORT_TOKEN
 
 ## 스키마
 
-- 배포한 파일은 고치지 않고 새 파일을 더한다. `0003_place_extras`까지 2026-12-23에 배포했으므로 다음은 `0004`다.
+- 배포한 파일은 고치지 않고 새 파일을 더한다. `0004_place_list_ids`까지 2026-12-24에 배포했으므로 다음은 `0005`다.
 - CI가 이를 막는다. 기준은 `backend/alembic/deployed.sha256`이다. **스키마를 올린 배포가 끝나면** 배포한 커밋을 적어 PR로 올린다.
   그때부터 그 파일은 고칠 수 없다.
 
