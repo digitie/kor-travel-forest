@@ -342,10 +342,26 @@ docker save <이미지 이름> | zstd -3 > forest-public.tar.zst     # 옮기고
 
 - 코드 서버와 백엔드: 이번 배포가 스키마를 바꾸지 않았으면 직전 이미지로 같은 명령을 다시 실행한다. 바꿨으면 고친 버전을 앞으로 올린다.
 - 관리 화면: 직전 이미지 ID로 같은 스크립트를 다시 실행한다. 비밀번호 변경 기능이 없는 옛 이미지로는 돌아갈 수 없다. 스크립트는 그 이미지를
-  만든 커밋의 것을 쓴다. `d8d9822f`까지의 스크립트는 `ktdctl`을 이름으로 부르므로, sudo의 경로에 없으면 임시 clone의 스크립트에서 절대 경로로 바꿔 실행한다.
+  만든 커밋의 것을 쓴다. `d8d9822f`까지의 이미지는 [따로 정한 순서](#d8d9822f까지의-관리-화면으로-되돌릴-때)를 따른다.
 - 자료까지 되돌려야 하면 [백업과 복원](../architecture/backup-restore.md)을 따른다.
 
 직전 이미지는 다음 배포가 안정될 때까지 지우지 않는다. `.env.prod.bak-*`는 배포가 지우지 않는다.
+
+관리 화면을 배포하면 `latest`가 새 이미지로 옮겨 간다. 직전 이미지에 다른 태그가 없으면 정리할 때 지워질 수 있으므로, 배포 전에
+`docker tag <직전 이미지 ID> kor-travel-forest-admin-web:rel-<커밋 12자>`로 태그를 남긴다.
+
+### d8d9822f까지의 관리 화면으로 되돌릴 때
+
+이때까지의 스크립트는 이미지를 `latest`라는 이름으로 확인하고, 일부 Manager 명령을 경로 없이 부른다.
+
+1. 운영 서버에서 `docker tag <직전 이미지 ID> kor-travel-forest-forest-admin-web:latest`를 실행한다.
+2. sudo의 경로에 `ktdctl`이 없으면 그 커밋의 임시 clone에서 아래 두 파일을 고친다. 커밋하지 않는다. 커밋하면 이미지의 커밋과 달라 거절된다.
+   - `scripts/validate-deploy-host.py`: `"ktdctl"` 두 곳을 절대 경로로 바꾼다.
+   - `scripts/deploy-forest-admin-prod.sh`: `source "${stage}/scripts/manager-release-pointer.sh"` 바로 다음 줄에
+     `release_pointer_cli() { sudo -n <절대 경로> service-release "$@"; }`를 넣는다.
+
+   다른 파일을 고쳐도 소용없다. 서버로 가는 소스는 커밋된 내용이다.
+3. 같은 clone에서 관리 화면 배포 명령을 실행한다.
 
 ## gateway 설정
 

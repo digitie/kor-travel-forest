@@ -190,7 +190,8 @@ for url in "http://127.0.0.1:${api_port}/health" "http://127.0.0.1:${web_port}/l
 done
 # compose가 쓰는 이름도 새 이미지를 가리키게 한다. 옛 이미지를 가리키면 손으로 다시 띄울 때 옛 화면이 뜬다.
 if [[ "${admin_deploy_mode}" == deploy-prebuilt ]]; then
-  docker tag "${prebuilt_admin_id}" kor-travel-forest-forest-admin-web:latest
+  docker tag "${prebuilt_admin_id}" kor-travel-forest-forest-admin-web:latest \
+    || echo "경고: kor-travel-forest-forest-admin-web:latest를 새 이미지로 옮기지 못했습니다. 손으로 옮기세요." >&2
 fi
 printf '%s\n' "${CANDIDATE_SHA}" > .forest-admin-release-sha
 chmod 600 .forest-admin-release-sha
