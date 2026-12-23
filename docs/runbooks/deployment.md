@@ -1,6 +1,6 @@
 # 배포
 
-운영 서버는 n150(amd64)이다([ADR-021](../adr/021-n150-amd64-host.md)). forest는 아직 배포된 적이 없다. 서버 주소와 접속 방법은 공개 저장소에 적지
+운영 서버는 n150(amd64)이다([ADR-021](../adr/021-n150-amd64-host.md)). 첫 배포는 2026-12-23에 했다. 서버 주소와 접속 방법은 공개 저장소에 적지
 않는다. Manager 문서와 비공개 설정에서 확인한다.
 
 ## 구성
@@ -88,13 +88,13 @@ Dagster 화면은 공용 `https://dagster.digitie.mywire.org`다. forest 전용 
 SHA=<배포할 커밋 40자>
 OUT=<저장소 밖의 새 폴더>
 python3 scripts/build-images.py --repo "$PWD" --revision "$SHA" --expected-tree "$(git rev-parse "$SHA^{tree}")" \
-  --role backend --role forest-admin-web --architecture amd64 --output docker --output-dir "$OUT" --public-inputs "$INPUTS"
+  --role backend --role dagster-code-server --role forest-admin-web --architecture amd64 --output docker --output-dir "$OUT" --public-inputs "$INPUTS"
 ```
 
 `INPUTS`는 저장소 밖에 권한 600으로 만든 JSON 파일이다. `NEXT_PUBLIC_VWORLD_API_KEY`와 `NEXT_PUBLIC_FOREST_DAGSTER_URL` 두 이름에 문자열 값을 적는다. 값은
 화면과 명령 기록에 남기지 않는다.
 
-마지막 줄에 이미지 ID 두 개가 나온다. 받은 파일이 깨지지 않았는지 해시로 확인하고, 불러온 뒤의 ID가 이 값과 같은지 본다.
+코드 서버는 백엔드와 같은 이미지지만 `--role dagster-code-server`도 적는다. 빠지면 `apply-core-candidate`가 빌드 기록을 거절한다. 마지막 줄에 이미지 ID 두 개가 나온다. 받은 파일이 깨지지 않았는지 해시로 확인하고, 불러온 뒤의 ID가 이 값과 같은지 본다.
 
 ```bash
 docker save <백엔드 태그> <관리 화면 태그> | zstd -3 > forest-images.tar.zst    # 태그는 docker image ls kor-travel-forest-build
@@ -124,8 +124,7 @@ gateway는 nginx 공식 이미지를 그대로 쓴다. 기동 명령이 `--pull 
 7. **배포한 날, 다른 PR보다 먼저** 배포한 `0001_initial`을 [배포 기록](#스키마)에 적은 PR을 병합한다. 그때부터 CI가 이 파일의 수정을 막는다.
    이 PR이 들어갈 때까지 `backend/alembic`을 바꾸는 PR은 받지 않는다. 그 사이에는 이미 배포한 파일을 고쳐도 CI가 통과한다.
 
-수집 일정과 재실행 센서 `forest_collection_rerun`은 정지 상태로 올라온다. Map이 forest의 자료로 바꾼 뒤에 켠다. 첫 일정을 켤 때 재실행 센서도
-켠다. 첫 배포 때는 관리 화면에서 아래 순서로 작업을 하나씩 한 번 실행해 본다. 앞의 것이 성공한 뒤에 다음을 실행한다. 상태 볼륨에 실행 기록이 하나도
+수집 일정과 재실행 센서 `forest_collection_rerun`은 정지 상태로 올라온다. 첫 배포 때는 관리 화면에서 아래 순서로 작업을 하나씩 한 번 실행해 본다. 앞의 것이 성공한 뒤에 다음을 실행한다. 상태 볼륨에 실행 기록이 하나도
 없으면 다음 배포 명령이 거절되므로 이 단계를 빼지 않는다.
 
 | 순서 | 작업 | 받는 건수(2026-12) | 볼 것 | 나중에 켤 일정 |
@@ -141,8 +140,15 @@ gateway는 nginx 공식 이미지를 그대로 쓴다. 기동 명령이 `--pull 
 `landslide_forecast_collection_job`(약 10,600, 저장 약 130, 키가 필요하다)을 실행한다. 등산로는 탐방로 다음에, 둘레길은 숲길 코스 다음에 실행해야 같은 길을 가려낸다.
 일정 시각은 [숲·산 원천 수집](../architecture/forest-sources.md)에 있다.
 
-일정은 날짜가 이른 것부터 하나씩 켠다(휴양림, 숲길 지점, 숲길 코스). 켜기 전에 Map이 같은 원천을 받지 않는지 확인하고, 켠 일정이 예약한 날에 성공한 뒤
-다음을 켠다. 세 날짜가 달라 한 달 안에 모두 켤 수 있다.
+### 수집 일정 켜기
+
+휴양림, 숲길 코스, 숲길 지점을 한 번씩 끝까지 받았으면 그 일정 세 개와 재실행 센서 `forest_collection_rerun`을 함께 켠다. 배포나 공용 Dagster 교체와 겹치면 그것이 정상으로 끝난 뒤에 켠다.
+Map의 전환을 기다리지 않는다. 그때까지 자연휴양림은 Map과 forest가 따로 받는다.
+나머지 일정은 그 작업을 한 번 끝까지 받은 뒤에 켠다. 산사태 예보는 소유자가 확인하기 전에는 켜지 않는다.
+
+- **일정**: 켜는 순간에는 수집하지 않는다. 켠 시각 뒤의 첫 정기 시각부터 돈다. 켜 둔 동안 Dagster가 정기 시각에 멈춰 있었으면 다시 뜬 뒤 마지막 한 번만 돈다.
+- **센서**: 작업마다 마지막 실행 하나만 보고, 그것이 실패했고 다시 실행할 시각이 적혀 있을 때만 다시 실행한다. 켜기 직전에 모든 작업의 마지막 실행이 성공인지 본다.
+- 꺼 두면 504로 실패한 수집을 다음 달까지 다시 받지 않는다. 그래서 일정만 켜지 않는다.
 
 ### 쓰기 폴더
 
@@ -247,23 +253,35 @@ q restore --snapshot <파일>        # 적어 둔 상태로 되돌린다
 `restroom_collection_job`, `geosite_collection_job`, `park_trail_collection_job`, `protected_area_collection_job`, `mountain_trail_collection_job`,
 `dulle_trail_collection_job`, `landslide_forecast_collection_job`
 
+배포 스크립트의 Dagster 버전 검사를 바꾼 #37은 이미지에 들어가는 것이 없다. 둘을 모두 병합한 커밋 하나로 이미지를 만들어 한 번에 배포한다. 공용 Dagster host를 올리는 작업과는
+겹치지 않게 한다. forest의 Dagster는 host보다 낮은 같은 minor라 어느 쪽을 먼저 해도 된다. 한쪽이 끝나고 공용 Dagster가 `healthy`인 것을 본 뒤 다른 쪽을 시작한다.
+
 Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 늘 때마다 Manager를 고치고 다시 설치해야 한다. 새 이미지가 자기 일정과 센서 목록을 파일로 내고, Manager가
 "사라진 것이 없고, 늘어난 것은 모두 그 목록에 있으며, 늘어난 일정은 정지 상태"인지만 확인하면 설치를 되풀이하지 않아도 된다. 이 변경은 Manager의 일이고
 아직 하지 않았다.
 
 1. 첫 배포를 끝내고 [배포 기록](#스키마) PR을 병합한다. 그 뒤에 이 PR을 병합한다. 기록이 먼저 없으면 CI가 막는다.
-2. Manager에서 늘어나는 이름을 허용하는 변경을 먼저 병합하고 설치한다. transport에 쓰는 방법과 같다. 이름은 `backend/tests/test_dagster_definitions.py`의 목록과
+2. Manager에서 늘어나는 이름을 허용하는 변경(Manager #777)을 먼저 병합하고 설치한다. 이름은 `backend/tests/test_dagster_definitions.py`의 목록과
    글자까지 같아야 한다. 이 변경이 없으면 여기서 멈춘다.
-3. 새 이미지를 만들고 DB를 백업한다.
+3. 새 이미지를 만든다. DB 백업은 따로 뜨지 않는다([운영 백업](../architecture/backup-restore.md#운영-백업)).
+   백엔드의 환경 값(지표 토큰 등)도 함께 바꿀 때는 앱 폴더를 새 커밋으로 바꾸기 전에 `.env.prod`를 고치고 지금 이미지로 백엔드를 한 번 다시 만든다.
+   `apply-core-candidate`는 도는 백엔드의 환경을 옮기므로 파일만 고치면 반영되지 않는다.
 4. 위의 `snapshot`, `pause`, `drain`으로 일정과 센서를 멈추고 도는 실행이 끝나기를 기다린다.
-5. 새 이미지로 `migrate`를 한 번 돌리고 [장소 번호](#장소-번호)를 채운다. 도는 백엔드는 계속 동작하지만 다시 시작하면 뜨지 않는다. 이전 이미지는
-   스키마 판이 자기 것과 같을 때만 기동하기 때문이다. 그래서 6을 바로 이어서 한다.
+5. 새 이미지로 `migrate`를 한 번 돌린다. 도는 백엔드는 계속 동작하지만 다시 시작하면 뜨지 않는다. 이전 이미지는
+   스키마 판이 자기 것과 같을 때만 기동하기 때문이다. 그래서 6을 바로 이어서 한다. 5와 6 사이에는
+   공용 Dagster 수렴(`converge`)이나 다른 컨테이너 변경을 끼우지 않는다.
 6. `apply-core-candidate`를 `--dry-run`, `--confirm` 순서로 실행한다. 실행 상태 기록의 `schema_revisions`는 `0002_place_ids`다.
 7. 공용 Dagster에서 forest의 일정 15개와 센서 17개가 보이는지 확인하고 `restore`로 전에 있던 것을 되돌린다. 새 일정은 정지, 새 재시도 센서는 켜짐이어야 한다.
-8. 배포한 날 `0002_place_ids`를 배포 기록에 적는다. 새 작업을 하나씩 실행해 본다.
+   이름이 늘었으므로 `restore`는 되돌리기를 마치고도 종료 코드 2로 끝난다. `status`로 전에 있던 것의 상태를 직접 확인한다.
+   새 백엔드 컨테이너에서 [장소 번호](#장소-번호)를 채운다. 이전 이미지에는 이 명령이 없으므로 교체한 뒤에 한다.
+8. 배포한 날 `0002_place_ids`를 배포 기록에 적는다.
+9. 관리 화면을 배포한다. [로그인 제한](#로그인-제한을-주소별로-바꾸기)도 이때 함께 바꾼다.
+10. 새 작업을 [첫 배포](#첫-배포)의 순서대로 하나씩 실행한다. 산사태 예보는 소유자 확인을 받은 뒤에 실행한다.
+11. Map 번호를 이어받고 [공개 지도](#공개-지도)를 띄운다. 이 앞까지는 바깥에서 보이는 것이 달라지지 않는다.
 
-6이 거절되면 이전 이미지로 되돌리기 전에 새 이미지로 `alembic downgrade 0001_initial`을 먼저 실행한다. 장소 번호 표가 지워지지만 Map 번호를 이어받기 전이면
-잃는 것이 없다. forest 번호는 다시 만들어도 같다. Map 번호를 이어받은 뒤에는 되돌리지 말고 고친 새 이미지로 나아간다.
+6이 거절되면 이전 이미지로 되돌리기 전에 새 이미지로 `alembic downgrade 0001_initial`을 먼저 실행한다. 명령은 Manager의
+[forest 등록 문서](https://github.com/digitie/kor-travel-docker-manager/blob/main/docs/forest-onboarding.md) 4.1절에 있다. 장소 번호 표가 지워지지만 Map 번호를 이어받기
+전이면 잃는 것이 없다. forest 번호는 다시 만들어도 같다. Map 번호를 이어받은 뒤에는 되돌리지 말고 고친 새 이미지로 나아간다.
 
 ## 배포 뒤 확인
 
@@ -289,7 +307,6 @@ Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 �
 
 **켜기 전에 확인한다.**
 
-- 공개 도메인으로 제한한 VWorld 브라우저 키를 따로 받는다. 관리 화면의 키를 쓰지 않는다.
 - **앞단 HTTPS 프록시가 `X-Forwarded-For`에 접속한 사람의 주소를 적는지 확인한다.** 적지 않으면 모든 사람이 한 주소로 보여 속도 제한(초당 10건)을 함께 쓴다.
 - 자료마다 마지막 성공 수집이 있고, Map 번호를 이어받았다([장소 번호](#장소-번호)). 번호를 이어받기 전에 켜면 나눈 주소가 나중에 옛 번호가 된다. 옛
   번호로도 열린다.
@@ -297,20 +314,28 @@ Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 �
 | 이름 | 값 |
 |---|---|
 | `FOREST_MAP_TRUSTED_PROXY` | 앞단 프록시의 주소. 비우면 켜지지 않는다. 저장소에 적지 않는다 |
-| `FOREST_MAP_VWORLD_API_KEY` | 공개 도메인용 지도 키. 빌드할 때 이미지에 들어간다 |
+| `NEXT_PUBLIC_VWORLD_API_KEY` | 관리 화면과 같은 지도 키. 빌드할 때만 쓰고 이미지에 들어간다 |
 | `FOREST_MAP_WEB_ORIGIN`, `FOREST_MAP_API_ORIGIN` | 두 공개 주소. API 주소는 이미지에도 들어가므로 바꾸면 다시 빌드한다 |
 | `FOREST_MAP_IMAGE`, `FOREST_MAP_RELEASE_SHA` | 이미지 이름과 소스 커밋 |
 
-이미지는 개발 PC에서 만들어 파일로 옮긴다. 서버에서는 만들지 않는다.
+**이미지를 만든다.** 개발 PC의 WSL에서, 배포할 커밋만 담긴 깨끗한 폴더에서 한다. 서버에서는 만들지 않는다. `BUILD_ENV`는 저장소 밖에 권한 600으로 만든 파일이다.
+`FOREST_MAP_IMAGE=kor-travel-forest-public:rel-<커밋 앞 12자>`, `FOREST_MAP_RELEASE_SHA`, `FOREST_MAP_API_ORIGIN`을 적는다.
+`FOREST_MAP_TRUSTED_PROXY`는 빌드에 쓰지 않지만 비면 compose가 멈추므로 `127.0.0.1`을 적는다. 지도 키는 운영 앱 폴더의
+`.env.prod`에서 바로 옮긴다. 키 값이 화면에 나오지 않게 `--quiet`로 만든다.
 
 ```bash
-docker compose -f docker-compose.forest-public.yml build                          # 개발 PC
-docker compose -f docker-compose.forest-public.yml up -d --no-build --wait        # 운영 서버
-curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:12408/                # 200
-curl -fsS 'http://127.0.0.1:12407/v1/public/sources' | head -c 200                # 자료 목록
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:12407/v1/admin/me       # 404
-docker compose -f docker-compose.forest-public.yml down                           # 끄기
+ssh <n150> "grep '^NEXT_PUBLIC_VWORLD_API_KEY=' <앱 폴더>/.env.prod" >> "$BUILD_ENV"
+grep -c '^NEXT_PUBLIC_VWORLD_API_KEY=.' "$BUILD_ENV"             # 1이어야 한다. 0이면 배경 지도가 없는 이미지가 된다
+docker compose --env-file "$BUILD_ENV" -f docker-compose.forest-public.yml build --quiet
+rm "$BUILD_ENV"
+docker image inspect -f '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}' <이미지 이름>   # 커밋이 맞는지 본다
+docker save <이미지 이름> | zstd -3 > forest-public.tar.zst     # 옮기고 불러오는 방법은 위의 "이미지"와 같다
 ```
+
+**띄우고 확인하고 되돌린다.** 운영 서버의 순서는 Manager의
+[forest 등록 문서](https://github.com/digitie/kor-travel-docker-manager/blob/main/docs/forest-onboarding.md) 6절이 정본이다. 앱 폴더와 다른 폴더
+(`kor-travel-forest-public`)에 compose 파일과 `.env`만 둔다. 앱을 배포할 때 지워지지 않고 운영 비밀값과 섞이지 않는다. 내리면 두 도메인은 503이 되고 수집과 관리 화면은
+그대로다. DB는 바뀌지 않는다.
 
 ## 되돌리기
 

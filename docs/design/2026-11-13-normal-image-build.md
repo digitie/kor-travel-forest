@@ -9,7 +9,7 @@
 
 ```bash
 python3 scripts/build-images.py --repo <저장소> --revision <커밋 40자> --expected-tree <tree 40자> \
-  --role backend --role forest-admin-web --architecture amd64 --output docker \
+  --role backend --role dagster-code-server --role forest-admin-web --architecture amd64 --output docker \
   --output-dir <새 폴더> --public-inputs <공개 값 JSON>
 ```
 
