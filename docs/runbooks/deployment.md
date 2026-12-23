@@ -63,7 +63,6 @@ Dagster 화면은 공용 `https://dagster.digitie.mywire.org`다. forest 전용 
 |---|---|
 | `DATA_GO_KR_SERVICE_KEY` | 숲길 지점과 산사태 예보 수집만 실패한다. 기동과 다른 수집은 그대로다. 첫 배포에는 비워 둬도 된다. 화면에서 저장해도 된다 |
 | `FOREST_ADMIN_WRITE_TOKEN` | 관리 화면의 조회와 실행이 모두 막힌다 |
-| `FOREST_UI_TRUST_PROXY=true` | 로그인 시도를 주소별이 아니라 전체를 합쳐 제한한다 |
 | `KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY` | 화면에서 제공자 키를 저장하지 못한다(503) |
 | `FOREST_SERVICE_EXPORT_TOKEN` | Map이 내보내기를 읽지 못한다. Map은 같은 서버의 `127.0.0.1:12402`로 이 토큰을 보내 읽는다. gateway로는 읽지 않으므로 `FOREST_EXPORT_CONSUMER_CIDR`은 비워 둔다 |
 | `KT_OPS_LIVE_TICKET_SECRET`, `KT_OPS_LIVE_ALLOWED_ORIGINS`, `FOREST_OPS_LIVE_URL` | 실시간 로그가 열리지 않는다 |
@@ -275,7 +274,7 @@ Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 �
    이름이 늘었으므로 `restore`는 되돌리기를 마치고도 종료 코드 2로 끝난다. `status`로 전에 있던 것의 상태를 직접 확인한다.
    새 백엔드 컨테이너에서 [장소 번호](#장소-번호)를 채운다. 이전 이미지에는 이 명령이 없으므로 교체한 뒤에 한다.
 8. 배포한 날 `0002_place_ids`를 배포 기록에 적는다.
-9. 관리 화면을 배포한다. [로그인 제한](#로그인-제한을-주소별로-바꾸기)도 이때 함께 바꾼다.
+9. 관리 화면을 배포한다.
 10. 새 작업을 [첫 배포](#첫-배포)의 순서대로 하나씩 실행한다. 산사태 예보는 소유자 확인을 받은 뒤에 실행한다.
 11. Map 번호를 이어받고 [공개 지도](#공개-지도)를 띄운다. 이 앞까지는 바깥에서 보이는 것이 달라지지 않는다.
 
@@ -408,16 +407,9 @@ DB까지 함께 버리는 실험은 `docker compose -f docker-compose.live.yml u
 
 ## 로그인 제한을 주소별로 바꾸기
 
-`FOREST_UI_TRUST_PROXY`는 첫 배포에서 `false`다. 앞단 프록시가 실제 클라이언트 주소를 `X-Forwarded-For`의 맨 뒤에 붙이고 관리 화면은 맨 뒤 값을 쓰는 것을
-2026-12-23에 확인했으므로 켜도 된다. 값은 관리 화면 컨테이너를 만들 때만 읽는다. 관리 화면을 배포할 때 함께 바꾼다.
-
-1. 배포 전에 운영 서버의 `.env.prod`에서 이 줄만 `true`로 바꾼다. 다른 줄과 파일 권한(600)이 그대로인지 본다.
-2. 관리 화면을 배포한다([이후 배포](#이후-배포)).
-3. 공개 주소로 한 번 틀리게 로그인해 401을 받고, 설정 > 로그인 기록의 "클라이언트"가 접속한 PC의 주소인지 본다.
-4. 주소가 다르거나 정상 로그인이 429로 막히면 되돌린다. 그 줄을 `false`로 바꾸고 관리 화면만 다시 만든다. 이미지와 DB는 바꾸지 않는다. 명령은 Manager의
-   [forest 등록 문서](https://github.com/digitie/kor-travel-docker-manager/blob/main/docs/forest-onboarding.md) 4절 10번에 있다.
-
-프록시를 바꾸면 3번을 다시 한다.
+`FOREST_UI_TRUST_PROXY`는 앞단 프록시가 전달한 클라이언트 주소를 로그인 제한에 쓸지 정한다. 앞단 설정을 확인한 뒤 바꾼다. 확인하고 되돌리는 방법은 Manager의
+[forest 등록 문서](https://github.com/digitie/kor-travel-docker-manager/blob/main/docs/forest-onboarding.md) 4절 10번에 있다. 값은 관리 화면 컨테이너를 만들 때만 읽으므로
+바꾼 뒤 관리 화면을 다시 만든다. 앞단 프록시를 바꾸면 다시 확인한다.
 
 ## 스키마
 

@@ -5,8 +5,7 @@
 
 ## 배포와 수집
 
-- [ ] **FOREST-TRUST-PROXY / P2 / Forest** — 공개 지도(#36)를 배포하며 관리 화면을 다시 만들 때 로그인 제한을 전체 합산에서 클라이언트 주소별로 바꾼다.
-  켜고 확인하고 되돌리는 방법은 [배포 런북](runbooks/deployment.md#로그인-제한을-주소별로-바꾸기)에 있다.
+- [ ] **FOREST-TRUST-PROXY / P2 / Forest** — 앞단 설정을 확인한 뒤 [로그인 제한 설정](runbooks/deployment.md#로그인-제한을-주소별로-바꾸기)을 정한다. 다른 배포와 섞지 않는다.
 - [ ] **FOREST-LANDSLIDE-LIVE / P2 / Forest** — 산사태 예보를 한 번 받아 실제 API의 건수와 형식을 확인한다. 수집기는 저장된 원천 행으로만 확인했다. **일정을 켜기 전에 소유자
   확인을 받는다.** 하루 약 66번을 부르며, 소유자가 승인한 호출(숲길 지점, 한 달 약 33번)에 들어 있지 않다([호출 수](architecture/forest-sources.md#산사태-예보)).
   켜기 전에 경보 기준도 고친다. 지금은 모든 데이터셋이 45일이라 하루 여섯 번 받는 예보가 멈춰도 오래 모른다.
@@ -28,6 +27,7 @@
   `common-adoption.yml`이 `ux_lint.py`를 직접 부르는 단계를 지운다.
 - [ ] **FOREST-COMMON-MAP-PARTS / P3 / Common·Forest** — 공개 지도의 부품 가운데 [후보](design/2026-12-22-forest-public-map.md#공용으로-올릴-후보)를 common에 올릴지 정한다.
 - [ ] **FOREST-MAP-REMOVAL / P3 / Map** — [조건](design/2026-12-22-forest-public-map.md#5-map에서-지워도-되는-조건)을 모두 확인한 뒤 Map에서 숲·산 항목과 그 문서를 지운다.
+  - [ ] **그 전에** 산림청 등산로를 수집하고 그 자료의 Map 번호를 이어받는다. 저장된 여행의 등산로 20곳이 여기서 이어진다. 끝나기 전에는 Map에서 지우지 않는다.
 
 ## 저장소 정리
 
