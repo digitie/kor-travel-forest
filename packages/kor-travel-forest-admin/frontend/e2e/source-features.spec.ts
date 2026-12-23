@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page, type Route } from "@playwright/t
 import type { SourceFeature, SourceFeatureList } from "@/lib/source-features";
 import { ADMIN_IDENTITY } from "./admin-identity-route";
 import { requireLoopbackOrigin } from "./mobile-navigation-fixture";
+import { signIn } from "./signed-in";
 
 const NOW = "2026-12-22T05:00:00Z";
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4+vXrfwAJoQPf1gvoUgAAAABJRU5ErkJggg==", "base64");
@@ -56,7 +57,7 @@ for (const width of [375, 1440]) test(`자연휴양림 지도와 목록이 같�
   const { errors, worker, block } = watchMap(page);
   await page.route((url) => url.origin !== origin, (route) => route.request().resourceType() === "document"
     ? route.abort() : route.fulfill({ contentType: "image/png", body: PNG }));
-  await page.context().addCookies([{ name: "kor_travel_forest_admin_session", value: "isolated-source-features", url: origin, httpOnly: true, sameSite: "Strict" }]);
+  await signIn(page, origin);
   // 좌표가 같은 두 곳은 목록에서 고른다(방화동자연휴양림과 방화동가족휴가촌 같은 경우).
   items[3] = { ...items[3], name: "나란한숲", longitude: items[0].longitude, latitude: items[0].latitude };
   const list: SourceFeatureList = { dataset: "krforest_recreation_forests", title: "자연휴양림", attribution: "공공데이터포털 전국휴양림표준데이터",
@@ -104,7 +105,7 @@ for (const width of [375, 1440]) test(`숲길 코스는 고른 코스의 끊어�
   const { errors, worker, block } = watchMap(page);
   await page.route((url) => url.origin !== origin, (route) => route.request().resourceType() === "document"
     ? route.abort() : route.fulfill({ contentType: "image/png", body: PNG }));
-  await page.context().addCookies([{ name: "kor_travel_forest_admin_session", value: "isolated-source-features", url: origin, httpOnly: true, sameSite: "Strict" }]);
+  await signIn(page, origin);
   const courses = items.slice(0, 12).map((item, index) => ({ ...item, subset: "15098177", name: `가리산_${index + 1}`, region_name: null, address: null, operating_status: null,
     attributes: { mountain_name: "가리산", is_representative: index === 0, length_meters: 5400 + index, part_count: 2, member: `100대명산/가리산/가리산_${index + 1}.gpx` } }));
   const start = [courses[0].longitude!, courses[0].latitude!] as const;

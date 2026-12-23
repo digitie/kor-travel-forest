@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { signIn } from "./signed-in";
 
 const origin = process.env.E2E_BASE_URL ?? "http://127.0.0.1:12405";
 const runId = "6a1f2b3c-4d5e-4f60-8a71-92b3c4d5e6f7";
@@ -14,7 +15,7 @@ const meta = { request_id: runId, duration_ms: 0, generated_at: at };
 const diagnostics = { data: { recent_runs: [failureRun, degradedRun], active_runs: [], active_limit_reached: false, schedules: [] }, meta };
 
 async function fixtures(page: Page, capabilities = ["dagster"]) {
-  await page.context().addCookies([{ name: "kor_travel_forest_admin_session", value: "isolated-e2e", url: origin, httpOnly: true }]);
+  await signIn(page, origin);
   await page.route("**/api/forest/forest/providers", route => route.fulfill({ json: {
     items: [], generated_at: at,
   } }));

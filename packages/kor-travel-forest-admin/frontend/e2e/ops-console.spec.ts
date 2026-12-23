@@ -1,5 +1,6 @@
 import type { OpsResources } from "@kor-travel/ui/ops";
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
+import { signIn } from "./signed-in";
 
 const origin = process.env.E2E_BASE_URL ?? "http://127.0.0.1:12405";
 const socketUrl = "ws://127.0.0.1:12552/v1/ops/live";
@@ -21,9 +22,7 @@ type Spec = { sub_id: string; topic: string; since: string };
 type Frame = { type: "subscribe"; id: string; subs: Spec[] };
 
 async function session(page: Page, capabilities = ["overview", "dagster", "logs", "live"]) {
-  await page.context().addCookies([{
-    name: "kor_travel_forest_admin_session", value: "isolated-e2e", url: origin, httpOnly: true, sameSite: "Strict",
-  }]);
+  await signIn(page, origin);
   await page.route("**/api/ops/logs/console?**", route => route.fulfill({
     json: envelope({ items: [], first_cursor: "p1" }, { page: { page_size: 9 } }),
   }));
