@@ -8,7 +8,7 @@
 저장한 것이 사라져도 이유를 묻지 않는다. 대신 원천이 이력 전체를 주었는지(`MIN_SOURCE_ROWS`), 표기가 통째로 바뀌지 않았는지(`check_readable`)를
 받을 때 확인하고, 아니면 실패로 남긴다. 저장한 것은 그대로다.
 
-**최근 행을 하나라도 못 읽으면** 읽은 예보만 반영하고, 없어 보이는 예보는 지우지 않는다. 못 읽은 행이 바로 그 예보일 수 있다. 저장한 예보는 제
+**끝난 지 7일이 지난 것이 확실하지 않은 행을 하나라도 못 읽으면** 읽은 예보만 반영하고, 없어 보이는 예보는 지우지 않는다. 못 읽은 행이 바로 그 예보일 수 있다. 저장한 예보는 제
 시각과 7일 규칙으로만 빠진다. 실행은 실패로 끝내 사람이 보게 한다. 한 행 때문에 새 예보를 막지는 않는다.
 
 **지금 발효 중인가**는 저장하지 않는다. 저장한 값은 다음 수집까지 낡는다. 원천의 상태(`발령`)만 보고 정할 수도 없다. 2026년 발령 131건은
@@ -43,9 +43,12 @@ PAGE_SIZE = 1000
 MAX_PAGES = 50
 #: 이력은 늘기만 한다. 이보다 적으면 원천이 일부만 준 것이다. 그대로 믿으면 발효 중인 예보를 지운다.
 MIN_SOURCE_ROWS = 10_000
-#: 오래된 행 가운데 읽지 못한 것의 상한. 저장된 이력에는 하나도 없다(2026-12-23). 넘으면 원천의 표기가 바뀐 것이다.
+#: 지난 예보 가운데 읽지 못한 것의 상한. Map이 저장한 이력에는 하나도 없다(2026-12-23). 넘으면 원천의 표기가 바뀐 것이다.
 MAX_UNREADABLE_RATIO = 0.001
-#: 발령한 지 이만큼 지난 행만 오래된 것으로 본다. 발령 시각을 읽지 못하면 오래된 것이 아니다.
+#: 지난 예보 가운데 기관이 비어 있는 것의 상한. 원천에 원래 1.5% 있다(2026-09-19에 Map이 10,562건을 셌다). Map은 이런 행을 저장하지 않아
+#: 저장한 이력에는 보이지 않는다. 필드 이름이 바뀌면 100%가 된다.
+MAX_NO_INSTITUTION_RATIO = 0.05
+#: 해제 시각을 읽지 못해도 발령한 지 이만큼 지났으면 지난 예보로 본다.
 OLD_AFTER = timedelta(days=365)
 #: 해제 시각이 있는 행의 하한. 같은 이력에서는 78%다. 필드 이름이 바뀌면 0%가 된다.
 MIN_ENDED_RATIO = 0.5
@@ -104,8 +107,13 @@ def _unread_fields(row: LandslideForecastIssue) -> list[str]:
         ("종류", not normalize_korean_text(row.issue_kind_name)), ("해제 시각", bool(end) and parse_datetime(end) is None)) if unread]
 
 
-def _is_old(row: LandslideForecastIssue, since: datetime) -> bool:
-    return row.issued_at is not None and row.issued_at < since + KEPT_FOR - OLD_AFTER
+def _is_past(row: LandslideForecastIssue, since: datetime) -> bool:
+    """다른 값을 읽지 못해도 저장할 예보가 아닌 것이 확실한지. 고를 때와 같이 끝난 때를, 비어 있으면 발령한 때를 본다."""
+    end = parse_datetime(row.raw.get("lastFrcstRmvDt"))
+    if _end_text(row) and end is None:
+        return row.issued_at is not None and row.issued_at < since + KEPT_FOR - OLD_AFTER
+    moments = [moment for moment in (row.issued_at, end) if moment is not None]
+    return bool(moments) and max(moments) < since
 
 
 def check_readable(source: str, rows: Sequence[LandslideForecastIssue], since: datetime | None = None) -> dict[str, int]:
@@ -114,13 +122,14 @@ def check_readable(source: str, rows: Sequence[LandslideForecastIssue], since: d
     최근 행을 읽지 못한 것은 여기서 막지 않는다. `select_landslide_forecasts`가 저장분을 지키면서 나머지를 반영한다.
     """
     since = since or now_utc() - KEPT_FOR
-    unread = [(row, fields) for row in rows if (fields := _unread_fields(row))]
-    counts = {"unreadable_old": sum(_is_old(row, since) for row, _fields in unread), "no_end": sum(not _end_text(row) for row in rows)}
-    counts["unreadable_recent"] = len(unread) - counts["unreadable_old"]
-    if counts["unreadable_old"] > len(rows) * MAX_UNREADABLE_RATIO:
-        raise SourceFileError(
-            f"{source}: 지난 예보 {counts['unreadable_old']}건을 읽지 못했습니다({_by_field(fields for row, fields in unread if _is_old(row, since))}). "
-            "원천의 표기가 바뀌었는지 봅니다")
+    unread = [(_is_past(row, since), fields) for row in rows if (fields := _unread_fields(row))]
+    past = [fields for is_past, fields in unread if is_past]
+    # 기관만 빈 지난 예보는 원천에 원래 있다. 따로 센다.
+    changed = [fields for fields in past if fields != ["기관"]]
+    counts = {"unreadable_past": len(changed), "no_institution_past": len(past) - len(changed),
+              "unreadable_recent": len(unread) - len(past), "no_end": sum(not _end_text(row) for row in rows)}
+    if len(changed) > len(rows) * MAX_UNREADABLE_RATIO or counts["no_institution_past"] > len(rows) * MAX_NO_INSTITUTION_RATIO:
+        raise SourceFileError(f"{source}: 지난 예보 {len(past)}건을 읽지 못했습니다({_by_field(past)}). 원천의 표기가 바뀌었는지 봅니다")
     if len(rows) - counts["no_end"] < len(rows) * MIN_ENDED_RATIO:
         raise SourceFileError(f"{source}: {len(rows)}건 가운데 {counts['no_end']}건에 해제 시각이 없습니다. 필드 이름이 바뀌었는지 봅니다")
     return counts
@@ -149,7 +158,7 @@ def _forecast(row: LandslideForecastIssue, issued: datetime, institution: str, k
 def select_landslide_forecasts(received: ForecastRows, _context: SelectContext | None = None) -> Selection:
     excluded: Counter[str] = Counter(no_issued_at=0, ended_long_ago=0, no_institution=0, no_kind=0, duplicate_key=0)
     records: dict[str, SourceFeatureRecord] = {}
-    unread = [fields for row in received.rows if (fields := _unread_fields(row)) and not _is_old(row, received.since)]
+    unread = [fields for row in received.rows if (fields := _unread_fields(row)) and not _is_past(row, received.since)]
     over: set[str] = set()
     guessed: set[str] = set()
 

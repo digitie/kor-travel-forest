@@ -242,7 +242,7 @@ def test_every_forecast_page_is_read_or_the_collection_fails(monkeypatch, test_s
     if max_pages > 1:
         fetched = asyncio.run(call)
         assert len(fetched.items.rows) == 3 and fetched.provenance == {
-            "pages": 2, "source_rows": 3, "unreadable_old": 0, "no_end": 0, "unreadable_recent": 0} and asked == [1, 2]
+            "pages": 2, "source_rows": 3, "unreadable_past": 0, "no_institution_past": 0, "unreadable_recent": 0, "no_end": 0} and asked == [1, 2]
     else:
         with pytest.raises(SourceFileError):
             asyncio.run(call)
@@ -254,21 +254,42 @@ LANDSLIDE = "krforest_landslide_forecast_issues"
 
 
 @pytest.mark.parametrize("name", UNREADABLE)
-def test_only_a_few_old_rows_may_be_unreadable(name):
-    """지난 예보 몇 건은 원천의 실수로 본다. 넘으면 표기가 바뀐 것이다. 발령 시각을 읽지 못하면 지난 예보인지 알 수 없다."""
+def test_only_a_few_past_rows_may_be_unreadable(name):
+    """지난 예보 몇 건은 원천의 실수로 본다. 넘으면 표기가 바뀐 것이다. 기관이 빈 행은 원천에 원래 1.5% 있다."""
     old = {"frstFrcstIssuDt": "2020-08-01 10:00:00", "lastFrcstRmvDt": "2020-08-02 10:00:00"}
     good, bad = (forecasts({**old, **row}).rows[0] for row in ({}, UNREADABLE[name]))
-    dated = "발령 시각" not in name
-    counts = check_readable("예보", [good] * 9_990 + [bad] * 10)
-    assert (counts["unreadable_old"], counts["unreadable_recent"]) == ((10, 0) if dated else (0, 10))
-    if dated:
-        with pytest.raises(SourceFileError, match=f"{name} 11건"):
-            check_readable("예보", [good] * 9_989 + [bad] * 11)
+    allowed, key = (500, "no_institution_past") if name == "기관" else (10, "unreadable_past")
+    counts = check_readable("예보", [good] * (10_000 - allowed) + [bad] * allowed)
+    assert counts[key] == allowed and counts["unreadable_recent"] == 0
+    with pytest.raises(SourceFileError, match=f"{name.removeprefix('빈 ')} {allowed + 1}건"):
+        check_readable("예보", [good] * (9_999 - allowed) + [bad] * (allowed + 1))
+
+
+def test_the_usual_blank_institutions_do_not_stop_the_collection(monkeypatch, test_settings):
+    """원천의 1.5%는 기관이 비어 있다. 끝난 지 7일이 지났으면 올해 것이어도 문제가 아니다. 아직 발효 중일 수 있으면 알린다."""
+    history = [_issued("전라남도 구례군", hours=24 * 400 + index, **({"ocrnFrcstIssuInsttNm": ""} if index % 66 == 0 else {})) for index in range(1_000)]
+    ended = _issued(" ", hours=24 * 30)
+    going = _issued("강원특별자치도 가군", hours=1)
+    first, second = _collect_forecasts(monkeypatch, test_settings, [
+        [*history, ended, going], [*history, ended, going, _issued(" ", hours=2)]])
+    assert first[0] is None and set(first[1]) == {"강원특별자치도 가군"}
+    assert "1건을 읽지 못했습니다(기관 1건)" in second[0] and second[1] == first[1]
+
+
+def test_a_row_is_past_only_when_its_own_times_say_so():
+    since = datetime(2026, 12, 16, tzinfo=UTC)
+    old, recent, broken = "2026-11-01 10:00:00", "2026-12-20 10:00:00", "26년 12월"
+    for issued, end, past in [(old, old, True), (old, None, True), (old, recent, False), (recent, None, False), (broken, old, True),
+                              (broken, None, False), (broken, recent, False), (old, broken, False), ("2025-11-01 10:00:00", broken, True)]:
+        row = forecasts({"frstFrcstIssuDt": issued, "lastFrcstRmvDt": end, "ocrnFrcstIssuInsttNm": None}).rows[0]
+        counts = check_readable("예보", [row] + [forecasts({}).rows[0]] * 2_000, since)
+        assert counts["unreadable_recent"] == (0 if past else 1), (issued, end)
 
 
 def test_a_renamed_end_field_fails_but_forecasts_without_an_end_do_not():
     ended, automatic = (forecasts(row).rows[0] for row in ({}, {"lastFrcstRmvDt": None}))
-    assert check_readable("예보", [ended] * 6 + [automatic] * 4) == {"unreadable_old": 0, "no_end": 4, "unreadable_recent": 0}
+    assert check_readable("예보", [ended] * 6 + [automatic] * 4) == {
+        "unreadable_past": 0, "no_institution_past": 0, "unreadable_recent": 0, "no_end": 4}
     with pytest.raises(SourceFileError, match="해제 시각이 없습니다"):
         check_readable("예보", [automatic] * 10)
 
@@ -353,7 +374,9 @@ def test_stored_forecasts_leave_by_their_own_time_while_a_row_is_unreadable(monk
     assert second[0] and set(second[1]) == {"강원특별자치도 가군"}
     late = now_utc() + timedelta(days=9)
     monkeypatch.setattr("app.services.landslide_forecasts.now_utc", lambda: late)
-    assert _collect_forecasts(monkeypatch, test_settings, [[unread]])[0][1] == {}
+    later = _issued("강원특별자치도 다군", hours=1 - 24 * 9, frcstIssuKindNm=None)
+    [(error, stored)] = _collect_forecasts(monkeypatch, test_settings, [[later]])
+    assert error and stored == {}
 
 
 def test_a_new_forecast_with_an_unreadable_end_is_shown_as_going_on(monkeypatch, test_settings):
