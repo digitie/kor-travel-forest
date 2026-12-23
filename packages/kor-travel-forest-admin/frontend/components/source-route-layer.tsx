@@ -8,7 +8,7 @@ import type { SourceGeometry } from "@/lib/source-features";
 
 const SOURCE = "source-feature-route", HALO = "source-feature-route-halo", LINE = "source-feature-route-line";
 
-/** 고른 코스의 선. 끊어진 구간은 원본 그대로 떨어져 보인다. */
+/** 고른 코스의 선이나 경계의 테두리. 끊어진 구간은 원본 그대로 떨어져 보인다. */
 export function SourceRouteLayer({ geometry }: { geometry: SourceGeometry }) {
   const map = useMap();
   useEffect(() => {

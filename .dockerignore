@@ -4,6 +4,7 @@
 **/.pytest_cache
 **/node_modules
 **/.next
+packages/kor-travel-forest-web/out
 **/.venv
 **/.mypy_cache
 **/.ruff_cache

@@ -22,7 +22,7 @@ from dagster import DagsterInstance, DagsterRunStatus, RunRequest, build_sensor_
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, update
 
-from app.core.time_utils import now_utc
+from app.core.time_utils import now_utc, serialize_utc
 from app.db.session import create_engine_and_session_factory, init_database
 from app.main import create_app
 from app.models import CollectionRun, ForestCollectionState, RawApiResponse, SourceFeature, SourceFetchPage
@@ -226,8 +226,8 @@ def test_finished_subset_is_checked_against_the_source_before_reuse(test_setting
         with pytest.raises(Exception, match="15097947 1페이지"):
             await service.collect(session)
         assert await saved(session) == 4
-        # 5시간 전에 받은 것으로 바꾼다.
-        await session.execute(update(SourceFetchPage).values(fetched_at=SourceFetchPage.fetched_at - timedelta(hours=5)))
+        # 5시간 전에 받은 것으로 바꾼다. SQLite는 SQL에서 날짜를 빼지 못하므로 시각은 여기서 정한다.
+        await session.execute(update(SourceFetchPage).values(fetched_at=now_utc() - timedelta(hours=5)))
         await session.commit()
         network.answers.clear()
         network.calls.clear()
@@ -240,7 +240,7 @@ def test_finished_subset_is_checked_against_the_source_before_reuse(test_setting
         assert result["subsets"]["15098010"]["stored"] == (change or {}).get("count", 35)
         # 다시 쓴 자료가 있으면 마지막 성공은 그것을 받은 시각이다. 모두 새로 받았으면 이 실행의 시각이다.
         state = await state_of(session)
-        age = started - state.last_success_at
+        age = started - serialize_utc(state.last_success_at)
         assert (age > timedelta(hours=4)) is (change is None) and state.last_error is None
         received = await session.scalar(select(RawApiResponse.received_at))
         assert received == state.last_success_at

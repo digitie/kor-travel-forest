@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Annotated, Literal
+from uuid import UUID
 
 from kortravelcommon.settings import AuthEventOutcome, AuthEventType, SecretStatusError
 from pydantic import (
@@ -92,13 +93,14 @@ class ExportSourceDataset(BaseModel):
     category: str = Field(description="kor-travel-map 분류 코드")
     attribution: str
     source_url: str
+    reference_date: str | None = Field(default=None, description="자료가 말하는 날. 화면에 출처와 함께 적는다. 항목마다 다르거나 계속 바뀌는 자료는 비어 있다")
     subsets: dict[str, str] = Field(description="자료 번호와 이름. 자료가 하나뿐이면 비어 있다")
 
 
 class ExportSourceGeometry(BaseModel):
-    """GeoJSON 도형(WGS84 경도, 위도). 구간이 여럿이면 `MultiLineString`이고 구간 사이는 이어지지 않는다."""
+    """GeoJSON 도형(WGS84 경도, 위도). 경로는 선, 경계는 면이다. 떨어진 구간 사이는 이어지지 않는다."""
 
-    type: Literal["LineString", "MultiLineString"]
+    type: Literal["LineString", "MultiLineString", "Polygon", "MultiPolygon"]
     coordinates: list
 
 
@@ -132,6 +134,51 @@ class SourceFeatureExportPage(BaseModel):
     has_more: bool
 
 
+class ExportPlace(BaseModel):
+    """장소 하나. 데이터셋이 달라도 같은 모양이다."""
+
+    place_id: UUID = Field(description="바뀌지 않는 장소 번호. kor-travel-map에서 온 장소는 Map의 `feature_id`와 같다")
+    dataset: str
+    subset: str | None = None
+    kind: Literal["place", "route", "area", "notice"]
+    category: str = Field(description="kor-travel-map 분류 코드")
+    name: str
+    latitude: float | None = Field(default=None, description="경로는 시작점, 경계는 면 안의 한 점이다")
+    longitude: float | None = None
+    region_name: str | None = None
+    address: str | None = None
+    phone_number: str | None = None
+    homepage_url: str | None = None
+    operating_status: str | None = None
+    attributes: dict
+    attribution: str = Field(description="화면에 적을 출처")
+    source_url: str
+    reference_date: str | None = Field(default=None, description="자료가 말하는 날. 화면에 출처와 함께 적는다. 항목마다 다르거나 계속 바뀌는 자료는 비어 있다")
+    has_geometry: bool
+    revision: int
+    changed_at: datetime
+    retired_at: datetime | None = Field(default=None, description="원천에서 사라진 것을 확인한 시각. 나머지 값은 마지막으로 받은 내용이다")
+
+
+class ExportPlaceDetail(ExportPlace):
+    aliases: list[UUID] = Field(description="같은 장소를 가리키는 다른 번호")
+    geometry: ExportSourceGeometry | None = None
+
+
+class ExportPlaceList(BaseModel):
+    items: list[ExportPlace]
+    truncated: bool = Field(description="조건에 맞는 장소가 더 있는데 `limit`에서 잘랐다")
+
+
+class ExportPlaceBatchItem(BaseModel):
+    requested_id: UUID
+    place: ExportPlace | None = None
+
+
+class ExportPlaceBatch(BaseModel):
+    items: list[ExportPlaceBatchItem]
+
+
 class SourceFeatureItem(BaseModel):
     id: int
     subset: str | None = None
@@ -156,6 +203,7 @@ class SourceFeatureList(BaseModel):
     title: str
     attribution: str
     source_url: str
+    reference_date: str | None = Field(default=None, description="자료가 말하는 날. 화면에 출처와 함께 적는다. 항목마다 다르거나 계속 바뀌는 자료는 비어 있다")
     last_success_at: datetime | None = None
     last_attempt_failed: bool
     total: int = Field(description="검색 조건에 맞는 전체 항목 수")

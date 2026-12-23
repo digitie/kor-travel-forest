@@ -1,0 +1,178 @@
+"""PinVi가 숲·산 장소를 읽는 내부 조회 `/v1/service/exports/places*` (ADR-023).
+
+`source-features`가 데이터셋 전체를 옮기는 길이라면 이쪽은 화면이 필요한 만큼 읽는 길이다. 토큰과 접속 주소 확인은 같다.
+
+장소 번호(`place_id`)는 바뀌지 않는다. 옛 번호로 물어도 같은 장소를 준다. 은퇴한 장소도 마지막 내용과 `retired_at`을 함께 준다. 그래서
+저장된 여행에 든 장소는 언제나 이름과 위치를 보여 줄 수 있다. 목록과 검색은 은퇴한 장소와 다른 자료의 같은 길(`attributes.duplicate_of`)을 빼고, 많으면
+자르고 `truncated`로 알린다.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Callable, Sequence
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy import Select, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import Settings
+from app.core.time_utils import serialize_utc
+from app.models import PlaceId, SourceFeature
+from app.schemas import ExportPlace, ExportPlaceBatch, ExportPlaceBatchItem, ExportPlaceDetail, ExportPlaceList
+from app.service_exports import begin_snapshot, bounded, end_snapshot, require_service_access
+from app.services.source_features import DATASETS
+from app.services.source_geometry import in_korea, to_geojson
+
+MAX_PLACES = 500
+MAX_BATCH = 100
+MAX_SEARCH = 50
+Datasets = Annotated[list[str] | None, Query(description="데이터셋 이름. 여러 번 쓸 수 있고, 없으면 전체다", max_length=20)]
+
+_COLUMNS = (
+    SourceFeature.id, SourceFeature.source, SourceFeature.subset, SourceFeature.name, SourceFeature.latitude,
+    SourceFeature.longitude, SourceFeature.region_name, SourceFeature.address, SourceFeature.phone_number,
+    SourceFeature.homepage_url, SourceFeature.operating_status, SourceFeature.attributes_json, SourceFeature.revision,
+    SourceFeature.changed_at, SourceFeature.retired_at, SourceFeature.geometry_wkb.is_not(None).label("has_geometry"),
+)
+
+
+def _active() -> Select[Any]:
+    """목록과 검색에 내는 장소. 대표 번호가 붙고 살아 있으며, 다른 자료의 같은 길이 아닌 것이다."""
+    return select(PlaceId.place_id, *_COLUMNS).join(PlaceId, PlaceId.source_feature_id == SourceFeature.id).where(
+        PlaceId.is_primary.is_(True), SourceFeature.retired_at.is_(None),
+        SourceFeature.attributes_json["duplicate_of"]["dataset"].as_string().is_(None))
+
+
+def _place(row: Any) -> dict[str, Any]:
+    spec = DATASETS[row.source]
+    return {
+        "place_id": row.place_id, "dataset": row.source, "subset": row.subset, "kind": spec.kind,
+        # 경계는 국립공원, 도립공원, 습지처럼 항목마다 분류가 다르다.
+        "category": row.attributes_json.get("category_code", spec.category),
+        "name": row.name, "latitude": row.latitude, "longitude": row.longitude, "region_name": row.region_name,
+        "address": row.address, "phone_number": row.phone_number, "homepage_url": row.homepage_url,
+        "operating_status": row.operating_status, "attributes": row.attributes_json, "attribution": spec.attribution,
+        "reference_date": row.attributes_json.get("reference_date") or spec.reference_date,
+        "source_url": spec.source_url, "has_geometry": row.has_geometry, "revision": row.revision,
+        "changed_at": serialize_utc(row.changed_at),
+        "retired_at": serialize_utc(row.retired_at) if row.retired_at else None,
+    }
+
+
+def _list(rows: Sequence[Any], limit: int) -> ExportPlaceList:
+    return ExportPlaceList(items=[ExportPlace(**_place(row)) for row in rows[:limit]], truncated=len(rows) > limit)
+
+
+def _datasets(names: list[str] | None) -> list[str]:
+    """모르는 이름은 빈 결과가 아니라 오류다. 이름을 잘못 쓴 것을 자료가 없는 것으로 읽지 않게 한다."""
+    if names and (unknown := sorted(set(names) - DATASETS.keys())):
+        raise HTTPException(422, f"모르는 데이터셋입니다: {', '.join(unknown)[:200]}")
+    # 등록에서 뺀 데이터셋의 행이 DB에 남아 있어도 내지 않는다. 산사태 예보는 장소가 아니라 이름을 대야 나온다.
+    return names or [key for key, dataset in DATASETS.items() if dataset.kind != "notice"]
+
+
+def _bbox(value: str) -> tuple[float, float, float, float]:
+    try:
+        west, south, east, north = (float(part) for part in value.split(","))
+    except ValueError:
+        raise HTTPException(422, "bbox는 `서,남,동,북` 네 숫자입니다.") from None
+    if not (west < east and south < north and in_korea(west, south) and in_korea(east, north)):
+        raise HTTPException(422, "bbox는 우리나라 안에서 서<동, 남<북이어야 합니다.")
+    return west, south, east, north
+
+
+def build_service_place_router(settings: Settings, get_db: Callable[..., AsyncIterator[AsyncSession]]) -> APIRouter:
+    def require_service_token(request: Request) -> None:
+        require_service_access(request, settings)
+
+    router = APIRouter(prefix="/service/exports/places", dependencies=[Depends(require_service_token)], tags=["service-places"])
+
+    @router.get("", response_model=ExportPlaceList)
+    @bounded
+    async def places_in_bounds(
+        bbox: Annotated[str, Query(max_length=100, description="`서,남,동,북`(WGS84)")],
+        dataset: Datasets = None,
+        limit: Annotated[int, Query(ge=1, le=MAX_PLACES)] = 200,
+        session: AsyncSession = Depends(get_db),
+    ) -> ExportPlaceList:
+        """화면 안의 장소. 많으면 앞에서부터 자르고 `truncated`가 참이다. 소비자는 더 확대하도록 안내한다."""
+        west, south, east, north = _bbox(bbox)
+        sources = _datasets(dataset)
+        await begin_snapshot(session)
+        rows = (await session.execute(_active().where(
+            SourceFeature.source.in_(sources), SourceFeature.latitude.between(south, north),
+            SourceFeature.longitude.between(west, east),
+        ).order_by(SourceFeature.id).limit(limit + 1))).all()
+        await end_snapshot(session)
+        return _list(rows, limit)
+
+    @router.get("/search", response_model=ExportPlaceList)
+    @bounded
+    async def search_places(
+        q: Annotated[str, Query(min_length=2, max_length=80)],
+        dataset: Datasets = None,
+        limit: Annotated[int, Query(ge=1, le=MAX_SEARCH)] = 20,
+        session: AsyncSession = Depends(get_db),
+    ) -> ExportPlaceList:
+        """이름, 주소, 산 이름으로 찾는다. 이름이 검색어로 시작하는 것, 이름에 든 것, 나머지 순서이고 짧은 이름이 먼저다."""
+        word = q.strip()
+        if len(word) < 2:
+            raise HTTPException(422, "검색어는 두 글자 이상입니다.")
+        sources = _datasets(dataset)
+        await begin_snapshot(session)
+        rows = (await session.execute(_active().where(
+            SourceFeature.source.in_(sources), or_(*(column.icontains(word, autoescape=True) for column in (
+                SourceFeature.name, SourceFeature.address, SourceFeature.attributes_json["mountain_name"].as_string()))),
+        ).order_by(
+            # 이름의 가나다순은 DB의 정렬 규칙에 따라 달라져 쓰지 않는다.
+            SourceFeature.name.istartswith(word, autoescape=True).desc(),
+            SourceFeature.name.icontains(word, autoescape=True).desc(), func.length(SourceFeature.name), SourceFeature.id,
+        ).limit(limit + 1))).all()
+        await end_snapshot(session)
+        return _list(rows, limit)
+
+    @router.get("/batch", response_model=ExportPlaceBatch)
+    @bounded
+    async def places_by_id(
+        id: Annotated[list[UUID], Query(min_length=1, max_length=MAX_BATCH, description="장소 번호. 여러 번 쓴다")],
+        session: AsyncSession = Depends(get_db),
+    ) -> ExportPlaceBatch:
+        """저장된 장소를 한 번에 다시 읽는다. 요청한 번호마다 한 줄이고, 모르는 번호는 `place`가 null이다."""
+        await begin_snapshot(session)
+        rows = await _resolve(session, id)
+        await end_snapshot(session)
+        return ExportPlaceBatch(items=[ExportPlaceBatchItem(
+            requested_id=key, place=ExportPlace(**_place(rows[key])) if key in rows else None) for key in dict.fromkeys(id)])
+
+    @router.get("/{place_id}", response_model=ExportPlaceDetail, responses={404: {"description": "모르는 장소 번호"}})
+    @bounded
+    async def place_detail(
+        place_id: UUID,
+        geometry: Annotated[bool, Query(description="경로 도형을 함께 받는다")] = False,
+        session: AsyncSession = Depends(get_db),
+    ) -> ExportPlaceDetail:
+        """장소 하나. 은퇴한 장소도 마지막 내용을 준다."""
+        await begin_snapshot(session)
+        row = (await _resolve(session, [place_id])).get(place_id)
+        if row is None:
+            raise HTTPException(404, "모르는 장소 번호입니다.")
+        aliases = (await session.scalars(select(PlaceId.place_id).where(
+            PlaceId.source_feature_id == row.id, PlaceId.is_primary.is_(False)).order_by(PlaceId.place_id))).all()
+        shape = await session.scalar(select(SourceFeature.geometry_wkb).where(SourceFeature.id == row.id)) if geometry else None
+        await end_snapshot(session)
+        return ExportPlaceDetail(**_place(row), aliases=list(aliases), geometry=to_geojson(shape) if shape else None)
+
+    return router
+
+
+async def _resolve(session: AsyncSession, ids: Sequence[UUID]) -> dict[UUID, Any]:
+    """요청한 번호 → 대표 번호가 붙은 행. 옛 번호로 물어도 대표 번호를 돌려준다."""
+    asked = select(PlaceId.place_id.label("requested_id"), PlaceId.source_feature_id).where(
+        PlaceId.place_id.in_(set(ids))).subquery()
+    rows = (await session.execute(select(asked.c.requested_id, PlaceId.place_id, *_COLUMNS)
+        .join(SourceFeature, SourceFeature.id == asked.c.source_feature_id)
+        .join(PlaceId, PlaceId.source_feature_id == SourceFeature.id)
+        .where(PlaceId.is_primary.is_(True), SourceFeature.source.in_(list(DATASETS))))).all()
+    return {row.requested_id: row for row in rows}

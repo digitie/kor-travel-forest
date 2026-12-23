@@ -37,9 +37,18 @@ jobs:
           cd consumer && python3 -IB ../common/tools/consumer_adoption.py --base "$BASE" \
           --repo kor-travel-forest --app packages/kor-travel-forest-admin/frontend \
           --lock npm packages/kor-travel-forest-admin/frontend/package-lock.json root \
+          --lock npm packages/kor-travel-forest-web/package-lock.json root \
           --lock uv backend/uv.lock backend \
           --palette packages/kor-travel-forest-admin/frontend/app/forest-palette.css light text-primary text-secondary surface-page \
+          --palette packages/kor-travel-forest-web/app/forest-palette.css light kt-text-primary kt-text-secondary kt-surface-page \
           --ux packages/kor-travel-forest-admin/frontend
+      # consumer_adoption.py는 색 파일을 지정하지 못해 새 앱의 색 파일을 위반으로 본다. 같은 도구를 직접 불러 색 파일 하나만 알려 준다.
+      - name: Check public web UX rules
+        if: always()
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          cd consumer && python3 -IB ../common/tools/ux_lint.py --root packages/kor-travel-forest-web --base "$BASE" --token-files app/forest-palette.css
 
   migrations:
     uses: digitie/kor-travel-common/.github/workflows/alembic-check.yml@124cf2b68d60969329fafa3fa20aacffb6b4f0f7

@@ -60,7 +60,7 @@ for (const width of [375, 1440]) test(`자연휴양림 지도와 목록이 같�
   // 좌표가 같은 두 곳은 목록에서 고른다(방화동자연휴양림과 방화동가족휴가촌 같은 경우).
   items[3] = { ...items[3], name: "나란한숲", longitude: items[0].longitude, latitude: items[0].latitude };
   const list: SourceFeatureList = { dataset: "krforest_recreation_forests", title: "자연휴양림", attribution: "공공데이터포털 전국휴양림표준데이터",
-    source_url: "https://example.invalid/source", last_success_at: NOW, last_attempt_failed: false, total: items.length, regions: regions.map(([name]) => name), subsets: {}, items };
+    source_url: "https://example.invalid/source", reference_date: null, last_success_at: NOW, last_attempt_failed: false, total: items.length, regions: regions.map(([name]) => name), subsets: {}, items };
   const responses: Record<string, unknown> = {
     "/api/admin/me": ADMIN_IDENTITY, "/api/forest/forest/source-features/krforest_recreation_forests": list,
   };

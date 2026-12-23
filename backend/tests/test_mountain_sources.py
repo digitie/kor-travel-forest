@@ -102,6 +102,14 @@ def test_broken_segments_stay_apart():
     assert to_geojson(encode_lines(lines[:1])) == {"type": "LineString", "coordinates": lines[0]}
 
 
+def test_courses_without_a_mountain_are_counted_and_dated():
+    member = next(iter(FILES["15098177"]))
+    files = {**FILES["15098177"], f"100대명산/덧붙임/더깊은곳/{member.rsplit('/', 1)[1]}": FILES["15098177"][member]}
+    selection = select_courses(archive(files), SelectContext("15098177"))
+    assert selection.cleared == {"no_mountain_name": 1} and len(selection.records) == selection.received
+    assert {row.attributes["reference_date"] for row in selection.records} == {"2022-01-12"}
+
+
 def test_representative_course_survives_reordering():
     files = FILES["15098177"]
 

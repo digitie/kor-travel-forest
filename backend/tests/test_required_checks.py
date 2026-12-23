@@ -21,6 +21,7 @@ REQUIRED = {
     "backend": "ci.yml",
     "gateway-probe": "ci.yml",
     "forest-admin": "ci.yml",
+    "forest-web": "ci.yml",
     "dependencies": "common-adoption.yml",
     "migrations / migration-contract": "common-adoption.yml",
     "docs / documentation-policy": "common-adoption.yml",
@@ -51,8 +52,9 @@ def test_required_check_always_reports(check, workflow):
     assert job.get("if") == ("always()" if "needs" in job else None)
 
 
-def test_admin_check_fails_when_the_common_policy_fails():
-    job = load("ci.yml")["jobs"]["forest-admin"]
+@pytest.mark.parametrize("name", ["forest-admin", "forest-web"])
+def test_web_check_fails_when_the_common_policy_fails(name):
+    job = load("ci.yml")["jobs"][name]
     first = job["steps"][0]
     assert job["needs"] == "common-policy" and first["env"] == {"POLICY": "${{ needs.common-policy.result }}"}
     assert first["run"] == 'test "$POLICY" = "success"' and "if" not in first and "continue-on-error" not in first
@@ -93,7 +95,7 @@ def test_no_step_hides_a_failure(workflow):
 
 
 @pytest.mark.parametrize(("workflow", "expected"), [
-    ("ci.yml", {"backend-tests": "needs.changes.outputs.backend == 'true'", "backend": "always()", "forest-admin": "always()"}),
+    ("ci.yml", {"backend-tests": "needs.changes.outputs.backend == 'true'", "backend": "always()", "forest-admin": "always()", "forest-web": "always()"}),
     ("common-adoption.yml", {}),
     (E2E, {"e2e-shards": "needs.e2e-changes.outputs.e2e == 'true'", "admin-image": "needs.e2e-changes.outputs.e2e == 'true'",
            "isolated-e2e": "always()"}),
@@ -110,6 +112,20 @@ def test_admin_check_runs_every_stage():
         "npm run check:dependencies", "npm run doctor", "npm run lint", "npm run type-check", "npm run test", "npm run build",
     ]
     assert not [step for step in job["steps"] if "if" in step]
+
+
+def test_public_web_check_opens_the_deployed_image():
+    job = load("ci.yml")["jobs"]["forest-web"]
+    assert commands(job)[1:] == [
+        "npm install --global npm@12.0.1\nnpm ci --engine-strict",
+        "npm run check:dependencies", "npm run doctor", "npm run lint", "npm run type-check", "npm run test",
+        "npx playwright install --with-deps chromium", "npm run image:up", "npm run test:e2e",
+        """test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:12407/v1/admin/me)" = 404""",
+    ]
+    assert not [step for step in job["steps"] if "if" in step]
+    scripts = json.loads((ROOT / "packages/kor-travel-forest-web/package.json").read_text(encoding="utf-8"))["scripts"]
+    assert scripts["test:e2e"] == "playwright test"
+    assert scripts["image:up"] == "docker compose --env-file e2e/image.env --file ../../docker-compose.forest-public.yml up --build --detach --wait"
 
 
 def test_gateway_probe_runs_the_probe():

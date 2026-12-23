@@ -3,7 +3,7 @@
 - **상태**: accepted
 - **날짜**: 2026-10-02 / 2026-12-22(숲·산 자료 기준으로 다시 씀)
 - **결정자**: agent + human
-- **보완**: [ADR-005](005-versioned-rest-api-contract.md)의 오류 형식을 쓴다.
+- **보완**: [ADR-005](005-versioned-rest-api-contract.md)의 오류 형식을 쓴다. 장소 조회와 소비자(PinVi)는 [ADR-023](023-forest-owns-place-identity.md)이 더한다.
 - **컨텍스트**: Map이 원천을 직접 받으면 같은 원천을 두 서비스가 부르고 결과가 어긋난다. 소유자는 숲·산 원천을 forest가 받고 Map은 forest에서 읽기로 했다.
   Map은 받은 집합에 없는 항목을 사라진 것으로 처리한다. 그래서 낡거나 일부만 있는 집합을 200으로 주면 멀쩡한 항목이 지워진다.
 - **결정**:

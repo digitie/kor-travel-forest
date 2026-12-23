@@ -19,6 +19,11 @@
       "scope": "root"
     },
     {
+      "kind": "npm",
+      "path": "packages/kor-travel-forest-web/package-lock.json",
+      "scope": "root"
+    },
+    {
       "kind": "uv",
       "path": "backend/uv.lock",
       "scope": "backend"

@@ -59,6 +59,7 @@ def build_source_feature_router(get_db: Callable[..., AsyncIterator[AsyncSession
         state = await session.scalar(select(ForestCollectionState).where(ForestCollectionState.source == dataset))
         return SourceFeatureList(
             dataset=dataset, title=spec.title, attribution=spec.attribution, source_url=spec.source_url,
+            reference_date=spec.reference_date,
             last_success_at=serialize_utc(state.last_success_at) if state and state.last_success_at else None,
             last_attempt_failed=bool(state and state.last_error),
             total=total or 0, regions=list(regions), subsets=dict(spec.subsets),

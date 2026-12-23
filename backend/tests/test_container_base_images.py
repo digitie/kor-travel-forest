@@ -50,6 +50,7 @@ def _stages(path: Path) -> dict[str, str]:
     [
         ("backend/Dockerfile", {UV, PYTHON}),
         ("packages/kor-travel-forest-admin/frontend/Dockerfile", {NODE, "dependencies"}),
+        ("deploy/forest-public/Dockerfile", {NODE, NGINX}),
     ],
 )
 def test_every_external_base_is_the_recommended_tag_and_index_digest(dockerfile: str, expected: set[str]) -> None:
