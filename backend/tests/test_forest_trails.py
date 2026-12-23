@@ -10,7 +10,7 @@ import io
 import json
 import zipfile
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -25,14 +25,16 @@ from krforest.models import ForestSpatialFeature
 from krforest.parser import parse_landslide_forecast_issue
 from krforest.spatial import SPATIAL_FEATURE_SCHEMAS, forest_spatial_features
 from shapely.geometry import shape
+from sqlalchemy import func, select
 
 from app.core.time_utils import now_utc
 from app.db.session import create_engine_and_session_factory, init_database
 from app.main import create_app
+from app.models import PlaceId, SourceFeature
 from app.services import forest_trails
 from app.services.collection_failures import MissingServiceKeyError, SourceFileError, failure_code, rerun_delay
 from app.services.forest_trails import ReferenceLine, TrailFile, select_dulle_trails, select_mountain_trails, to_segments
-from app.services.landslide_forecasts import ForecastRows, fetch_landslide_forecasts, select_landslide_forecasts
+from app.services.landslide_forecasts import KEPT_FOR, ForecastRows, fetch_landslide_forecasts, select_landslide_forecasts
 from app.services.place_ids import MapPlace, import_map_places
 from app.services.provider_status import provider_status
 from app.services.source_feature_types import FetchContext, Fetched
@@ -50,7 +52,7 @@ def trail_file(key: str, *, compared: bool = True, backwards: bool = False) -> T
     return TrailFile(tuple(to_segments(items[::-1] if backwards else items)), tuple(references) if compared else ())
 
 
-def forecasts(*changes: dict, since: str = "2025-12-22") -> ForecastRows:
+def forecasts(*changes: dict, since: str = "2026-07-01") -> ForecastRows:
     rows = [{**FIXTURE["landslide_forecasts"][0], **change} for change in changes] or FIXTURE["landslide_forecasts"]
     return ForecastRows(tuple(parse_landslide_forecast_issue(row) for row in rows), datetime.fromisoformat(since).replace(tzinfo=UTC))
 
@@ -134,9 +136,24 @@ def test_reading_a_few_mountains_at_a_time_gives_the_same_segments(monkeypatch):
         forest_trails._read_mountain_trails(b"no zip", "raise")
 
 
-def test_only_forecasts_of_the_last_year_are_kept_and_the_end_is_never_guessed_silently():
+@pytest.mark.parametrize("released, since, kept", [
+    ("2026-12-13 22:14:00", "2026-12-13T13:14:00", True),
+    ("2026-12-13 22:14:00", "2026-12-13T13:14:01", False),
+    # 해제 시각이 없으면 발령한 때부터 센다.
+    (None, "2026-12-13T08:41:00", True),
+    (None, "2026-12-13T08:41:01", False),
+    # 발령한 지 오래됐어도 아직 끝나지 않았으면 남긴다.
+    ("2027-01-31 00:00:00", "2027-01-20T00:00:00", True),
+])
+def test_forecast_is_kept_for_seven_days_after_it_ends(released, since, kept):
+    selection = select_landslide_forecasts(forecasts({"lastFrcstRmvDt": released}, since=since))
+    assert KEPT_FOR == timedelta(days=7)
+    assert (len(selection.records), selection.excluded["ended_long_ago"]) == ((1, 0) if kept else (0, 1))
+
+
+def test_the_end_of_a_forecast_is_never_guessed_silently():
     selection = select_landslide_forecasts(forecasts())
-    assert selection.excluded["older_than_one_year"] == 1
+    assert selection.excluded["ended_long_ago"] == 1
     first = selection.records[0]
     # Map과 같은 식별자다.
     assert first.source_entity_id == "1::경상북도 울릉군::2026-12-13T17:41:00+09:00"
@@ -146,14 +163,55 @@ def test_only_forecasts_of_the_last_year_are_kept_and_the_end_is_never_guessed_s
     assert ongoing["ends_at"] == "2026-12-15T17:41:00+09:00" and ongoing["is_end_assumed"]
 
 
-def test_repeated_forecast_keeps_the_released_row_and_expiry_explains_the_absence():
+def test_repeated_forecast_keeps_the_released_row():
     rows = ({"lastFrcstRmvDt": None}, {}, {"ocrnFrcstIssuInsttNm": " "}, {"frstFrcstIssuDt": None})
     for order in (rows, rows[::-1]):
         selection = select_landslide_forecasts(forecasts(*order))
         assert [row.attributes["is_end_assumed"] for row in selection.records] == [False]
         assert {key: count for key, count in selection.excluded.items() if count} == {"duplicate_key": 1, "no_institution": 1, "no_issued_at": 1}
-    assert selection.explains_absent("1::경상북도 울릉군::2025-07-01T00:00:00+09:00", ())
-    assert not selection.explains_absent("1::경상북도 울릉군::2026-07-01T00:00:00+09:00", ())
+
+
+def test_ended_forecasts_are_deleted_and_an_empty_result_is_a_success(test_settings):
+    """7일이 지난 예보는 행과 번호가 함께 사라진다. 하나도 남지 않아도 성공이고 내보내기와 상태가 정상이다."""
+    key = "krforest_landslide_forecast_issues"
+
+    async def body(app):
+        results = []
+        async with app.state.session_factory() as session:
+            for received in (forecasts(), forecasts(since="2026-12-01"), forecasts(since="2026-12-22"), forecasts(since="2026-12-22"), forecasts()):
+                async def fetch(_context, items=received):
+                    return Fetched(items, {})
+
+                result = await SourceFeatureCollectionService(test_settings, replace(DATASETS[key], fetch=fetch)).collect(session)
+                rows = await session.scalar(select(func.count()).select_from(SourceFeature).where(SourceFeature.source == key))
+                numbers = await session.scalar(select(func.count()).select_from(PlaceId))
+                await session.rollback()
+                results.append((result["stored"], result["added"], result["retired"], rows, numbers))
+                if not rows:
+                    exported = client.get(f"/v1/service/exports/source-features/{key}?limit=1")
+                    assert (exported.status_code, exported.json()["items"]) == (200, [])
+            state = next(item for item in (await provider_status(session, test_settings)).items if item.source == key)
+        return results, state
+
+    test_settings.forest_service_export_token = TOKEN
+    test_settings.data_go_kr_service_key = "k" * 20
+    test_settings.collection_field_completeness_blocking = True
+    with TestClient(create_app(test_settings), client=("127.0.0.1", 50000),
+                    headers={"X-Kor-Travel-Forest-Service-Token": TOKEN}) as client:
+        results, state = asyncio.run(body(client.app))
+    assert results == [(2, 2, 0, 2, 2), (1, 0, 1, 1, 1), (0, 0, 1, 0, 0), (0, 0, 0, 0, 0), (2, 2, 0, 2, 2)]
+    assert state.error_code is None and state.last_success_at is not None
+
+
+def test_a_partial_history_never_deletes_forecasts(monkeypatch, test_settings):
+    """이력은 늘기만 한다. 크게 모자란 응답을 믿으면 발효 중인 예보를 지운다."""
+    def answer(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"response": {
+            "header": {"resultCode": "00", "resultMsg": "NORMAL SERVICE."},
+            "body": {"items": {"item": [FIXTURE["landslide_forecasts"][0]]}, "numOfRows": 1000, "pageNo": 1, "totalCount": 1}}})
+
+    with pytest.raises(SourceFileError):
+        asyncio.run(fetch_landslide_forecasts(_forecast_context(test_settings, "k" * 20), transport=httpx.MockTransport(answer)))
 
 
 def _forecast_context(settings, key: str | None) -> FetchContext:
@@ -165,6 +223,7 @@ def _forecast_context(settings, key: str | None) -> FetchContext:
 def test_every_forecast_page_is_read_or_the_collection_fails(monkeypatch, test_settings, max_pages):
     monkeypatch.setattr("app.services.landslide_forecasts.PAGE_SIZE", 2)
     monkeypatch.setattr("app.services.landslide_forecasts.MAX_PAGES", max_pages)
+    monkeypatch.setattr("app.services.landslide_forecasts.MIN_SOURCE_ROWS", 3)
     asked = []
 
     def answer(request: httpx.Request) -> httpx.Response:

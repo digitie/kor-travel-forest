@@ -134,6 +134,21 @@ class SourceFeatureExportPage(BaseModel):
     has_more: bool
 
 
+class ExportPlaceListEntry(BaseModel):
+    key: str
+    title: str
+    provider: str
+
+
+class ExportPlacePhoto(BaseModel):
+    url: str
+    title: str
+    attribution: str = Field(description="사진마다 화면에 적을 출처")
+    license: str
+    month: str | None = Field(default=None, description="촬영한 달(`YYYYMM`)")
+    location: str | None = None
+
+
 class ExportPlace(BaseModel):
     """장소 하나. 데이터셋이 달라도 같은 모양이다."""
 
@@ -155,6 +170,9 @@ class ExportPlace(BaseModel):
     source_url: str
     reference_date: str | None = Field(default=None, description="자료가 말하는 날. 화면에 출처와 함께 적는다. 항목마다 다르거나 계속 바뀌는 자료는 비어 있다")
     has_geometry: bool
+    lists: list[ExportPlaceListEntry] = Field(default=[], description="이 장소가 든 추천 명단")
+    photos: list[ExportPlacePhoto] = []
+    map_place_ids: list[UUID] = Field(default=[], description="같은 곳을 가리키는 kor-travel-map의 다른 자료. 확인한 것만 있다")
     revision: int
     changed_at: datetime
     retired_at: datetime | None = Field(default=None, description="원천에서 사라진 것을 확인한 시각. 나머지 값은 마지막으로 받은 내용이다")
@@ -177,6 +195,27 @@ class ExportPlaceBatchItem(BaseModel):
 
 class ExportPlaceBatch(BaseModel):
     items: list[ExportPlaceBatchItem]
+
+
+class ForestPlaceListItem(BaseModel):
+    place_id: UUID
+    name: str = Field(description="명단에 적힌 이름")
+    place_name: str
+    dataset_title: str
+    address: str | None = None
+    retired: bool
+
+
+class ForestPlaceList(BaseModel):
+    key: str
+    title: str
+    source_name: str
+    source_url: str
+    items: list[ForestPlaceListItem]
+
+
+class ForestPlaceLists(BaseModel):
+    lists: list[ForestPlaceList]
 
 
 class SourceFeatureItem(BaseModel):

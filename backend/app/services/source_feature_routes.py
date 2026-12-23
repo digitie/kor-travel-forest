@@ -11,8 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
 from app.core.time_utils import serialize_utc
-from app.models import ForestCollectionState, SourceFeature
-from app.schemas import ExportSourceGeometry, SourceFeatureItem, SourceFeatureList
+from app.models import ForestCollectionState, PlaceId, PlaceList, PlaceListItem, SourceFeature
+from app.schemas import (
+    ExportSourceGeometry, ForestPlaceList, ForestPlaceListItem, ForestPlaceLists, SourceFeatureItem, SourceFeatureList)
 from app.services.source_features import DATASETS
 from app.services.source_geometry import to_geojson
 
@@ -84,5 +85,21 @@ def build_source_feature_router(get_db: Callable[..., AsyncIterator[AsyncSession
         if geometry is None:
             raise HTTPException(404, "저장된 도형이 없습니다.")
         return to_geojson(geometry)
+
+    @router.get("/forest/place-lists", response_model=ForestPlaceLists)
+    async def place_lists(session: AsyncSession = Depends(get_db)) -> ForestPlaceLists:
+        """추천 명단과 거기에 든 장소. 내용은 저장소의 파일로만 바꾼다."""
+        items: dict[str, list[ForestPlaceListItem]] = {}
+        for item, feature in (await session.execute(select(PlaceListItem, SourceFeature).join(
+                PlaceId, PlaceId.place_id == PlaceListItem.place_id).join(SourceFeature, SourceFeature.id == PlaceId.source_feature_id).options(
+                defer(SourceFeature.geometry_wkb), defer(SourceFeature.raw_item_json), defer(SourceFeature.provider_item_json),
+                ).order_by(PlaceListItem.list_key, PlaceListItem.position))).all():
+            items.setdefault(item.list_key, []).append(ForestPlaceListItem(
+                place_id=item.place_id, name=item.name, place_name=feature.name, address=feature.address or feature.region_name,
+                dataset_title=DATASETS[feature.source].title if feature.source in DATASETS else feature.source,
+                retired=feature.retired_at is not None))
+        return ForestPlaceLists(lists=[ForestPlaceList(
+            key=row.list_key, title=row.title, source_name=row.source_name, source_url=row.source_url, items=items.get(row.list_key, []))
+            for row in (await session.scalars(select(PlaceList).order_by(PlaceList.list_key))).all()])
 
     return router

@@ -2,6 +2,7 @@ import { SOURCE_FEATURE_DATASETS } from "./source-features";
 
 export const FOREST_ENDPOINTS = [
   "forest/providers",
+  "forest/place-lists",
   ...SOURCE_FEATURE_DATASETS.map((dataset) => `forest/source-features/${dataset}` as const),
 ] as const;
 

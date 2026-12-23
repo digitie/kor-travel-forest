@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -19,10 +19,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.time_utils import serialize_utc
-from app.models import PlaceId, SourceFeature
+from app.models import PlaceId, PlaceListItem, SourceFeature
 from app.schemas import ExportPlace, ExportPlaceBatch, ExportPlaceBatchItem, ExportPlaceDetail, ExportPlaceList
 from app.service_exports import begin_snapshot, bounded, end_snapshot, require_service_access
 from app.services.containing_areas import ContainingAreas
+from app.services.place_extras import Extras, read_extras
 from app.services.source_features import DATASETS
 from app.services.source_geometry import in_korea, to_geojson
 
@@ -46,8 +47,8 @@ def _active() -> Select[Any]:
         SourceFeature.attributes_json["duplicate_of"]["dataset"].as_string().is_(None))
 
 
-def _place(row: Any) -> dict[str, Any]:
-    spec = DATASETS[row.source]
+def _place(row: Any, extras: Mapping[int, Extras]) -> dict[str, Any]:
+    spec, extra = DATASETS[row.source], extras.get(row.id) or Extras()
     return {
         "place_id": row.place_id, "dataset": row.source, "subset": row.subset, "kind": spec.kind,
         # 경계는 국립공원, 도립공원, 습지처럼 항목마다 분류가 다르다.
@@ -56,14 +57,17 @@ def _place(row: Any) -> dict[str, Any]:
         "address": row.address, "phone_number": row.phone_number, "homepage_url": row.homepage_url,
         "operating_status": row.operating_status, "attributes": row.attributes_json, "attribution": spec.attribution,
         "reference_date": row.attributes_json.get("reference_date") or spec.reference_date,
+        "lists": extra.lists, "photos": extra.photos, "map_place_ids": extra.map_place_ids,
         "source_url": spec.source_url, "has_geometry": row.has_geometry, "revision": row.revision,
         "changed_at": serialize_utc(row.changed_at),
         "retired_at": serialize_utc(row.retired_at) if row.retired_at else None,
     }
 
 
-def _list(rows: Sequence[Any], limit: int) -> ExportPlaceList:
-    return ExportPlaceList(items=[ExportPlace(**_place(row)) for row in rows[:limit]], truncated=len(rows) > limit)
+async def _list(session: AsyncSession, rows: Sequence[Any], limit: int) -> ExportPlaceList:
+    extras = await read_extras(session, [row.id for row in rows[:limit]])
+    await end_snapshot(session)
+    return ExportPlaceList(items=[ExportPlace(**_place(row, extras)) for row in rows[:limit]], truncated=len(rows) > limit)
 
 
 def _datasets(names: list[str] | None) -> list[str]:
@@ -96,6 +100,7 @@ def build_service_place_router(settings: Settings, get_db: Callable[..., AsyncIt
     async def places_in_bounds(
         bbox: Annotated[str, Query(max_length=100, description="`서,남,동,북`(WGS84)")],
         dataset: Datasets = None,
+        listed: Annotated[bool, Query(description="추천 명단에 든 곳만")] = False,
         limit: Annotated[int, Query(ge=1, le=MAX_PLACES)] = 200,
         session: AsyncSession = Depends(get_db),
     ) -> ExportPlaceList:
@@ -103,12 +108,14 @@ def build_service_place_router(settings: Settings, get_db: Callable[..., AsyncIt
         west, south, east, north = _bbox(bbox)
         sources = _datasets(dataset)
         await begin_snapshot(session)
-        rows = (await session.execute(_active().where(
+        query = _active().where(
             SourceFeature.source.in_(sources), SourceFeature.latitude.between(south, north),
-            SourceFeature.longitude.between(west, east),
-        ).order_by(SourceFeature.id).limit(limit + 1))).all()
-        await end_snapshot(session)
-        return _list(rows, limit)
+            SourceFeature.longitude.between(west, east))
+        if listed:
+            query = query.where(SourceFeature.id.in_(select(PlaceId.source_feature_id).join(
+                PlaceListItem, PlaceListItem.place_id == PlaceId.place_id)))
+        rows = (await session.execute(query.order_by(SourceFeature.id).limit(limit + 1))).all()
+        return await _list(session, rows, limit)
 
     @router.get("/search", response_model=ExportPlaceList)
     @bounded
@@ -132,8 +139,7 @@ def build_service_place_router(settings: Settings, get_db: Callable[..., AsyncIt
             SourceFeature.name.istartswith(word, autoescape=True).desc(),
             SourceFeature.name.icontains(word, autoescape=True).desc(), func.length(SourceFeature.name), SourceFeature.id,
         ).limit(limit + 1))).all()
-        await end_snapshot(session)
-        return _list(rows, limit)
+        return await _list(session, rows, limit)
 
     @router.get("/batch", response_model=ExportPlaceBatch)
     @bounded
@@ -144,9 +150,10 @@ def build_service_place_router(settings: Settings, get_db: Callable[..., AsyncIt
         """저장된 장소를 한 번에 다시 읽는다. 요청한 번호마다 한 줄이고, 모르는 번호는 `place`가 null이다."""
         await begin_snapshot(session)
         rows = await _resolve(session, id)
+        extras = await read_extras(session, {row.id for row in rows.values()})
         await end_snapshot(session)
         return ExportPlaceBatch(items=[ExportPlaceBatchItem(
-            requested_id=key, place=ExportPlace(**_place(rows[key])) if key in rows else None) for key in dict.fromkeys(id)])
+            requested_id=key, place=ExportPlace(**_place(rows[key], extras)) if key in rows else None) for key in dict.fromkeys(id)])
 
     @router.get("/containing", response_model=ExportPlaceList)
     @bounded
@@ -159,8 +166,7 @@ def build_service_place_router(settings: Settings, get_db: Callable[..., AsyncIt
         await begin_snapshot(session)
         ids = await areas.find(session, longitude, latitude)
         rows = (await session.execute(_active().where(SourceFeature.id.in_(ids)))).all() if ids else []
-        await end_snapshot(session)
-        return _list(sorted(rows, key=lambda row: ids.index(row.id)), len(rows))
+        return await _list(session, sorted(rows, key=lambda row: ids.index(row.id)), len(rows))
 
     @router.get("/{place_id}", response_model=ExportPlaceDetail, responses={404: {"description": "모르는 장소 번호"}})
     @bounded
@@ -177,8 +183,9 @@ def build_service_place_router(settings: Settings, get_db: Callable[..., AsyncIt
         aliases = (await session.scalars(select(PlaceId.place_id).where(
             PlaceId.source_feature_id == row.id, PlaceId.is_primary.is_(False)).order_by(PlaceId.place_id))).all()
         shape = await session.scalar(select(SourceFeature.geometry_wkb).where(SourceFeature.id == row.id)) if geometry else None
+        extras = await read_extras(session, [row.id])
         await end_snapshot(session)
-        return ExportPlaceDetail(**_place(row), aliases=list(aliases), geometry=to_geojson(shape) if shape else None)
+        return ExportPlaceDetail(**_place(row, extras), aliases=list(aliases), geometry=to_geojson(shape) if shape else None)
 
     return router
 

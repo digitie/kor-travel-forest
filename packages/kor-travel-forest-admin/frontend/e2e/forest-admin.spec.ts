@@ -12,7 +12,7 @@ const apiBase = process.env.E2E_FOREST_API_BASE_URL ?? "https://forest-api.digit
 type EndpointCase = { name: string; path: string; arrayKey: string };
 
 // 바깥 API 주소(gateway)로 읽을 수 있는 것은 원천 상태 하나다. 숲·산 목록은 로그인한 관리 화면만 읽는다.
-const publicCases: EndpointCase[] = [{ name: "all provider status", path: "forest/providers", arrayKey: "items" }];
+const publicCases: EndpointCase[] = [{ name: "all provider status", path: "forest/providers", arrayKey: "items" }, { name: "place lists", path: "forest/place-lists", arrayKey: "lists" }];
 const endpointCases: EndpointCase[] = [
   ...publicCases,
   ...["krforest_recreation_forests", "krmount_courses", "krmount_points"].map((dataset) => (
@@ -107,7 +107,7 @@ test.describe("인증된 관리 proxy 행렬과 UI", () => {
   }
 
   // 제목은 PAGE_HEADINGS와 공용 운영 메뉴 라벨을 사용한다("숲·산 - <title>").
-  for (const [path, heading] of [["/forests/recreation", "자연휴양림"], ["/forests/courses", "숲길 코스"], ["/forests/points", "숲길 지점"], ["/forests/facilities", "휴양·공원 시설"], ["/collections", "수집 상태"], ["/api-test", "API 점검"], ["/ops", "운영 개요"]] as const) {
+  for (const [path, heading] of [["/forests/recreation", "자연휴양림"], ["/forests/courses", "숲길 코스"], ["/forests/points", "숲길 지점"], ["/forests/facilities", "휴양·공원 시설"], ["/forests/lists", "추천 명단"], ["/collections", "수집 상태"], ["/api-test", "API 점검"], ["/ops", "운영 개요"]] as const) {
     test(`navigation ${path}`, async () => {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1, name: `숲·산 - ${heading}`, exact: true })).toBeVisible();
@@ -119,7 +119,7 @@ test.describe("인증된 관리 proxy 행렬과 UI", () => {
       const mobileContext = await browser.newContext({ baseURL: webBase, viewport: { width, height: 900 } });
       const mobilePage = await mobileContext.newPage();
       await login(mobilePage);
-      for (const [path, heading] of [["/", "운영 홈"], ["/forests/recreation", "자연휴양림"], ["/forests/courses", "숲길 코스"], ["/forests/points", "숲길 지점"], ["/forests/facilities", "휴양·공원 시설"]] as const) {
+      for (const [path, heading] of [["/", "운영 홈"], ["/forests/recreation", "자연휴양림"], ["/forests/courses", "숲길 코스"], ["/forests/points", "숲길 지점"], ["/forests/facilities", "휴양·공원 시설"], ["/forests/lists", "추천 명단"]] as const) {
         await mobilePage.goto(path);
         await expect(mobilePage.getByRole("heading", { level: 1, name: `숲·산 - ${heading}`, exact: true })).toBeVisible();
         expect(await mobilePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

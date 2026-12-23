@@ -136,7 +136,7 @@ gateway는 nginx 공식 이미지를 그대로 쓴다. 기동 명령이 `--pull 
 `shelter_collection_job`(22), `campground_collection_job`(54), `restroom_collection_job`(600), `geosite_collection_job`(248),
 `park_trail_collection_job`(1,890, 저장 476), `protected_area_collection_job`(1,516, 저장 472)을 실행한다. 모두 파일이고 키가 필요 없다. 뒤의 둘은 도형을 읽느라 1~2분 걸린다.
 그다음 `mountain_trail_collection_job`(57,060, 저장 14,255, 약 5분), `dulle_trail_collection_job`(26, 저장 24),
-`landslide_forecast_collection_job`(약 10,600, 저장 약 130, 키가 필요하다)을 실행한다. 등산로는 탐방로 다음에, 둘레길은 숲길 코스 다음에 실행해야 같은 길을 가려낸다.
+`landslide_forecast_collection_job`(약 10,600, 저장은 끝난 지 7일이 안 된 것만이라 0건일 수 있다. 키가 필요하다)을 실행한다. 등산로는 탐방로 다음에, 둘레길은 숲길 코스 다음에 실행해야 같은 길을 가려낸다.
 일정 시각은 [숲·산 원천 수집](../architecture/forest-sources.md)에 있다.
 
 ### 수집 일정 켜기
@@ -453,6 +453,17 @@ Map의 번호는 PinVi를 바꾸기 전에 이어받는다. 목록을 뽑는 쿼
 
 탐방로, 경계, 산림청 등산로, 둘레길은 서로 견주므로 `park_trail_collection_job`, `protected_area_collection_job`, `mountain_trail_collection_job`,
 `dulle_trail_collection_job` 순서로 받은 뒤 이어받는다. 받지 않은 자료가 목록에 있으면 아무것도 바꾸지 않고 멈춘다. 이미 이어받은 자료가 목록에 다시 있어도 된다.
+
+#### 추천 명단과 사진
+
+`0003_place_extras`를 올리고 Map 번호를 모두 이어받은 뒤 실행한다. 추천 명단, 관광사진, 같은 곳의 Map 번호를 저장소의 `place_extras.json`대로 맞춘다. 먼저 `--apply` 없이 건수를 본다.
+가리키는 장소가 하나라도 없으면 아무것도 바꾸지 않고 멈춘다. 다시 실행해도 결과가 같다.
+
+```bash
+python -m app.deploy.place_extras --apply
+```
+
+내용을 고칠 때는 파일을 고쳐 배포하고 다시 실행한다. 갱신하는 수집은 없다.
 
 #### 이름이 바뀐 장소
 

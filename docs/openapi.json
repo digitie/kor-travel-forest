@@ -579,6 +579,15 @@
             "description": "경로는 시작점, 경계는 면 안의 한 점이다",
             "title": "Latitude"
           },
+          "lists": {
+            "default": [],
+            "description": "이 장소가 든 추천 명단",
+            "items": {
+              "$ref": "#/components/schemas/ExportPlaceListEntry"
+            },
+            "title": "Lists",
+            "type": "array"
+          },
           "longitude": {
             "anyOf": [
               {
@@ -589,6 +598,16 @@
               }
             ],
             "title": "Longitude"
+          },
+          "map_place_ids": {
+            "default": [],
+            "description": "같은 곳을 가리키는 kor-travel-map의 다른 자료. 확인한 것만 있다",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Map Place Ids",
+            "type": "array"
           },
           "name": {
             "title": "Name",
@@ -615,6 +634,14 @@
               }
             ],
             "title": "Phone Number"
+          },
+          "photos": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ExportPlacePhoto"
+            },
+            "title": "Photos",
+            "type": "array"
           },
           "place_id": {
             "description": "바뀌지 않는 장소 번호. kor-travel-map에서 온 장소는 Map의 `feature_id`와 같다",
@@ -827,6 +854,15 @@
             "description": "경로는 시작점, 경계는 면 안의 한 점이다",
             "title": "Latitude"
           },
+          "lists": {
+            "default": [],
+            "description": "이 장소가 든 추천 명단",
+            "items": {
+              "$ref": "#/components/schemas/ExportPlaceListEntry"
+            },
+            "title": "Lists",
+            "type": "array"
+          },
           "longitude": {
             "anyOf": [
               {
@@ -837,6 +873,16 @@
               }
             ],
             "title": "Longitude"
+          },
+          "map_place_ids": {
+            "default": [],
+            "description": "같은 곳을 가리키는 kor-travel-map의 다른 자료. 확인한 것만 있다",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Map Place Ids",
+            "type": "array"
           },
           "name": {
             "title": "Name",
@@ -863,6 +909,14 @@
               }
             ],
             "title": "Phone Number"
+          },
+          "photos": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ExportPlacePhoto"
+            },
+            "title": "Photos",
+            "type": "array"
           },
           "place_id": {
             "description": "바뀌지 않는 장소 번호. kor-travel-map에서 온 장소는 Map의 `feature_id`와 같다",
@@ -963,6 +1017,81 @@
           "truncated"
         ],
         "title": "ExportPlaceList",
+        "type": "object"
+      },
+      "ExportPlaceListEntry": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "provider"
+        ],
+        "title": "ExportPlaceListEntry",
+        "type": "object"
+      },
+      "ExportPlacePhoto": {
+        "properties": {
+          "attribution": {
+            "description": "사진마다 화면에 적을 출처",
+            "title": "Attribution",
+            "type": "string"
+          },
+          "license": {
+            "title": "License",
+            "type": "string"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "month": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "촬영한 달(`YYYYMM`)",
+            "title": "Month"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "title",
+          "attribution",
+          "license"
+        ],
+        "title": "ExportPlacePhoto",
         "type": "object"
       },
       "ExportSourceDataset": {
@@ -1229,6 +1358,104 @@
           "coordinates"
         ],
         "title": "ExportSourceGeometry",
+        "type": "object"
+      },
+      "ForestPlaceList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ForestPlaceListItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "source_url": {
+            "title": "Source Url",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "source_name",
+          "source_url",
+          "items"
+        ],
+        "title": "ForestPlaceList",
+        "type": "object"
+      },
+      "ForestPlaceListItem": {
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "dataset_title": {
+            "title": "Dataset Title",
+            "type": "string"
+          },
+          "name": {
+            "description": "명단에 적힌 이름",
+            "title": "Name",
+            "type": "string"
+          },
+          "place_id": {
+            "format": "uuid",
+            "title": "Place Id",
+            "type": "string"
+          },
+          "place_name": {
+            "title": "Place Name",
+            "type": "string"
+          },
+          "retired": {
+            "title": "Retired",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "place_id",
+          "name",
+          "place_name",
+          "dataset_title",
+          "retired"
+        ],
+        "title": "ForestPlaceListItem",
+        "type": "object"
+      },
+      "ForestPlaceLists": {
+        "properties": {
+          "lists": {
+            "items": {
+              "$ref": "#/components/schemas/ForestPlaceList"
+            },
+            "title": "Lists",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lists"
+        ],
+        "title": "ForestPlaceLists",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -7497,6 +7724,35 @@
         "summary": "Update Admin Settings"
       }
     },
+    "/v1/forest/place-lists": {
+      "get": {
+        "description": "추천 명단과 거기에 든 장소. 내용은 저장소의 파일로만 바꾼다.",
+        "operationId": "place_lists_v1_forest_place_lists_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForestPlaceLists"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          }
+        },
+        "summary": "Place Lists"
+      }
+    },
     "/v1/forest/providers": {
       "get": {
         "operationId": "forest_providers_v1_forest_providers_get",
@@ -10952,6 +11208,18 @@
               ],
               "description": "데이터셋 이름. 여러 번 쓸 수 있고, 없으면 전체다",
               "title": "Dataset"
+            }
+          },
+          {
+            "description": "추천 명단에 든 곳만",
+            "in": "query",
+            "name": "listed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "추천 명단에 든 곳만",
+              "title": "Listed",
+              "type": "boolean"
             }
           },
           {

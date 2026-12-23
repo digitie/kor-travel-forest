@@ -26,12 +26,12 @@ from hashlib import sha256
 from typing import Any
 
 from kortravelcommon.retrying import RetryPolicy, acall_with_retries
-from sqlalchemy import bindparam, insert, select, text, update
+from sqlalchemy import bindparam, delete, insert, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.time_utils import now_utc
-from app.models import CollectionRun, RawApiResponse, SourceFeature
+from app.models import CollectionRun, PlaceId, RawApiResponse, SourceFeature
 from app.services.collection_failures import (
     ChangedSourceFeatureSetError,
     EmptySourceFeatureSetError,
@@ -321,7 +321,9 @@ LANDSLIDE_FORECASTS = SourceDataset(
     busy_interval=timedelta(hours=1),
     # 산사태가 잦은 5~10월에는 매시간, 나머지 달에는 4시간마다 받는다(2026-12-23 소유자).
     cron=("20 * * 5-10 *", "20 1,5,9,13,17,21 * 1-4,11,12 *"),
-    completeness_fields=("region_name",),
+    # 몇 건뿐이라 채움률이 한 건에 크게 흔들린다. 재지 않는다.
+    completeness_fields=(),
+    keeps_history=False,
     fetch=fetch_landslide_forecasts,
     select=select_landslide_forecasts,
     needs_service_key=True,
@@ -420,7 +422,7 @@ async def replace_source_features(
 ) -> dict[str, int]:
     """자료 하나의 전체 집합을 바꾼다. 호출한 쪽이 commit한다."""
     label = f"{dataset.key} {subset}" if subset else dataset.key
-    if not selection.records:
+    if not selection.records and dataset.keeps_history:
         raise EmptySourceFeatureSetError(f"{label}: 받은 {selection.received}건 중 저장할 항목이 없습니다")
     if session.bind.dialect.name == "postgresql":
         # 같은 데이터셋의 두 실행이 겹치면 뒤 실행이 앞 실행의 결과를 보고 비교하게 한다.
@@ -445,6 +447,13 @@ async def replace_source_features(
     _refuse_changed_places(label, stored, selection.records)
     _refuse_lost_positions(label, dataset, [row for row in stored.values() if row.retired_at is None], selection.records, max_absent_ratio)
 
+    gone = absent
+    if not dataset.keeps_history:
+        gone, absent = stored.keys() - present, set()
+        for keys in _batches(sorted(gone)):
+            ids = [stored[key].id for key in keys]
+            await session.execute(delete(PlaceId).where(PlaceId.source_feature_id.in_(ids)).execution_options(synchronize_session=False))
+            await session.execute(delete(SourceFeature).where(SourceFeature.id.in_(ids)).execution_options(synchronize_session=False))
     for keys in _batches(sorted(absent)):
         await session.execute(update(SourceFeature).where(SourceFeature.id.in_([stored[key].id for key in keys])).values(
             retired_at=collected_at, changed_at=collected_at, revision=SourceFeature.revision + 1,
@@ -474,7 +483,7 @@ async def replace_source_features(
         last_seen_at=collected_at).execution_options(synchronize_session=False))
     await assign_place_ids(session, dataset.key, collected_at)
     return {"received": selection.received, "stored": len(selection.records), **counts,
-            "retired": len(absent), "retired_explained": explained}
+            "retired": len(gone), "retired_explained": explained}
 
 
 class SourceFeatureCollectionService:

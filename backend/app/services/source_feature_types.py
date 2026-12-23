@@ -113,6 +113,8 @@ class SourceDataset:
     needs_service_key: bool = False
     #: 자료가 말하는 날(`YYYY-MM-DD`). 받은 날과 여러 해 차이가 난다. 항목마다 기준일이 있거나 계속 바뀌는 자료는 비운다.
     reference_date: str | None = None
+    #: 거짓이면 이번에 없는 항목을 은퇴시키지 않고 번호와 함께 지운다. 저장할 것이 하나도 없어도 성공이다.
+    keeps_history: bool = True
     #: 더 자주 받는 달(한국 시각)과 그때의 주기.
     busy_months: frozenset[int] = frozenset()
     busy_interval: timedelta | None = None

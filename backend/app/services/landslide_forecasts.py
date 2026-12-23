@@ -1,8 +1,11 @@
-"""산림청 산사태 예보 발령(15074798) → 최근 1년의 예보.
+"""산림청 산사태 예보 발령(15074798) → 아직 발효 중이거나 끝난 지 7일이 안 된 예보.
 
 원본: kor-travel-map `d2e269f3e` `src/kortravelmap/providers/krforest_safety.py`. 원천 식별자는 Map과 같다.
 
-원천은 2006년부터의 발령을 모두 준다. 지난 예보는 여행에 쓸모가 없으므로 최근 1년만 저장한다. 1년이 지나 빠지는 것은 이유를 아는 부재다.
+원천은 2006년부터의 발령을 모두 준다. 지난 예보는 여행에 쓸모가 없으므로 끝난 때(모르면 발령한 때)부터 7일만 저장한다(2026-12-23 소유자). 7일이 지난
+것은 받을 때 거르고 저장한 것도 지운다. 그래서 저장할 것이 하나도 없는 날이 많고, 그것이 정상이다.
+
+저장한 것이 사라져도 이유를 묻지 않는다. 대신 원천이 이력 전체를 준 것인지를 받을 때 확인한다(`MIN_SOURCE_ROWS`).
 
 **지금 발효 중인가**는 저장하지 않는다. 저장한 값은 다음 수집까지 낡는다. 원천의 상태(`발령`)만 보고 정할 수도 없다. 2026년 발령 131건은
 모두 끝난 지금도 상태가 `발령`이다. 쓰는 쪽이 `ends_at`과 지금 시각을 비교한다. `ends_at`은 원천의 해제 시각이고, 없으면
@@ -14,7 +17,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -34,7 +37,9 @@ from app.services.source_feature_types import FetchContext, Fetched, SelectConte
 PAGE_SIZE = 1000
 #: 2026년 12월에 약 10,600건이다. 이 쪽수를 넘으면 원천이 달라진 것으로 보고 멈춘다.
 MAX_PAGES = 50
-KEPT_FOR = timedelta(days=365)
+#: 이력은 늘기만 한다. 이보다 적으면 원천이 일부만 준 것이다. 그대로 믿으면 발효 중인 예보를 지운다.
+MIN_SOURCE_ROWS = 10_000
+KEPT_FOR = timedelta(days=7)
 #: 해제 시각이 없는 예보를 끝난 것으로 보는 시간. 해제 시각이 있는 예보의 97%가 이 안에 끝났다.
 ASSUMED_DURATION = timedelta(hours=48)
 
@@ -42,7 +47,7 @@ ASSUMED_DURATION = timedelta(hours=48)
 @dataclass(frozen=True, slots=True)
 class ForecastRows:
     rows: tuple[LandslideForecastIssue, ...]
-    #: 이보다 먼저 발령한 예보는 저장하지 않는다.
+    #: 이보다 먼저 끝난 예보는 저장하지 않는다. 끝난 때를 모르면 발령한 때로 본다.
     since: datetime
 
 
@@ -71,6 +76,8 @@ async def fetch_landslide_forecasts(context: FetchContext, *, transport: httpx.A
     # 중간에 빈 쪽이 오면 라이브러리가 실패로 알린다. 받는 사이 새 예보가 나와 겹친 행은 고를 때 뺀다.
     if len(rows) < page.total_count:
         raise SourceFileError(f"{context.source}: {page.total_count}건 가운데 {len(rows)}건만 받았습니다")
+    if page.total_count < MIN_SOURCE_ROWS:
+        raise SourceFileError(f"{context.source}: 이력이 {page.total_count}건뿐입니다({MIN_SOURCE_ROWS}건 이상이어야 합니다)")
     return Fetched(ForecastRows(tuple(rows), now_utc() - KEPT_FOR), {"pages": number, "source_rows": page.total_count})
 
 
@@ -90,7 +97,7 @@ def _forecast(row: LandslideForecastIssue, issued: datetime, institution: str, k
 
 
 def select_landslide_forecasts(received: ForecastRows, _context: SelectContext | None = None) -> Selection:
-    excluded: Counter[str] = Counter(no_issued_at=0, older_than_one_year=0, no_institution=0, no_kind=0, duplicate_key=0)
+    excluded: Counter[str] = Counter(no_issued_at=0, ended_long_ago=0, no_institution=0, no_kind=0, duplicate_key=0)
     records: dict[str, SourceFeatureRecord] = {}
 
     def rank(record: SourceFeatureRecord) -> Sequence[Any]:
@@ -101,8 +108,8 @@ def select_landslide_forecasts(received: ForecastRows, _context: SelectContext |
         institution, kind = normalize_korean_text(row.issuing_institution), normalize_korean_text(row.issue_kind_name)
         if issued is None:
             excluded["no_issued_at"] += 1
-        elif issued < received.since:
-            excluded["older_than_one_year"] += 1
+        elif max(issued, parse_datetime(row.raw.get("lastFrcstRmvDt")) or issued) < received.since:
+            excluded["ended_long_ago"] += 1
         elif institution is None:
             excluded["no_institution"] += 1
         elif kind is None:
@@ -115,7 +122,4 @@ def select_landslide_forecasts(received: ForecastRows, _context: SelectContext |
                 record = max(previous, record, key=rank)
             records[record.source_entity_id] = record
 
-    def expired(key: str, _present: Collection[str]) -> bool:
-        return datetime.fromisoformat(key.rsplit("::", 1)[1]) < received.since
-
-    return Selection(tuple(records.values()), len(received.rows), dict(excluded), explains_absent=expired)
+    return Selection(tuple(records.values()), len(received.rows), dict(excluded), explains_absent=lambda _key, _present: True)

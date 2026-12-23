@@ -205,7 +205,7 @@ class PlaceId(Base):
     """밖에 알리는 장소 번호. 한 항목에 여럿일 수 있고 그중 하나가 대표다(ADR-023).
 
     항목을 처음 저장할 때 번호를 하나 만든다. kor-travel-map에서 넘어온 장소는 Map의 번호를 이어받아 대표로 삼는다. 한 번 알린 번호는
-    지우지 않는다. 항목이 은퇴해도, Map에서 여럿이던 장소가 하나로 합쳐져도 옛 번호로 찾을 수 있다.
+    지우지 않는다. 항목이 은퇴해도, Map에서 여럿이던 장소가 하나로 합쳐져도 옛 번호로 찾을 수 있다. 7일만 두는 산사태 예보는 예외다.
     """
 
     __tablename__ = "place_ids"
@@ -221,6 +221,56 @@ class PlaceId(Base):
     origin: Mapped[str] = mapped_column(String(10))
     is_primary: Mapped[bool] = mapped_column(Boolean)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PlaceList(Base):
+    """추천 명단(한국관광 100선, 수목원 스탬프투어 등). 내용의 정본은 `app/services/place_extras.json`이다."""
+
+    __tablename__ = "place_lists"
+
+    list_key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    title: Mapped[str] = mapped_column(Text)
+    provider: Mapped[str] = mapped_column(String(80))
+    source_name: Mapped[str] = mapped_column(Text)
+    source_url: Mapped[str] = mapped_column(Text)
+
+
+class PlaceListItem(Base):
+    __tablename__ = "place_list_items"
+    __table_args__ = (Index("ix_place_list_items_place", "place_id"),)
+
+    list_key: Mapped[str] = mapped_column(ForeignKey("place_lists.list_key", ondelete="CASCADE"), primary_key=True)
+    place_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("place_ids.place_id", ondelete="RESTRICT"), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer)
+    #: 명단에 적힌 이름. 장소 이름과 다를 수 있다.
+    name: Mapped[str] = mapped_column(Text)
+
+
+class PlacePhoto(Base):
+    """한국관광공사 관광사진. 주소만 두고 파일은 저장하지 않는다."""
+
+    __tablename__ = "place_photos"
+
+    place_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("place_ids.place_id", ondelete="RESTRICT"), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    url: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text)
+    photographer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    month: Mapped[str | None] = mapped_column(String(6), nullable=True)
+    location: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class PlaceMapTwin(Base):
+    """같은 곳을 가리키는 kor-travel-map의 다른 자료(관광공사, 고캠핑 등). 확인한 것만 있다.
+
+    휴양림 자료와 수목원 자료에 함께 있는 곳은 두 항목이 같은 Map 번호를 가리킨다.
+    """
+
+    __tablename__ = "place_map_twins"
+    __table_args__ = (Index("ix_place_map_twins_place", "place_id"),)
+
+    map_place_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    place_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("place_ids.place_id", ondelete="RESTRICT"), primary_key=True)
 
 
 class SourceFetchPage(Base):
