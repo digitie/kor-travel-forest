@@ -24,6 +24,7 @@ from kortravelcommon.deadline import call_with_deadline
 from kortravelcommon.dagster import PROJECT_TAG, RecoveryPolicy, infrastructure_retry_sensor, reconciliation_sensor
 from kortravelcommon.dagster_catch_up import regular_schedule_running
 from kortravelcommon.dagster_jobs import JobFactory
+from kortravelcommon.provider_keys import ProviderKeyUnavailable
 
 from app.dagster import recovery
 from app.dagster.native_recovery import with_native_recovery
@@ -36,12 +37,12 @@ from app.core.config import Settings, get_settings
 from app.core import ops_console
 from app.core.log_redaction import forward_logs, install_request_log_redaction, secret_forms
 from app.db.session import create_engine_and_session_factory
-from app.services import runtime_settings
 from app.services.collection_failures import (
     COLLECTION_FAILED, RERUN_LIMIT, RunDeadlineExceeded, failure_code, rerun_delay, run_deadline,
 )
 from app.services.upstream_errors import sanitize_upstream_error
 from app.services.schema_drift import SOURCE_SCHEMA_DRIFT, is_schema_drift_error, mentions_schema_drift
+from app.services.provider_keys import DATA_GO_KR, worker_keys
 from app.services.source_features import DATASETS, SourceFeatureCollectionService
 from app.services.source_feature_types import SourceDataset
 from app.services.field_completeness import (
@@ -123,14 +124,10 @@ _PASSTHROUGH_ERRORS = (KeyboardInterrupt, SystemExit, DagsterExecutionInterrupte
 
 def _secret_forms() -> list[str]:
     try:
-        try:
-            settings = runtime_settings.refresh_sync(get_settings())
-        except runtime_settings.ProviderKeysUnavailable:
-            # 키를 못 읽어도 DB 비밀번호·토큰·env 원래 키(`secret_values`)는 계속 가린다.
-            settings = get_settings()
-        secrets = [settings.data_go_kr_service_key,  settings.forest_admin_write_token, settings.forest_service_export_token]
-        # 관리자 설정의 provider 키: env 원래 값과 DB 덮어쓰기 값 모두 가린다.
-        secrets.extend(runtime_settings.secret_values(settings))
+        settings = get_settings()
+        secrets = [settings.data_go_kr_service_key, settings.forest_admin_write_token, settings.forest_service_export_token]
+        # 외부 API 키는 환경 설정의 값과 이 프로세스가 읽은 저장값을 모두 가린다.
+        secrets.extend(worker_keys(settings).secret_values())
         try:
             secrets.append(make_url(settings.database_url).password)
         except Exception:  # noqa: BLE001 — 해석할 수 없는 URL은 통째로 가린다.
@@ -356,10 +353,20 @@ async def _run_with_session_body(
         await engine.dispose()
 
 
-def _settings() -> Settings:
-    # 관리자 설정에서 바꾼 provider 키(DB 값이 env보다 우선)를 op 시작 때 적용한다(`runtime_settings`). 한 번도 못 읽었으면
-    # `ProviderKeysUnavailable`이다(env로 대신하지 않는다).
-    return runtime_settings.refresh_sync(get_settings())
+def _settings(dataset: SourceDataset) -> Settings:
+    """이 수집에 쓸 설정. 키가 필요한 수집만 저장소에서 키를 읽는다.
+
+    저장한 키를 읽지 못하면 비워 둔다. 수집은 `MissingServiceKeyError`로 실패하고 실행 기록에 남는다.
+    """
+    settings = get_settings()
+    if not dataset.needs_service_key:
+        return settings
+    try:
+        key = worker_keys(settings).get(DATA_GO_KR)
+    except ProviderKeyUnavailable as exc:
+        logging.getLogger(__name__).error("provider_key_unavailable source=%s code=%s", dataset.key, exc.code)
+        key = None
+    return settings.model_copy(update={DATA_GO_KR: key})
 
 
 #: 회수 keyset 위치. sensor cursor는 common 정체 시계가 소유하므로 code-server 프로세스에 둔다.
@@ -457,8 +464,8 @@ def _source_feature_job(dataset: SourceDataset):
     def collect_source_features(context) -> dict[str, Any]:
         with collection_owner(context.run_id, context.instance):
             try:
-                settings = _settings()
-                secrets = (settings.data_go_kr_service_key, *runtime_settings.secret_values(settings))
+                settings = _settings(dataset)
+                secrets = (settings.data_go_kr_service_key, *worker_keys(settings).secret_values())
                 install_request_log_redaction(secrets)
                 service = SourceFeatureCollectionService(settings, dataset)
                 with forward_logs(PROGRESS_LOGGERS, context.log.log, secrets):

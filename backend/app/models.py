@@ -4,6 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
+from kortravelcommon.provider_keys import provider_key_table
 from sqlalchemy import (
     JSON,
     BigInteger,
@@ -113,27 +114,12 @@ class ForestCollectionState(Base):
         return self.last_partial_at or self.last_success_at
 
 
-class RuntimeSetting(Base):
-    """관리자 설정 화면에서 바꾼 런타임 설정(키-값). 지금은 provider 키만 쓴다(`app.services.runtime_settings`).
-
-    값이 있으면 같은 이름의 env 설정보다 우선한다. 행이 없으면 env로 돌아간다. 값은 공용 `kortravelcommon.secrets`
-    `SecretCipher`(Fernet)의 암호문만 둔다 — 평문은 CHECK로도 막는다(Fernet token은 `gAAAAA`로 시작한다). `hint`는 상태 표시용
-    끝 4자(`secret_hint`, 짧으면 null)로, key 없이도 설정 상태를 답하려고 저장 때 남긴다.
-    """
-
-    __tablename__ = "runtime_settings"
-    __table_args__ = (
-        CheckConstraint("ciphertext LIKE 'gAAAAA%'", name="ck_runtime_settings_ciphertext"),
-    )
-    key: Mapped[str] = mapped_column(String(64), primary_key=True)
-    ciphertext: Mapped[str] = mapped_column(Text)
-    hint: Mapped[str | None] = mapped_column(String(8), nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    updated_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
+#: 관리 화면에서 저장한 외부 API 키의 암호문. 열과 CHECK는 공용 선언이 정한다.
+runtime_settings = provider_key_table(Base.metadata)
 
 
 class RuntimeSettingAudit(Base):
-    """런타임 설정 변경 감사 기록. 비밀 값은 `[REDACTED]`로만 남긴다."""
+    """외부 API 키를 저장하거나 지운 기록. 키의 이름만 남기고 값은 남기지 않는다."""
 
     __tablename__ = "runtime_setting_audits"
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), Identity(), primary_key=True)

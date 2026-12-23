@@ -16,7 +16,7 @@
 | `collection_runs` | 수집 실행 한 번 | 수집, 회수 센서 |
 | `raw_api_responses` | 성공한 수집의 요약 | 수집 |
 | `runtime_settings` | 관리 화면에서 바꾼 제공자 키(암호문) | 관리 API |
-| `runtime_setting_audits` | 설정 변경 기록. 비밀값은 `[REDACTED]`로 남긴다 | 관리 API |
+| `runtime_setting_audits` | 제공자 키를 저장하거나 지운 기록. 값은 남기지 않고 키의 이름만 남긴다 | 관리 API |
 | `admin_auth_events` | 관리 화면 로그인·로그아웃 기록 | 관리 API |
 
 `source_features`의 열과 식별자 규칙은 [숲·산 원천 수집](forest-sources.md)에 있다.

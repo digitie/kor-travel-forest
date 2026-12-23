@@ -8,13 +8,20 @@ fail-closed), 역할(`app/core/admin_roles.py`)이 모자라면 403이다. 라�
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import unquote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from kortravelcommon.admin_checks import CheckRegistry, CheckResult
-from kortravelcommon.secrets import SecretKeyMissing, secret_key_missing_problem
+from kortravelcommon.provider_keys import AsyncProviderKeys
+from kortravelcommon.provider_keys.api import (
+    PROVIDER_KEY_ERRORS,
+    ProviderKeySettings,
+    ProviderKeyUpdate,
+    provider_key_problem,
+    provider_key_settings,
+)
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,15 +31,11 @@ from app.core.time_utils import serialize_utc
 from app.models import AdminAuthEvent
 from app.schemas import (
     AdminIdentity,
-    AdminSettingsResponse,
-    AdminSettingsUpdate,
     AuthEventCreate,
     AuthEventPage,
     AuthEventRecord,
-    ProviderKeySetting,
-    SecretStatus,
 )
-from app.services import runtime_settings
+from app.services.auth_events import AUTH_EVENT_PAGE_MAX, list_auth_events, record_auth_event
 
 
 def _actor(request: Request) -> str:
@@ -47,27 +50,9 @@ def _auth_event(event: AdminAuthEvent) -> AuthEventRecord:
 
 def build_admin_settings_router(
     settings: Settings, get_db: Callable[..., Any], require_admin_token: Callable[..., None],
-    refresh_provider_keys: Callable[[], Awaitable[None]],
+    keys: AsyncProviderKeys,
 ) -> APIRouter:
     router = APIRouter(dependencies=[Depends(require_admin_token)])
-
-    async def settings_response(session: AsyncSession, *, after_write: bool = False) -> AdminSettingsResponse:
-        if not after_write and not runtime_settings.loaded(settings):
-            # 이 프로세스가 아직 저장값을 읽지 못했다 — 키는 비어 있다(env로 대신하지 않음). 상태가 "정상"으로 보이지 않게
-            # 한 번 더 읽어 보고, 그래도 못 읽으면 상태 대신 503이다.
-            await refresh_provider_keys()
-            if not runtime_settings.loaded(settings):
-                raise HTTPException(status_code=503, detail="제공기관 키 설정을 아직 읽지 못했습니다. 잠시 뒤 다시 시도하세요.")
-        statuses = await runtime_settings.provider_key_statuses(session, settings)
-        writable = runtime_settings.cipher(settings) is not None
-        return AdminSettingsResponse(writable=writable, provider_keys=[
-            ProviderKeySetting(
-                key=item.key.name, label=item.key.label, env_var=item.key.env_var, source=item.source,
-                status=SecretStatus(**item.status.to_dict()),
-                updated_at=item.updated_at, updated_by=item.updated_by,
-            )
-            for item in statuses
-        ])
 
     @router.post("/admin/api-checks/{check_id}")
     async def run_admin_check(
@@ -90,48 +75,34 @@ def build_admin_settings_router(
         return AdminIdentity(actor=_actor(request),
                              roles=admin_roles.role_labels(getattr(request.state, "admin_roles", frozenset())))
 
-    @router.get("/admin/settings", response_model=AdminSettingsResponse)
-    async def get_admin_settings(session: AsyncSession = Depends(get_db)) -> AdminSettingsResponse:
-        return await settings_response(session)
+    @router.get("/admin/settings", response_model=ProviderKeySettings)
+    async def get_admin_settings() -> ProviderKeySettings:
+        try:
+            return provider_key_settings(keys, await keys.statuses())
+        except PROVIDER_KEY_ERRORS as exc:
+            raise provider_key_problem(exc) from None
 
-    @router.patch("/admin/settings", response_model=AdminSettingsResponse)
-    async def update_admin_settings(
-        body: AdminSettingsUpdate, request: Request, session: AsyncSession = Depends(get_db),
-    ) -> AdminSettingsResponse:
+    @router.patch("/admin/settings", response_model=ProviderKeySettings)
+    async def update_admin_settings(body: ProviderKeyUpdate, request: Request) -> ProviderKeySettings:
         try:
-            writes, clear = runtime_settings.normalize_update(body.provider_keys, body.clear_provider_keys)
-        except runtime_settings.InvalidSettingsUpdate as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        try:
-            await runtime_settings.update_provider_keys(
-                session, secret_cipher=runtime_settings.cipher(settings), writes=writes, clear=clear,
-                actor=_actor(request),
-            )
-        except SecretKeyMissing:
-            await session.rollback()
-            # 공용 계약(AC-16): key가 없으면 비밀값 쓰기는 503 `SECRET_KEY_MISSING`(읽기·상태는 그대로).
-            raise secret_key_missing_problem(
-                f"암호화 key({runtime_settings.CREDENTIAL_KEY_ENV})가 설정되지 않아 제공기관 키를 저장할 수 없습니다.",
-            ) from None
-        # 이 프로세스는 바로 적용한다. 다른 API 프로세스·Dagster는 다음 확인(최대 REFRESH_TTL_SECONDS)에 적용한다.
-        await refresh_provider_keys()
-        # 저장은 이미 커밋됐다 — 뒤이은 확인이 실패해도 저장 실패(503)로 보이지 않게 상태를 그대로 돌려준다.
-        return await settings_response(session, after_write=True)
+            return provider_key_settings(keys, await keys.save(body.provider_keys, actor=_actor(request)))
+        except PROVIDER_KEY_ERRORS as exc:
+            raise provider_key_problem(exc) from None
 
     @router.get("/admin/auth-events", response_model=AuthEventPage)
     async def list_admin_auth_events(
-        limit: int = Query(default=50, ge=1, le=runtime_settings.AUTH_EVENT_PAGE_MAX),
+        limit: int = Query(default=50, ge=1, le=AUTH_EVENT_PAGE_MAX),
         before_id: int | None = Query(default=None, ge=1, description="이 id보다 오래된 기록부터(최신순 다음 쪽)"),
         session: AsyncSession = Depends(get_db),
     ) -> AuthEventPage:
-        rows, next_before_id = await runtime_settings.list_auth_events(session, limit=limit, before_id=before_id)
+        rows, next_before_id = await list_auth_events(session, limit=limit, before_id=before_id)
         return AuthEventPage(items=[_auth_event(row) for row in rows], next_before_id=next_before_id)
 
     @router.post("/admin/auth-events", response_model=AuthEventRecord, status_code=201)
     async def create_admin_auth_event(
         body: AuthEventCreate, session: AsyncSession = Depends(get_db),
     ) -> AuthEventRecord:
-        event = await runtime_settings.record_auth_event(
+        event = await record_auth_event(
             session, event_type=body.type, outcome=body.outcome, username=body.username, reason=body.reason,
             client=body.client, retention_days=settings.admin_auth_event_retention_days,
         )

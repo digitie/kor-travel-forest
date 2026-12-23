@@ -117,59 +117,6 @@
         "title": "AdminRoleLabel",
         "type": "object"
       },
-      "AdminSettingsResponse": {
-        "properties": {
-          "provider_keys": {
-            "items": {
-              "$ref": "#/components/schemas/ProviderKeySetting"
-            },
-            "title": "Provider Keys",
-            "type": "array"
-          },
-          "writable": {
-            "description": "DB에 키를 저장할 수 있는가. 암호화 key(`FOREST_CREDENTIAL_ENCRYPTION_KEY`, 공용 `kortravelcommon.secrets`)가 없거나 틀리면 false이고 PATCH 저장은 503 `SECRET_KEY_MISSING`이다(지우기·상태 조회는 된다).",
-            "title": "Writable",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "provider_keys",
-          "writable"
-        ],
-        "title": "AdminSettingsResponse",
-        "type": "object"
-      },
-      "AdminSettingsUpdate": {
-        "additionalProperties": false,
-        "description": "`provider_keys`의 빈 값은 '유지'다. `clear_provider_keys`는 DB 값을 지워 env로 되돌린다.",
-        "properties": {
-          "clear_provider_keys": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 16,
-            "title": "Clear Provider Keys",
-            "type": "array"
-          },
-          "provider_keys": {
-            "additionalProperties": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "maxProperties": 16,
-            "title": "Provider Keys",
-            "type": "object"
-          }
-        },
-        "title": "AdminSettingsUpdate",
-        "type": "object"
-      },
       "AuthEventCreate": {
         "additionalProperties": false,
         "description": "관리 BFF(서버 쪽 login/logout route)만 관리자 토큰으로 보낸다. 시각은 API가 정한다.",
@@ -3669,6 +3616,18 @@
       "OpsHost": {
         "additionalProperties": false,
         "properties": {
+          "cpu_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Count"
+          },
           "cpu_pct": {
             "anyOf": [
               {
@@ -5910,15 +5869,20 @@
         "title": "ProviderCollectionStatus",
         "type": "object"
       },
-      "ProviderKeySetting": {
+      "ProviderKeyItem": {
+        "additionalProperties": false,
+        "description": "외부 API 키 하나의 상태.",
         "properties": {
           "env_var": {
-            "description": "DB 값이 없을 때 쓰는 env 이름",
             "title": "Env Var",
             "type": "string"
           },
+          "env_visible": {
+            "description": "API가 이 환경 변수를 볼 수 있는가. 거짓이면 `none`은 저장하지 않았다는 뜻이다.",
+            "title": "Env Visible",
+            "type": "boolean"
+          },
           "key": {
-            "description": "설정 키(허용 목록). PATCH 본문의 키와 같다.",
             "title": "Key",
             "type": "string"
           },
@@ -5927,7 +5891,7 @@
             "type": "string"
           },
           "source": {
-            "description": "값의 출처. 저장값(db)이 env보다 우선한다(읽지 못하면 `error`).",
+            "description": "쓰는 값의 출처. `db`는 관리 화면에서 저장한 값, `env`는 환경 설정이다.",
             "enum": [
               "db",
               "env",
@@ -5937,7 +5901,7 @@
             "type": "string"
           },
           "status": {
-            "$ref": "#/components/schemas/SecretStatus"
+            "$ref": "#/components/schemas/ProviderKeySecretStatus"
           },
           "updated_at": {
             "anyOf": [
@@ -5949,7 +5913,6 @@
                 "type": "null"
               }
             ],
-            "description": "DB 값을 마지막으로 바꾼 시각(UTC). env·none이면 null.",
             "title": "Updated At"
           },
           "updated_by": {
@@ -5968,10 +5931,108 @@
           "key",
           "label",
           "env_var",
+          "env_visible",
           "source",
           "status"
         ],
-        "title": "ProviderKeySetting",
+        "title": "ProviderKeyItem",
+        "type": "object"
+      },
+      "ProviderKeySecretStatus": {
+        "additionalProperties": false,
+        "description": "저장한 값의 상태. 값은 담지 않는다.",
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "enum": [
+                  "SECRET_KEY_MISSING",
+                  "SECRET_DECRYPT_FAILED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "저장한 값을 풀 수 없는 까닭. 이때 환경 설정의 값으로 대신하지 않는다.",
+            "title": "Error"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "maxLength": 4,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "끝 네 글자",
+            "title": "Hint"
+          }
+        },
+        "required": [
+          "configured"
+        ],
+        "title": "ProviderKeySecretStatus",
+        "type": "object"
+      },
+      "ProviderKeySettings": {
+        "additionalProperties": false,
+        "description": "관리 화면의 응답. 순서는 앱이 정한 허용 목록의 순서다.",
+        "properties": {
+          "provider_keys": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderKeyItem"
+            },
+            "title": "Provider Keys",
+            "type": "array"
+          },
+          "writable": {
+            "description": "암호화 키가 있어 새 값을 저장할 수 있는가. 지우기는 거짓이어도 된다.",
+            "title": "Writable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "writable",
+          "provider_keys"
+        ],
+        "title": "ProviderKeySettings",
+        "type": "object"
+      },
+      "ProviderKeyUpdate": {
+        "additionalProperties": false,
+        "description": "이름별 값. 빠진 이름과 빈 값은 그대로 두고 ``null``은 저장한 값을 지운다.\n\n형식이 틀리면 받은 값을 뺀 오류를 낸다. FastAPI의 기본 422 응답은 오류의 ``input``을 그대로\n싣기 때문에, 이름을 잘못 적은 요청의 키가 응답과 로그에 남을 수 있다.",
+        "properties": {
+          "provider_keys": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "format": "password",
+                  "type": "string",
+                  "writeOnly": true
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "이름 → 값. 빈 값은 그대로 두고 `null`은 저장한 값을 지운다.",
+            "maxProperties": 64,
+            "title": "Provider Keys",
+            "type": "object"
+          }
+        },
+        "required": [
+          "provider_keys"
+        ],
+        "title": "ProviderKeyUpdate",
         "type": "object"
       },
       "ProviderStatusResponse": {
@@ -6777,47 +6838,6 @@
           }
         },
         "title": "RecoveryInput",
-        "type": "object"
-      },
-      "SecretStatus": {
-        "description": "비밀 값 상태(`kortravelcommon.settings.SecretStatus.to_dict()`와 같은 모양). 원문은 내지 않는다 — `hint`는 끝 4자이고\n값이 12자 미만이거나 없으면 null이다.",
-        "properties": {
-          "configured": {
-            "title": "Configured",
-            "type": "boolean"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "enum": [
-                  "SECRET_KEY_MISSING",
-                  "SECRET_DECRYPT_FAILED"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "저장한 값은 있는데 지금 읽을 수 없는 이유(공용 `SecretStatusError`, common AC-16). `SECRET_KEY_MISSING`: 암호화 key 없음, `SECRET_DECRYPT_FAILED`: 지금 key 목록으로 복호화 못 함. 이때 그 키는 env로 넘어가지 않고 비어 있다. 정상이면 null.",
-            "title": "Error"
-          },
-          "hint": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Hint"
-          }
-        },
-        "required": [
-          "configured"
-        ],
-        "title": "SecretStatus",
         "type": "object"
       },
       "SourceFeatureExportPage": {
@@ -7766,7 +7786,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminSettingsResponse"
+                  "$ref": "#/components/schemas/ProviderKeySettings"
                 }
               }
             },
@@ -7811,7 +7831,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AdminSettingsUpdate"
+                "$ref": "#/components/schemas/ProviderKeyUpdate"
               }
             }
           },
@@ -7822,7 +7842,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminSettingsResponse"
+                  "$ref": "#/components/schemas/ProviderKeySettings"
                 }
               }
             },

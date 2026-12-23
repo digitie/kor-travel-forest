@@ -327,7 +327,7 @@ def test_provider_status_surfaces_degraded_completeness_without_flicker(test_set
                 session.add(CollectionRun(started_at=datetime.now(UTC), status=status, trigger=RECREATION_FORESTS.trigger))
                 await session.commit()
             async with session_factory() as session:
-                response = await provider_status(session, settings)
+                response = await provider_status(session, service_key_ready=True)
             snapshots.append({item.source: item for item in response.items})
         await engine.dispose()
         return snapshots

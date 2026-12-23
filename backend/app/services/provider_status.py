@@ -2,7 +2,6 @@
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import Settings
 from app.core.time_utils import now_utc, serialize_utc
 from app.models import CollectionRun, ForestCollectionState
 from app.schemas import ProviderCollectionStatus, ProviderStatusResponse
@@ -11,11 +10,10 @@ from app.services.field_completeness import latest_reports
 from app.services.source_features import DATASETS
 
 
-async def provider_status(session: AsyncSession, settings: Settings) -> ProviderStatusResponse:
-    keyed = bool(settings.data_go_kr_service_key)
+async def provider_status(session: AsyncSession, *, service_key_ready: bool) -> ProviderStatusResponse:
     now = now_utc()
     # 켜고 끄는 일은 Dagster 일정이 맡는다(기본 정지).
-    catalog = [(dataset.key, dataset.title, dataset.job_name, dataset.trigger, keyed or not dataset.needs_service_key,
+    catalog = [(dataset.key, dataset.title, dataset.job_name, dataset.trigger, service_key_ready or not dataset.needs_service_key,
                 int(dataset.interval_at(now).total_seconds())) for dataset in DATASETS.values()]
     triggers = {row[3] for row in catalog}
     ranked = select(CollectionRun.id, func.row_number().over(partition_by=CollectionRun.trigger, order_by=(CollectionRun.started_at.desc(), CollectionRun.id.desc())).label("rank")).where(CollectionRun.trigger.in_(triggers), CollectionRun.status != "skipped").subquery()

@@ -408,7 +408,7 @@ docker save <이미지 이름> | zstd -3 > forest-public.tar.zst     # 옮기고
   둔다. 백엔드와 코드 서버가 같은 값을 받는다.
 - 만드는 법: `python -c "from kortravelcommon.secrets import SecretCipher; print(SecretCipher.generate_key())"`
 - 키를 저장한 뒤에는 바꾸거나 지우지 않는다. 바꾸면 저장한 값을 풀지 못한다. 이때 환경 변수의 키로 대신하지 않는다.
-- 교체 순서: `OLD,NEW`로 배포 → `NEW,OLD`로 배포 → 백엔드 컨테이너에서 `python -m app.services.runtime_settings rotate` → `NEW`만 남기고 배포.
+- 교체 순서: `OLD,NEW`로 배포 → `NEW,OLD`로 배포 → 백엔드 컨테이너에서 `python -m app.services.provider_keys rotate` → `NEW`만 남기고 배포.
 
 ## DB 접속 예산
 

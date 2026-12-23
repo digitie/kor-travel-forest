@@ -6,8 +6,8 @@ import ssl
 from collections.abc import AsyncIterator
 from pathlib import Path
 
-from sqlalchemy import event, text
-from sqlalchemy.engine import make_url
+from sqlalchemy import create_engine, event, text
+from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -35,6 +35,7 @@ API_CONNECT_TIMEOUT_SECONDS = 10
 #: 공개·관리 경로도 바뀐다**: 예전에 10~30초 기다려 성공하던 요청이 이제 10초에 500으로 끝난다.
 #: (ADR-013 개정 2026-11-24).
 API_POOL_TIMEOUT_SECONDS = 10
+SYNC_CONNECT_TIMEOUT_SECONDS = 5
 #: `pg_stat_activity`·`pg_locks`에서 어느 프로세스의 연결인지 가른다. 수집 엔진은 Dagster op와
 #: 회수 sensor가 쓴다.
 API_APPLICATION_NAME = "kor-travel-forest-api"
@@ -160,6 +161,17 @@ def create_engine_and_session_factory(
 
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     return engine, session_factory
+
+
+def create_sync_engine(database_url: str) -> Engine:
+    """Dagster의 동기 코드가 쓰는 짧은 연결. 쓸 때 열고 바로 닫아 접속 수를 늘리지 않는다."""
+    url = make_url(database_url)
+    if not url.drivername.startswith("postgres"):
+        return create_engine(url.set(drivername="sqlite"))
+    return create_engine(url.set(drivername="postgresql+psycopg2"), poolclass=NullPool, hide_parameters=True, connect_args={
+        "connect_timeout": SYNC_CONNECT_TIMEOUT_SECONDS, "application_name": COLLECTOR_APPLICATION_NAME,
+        "options": f"-c lock_timeout=5s -c statement_timeout={COLLECTOR_STATEMENT_TIMEOUT_SECONDS}s -c jit={SERVER_JIT}",
+    })
 
 
 async def init_database(engine: AsyncEngine) -> None:

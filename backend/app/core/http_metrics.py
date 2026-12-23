@@ -14,7 +14,7 @@ from kortravelcommon.prometheus_http import (
     instrument_http,
     metric_route,
 )
-from kortravelcommon.secrets import SECRET_DECRYPT_FAILED, SECRET_KEY_MISSING
+from kortravelcommon.provider_keys.metrics import provider_keys_exposition
 from kortravelcommon.sync_freshness_metrics import collect_scrape_group
 from kortravelcommon.web.metrics_auth import bearer_metrics_dependency
 from sqlalchemy import select
@@ -24,7 +24,6 @@ from app.core.config import Settings
 from app.core.time_utils import now_utc, serialize_utc
 from app.models import ForestCollectionState
 from app.service_exports import reference_stale_after
-from app.services.runtime_settings import provider_key_statuses
 from app.services.source_features import DATASETS
 
 _PATH = f"{ops_live.OPS_PREFIX}/metrics"
@@ -55,18 +54,7 @@ async def _source_gauges(session_factory, settings: Settings) -> list[str]:
     return lines
 
 
-async def _secret_gauges(session_factory, settings: Settings) -> list[str]:
-    async with session_factory() as session:
-        statuses = await provider_key_statuses(session, settings)
-    errors = {item.status.error for item in statuses}
-    return [
-        "# TYPE forest_secret_unreadable gauge",
-        *(f'forest_secret_unreadable{{code="{code}"}} {int(code in errors)}'
-          for code in (SECRET_KEY_MISSING, SECRET_DECRYPT_FAILED)),
-    ]
-
-
-_READS = {"source_freshness": _source_gauges, "provider_keys": _secret_gauges}
+_READS = {"source_freshness": _source_gauges}
 
 
 class HttpMetrics:
@@ -95,7 +83,8 @@ class HttpMetrics:
         with self._lock:
             for operation, count in self._errors.items():
                 lines.append(f'forest_metrics_errors_total{{operation="{operation}"}} {count}')
-        return self.render() + "\n".join(lines) + "\n"
+        shared = provider_keys_exposition("forest", request.app.state.provider_keys)
+        return self.render() + "\n".join(lines) + "\n" + shared.decode()
 
     async def measure(self, request: Request, call_next) -> Response:
         if request.url.path.rstrip("/") == _PATH:

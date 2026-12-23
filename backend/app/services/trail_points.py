@@ -154,7 +154,7 @@ async def fetch_points(context: FetchContext, *, transport: httpx.AsyncBaseTrans
     """
     key = context.settings.data_go_kr_service_key
     if not key:
-        raise MissingServiceKeyError(f"{context.subset}: DATA_GO_KR_SERVICE_KEY가 없습니다")
+        raise MissingServiceKeyError(f"{context.subset}: DATA_GO_KR_SERVICE_KEY를 쓸 수 없습니다(없거나 저장한 값을 읽지 못함)")
     await _forget_pages(context, SourceFetchPage.fetched_at < now_utc() - SAVED_PAGE_MAX_AGE)
     async with MountClient(service_key=key, transport=ProviderTransport(transport)) as client:
         for restart in range(MAX_RESTARTS + 1):

@@ -175,7 +175,7 @@ def test_admin_identity(required_client: TestClient) -> None:
 def test_without_production_flag_missing_header_is_legacy_admin(tmp_path: Path) -> None:
     with _client(tmp_path, required=False) as client:
         assert client.get("/v1/admin/me", headers=_headers(None)).json()["roles"] == [{"key": "admin", "label": "관리자"}]
-        assert client.patch("/v1/admin/settings", headers=_headers(None), json={}).status_code == 200
+        assert client.patch("/v1/admin/settings", headers=_headers(None), json={"provider_keys": {}}).status_code == 200
         # 형식이 틀린 헤더는 강제 여부와 무관하게 403이다.
         assert client.patch("/v1/admin/settings", headers=_headers("root"), json={}).status_code == 403
         assert client.patch("/v1/admin/settings", headers=_headers("viewer"), json={}).status_code == 403

@@ -1,9 +1,11 @@
 """HTTP 집계의 관리자 권한·격리와 기존 응답 계약."""
 
+from functools import partial
 from pathlib import Path
 
 import pytest
 from fastapi import APIRouter
+from sqlalchemy import delete, insert
 from starlette.testclient import TestClient
 
 from app.core import ops_live
@@ -14,8 +16,8 @@ HEADERS = {"x-forest-admin-token": "test-secret-" * 4}
 PATH = "/v1/ops/metrics"
 
 
-def application(**kwargs):
-    settings = Settings(_env_file=None, database_url="sqlite+aiosqlite:///:memory:", 
+def application(database_url="sqlite+aiosqlite:///:memory:", **kwargs):
+    settings = Settings(_env_file=None, database_url=database_url,
                         forest_admin_write_token=HEADERS["x-forest-admin-token"], **kwargs)
     return create_app(settings)
 
@@ -74,7 +76,7 @@ def test_app_local_samples_normalize_routes_and_preserve_response():
     assert f"forest_http_request_duration_seconds_sum{labels} " in text
     assert '{method="other",route="__unmatched__",status="404"} 1' in text
     assert '{method="GET",route="/sample/error",status="500"} 1' in text
-    assert "secret" not in text and "CUSTOM" not in text
+    assert "secret-" not in text and "CUSTOM" not in text
     # 수명 주기 없이 만든 앱은 DB 읽기 오류만 늘고 자기 경로의 HTTP 표본은 늘지 않는다.
     again = client.get(PATH, headers=HEADERS).text
     assert again.split("# TYPE forest_metrics_errors_total")[0] == text.split("# TYPE forest_metrics_errors_total")[0]
@@ -124,7 +126,7 @@ def test_scrape_token_is_redacted():
 SOURCE = "krforest_recreation_forests"
 
 
-def test_scrape_source_and_secret_state(monkeypatch):
+def test_scrape_source_and_secret_state(monkeypatch, tmp_path):
     from datetime import timedelta
 
     from kortravelcommon.testing.prometheus import (
@@ -134,18 +136,19 @@ def test_scrape_source_and_secret_state(monkeypatch):
 
     from app.core import http_metrics
     from app.core.time_utils import now_utc
-    from app.models import ForestCollectionState, RuntimeSetting
+    from app.models import ForestCollectionState, runtime_settings
     from app.service_exports import reference_stale_after
 
-    app = application(prometheus_metrics_enabled=True, forest_metrics_token=SCRAPE_TOKEN)
+    app = application(f"sqlite+aiosqlite:///{tmp_path / 'metrics.sqlite3'}", prometheus_metrics_enabled=True,
+                      forest_metrics_token=SCRAPE_TOKEN)
     now = now_utc()
     with TestClient(app) as client:
         initial = client.get(PATH, headers=BEARER).text
         assert "forest_source_states 0" in initial
         assert "forest_source_last_success_age_seconds{" not in initial
         assert_counter_preinitialized(initial, "forest_metrics_errors_total",
-                                      {"operation": ["source_freshness", "provider_keys"]})
-        for code in ("SECRET_KEY_MISSING", "SECRET_DECRYPT_FAILED"):
+                                      {"operation": ["source_freshness"]})
+        for code in ("SECRET_KEY_MISSING", "SECRET_DECRYPT_FAILED", "PROVIDER_KEYS_NOT_LOADED"):
             assert f'forest_secret_unreadable{{code="{code}"}} 0' in initial
 
         async def seed():
@@ -157,8 +160,10 @@ def test_scrape_source_and_secret_state(monkeypatch):
                 # 한 번도 성공하지 않은 원천과 등록하지 않은 원천은 나이가 없다.
                 session.add_all([ForestCollectionState(source="krmount_courses", updated_at=now),
                                  ForestCollectionState(source="unknown", last_success_at=now, updated_at=now)])
-                session.add(RuntimeSetting(key="data_go_kr_service_key", ciphertext="gAAAAAprivatedata",
-                                           hint="HINT", updated_by="private-actor", updated_at=now))
+                await session.execute(insert(runtime_settings).values(
+                    key="data_go_kr_service_key", ciphertext="gAAAAAprivatedata", hint="HINT",
+                    updated_by="private-actor", updated_at=now))
+            await app.state.provider_keys.refresh(force=True)
 
         client.portal.call(seed)
         client.get("/health")
@@ -200,31 +205,33 @@ def test_independent_scrape_errors_and_recovery(monkeypatch):
             assert 'forest_metrics_errors_total{operation="source_freshness"} 1' in text
             assert "forest_source_states" not in text
             assert 'forest_secret_unreadable{code="SECRET_DECRYPT_FAILED"} 0' in text
-        monkeypatch.setattr(http_metrics, "provider_key_statuses", broken)
+        monkeypatch.setattr(app.state.provider_keys, "_read", broken)
+        client.portal.call(partial(app.state.provider_keys.refresh, force=True))
         text = client.get(PATH, headers=BEARER).text
+        # 한 번 읽은 뒤의 실패는 마지막 값을 쓰므로 고장으로 세지 않는다.
         assert "forest_source_states 0" in text
-        assert 'forest_metrics_errors_total{operation="provider_keys"} 1' in text
-        assert "forest_secret_unreadable" not in text and "private-error" not in text
+        assert 'forest_secret_unreadable{code="PROVIDER_KEYS_NOT_LOADED"} 0' in text and "private-error" not in text
 
 
-def test_decrypt_failure_and_recovery():
+def test_decrypt_failure_and_recovery(tmp_path):
     from cryptography.fernet import Fernet
 
     from app.core.time_utils import now_utc
-    from app.models import RuntimeSetting
-    from app.services.runtime_settings import refresh
+    from app.models import runtime_settings
 
-    app = application(prometheus_metrics_enabled=True, forest_metrics_token=SCRAPE_TOKEN,
-                      forest_credential_encryption_key=Fernet.generate_key().decode())
+    # 메모리 SQLite는 연결 하나를 나눠 써서, 뒤에서 도는 키 읽기가 끝날 때 여기서 쓰던 행까지 되돌린다.
+    app = application(f"sqlite+aiosqlite:///{tmp_path / 'metrics.sqlite3'}", prometheus_metrics_enabled=True,
+                      forest_metrics_token=SCRAPE_TOKEN, forest_credential_encryption_key=Fernet.generate_key().decode())
 
     async def update(broken):
         async with app.state.session_factory.begin() as session:
             if broken:
-                session.add(RuntimeSetting(key="data_go_kr_service_key", ciphertext="gAAAAAprivatedata",
-                                           hint="HINT", updated_by="private-actor", updated_at=now_utc()))
+                await session.execute(insert(runtime_settings).values(
+                    key="data_go_kr_service_key", ciphertext="gAAAAAprivatedata", hint="HINT",
+                    updated_by="private-actor", updated_at=now_utc()))
             else:
-                await session.delete(await session.get(RuntimeSetting, "data_go_kr_service_key"))
-        await refresh(app.state.settings, app.state.session_factory, force=True)
+                await session.execute(delete(runtime_settings))
+        await app.state.provider_keys.refresh(force=True)
 
     with TestClient(app) as client:
         for broken in (True, False):

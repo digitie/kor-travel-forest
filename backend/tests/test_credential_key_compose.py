@@ -1,4 +1,4 @@
-"""provider 키 암호화 key(`FOREST_CREDENTIAL_ENCRYPTION_KEY`)가 키를 읽는 모든 Python 서비스 컨테이너에 들어가는가.
+"""provider 키 암호화 키(`FOREST_CREDENTIAL_ENCRYPTION_KEY`)가 키를 읽는 모든 Python 서비스 컨테이너에 들어가는가.
 
 운영 bringup은 `--env-file`로 compose 변수만 주고 서비스에 `env_file`이 없다 — compose `environment:`에 명시해야 컨테이너에
 들어간다. 빠지면 그 프로세스는 저장된 키를 읽지 못해(env로 대신하지 않음) provider 호출이 비어 있는 키로 실패한다.
