@@ -10,7 +10,7 @@ kor-travel-map이 숲·산 원천 데이터를 provider에 직접 묻지 않고 
 뜻이고, 소비자는 거기 없는 행을 사라진 것으로 다뤄도 된다. 그 전제가 서지 않으면 503이다.
 
 - 참조 데이터(숲·산 원천)는 **마지막 성공 수집 시각**으로만 판정한다. 성공이 stale
-  기준(`REFERENCE_STALE_AFTER`) 안이면 그 뒤의 시도가 실패했어도 마지막 성공 수집의 집합을 200으로
+  기준(`reference_stale_after`) 안이면 그 뒤의 시도가 실패했어도 마지막 성공 수집의 집합을 200으로
   낸다(실패한 시도는 저장 transaction을 되돌려 그 집합을 바꾸지 않는다). 그 사실은
   `collection.last_attempt_failed`로 알린다. 성공이 없거나 기준을 넘었으면 503이다.
 
@@ -61,8 +61,11 @@ from app.services.source_geometry import to_geojson
 SERVICE_TOKEN_HEADER = "x-kor-travel-forest-service-token"
 MIN_SERVICE_TOKEN_LENGTH = 32
 #: 참조 데이터 stale 기준 — 마지막 **성공** 수집에서 이만큼 지나면 503(그 사이의 실패한 시도는 503 사유가
-#: 아니다). 데이터셋마다 정기 주기의 3배다.
-REFERENCE_STALE_AFTER = {key: 3 * dataset.interval for key, dataset in DATASETS.items()}
+#: 아니다). 데이터셋마다 그때의 정기 주기의 3배다.
+def reference_stale_after(source: str, moment: datetime | None = None) -> timedelta:
+    return 3 * DATASETS[source].interval_at(moment or now_utc())
+
+
 #: stale 503의 `Retry-After` 힌트 계산에 쓰는 수집 한 번의 예상 수행 시간. 진행 중인 수집은 시작 + 이 시간,
 #: 아니면 다음 예정 + 이 시간 뒤에 새 성공을 기대한다(ADR-013 개정 2026-11-24).
 EXPECTED_RUN_DURATION = timedelta(minutes=10)
@@ -313,7 +316,7 @@ def _reference_collection(source: str, state: ForestCollectionState | None) -> E
     안이면 그 집합을 내고(`failed=false`, `last_attempt_failed=true`), 기준을 넘으면 `stale`로 503이다.
     """
     last_success: datetime | None = serialize_utc(state.last_success_at) if state and state.last_success_at else None
-    stale = last_success is None or now_utc() - last_success > REFERENCE_STALE_AFTER[source]
+    stale = last_success is None or now_utc() - last_success > reference_stale_after(source)
     return ExportCollectionState(
         source=source, last_success_at=last_success, failed=False, stale=stale,
         last_attempt_failed=bool(state and state.last_error),

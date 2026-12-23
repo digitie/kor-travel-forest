@@ -13,9 +13,10 @@ from app.services.source_features import DATASETS
 
 async def provider_status(session: AsyncSession, settings: Settings) -> ProviderStatusResponse:
     keyed = bool(settings.data_go_kr_service_key)
+    now = now_utc()
     # 켜고 끄는 일은 Dagster 일정이 맡는다(기본 정지).
     catalog = [(dataset.key, dataset.title, dataset.job_name, dataset.trigger, keyed or not dataset.needs_service_key,
-                int(dataset.interval.total_seconds())) for dataset in DATASETS.values()]
+                int(dataset.interval_at(now).total_seconds())) for dataset in DATASETS.values()]
     triggers = {row[3] for row in catalog}
     ranked = select(CollectionRun.id, func.row_number().over(partition_by=CollectionRun.trigger, order_by=(CollectionRun.started_at.desc(), CollectionRun.id.desc())).label("rank")).where(CollectionRun.trigger.in_(triggers), CollectionRun.status != "skipped").subquery()
     runs = (await session.scalars(select(CollectionRun).join(ranked, CollectionRun.id == ranked.c.id).where(ranked.c.rank == 1))).all()
@@ -47,4 +48,4 @@ async def provider_status(session: AsyncSession, settings: Settings) -> Provider
                 "field_completeness_degraded" if completeness_status == "degraded" else None),
             field_completeness_status=completeness_status if completeness_status in {"ok", "degraded"} else None,
             degraded_fields=degraded_fields))
-    return ProviderStatusResponse(generated_at=now_utc(), items=items)
+    return ProviderStatusResponse(generated_at=now, items=items)

@@ -387,8 +387,8 @@ def test_api_engine_marks_connect_failures_and_collector_keeps_raw_errors(monkey
 
 
 def test_stale_retry_after_follows_the_collection_state(export_client) -> None:
-    from app.service_exports import REFERENCE_STALE_AFTER
-    stale_at = now_utc() - REFERENCE_STALE_AFTER[SOURCE] - timedelta(minutes=5)
+    from app.service_exports import reference_stale_after
+    stale_at = now_utc() - reference_stale_after(SOURCE) - timedelta(minutes=5)
     _run(export_client, lambda s: _set_state(s, SOURCE, last_success_at=stale_at))
     response = export_client.get(EXPORT_PATH, headers=HEADERS)
     assert response.status_code == 503 and response.json()["code"] == "EXPORT_SOURCE_NOT_CURRENT"

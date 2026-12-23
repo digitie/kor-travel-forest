@@ -263,21 +263,21 @@ tests:
               source: krforest_landslide_forecast_issues
             exp_annotations:
               summary: Forest landslide forecasts are out of date
-              description: "Landslide forecasts last succeeded 9h 30m 0s ago; they are collected hourly from May to October and every 4 hours in other months (KST). Check that the schedule is on, then the last run of landslide_forecast_collection_job. Exports stop at 12 hours."
+              description: "Landslide forecasts last succeeded 9h 30m 0s ago; they are collected hourly from May to October and every 4 hours in other months (KST). Check that the schedule is on, then the last run of landslide_forecast_collection_job. Exports stop at 3 hours from May to October and 12 hours in other months."
       - eval_time: 9h30m
         alertname: KorTravelForestSourceStale
         exp_alerts: []
 
-  # 한국 시각 5월 1일 0시(UTC 4월 30일 15시, 2871시간째)부터 3시간 기준을 쓴다. 4시간 된 값이 그 전에는 괜찮고 그 뒤에는 늦은 것이다.
+  # 한국 시각 5월 1일 0시(UTC 4월 30일 15시, 2871시간째)에서 4시간이 지나면 2시간 기준을 쓴다. 4시간 된 값이 그 전에는 괜찮고 그 뒤에는 늦은 것이다.
   - interval: 4m
     input_series:
       - series: forest_source_last_success_age_seconds{job="kor-travel-forest-backend",source="krforest_landslide_forecast_issues"}
-        values: 14400x43100
+        values: 14400x43200
     alert_rule_test:
-      - eval_time: 2870h
+      - eval_time: 2874h30m
         alertname: KorTravelForestLandslideForecastStale
         exp_alerts: []
-      - eval_time: 2871h30m
+      - eval_time: 2875h30m
         alertname: KorTravelForestLandslideForecastStale
         exp_alerts:
           - exp_labels:
@@ -285,7 +285,7 @@ tests:
               source: krforest_landslide_forecast_issues
             exp_annotations:
               summary: Forest landslide forecasts are out of date
-              description: "Landslide forecasts last succeeded 4h 0m 0s ago; they are collected hourly from May to October and every 4 hours in other months (KST). Check that the schedule is on, then the last run of landslide_forecast_collection_job. Exports stop at 12 hours."
+              description: "Landslide forecasts last succeeded 4h 0m 0s ago; they are collected hourly from May to October and every 4 hours in other months (KST). Check that the schedule is on, then the last run of landslide_forecast_collection_job. Exports stop at 3 hours from May to October and 12 hours in other months."
 
   # 백엔드는 응답하는데 원천 나이만 없으면 30분 뒤 알린다. 백엔드가 멈춘 것은 다른 경보가 알린다.
   - interval: 1m

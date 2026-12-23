@@ -41,7 +41,7 @@ Map의 값과 같은지, `SERVICE_EXPORT_ALLOWED_CLIENTS_CSV`에 접속 주소�
 
 ## 산사태 예보가 오래됐다는 경보가 왔다
 
-`KorTravelForestLandslideForecastStale`이다. 5~10월에는 3시간, 나머지 달에는 9시간 동안 받지 못했다는 뜻이다. 내보내기는 12시간에 멈춘다. 일정이 켜져 있는지 보고, 마지막
+`KorTravelForestLandslideForecastStale`이다. 5~10월에는 2시간, 나머지 달에는 9시간 동안 받지 못했다는 뜻이다. 내보내기는 5~10월 3시간, 나머지 달 12시간에 멈춘다. 일정이 켜져 있는지 보고, 마지막
 실행의 실패 이유를 고친 뒤 손으로 한 번 실행한다. 일정을 일부러 끈 동안에는 Alertmanager에서 이 경보를 잠시 막는다.
 
 ## 수집은 성공인데 채움률 경보가 있다

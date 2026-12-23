@@ -135,7 +135,7 @@ def test_scrape_source_and_secret_state(monkeypatch):
     from app.core import http_metrics
     from app.core.time_utils import now_utc
     from app.models import ForestCollectionState, RuntimeSetting
-    from app.service_exports import REFERENCE_STALE_AFTER
+    from app.service_exports import reference_stale_after
 
     app = application(prometheus_metrics_enabled=True, forest_metrics_token=SCRAPE_TOKEN)
     now = now_utc()
@@ -171,7 +171,7 @@ def test_scrape_source_and_secret_state(monkeypatch):
         assert "forest_source_states 1" in text
         assert f'forest_source_last_success_age_seconds{{source="{SOURCE}"}} 61200' in text
         assert f'forest_source_last_attempt_failed{{source="{SOURCE}"}} 1' in text
-        limit = int(REFERENCE_STALE_AFTER[SOURCE].total_seconds())
+        limit = int(reference_stale_after(SOURCE).total_seconds())
         assert f'forest_source_stale_threshold_seconds{{source="{SOURCE}"}} {limit}' in text
         assert 'forest_secret_unreadable{code="SECRET_KEY_MISSING"} 1' in text
         assert not any(v in text for v in ("private", "HINT", "data_go_kr_service_key", SCRAPE_TOKEN))

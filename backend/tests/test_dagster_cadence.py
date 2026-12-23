@@ -72,3 +72,12 @@ def test_stated_interval_covers_the_longest_gap_between_ticks():
         period = cron_period(raw)
         assert period is not None, dataset.key
         assert timedelta(seconds=period.max_gap_seconds) <= dataset.interval, dataset.key
+
+
+@pytest.mark.parametrize(("moment", "hours"), [
+    ("2027-04-30T23:59", 4), ("2027-05-01T03:59", 4), ("2027-05-01T04:00", 1), ("2027-10-31T23:59", 1), ("2027-11-01T00:00", 4),
+])
+def test_landslide_forecast_interval_follows_the_season(moment, hours):
+    """바뀌는 날의 첫 수집 전에는 앞 주기를 쓴다. 한국 시각이다."""
+    at = datetime.fromisoformat(moment).replace(tzinfo=ZoneInfo("Asia/Seoul"))
+    assert DATASETS["krforest_landslide_forecast_issues"].interval_at(at.astimezone(ZoneInfo("UTC"))) == timedelta(hours=hours)

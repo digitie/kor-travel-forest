@@ -317,6 +317,8 @@ LANDSLIDE_FORECASTS = SourceDataset(
     job_name="landslide_forecast_collection_job",
     trigger="dagster_landslide_forecast",
     interval=timedelta(hours=4),
+    busy_months=frozenset(range(5, 11)),
+    busy_interval=timedelta(hours=1),
     # 산사태가 잦은 5~10월에는 매시간, 나머지 달에는 4시간마다 받는다(2026-12-23 소유자).
     cron=("20 * * 5-10 *", "20 1,5,9,13,17,21 * 1-4,11,12 *"),
     completeness_fields=("region_name",),

@@ -6,10 +6,13 @@ from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
+
+KST = ZoneInfo("Asia/Seoul")
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,7 +100,7 @@ class SourceDataset:
     job_name: str
     trigger: str
     #: 수집 주기. 신선도 판정과 관리 화면이 쓴다. 실제 일정은 `cron`이고 기본 정지다.
-    #: 계절마다 주기가 다르면 긴 쪽이다.
+    #: 계절마다 주기가 다르면 긴 쪽이다. 지금의 주기는 `interval_at`이 준다.
     interval: timedelta
     #: 식 하나, 또는 달을 나눈 식 여러 개. 한국 시각이다.
     cron: str | tuple[str, ...]
@@ -110,3 +113,13 @@ class SourceDataset:
     needs_service_key: bool = False
     #: 자료가 말하는 날(`YYYY-MM-DD`). 받은 날과 여러 해 차이가 난다. 항목마다 기준일이 있거나 계속 바뀌는 자료는 비운다.
     reference_date: str | None = None
+    #: 더 자주 받는 달(한국 시각)과 그때의 주기.
+    busy_months: frozenset[int] = frozenset()
+    busy_interval: timedelta | None = None
+
+    def interval_at(self, moment: datetime) -> timedelta:
+        """그 시각의 수집 주기. 자주 받는 달이 시작돼도 앞 주기 하나가 지난 뒤부터 짧은 주기를 쓴다. 그 전에는 받은 적이 없는 것이 정상이다."""
+        if self.busy_interval is None:
+            return self.interval
+        months = {when.astimezone(KST).month for when in (moment, moment - self.interval)}
+        return self.busy_interval if months <= self.busy_months else self.interval

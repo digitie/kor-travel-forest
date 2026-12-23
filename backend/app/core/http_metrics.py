@@ -23,8 +23,9 @@ from app.core import admin_roles, ops_live
 from app.core.config import Settings
 from app.core.time_utils import now_utc, serialize_utc
 from app.models import ForestCollectionState
-from app.service_exports import REFERENCE_STALE_AFTER
+from app.service_exports import reference_stale_after
 from app.services.runtime_settings import provider_key_statuses
+from app.services.source_features import DATASETS
 
 _PATH = f"{ops_live.OPS_PREFIX}/metrics"
 _REQUESTS = "forest_http_requests_total"
@@ -38,14 +39,14 @@ async def _source_gauges(session_factory, settings: Settings) -> list[str]:
     """원천별 마지막 성공 나이와 내보내기가 멈추는 기준. 한 번도 성공하지 않은 원천은 제외한다."""
     async with session_factory() as session:
         states = (await session.scalars(select(ForestCollectionState).where(
-            ForestCollectionState.source.in_(tuple(REFERENCE_STALE_AFTER)),
+            ForestCollectionState.source.in_(tuple(DATASETS)),
             ForestCollectionState.last_success_at.is_not(None),
         ).order_by(ForestCollectionState.source))).all()
     now = now_utc()
     lines = ["# TYPE forest_source_states gauge", f"forest_source_states {len(states)}"]
     for name, value in (
         ("last_success_age_seconds", lambda row: max(0, int((now - serialize_utc(row.last_success_at)).total_seconds()))),
-        ("stale_threshold_seconds", lambda row: int(REFERENCE_STALE_AFTER[row.source].total_seconds())),
+        ("stale_threshold_seconds", lambda row: int(reference_stale_after(row.source).total_seconds())),
         ("last_attempt_failed", lambda row: int(row.last_error is not None)),
     ):
         metric = f"forest_source_{name}"
