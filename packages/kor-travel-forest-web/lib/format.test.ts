@@ -20,9 +20,11 @@ describe("산길 이름", () => {
     expect(courseTitle(mountain, course())).toBe("북한산 12번 길");
     expect(courseTitle(mountain, course({ label: "먼멧재길" }))).toBe("먼멧재길");
   });
-  it("내려가기만 하는 길은 내리막을, 고도가 없으면 아무것도 적지 않는다", () => {
-    expect(climb(course({ ascent_meters: 3, descent_meters: 324 }))).toBe("내리막\u00a0324m");
-    expect(climb(course({ ascent_meters: null }))).toBeNull();
+  it("내리막이 훨씬 큰 길은 내리막도, 고도가 없으면 아무것도 적지 않는다", () => {
+    expect(climb(course({ ascent_meters: 3, descent_meters: 324 }))).toEqual([["내리막", "324m"]]);
+    expect(courseLine(course({ ascent_meters: 86, descent_meters: 1740 }))).toContain("오르막\u00a086m, 내리막\u00a01,740m");
+    expect(climb(course({ ascent_meters: 200, descent_meters: 400 }))).toEqual([["오르막", "200m"]]);
+    expect(climb(course({ ascent_meters: null }))).toEqual([]);
   });
 });
 

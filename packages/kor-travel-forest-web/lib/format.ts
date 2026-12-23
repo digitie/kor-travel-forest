@@ -27,11 +27,12 @@ export const byDistance = <T extends Place>(items: T[], from: { longitude: numbe
 export const countText = (counts: Partial<Record<Kind, number>>) =>
   KINDS.flatMap(({ kind, name }) => counts[kind] ? [`${name} ${counts[kind]!.toLocaleString()}`] : []).join(", ");
 
-/** 거의 내려가기만 하는 길은 내리막을 적는다. */
-export function climb(course: Course): string | null {
+/** 내리막이 오르막의 두 배가 넘는 길은 내리막도 적는다. 그때 오르막이 30m도 안 되면 내리막만 적는다. */
+export function climb(course: Course): [string, string][] {
   const { ascent_meters: up, descent_meters: down } = course;
-  if (up == null || down == null) return null;
-  return up < 30 && down > 60 ? `내리막\u00a0${down.toLocaleString()}m` : `오르막\u00a0${up.toLocaleString()}m`;
+  if (up == null || down == null) return [];
+  const falls = down > 60 && down > up * 2;
+  return [...falls && up < 30 ? [] : [["오르막", `${up.toLocaleString()}m`] as [string, string]], ...falls ? [["내리막", `${down.toLocaleString()}m`] as [string, string]] : []];
 }
 
 /** 원천의 이름이 번호뿐인 길은 산 이름을 붙인다. */
@@ -39,7 +40,7 @@ const plain = (trail: Trail, course: Course) => /^\d+번 길$/.test(course.label
 export const courseTitle = (trail: Trail, course: Course) => course.start_name ? `${course.start_name} 출발` : plain(trail, course);
 export const courseSubtitle = (trail: Trail, course: Course) => course.start_name ? plain(trail, course) : trail.name;
 export const courseLine = (course: Course) =>
-  [course.start_name && course.label, km(course.length_meters), climb(course), course.is_loop && "원점\u00a0회귀"].filter(Boolean).join(", ");
+  [course.start_name && course.label, km(course.length_meters), ...climb(course).map(pair => pair.join("\u00a0")), course.is_loop && "원점\u00a0회귀"].filter(Boolean).join(", ");
 
 export type Sort = "start" | "short" | "easy";
 export function sortsOf(trail: Trail): { value: Sort; name: string }[] {
