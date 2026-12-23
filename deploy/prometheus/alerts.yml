@@ -61,11 +61,11 @@ groups:
           summary: "Forest has not reported provider key status"
           description: "The backend is reachable but key readability is unknown. Check the provider_keys operation in forest_metrics_errors_total."
 
-      # 원천은 모두 한 달에 한 번 이하의 간격으로 받는다. 45일은 정기 수집 한 번과 2주의 여유다. 내보내기는 93일에 멈춘다
+      # 산사태 예보를 뺀 원천은 한 달에 한 번 받는다. 45일은 정기 수집 한 번과 2주의 여유다. 내보내기는 93일에 멈춘다
       # (`forest_source_stale_threshold_seconds`). 한 번도 성공하지 않은 원천은 지표가 없어 보지 않는다.
       - alert: KorTravelForestSourceStale
         expr: |
-          max by (source) (forest_source_last_success_age_seconds{job="kor-travel-forest-backend"}) > 3888000
+          max by (source) (forest_source_last_success_age_seconds{job="kor-travel-forest-backend",source!="krforest_landslide_forecast_issues"}) > 3888000
         for: 1h
         keep_firing_for: 15m
         labels:
@@ -73,6 +73,22 @@ groups:
         annotations:
           summary: "A Forest dataset has not been refreshed for 45 days"
           description: "{{ $labels.source }} last succeeded {{ $value | humanizeDuration }} ago; it is collected monthly. Check that its schedule and forest_collection_rerun are on, then the last run of its job. Exports stop at 93 days."
+
+      # 산사태 예보는 한국 시각 5~10월에 매시간, 나머지 달에 4시간마다 받는다. 두 번 잇따라 놓치면 알린다. 내보내기는 12시간에 멈춘다.
+      # 첫 수집에 성공한 뒤로는 일정이 꺼져 있어도 알린다. 받은 날 일정을 함께 켠다.
+      - alert: KorTravelForestLandslideForecastStale
+        expr: |
+          max by (source) (forest_source_last_success_age_seconds{job="kor-travel-forest-backend",source="krforest_landslide_forecast_issues"}) > 32400
+          or
+          (max by (source) (forest_source_last_success_age_seconds{job="kor-travel-forest-backend",source="krforest_landslide_forecast_issues"}) > 10800)
+          and on() (month(vector(time() + 32400)) >= 5) and on() (month(vector(time() + 32400)) <= 10)
+        for: 10m
+        keep_firing_for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Forest landslide forecasts are out of date"
+          description: "Landslide forecasts last succeeded {{ $value | humanizeDuration }} ago; they are collected hourly from May to October and every 4 hours in other months (KST). Check that the schedule is on, then the last run of landslide_forecast_collection_job. Exports stop at 12 hours."
 
       - alert: KorTravelForestSourceStateUnknown
         expr: |

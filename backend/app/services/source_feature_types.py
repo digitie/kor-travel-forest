@@ -97,8 +97,10 @@ class SourceDataset:
     job_name: str
     trigger: str
     #: 수집 주기. 신선도 판정과 관리 화면이 쓴다. 실제 일정은 `cron`이고 기본 정지다.
+    #: 계절마다 주기가 다르면 긴 쪽이다.
     interval: timedelta
-    cron: str
+    #: 식 하나, 또는 달을 나눈 식 여러 개. 한국 시각이다.
+    cron: str | tuple[str, ...]
     completeness_fields: tuple[str, ...]
     fetch: Callable[[FetchContext], Awaitable[Fetched]]
     #: 받은 것을 고른다. worker thread에서 돈다. DB와 네트워크를 쓰지 않는다.

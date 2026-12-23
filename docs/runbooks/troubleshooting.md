@@ -32,12 +32,17 @@ Map의 값과 같은지, `SERVICE_EXPORT_ALLOWED_CLIENTS_CSV`에 접속 주소�
 
 ## 데이터셋이 45일 넘게 갱신되지 않았다는 경보가 왔다
 
-`KorTravelForestSourceStale`이다. 원천은 한 달에 한 번 받으므로 정기 수집을 한 번 놓치고 2주가 지났다는 뜻이다. 내보내기는 93일에 멈춘다.
+`KorTravelForestSourceStale`이다. 산사태 예보를 뺀 원천은 한 달에 한 번 받으므로 정기 수집을 한 번 놓치고 2주가 지났다는 뜻이다. 내보내기는 93일에 멈춘다.
 
 1. 그 데이터셋의 일정과 센서 `forest_collection_rerun`이 켜져 있는지 본다.
 2. 마지막 실행이 실패했으면 [실패 종류](../architecture/collection.md#실패-종류)대로 원인을 고치고 손으로 한 번 실행한다. 성공하면 15분쯤 뒤 경보가 풀린다.
 3. `KorTravelForestSourceStateUnknown`은 데이터 나이가 하나도 나오지 않는다는 뜻이다. 성공한 수집이 하나도 없으면(새로 만든 DB) 첫 수집 뒤 풀린다. 수집한 적이
    있으면 지표를 읽지 못하는 것이다. `forest_metrics_errors_total`의 `source_freshness`와 DB 연결을 본다.
+
+## 산사태 예보가 오래됐다는 경보가 왔다
+
+`KorTravelForestLandslideForecastStale`이다. 5~10월에는 3시간, 나머지 달에는 9시간 동안 받지 못했다는 뜻이다. 내보내기는 12시간에 멈춘다. 일정이 켜져 있는지 보고, 마지막
+실행의 실패 이유를 고친 뒤 손으로 한 번 실행한다. 일정을 일부러 끈 동안에는 Alertmanager에서 이 경보를 잠시 막는다.
 
 ## 수집은 성공인데 채움률 경보가 있다
 

@@ -6,9 +6,6 @@
 ## 배포와 수집
 
 - [ ] **FOREST-TRUST-PROXY / P2 / Forest** — 앞단 설정을 확인한 뒤 [로그인 제한 설정](runbooks/deployment.md#로그인-제한을-주소별로-바꾸기)을 정한다. 다른 배포와 섞지 않는다.
-- [ ] **FOREST-LANDSLIDE-LIVE / P2 / Forest** — 산사태 예보를 한 번 받아 실제 API의 건수와 형식을 확인한다. 수집기는 저장된 원천 행으로만 확인했다. **일정을 켜기 전에 소유자
-  확인을 받는다.** 하루 약 66번을 부르며, 소유자가 승인한 호출(숲길 지점, 한 달 약 33번)에 들어 있지 않다([호출 수](architecture/forest-sources.md#산사태-예보)).
-  켜기 전에 경보 기준도 고친다. 지금은 모든 데이터셋이 45일이라 하루 여섯 번 받는 예보가 멈춰도 오래 모른다.
 - [ ] **FOREST-SCRIPT-PAGE / P3 / Forest** — HTTP 200으로 `<script>`만 오는 응답도 일시 오류로 다룰지 정한다. 지금은 `<html>`이나 `<!doctype html>`로 시작하는
   본문만 다시 받고, 나머지는 원천 형식 변경으로 멈춘다. 실제로 온 응답을 보고 정한다.
 - [ ] **FOREST-SCHEDULES / P1 / Forest** — 수집 일정 세 개와 재실행 센서를 함께 켠다. 방법은 [배포 런북](runbooks/deployment.md#수집-일정-켜기)에 있다.
@@ -16,12 +13,20 @@
 
 ## Map과 PinVi
 
-- [ ] **FOREST-PINVI-DIRECT / P1 / Forest·PinVi** — 장소 조회 API와 번호 이어받기는 만들었다. PinVi가 상세, 지도, 검색 순서로 바꾼다([설계](design/2026-12-22-forest-public-map.md#4-pinvi가-직접-읽기)).
+단계마다의 시작 조건, 확인, 되돌리는 법은 [이관 실행 계획](plans/forest-data-migration.md#이관-실행-계획)에 있다.
+
+- [ ] **FOREST-MIGRATE-1 / P1 / Forest** — 서비스 토큰을 넣어 배포하고, 남은 자료 네 가지를 받아 Map 번호를 [이어받는다](runbooks/deployment.md#장소-번호).
+  저장된 여행의 등산로 20곳이 여기서 이어진다. 끝나기 전에는 Map에서 지우지 않는다.
+- [ ] **FOREST-MIGRATE-2 / P1 / Forest·PinVi** — PinVi가 상세, 지도, 검색, 저장된 여행을 [직접 읽는다](design/2026-12-22-forest-public-map.md#4-pinvi가-직접-읽기).
+  - [ ] 4단계 전에: 넓은 지도의 묶음 수, 경로와 경계 도형, 관광사진 33장을 forest가 준다.
+- [ ] **FOREST-MIGRATE-3 / P2 / Forest·Map** — 산사태 예보를 [옮긴다](plans/forest-data-migration.md#산사태-예보를-옮기는-순서). **소유자가 따로 승인한다.** 실제 API의 건수와 형식은
+  이때 처음 확인한다. 첫 수집에 성공하면 경보가 나이를 재기 시작하므로 같은 날 일정을 켠다. 주기와 경보 기준은 정했다([호출 수](architecture/forest-sources.md#산사태-예보)).
+- [ ] **FOREST-MIGRATE-4 / P2 / Map** — [조건](design/2026-12-22-forest-public-map.md#5-map에서-지워도-되는-조건)을 확인한 뒤 Map PR 하나로 수집기, 화면, 문서를 지우고 장소를 숨긴다. 추천 명단
+  36곳이 가리키는 장소를 먼저 바꾼다.
+- [ ] **FOREST-MIGRATE-5 / P2 / Map** — 숨긴 채 14일이 지나면 백업을 확인하고 실제 건수를 보고한다. **소유자가 확인한 뒤에만** 자료를 지운다. 되돌릴 수 없다.
 - [ ] **FOREST-COMMON-UX-PALETTE / P3 / Common·Forest** — `consumer_adoption.py`에 색 파일을 지정하는 옵션을 더한다. common #308과 #310이 병합된 뒤에 한다. 그 뒤
   `common-adoption.yml`이 `ux_lint.py`를 직접 부르는 단계를 지운다.
 - [ ] **FOREST-COMMON-MAP-PARTS / P3 / Common·Forest** — 공개 지도의 부품 가운데 [후보](design/2026-12-22-forest-public-map.md#공용으로-올릴-후보)를 common에 올릴지 정한다.
-- [ ] **FOREST-MAP-REMOVAL / P3 / Map** — [조건](design/2026-12-22-forest-public-map.md#5-map에서-지워도-되는-조건)을 모두 확인한 뒤 Map에서 숲·산 항목과 그 문서를 지운다.
-  - [ ] **그 전에** 산림청 등산로를 수집하고 그 자료의 Map 번호를 [이어받는다](runbooks/deployment.md#장소-번호). 저장된 여행의 등산로 20곳이 여기서 이어진다. 끝나기 전에는 Map에서 지우지 않는다.
 
 ## 저장소 정리
 
