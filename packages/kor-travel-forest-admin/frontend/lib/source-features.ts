@@ -48,7 +48,7 @@ export type SourceFeature = {
 };
 export type SourceFeatureList = {
   dataset: string; title: string; attribution: string; source_url: string; reference_date: string | null; last_success_at: string | null;
-  last_attempt_failed: boolean; total: number; regions: string[]; subsets: Record<string, string>; items: SourceFeature[];
+  last_applied_at?: string | null; partially_unread?: boolean; last_attempt_failed: boolean; total: number; regions: string[]; subsets: Record<string, string>; items: SourceFeature[];
 };
 export type SourceGeometry =
   | { type: "LineString"; coordinates: [number, number][] }

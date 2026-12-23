@@ -12,7 +12,7 @@ from app.core.config import Settings
 from app.core.time_utils import now_utc
 from app.main import create_app
 from app.models import ForestCollectionState, SourceFeature
-from app.service_exports import REFERENCE_STALE_AFTER
+from app.service_exports import reference_stale_after
 from app.services.source_feature_identity import make_payload_hash
 from app.services.source_features import DATASETS, RECREATION_FORESTS
 from fastapi.testclient import TestClient
@@ -61,6 +61,7 @@ async def _set_state(session, source: str, **values) -> None:
     *(f"/v1/service/exports/source-features/{dataset}" for dataset in DATASETS),
     "/v1/service/exports/places?bbox=127,37,128,38", "/v1/service/exports/places/search?q=산림",
     "/v1/service/exports/places/batch?id=6f0c3d0e-5b0f-5c53-9f55-1a7f2a1d7c11",
+    "/v1/service/exports/places/containing?latitude=37.6&longitude=127",
 ])
 def test_exports_hide_without_token_or_from_a_remote_peer(test_settings: Settings, path: str) -> None:
     test_settings.forest_service_export_token = TOKEN
@@ -152,7 +153,7 @@ def test_export_pages_follow_the_cursor_to_the_end(export_client: TestClient) ->
 def test_stale_limit_is_three_collection_intervals() -> None:
     from app.services.source_features import DATASETS
 
-    assert REFERENCE_STALE_AFTER == {key: 3 * dataset.interval for key, dataset in DATASETS.items()}
+    assert all(reference_stale_after(key) == 3 * dataset.interval_at(now_utc()) for key, dataset in DATASETS.items())
 
 
 @pytest.mark.parametrize(("state", "code"), [
@@ -170,7 +171,7 @@ def test_export_refuses_without_a_current_collection(export_client: TestClient, 
             return
         values = dict(state)
         if values.pop("over_limit", False):
-            values["last_success_at"] = now_utc() - REFERENCE_STALE_AFTER[SOURCE] - timedelta(minutes=1)
+            values["last_success_at"] = now_utc() - reference_stale_after(SOURCE) - timedelta(minutes=1)
         await _set_state(session, SOURCE, **values)
 
     _run(export_client, seed)
@@ -189,7 +190,7 @@ def test_export_keeps_serving_the_last_success_after_a_failed_attempt(
 ) -> None:
     """마지막 성공이 기준 안이면 그 뒤 시도가 실패해도 마지막 성공 수집의 집합을 200으로 낸다.
     실패 사실은 `last_attempt_failed`로 알리고, `failed`와 `stale`은 false다."""
-    success_at = now_utc() - REFERENCE_STALE_AFTER[SOURCE] + remaining
+    success_at = now_utc() - reference_stale_after(SOURCE) + remaining
 
     async def seed(session) -> None:
         session.add(make_feature("가::경기도", seen_at=success_at))
@@ -201,8 +202,8 @@ def test_export_keeps_serving_the_last_success_after_a_failed_attempt(
     body = response.json()
     assert [item["source_entity_id"] for item in body["items"]] == ["가::경기도"]
     assert body["collection"] == {
-        "source": SOURCE, "last_success_at": body["collection"]["last_success_at"],
-        "failed": False, "stale": False, "last_attempt_failed": True,
+        "source": SOURCE, "last_success_at": body["collection"]["last_success_at"], "last_applied_at": body["collection"]["last_success_at"],
+        "failed": False, "stale": False, "last_attempt_failed": True, "partially_unread": False,
     }
     assert body["collection"]["last_success_at"] is not None
     # 오류 문구는 내보내지 않는다.

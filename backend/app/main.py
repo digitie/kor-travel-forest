@@ -406,6 +406,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ("/v1/service/exports/places", "get"): (404, 503),
             ("/v1/service/exports/places/search", "get"): (404, 503),
             ("/v1/service/exports/places/batch", "get"): (404, 503),
+            ("/v1/service/exports/places/containing", "get"): (404, 503),
             ("/v1/service/exports/places/{place_id}", "get"): (404, 503),
         }
         for path, path_item in schema.get("paths", {}).items():

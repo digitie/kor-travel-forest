@@ -387,8 +387,8 @@ def test_api_engine_marks_connect_failures_and_collector_keeps_raw_errors(monkey
 
 
 def test_stale_retry_after_follows_the_collection_state(export_client) -> None:
-    from app.service_exports import REFERENCE_STALE_AFTER
-    stale_at = now_utc() - REFERENCE_STALE_AFTER[SOURCE] - timedelta(minutes=5)
+    from app.service_exports import reference_stale_after
+    stale_at = now_utc() - reference_stale_after(SOURCE) - timedelta(minutes=5)
     _run(export_client, lambda s: _set_state(s, SOURCE, last_success_at=stale_at))
     response = export_client.get(EXPORT_PATH, headers=HEADERS)
     assert response.status_code == 503 and response.json()["code"] == "EXPORT_SOURCE_NOT_CURRENT"
@@ -543,6 +543,7 @@ def test_every_export_503_carries_a_code_at_runtime(export_client, refused_datab
     targets = {
         "/v1/service/exports/places": "/v1/service/exports/places?bbox=126,37,127,38",
         "/v1/service/exports/places/batch": f"/v1/service/exports/places/batch?id={uuid4()}",
+        "/v1/service/exports/places/containing": "/v1/service/exports/places/containing?latitude=37.6&longitude=127",
         "/v1/service/exports/places/search": "/v1/service/exports/places/search?q=%EB%B6%81%ED%95%9C%EC%82%B0",
         "/v1/service/exports/places/{place_id}": f"/v1/service/exports/places/{uuid4()}",
         "/v1/service/exports/source-features/{dataset}": EXPORT_PATH,

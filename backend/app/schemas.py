@@ -24,6 +24,8 @@ class ProviderCollectionStatus(BaseModel):
     interval_seconds: int | None = None
     last_started_at: datetime | None = None
     last_success_at: datetime | None = None
+    last_applied_at: datetime | None = Field(default=None, description="저장한 자료를 원천과 마지막으로 맞춘 시각. 일부를 읽지 못한 수집도 넣는다")
+    partially_unread: bool = Field(default=False, description="저장한 자료가 일부를 읽지 못한 수집의 것인지")
     #: 실패 종류(`app/services/collection_failures.py` 코드의 소문자)나 `field_completeness_degraded`.
     error_code: str | None = None
     #: 최근 실행이 저장한 배치의 필드 채움률 판정. 게이트를 쓰지 않는 원천이나 보고서 없는 실행(실패 등)은 null.
@@ -73,10 +75,14 @@ class ExportCollectionState(BaseModel):
     `failed`·`stale`은 "이 집합을 낼 수 없다"는 503 사유라 200 본문에서는 언제나 false다.
     `last_attempt_failed`는 마지막 수집 시도가 실패했는지의 사실이다 — 참조 데이터는 마지막 성공이 stale
     기준 안이면 그 뒤 시도가 실패해도 마지막 성공 수집의 집합을 200으로 내고 이 값을 true로 둔다(ADR-013).
+    `partially_unread`면 원천을 끝까지 받았지만 일부 행을 읽지 못한 집합이다. 읽은 행은 새것이고, 원천에서 사라졌을 수
+    있는 항목이 남아 있다. 기한은 `last_applied_at`으로 본다.
     """
 
     source: str
-    last_success_at: datetime | None = None
+    last_success_at: datetime | None = Field(default=None, description="빠짐없이 읽은 마지막 수집의 시각")
+    last_applied_at: datetime | None = Field(default=None, description="이 집합을 원천과 마지막으로 맞춘 시각. 일부를 읽지 못한 수집도 넣는다")
+    partially_unread: bool = Field(default=False, description="일부 행을 읽지 못한 수집의 집합인지")
     failed: bool
     stale: bool
     last_attempt_failed: bool
@@ -134,6 +140,23 @@ class SourceFeatureExportPage(BaseModel):
     has_more: bool
 
 
+class ExportPlaceListEntry(BaseModel):
+    key: str
+    title: str
+    provider: str
+    source_name: str = Field(description="명단을 만든 곳. 화면에 적을 출처")
+    source_url: str = Field(description="명단을 알린 곳의 주소")
+
+
+class ExportPlacePhoto(BaseModel):
+    url: str
+    title: str
+    attribution: str = Field(description="사진마다 화면에 적을 출처")
+    license: str
+    month: str | None = Field(default=None, description="촬영한 달(`YYYYMM`)")
+    location: str | None = None
+
+
 class ExportPlace(BaseModel):
     """장소 하나. 데이터셋이 달라도 같은 모양이다."""
 
@@ -155,6 +178,9 @@ class ExportPlace(BaseModel):
     source_url: str
     reference_date: str | None = Field(default=None, description="자료가 말하는 날. 화면에 출처와 함께 적는다. 항목마다 다르거나 계속 바뀌는 자료는 비어 있다")
     has_geometry: bool
+    lists: list[ExportPlaceListEntry] = Field(default=[], description="이 장소가 든 추천 명단")
+    photos: list[ExportPlacePhoto] = []
+    map_place_ids: list[UUID] = Field(default=[], description="같은 곳을 가리키는 kor-travel-map의 다른 자료. 확인한 것만 있다")
     revision: int
     changed_at: datetime
     retired_at: datetime | None = Field(default=None, description="원천에서 사라진 것을 확인한 시각. 나머지 값은 마지막으로 받은 내용이다")
@@ -177,6 +203,27 @@ class ExportPlaceBatchItem(BaseModel):
 
 class ExportPlaceBatch(BaseModel):
     items: list[ExportPlaceBatchItem]
+
+
+class ForestPlaceListItem(BaseModel):
+    place_id: UUID
+    name: str = Field(description="명단에 적힌 이름")
+    place_name: str
+    dataset_title: str
+    address: str | None = None
+    retired: bool
+
+
+class ForestPlaceList(BaseModel):
+    key: str
+    title: str
+    source_name: str
+    source_url: str
+    items: list[ForestPlaceListItem]
+
+
+class ForestPlaceLists(BaseModel):
+    lists: list[ForestPlaceList]
 
 
 class SourceFeatureItem(BaseModel):
@@ -205,6 +252,8 @@ class SourceFeatureList(BaseModel):
     source_url: str
     reference_date: str | None = Field(default=None, description="자료가 말하는 날. 화면에 출처와 함께 적는다. 항목마다 다르거나 계속 바뀌는 자료는 비어 있다")
     last_success_at: datetime | None = None
+    last_applied_at: datetime | None = Field(default=None, description="저장한 자료를 원천과 마지막으로 맞춘 시각. 일부를 읽지 못한 수집도 넣는다")
+    partially_unread: bool = Field(default=False, description="저장한 자료가 일부를 읽지 못한 수집의 것인지")
     last_attempt_failed: bool
     total: int = Field(description="검색 조건에 맞는 전체 항목 수")
     regions: list[str]

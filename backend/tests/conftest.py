@@ -30,7 +30,7 @@ def test_settings(tmp_path: Path) -> Settings:
             async with engine.begin() as connection:
                 await connection.execute(
                     text(
-                        "TRUNCATE TABLE place_ids, source_features, source_fetch_pages, forest_collection_states, raw_api_responses, "
+                        "TRUNCATE TABLE place_lists, place_ids, source_features, source_fetch_pages, forest_collection_states, raw_api_responses, "
                         "collection_runs, runtime_settings, runtime_setting_audits, admin_auth_events "
                         "RESTART IDENTITY CASCADE"
                     )

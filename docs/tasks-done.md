@@ -4,6 +4,12 @@
 
 ## 2026-12-23 — 숲·산 수집기와 공개 지도
 
+- [x] **FOREST-PUBLIC-MAP** — 공개 지도를 띄웠다. 새 자료 7종을 처음 받았고(1,264곳), 그 자료의 Map 번호를 모두 이어받았다. 실제 주소에서
+  PC와 휴대폰 화면, 배경 지도, 콘솔 오류 0건을 확인했다.
+- [x] **FOREST-PLACE-RENAME** — 이름이 바뀐 장소를 찾아 보여 주고, 확인한 것의 옛 번호를 새 장소로 옮기는 명령을 만들었다.
+- [x] **FOREST-LANDSLIDE-LIVE** — FOREST-MIGRATE-2로 합쳤다. 주기와 켜는 것은 소유자가 정했고, 이 자료만의 경보 기준을 넣었다. 실제 API의 확인은 그 항목에서 한다.
+- [x] **FOREST-PINVI-DIRECT** — forest 쪽 장소 조회, 번호 이어받기, 추천 명단과 사진을 만들었다. PinVi의 전환은 FOREST-MIGRATE-3으로 합쳤다.
+- [x] **FOREST-MAP-REMOVAL** — FOREST-MIGRATE-1(등산로 번호 이어받기)과 FOREST-MIGRATE-4(지우기)로 나눴다.
 - [x] **FOREST-MANAGER-NAMES** — FOREST-PUBLIC-MAP으로 합쳤다. 늘어나는 일정과 센서를 받는 Manager 변경의 설치는 그 항목에서 확인한다.
 - [x] **FOREST-SOURCES-MIGRATION** — 수목원, 산림복지, 국립공원 시설·탐방로·경계, 산림청 등산로·둘레길, 산사태 수집기를 만들었다. 코스를 잇는 계산과 겹침 규칙을 함께 옮겼다.
 

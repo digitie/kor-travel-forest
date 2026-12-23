@@ -166,6 +166,29 @@ def test_mountains_keep_their_names_from_the_region_zoom():
     assert [sorted(cluster.members) for cluster in nation] == [[0, 1, 2, 3]] and [sorted(cluster.members) for cluster in region] == [[1, 2]]
 
 
+def test_trails_farther_than_20km_are_not_called_near(test_settings):
+    kilometer = 1 / 111.195
+    with TestClient(create_app(test_settings), client=("127.0.0.1", 50000)) as value:
+        run(value, course(12, [(127.0, 37.6), (127.0, 37.6)]), feature(SITES, "near", "가까운숲", 37.6 + 19 * kilometer, 127.0),
+            feature(SITES, "far", "먼숲", 37.6 - 21 * kilometer, 127.0))
+        near, far = (value.get(f"/v1/public/places/{forest_place_id(SITES, key)}").json()["nearby_trails"] for key in ("near", "far"))
+    assert [(trail["name"], round(trail["distance_meters"], -2)) for trail in near] == [("북한산", 19_000)] and far == []
+
+
+def test_a_long_trail_beside_the_place_is_near_even_if_its_middle_is_not(test_settings):
+    """코스들의 가운데는 60km 남쪽이지만 한 코스가 바로 옆에서 출발한다."""
+    with TestClient(create_app(test_settings), client=("127.0.0.1", 50000)) as value:
+        run(value, course(1, [(127.0, 37.6), (127.0, 37.5)]), course(2, [(127.0, 36.5), (127.0, 36.4)]), feature(SITES, "s", "옆 숲", 37.601, 127.0))
+        [near] = value.get(f"/v1/public/places/{forest_place_id(SITES, 's')}").json()["nearby_trails"]
+    assert near["name"] == "북한산" and near["distance_meters"] < 200
+
+
+def test_places_a_few_meters_apart_are_chosen_from_a_list():
+    def together(*meters):
+        return public_catalog.stays_together([public_catalog.Place(str(gap), "park", "", "", str(gap), 127.0, 37.0 + gap / 111_195, "") for gap in meters])
+    assert together(0, 0) and together(0, 3, 6) and not together(0, 60) and not together(0, 3, 60)
+
+
 def test_place_detail_shows_only_public_values(client):
     response = client.get(f"/v1/public/places/{forest_place_id(FORESTS, '1')}")
     body = response.json()

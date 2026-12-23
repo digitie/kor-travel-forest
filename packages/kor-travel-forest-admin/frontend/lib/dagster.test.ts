@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { getDagsterOverview, getRunFailure, runStalled, statusLabel } from "./dagster";
+import { getDagsterOverview, getRunFailure, runStalled, scheduleDescription, statusLabel } from "./dagster";
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -129,4 +129,11 @@ test("상세 대기 중 취소는 다음page 조회를 막는다", async () => {
   vi.stubGlobal("fetch", fetch);
   await expect(getRunFailure(runId, controller.signal)).rejects.toThrow();
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test("달마다 주기가 다른 일정을 달과 함께 적는다", () => {
+  expect(scheduleDescription('["20 * * 5-10 *", "20 1,5 * 1-4,11,12 *"]')).toBe("5~10월 매시 20분, 1~4·11·12월 매일 01:20 · 05:20");
+  expect(scheduleDescription("20 1,5 * * *")).toBe("매일 01:20 · 05:20");
+  expect(scheduleDescription('["20 * * 5-10 *", "이상한 값"]')).toBe("개별 실행 규칙 (상세 확인)");
+  expect(scheduleDescription("[깨진 값")).toBe("개별 실행 규칙 (상세 확인)");
 });

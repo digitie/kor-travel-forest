@@ -17,7 +17,7 @@ export function providerStatusLabel(item: {status: string; error_code?: string |
 }
 
 /** 운영 상태 목록의 오류 안내. */
-export function providerErrorMessage(item: {error_code?: string | null; degraded_fields?: string[] | null}): string | null {
+export function providerErrorMessage(item: {error_code?: string | null; degraded_fields?: string[] | null; partially_unread?: boolean}): string | null {
   if (!item.error_code) return null;
   if (item.error_code === "field_completeness_degraded") {
     // 수집은 성공했고 자료도 저장됐다. 원천 필드 이름·규격이 바뀌어 값이 비어 들어오는 경우다(2026-12-02 사고).
@@ -25,6 +25,7 @@ export function providerErrorMessage(item: {error_code?: string | null; degraded
     return `필드 채움률 저하 · 저장은 했지만 채워져 있던 필드가 비어 들어왔습니다${fields ? `(${fields})` : ""}. 원천 응답 규격(필드 이름)과 provider 라이브러리를 확인해 주세요.`;
   }
   const code = item.error_code.toUpperCase();
-  if (Object.hasOwn(REASONS, code)) return `수집 실패 · ${REASONS[code].join(" ")}`;
+  const partial = item.partially_unread ? "저장한 자료는 일부를 읽지 못한 수집의 것입니다. " : "";
+  if (Object.hasOwn(REASONS, code)) return `수집 실패 · ${partial}${REASONS[code].join(" ")}`;
   return "수집 실패 · Dagster 실행 로그에서 원인을 확인해 주세요.";
 }

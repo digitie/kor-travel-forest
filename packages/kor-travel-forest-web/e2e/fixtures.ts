@@ -14,7 +14,7 @@ export const PLACES = [forest, center, mountain, ...pair];
 const course = (values: Partial<Course>): Course => ({
   id: FIRST, label: "4번 길", start_name: null, length_meters: 1677, ascent_meters: 0, descent_meters: 324, highest_meters: 324, lowest_meters: 20,
   profile: [324, 200, 20], is_loop: false, part_count: 1, lines: [[[126.98, 37.66], [126.99, 37.65]]], ...values });
-const trail: Trail = { id: "북한산", name: "북한산", longitude: 126.99, latitude: 37.65, source, facilities: [center], courses: [course({}), course({
+export const TRAIL: Trail = { id: "북한산", name: "북한산", longitude: 126.99, latitude: 37.65, source, facilities: [center], courses: [course({}), course({
   id: SECOND, label: "30번 길", start_name: "정릉탐방안내소", length_meters: 7258, ascent_meters: 581, descent_meters: 580, highest_meters: 736, profile: [150, 736, 150], is_loop: true,
   part_count: 2, lines: [[[127.01, 37.615], [126.98, 37.64]], [[126.98, 37.641], [127.01, 37.616]]] })] };
 
@@ -46,7 +46,7 @@ export async function mock(page: Page, change: (data: MapData, url: URL) => MapD
     }
     if (name === "search") return route.fulfill({ json: { items: PLACES.filter(place => `${place.name} ${place.caption}`.includes(url.searchParams.get("q")!)), truncated: false } });
     if (name === "sources") return route.fulfill({ json: { items: [{ ...source, kinds: ["forest"], collected_at: "2026-12-01T00:00:00Z" }] } });
-    const body = name === "trails" ? id === "북한산" ? trail : null : detail(id);
+    const body = name === "trails" ? id === "북한산" ? TRAIL : null : detail(id);
     return body ? route.fulfill({ json: body }) : route.fulfill({ status: 404, json: {} });
   });
   return asked;

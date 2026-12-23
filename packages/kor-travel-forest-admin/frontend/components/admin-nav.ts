@@ -3,6 +3,7 @@
 import {
   ChartNoAxesCombinedIcon,
   HomeIcon,
+  ListChecksIcon,
   MapPinIcon,
   RouteIcon,
   SettingsIcon,
@@ -31,6 +32,7 @@ export const NAV_GROUPS = [
       { href: "/forests/courses", label: "숲길 코스", icon: RouteIcon },
       { href: "/forests/points", label: "숲길 지점", icon: MapPinIcon },
       { href: "/forests/facilities", label: "휴양·공원 시설", icon: TentTreeIcon },
+      { href: "/forests/lists", label: "추천 명단", icon: ListChecksIcon },
     ],
   },
 ] as const;
@@ -84,6 +86,7 @@ export const PAGE_HEADINGS = {
   "/forests/courses": { title: "숲길 코스", description: "한국등산·트레킹지원센터 GPX로 받은 등산·둘레길 코스의 선을 확인합니다." },
   "/forests/points": { title: "숲길 지점", description: "숲길 주변의 전망·편의·안내 지점을 확인합니다." },
   "/forests/facilities": { title: "휴양·공원 시설", description: "수목원, 산림복지시설, 국립공원 시설, 지질명소의 위치와 이용 정보를 확인합니다." },
+  "/forests/lists": { title: "추천 명단", description: "한국관광 100선, 수목원·정원 스탬프투어처럼 다른 기관이 고른 명단에 든 숲·산 장소를 확인합니다." },
   "/ops": { title: "운영 콘솔", description: "파이프라인, 수집 신선도, API 호출과 로그를 확인합니다." },
   "/settings/audit": { title: "로그인·관리자 감사", description: "관리 화면 로그인·로그아웃 결과를 확인합니다." },
   "/settings/credentials": { title: "비밀번호·키", description: "관리자 비밀번호와 제공기관 키를 관리합니다." },

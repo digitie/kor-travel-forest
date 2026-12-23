@@ -483,8 +483,13 @@ def _source_feature_job(dataset: SourceDataset):
 SOURCE_FEATURE_JOBS = {key: _source_feature_job(dataset) for key, dataset in DATASETS.items()}
 
 
+def _cron(value: str | tuple[str, ...]) -> Any:
+    """Dagster는 식 여러 개를 목록으로 받는다."""
+    return value if isinstance(value, str) else list(value)
+
+
 _regular_schedules = {
-    job.name: _stopped_schedule(job=job, cron_schedule=DATASETS[key].cron) for key, job in SOURCE_FEATURE_JOBS.items()}
+    job.name: _stopped_schedule(job=job, cron_schedule=_cron(DATASETS[key].cron)) for key, job in SOURCE_FEATURE_JOBS.items()}
 
 
 @sensor(name="forest_collection_rerun", jobs=list(SOURCE_FEATURE_JOBS.values()), minimum_interval_seconds=RERUN_INTERVAL_SECONDS,

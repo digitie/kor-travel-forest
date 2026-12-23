@@ -5,13 +5,13 @@ import * as maplibregl from "maplibre-gl";
 import { Marker, Popup, useMap, VWorldMapView, type MapLibreMap } from "vworld-map-web";
 import { MapStatusOverlay, createMapStatusFallback, useMapBasemap } from "@kor-travel/ui/map-engine";
 import { MapMarkerSkipLink, MapMarkerSkipTarget } from "@kor-travel/ui/map-marker-skip";
-import { clusterCountLabel, clusterFlyZoom } from "@kor-travel/ui/map-markers";
+import { clusterCountLabel } from "@kor-travel/ui/map-markers";
 import { focusClusterCanvas, MapOverlapPicker } from "@kor-travel/ui/map-presentation";
 import { NEUTRAL_TILE_DATA_URI, parseVWorldBrowserKey } from "@kor-travel/ui/vworld-key";
 
 import type { Cluster, Course, MapData, MapItem, Place, Trail } from "@/lib/api";
 import { KINDS, kindColor } from "@/lib/format";
-import { bunchPixels, TRAIL_ZOOM, trailOffsets } from "@/lib/spread";
+import { bunchFacilities, bunchPixels, closer, MAX_ZOOM, picks, TRAIL_ZOOM, trailOffsets } from "@/lib/spread";
 import { KindIcon } from "./kind-icon";
 
 maplibregl.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
@@ -143,13 +143,22 @@ function TrailLines({ courses, chosen, onCourse }: { courses: Course[]; chosen: 
 const HERE: [number, number] = [0, 0];
 const kindName = (place: Place) => KINDS.find(({ kind }) => kind === place.kind)?.name ?? "";
 
-function Pin({ place, label = false, chosen = false, offset, onSelect }: { place: Place; label?: boolean; offset?: [number, number]; chosen?: boolean; onSelect?: (place: Place) => void }) {
+function Pin({ place, label = false, chosen = false, small = false, offset, onSelect }: { place: Place; label?: boolean; small?: boolean; offset?: [number, number]; chosen?: boolean; onSelect?: (place: Place) => void }) {
   return <Marker lngLat={[place.longitude, place.latitude]} ariaLabel={`${place.name}, ${kindName(place)}`} interactionId={`place:${place.id}`}
-    offset={offset ?? HERE} className={chosen ? "pin chosen" : "pin"} zIndex={chosen ? 4 : undefined} onClick={onSelect && (() => onSelect(place))}>
+    offset={offset ?? HERE} className={chosen ? "pin chosen" : small ? "pin small" : "pin"} zIndex={chosen ? 4 : undefined} onClick={onSelect && (() => onSelect(place))}>
     <span className="marker" style={kindColor(place.kind)} title={place.name}>
       <span className="vis"><KindIcon icon={place.icon} /></span>
       {label ? <span className="marker-label" aria-hidden="true">{place.name}</span> : null}
     </span>
+  </Marker>;
+}
+
+/** 여러 곳을 묶은 표식. 산길 화면의 시설 묶음(`small`)은 시설과 같은 색이고 작다. */
+function Bunch({ cluster, index, pick, small = false, onOpen }: { cluster: Cluster; index: number; pick: boolean; small?: boolean; onOpen: (cluster: Cluster, index: number, element: HTMLElement) => void }) {
+  return <Marker lngLat={[cluster.longitude, cluster.latitude]} isCluster zIndex={3} className={small ? "bunch small" : "bunch"} interactionId={`cluster:${index}`}
+    ariaLabel={`${clusterCountLabel(cluster.count)} 묶음, ${pick ? "눌러 고르기" : "눌러 확대"}`}
+    onClick={(_event, _context, marker) => onOpen(cluster, index, marker.getElement())}>
+    <span className="marker" style={small ? kindColor("park") : undefined}><span className="vis" style={small ? undefined : bunchSize(cluster.count)}>{cluster.count.toLocaleString()}</span></span>
   </Marker>;
 }
 
@@ -182,36 +191,35 @@ export default function ForestMap({ data, zoom, trail, course, chosen, me, listI
     return trailOffsets(chosen ? [...single, chosen] : single, data.clusters, zoom);
   }, [named, data, chosen, zoom]);
 
+  const facilities = useMemo(() => trail && bunchFacilities(trail.facilities, zoom), [trail, zoom]);
+
   const open = (cluster: Cluster, index: number, element: HTMLElement) => {
     const center: [number, number] = [cluster.longitude, cluster.latitude];
-    const items = data?.items.filter(item => item.cluster === index) ?? [];
-    if (cluster.same_spot && items.length) {
+    const items = (facilities ?? data)?.items.filter(item => item.cluster === index) ?? [];
+    if (picks(cluster, zoom) && items.length) {
       setOverlap({ center, items, opener: element });
       requestAnimationFrame(() => picker.current?.querySelector("button")?.focus());
       return;
     }
     focusClusterCanvas(element, container.current?.querySelector<HTMLCanvasElement>("canvas.maplibregl-canvas") ?? null);
-    onMove(center, clusterFlyZoom(zoom));
+    onMove(center, closer(zoom));
   };
 
   return <div ref={container} className="map" role="region" aria-label="숲·산 지도" tabIndex={-1}>
     <MapMarkerSkipLink targetId={skipId} label="지도 건너뛰기" />
-    <VWorldMapView apiKey={VWORLD_KEY} center={CENTER} zoom={6} minZoom={5} maxZoom={18} className="map-canvas" {...basemap.mapProps}
+    <VWorldMapView apiKey={VWORLD_KEY} center={CENTER} zoom={6} minZoom={5} maxZoom={MAX_ZOOM} className="map-canvas" {...basemap.mapProps}
       navigation={false} geolocate={false} scale={false} loadTimeoutMs={15_000} loadingSkeleton={<MapStatusOverlay state="loading" />}
       errorFallback={errorFallback} unsupportedTileFallback={UNSUPPORTED_TILE}>
       <MapLink listInset={listInset} coverInset={coverInset} camera={camera} onSeen={onSeen} />
       {trail ? <>
         <TrailLines courses={trail.courses} chosen={course?.id ?? null} onCourse={onCourse} />
-        {trail.facilities.map(place => <Pin key={place.id} place={place} onSelect={pick} />)}
+        {facilities?.items.map(item => item.cluster === null ? <Pin key={item.id} place={item} small onSelect={pick} /> : null)}
+        {facilities?.clusters.map((cluster, index) => <Bunch key={`${cluster.longitude},${cluster.latitude}`} cluster={cluster} index={index} pick={picks(cluster, zoom)} small onOpen={open} />)}
         {course ? <Marker lngLat={course.lines[0][0]} zIndex={5}><span className="start-mark"><span>출발</span></span></Marker> : null}
       </> : <>
         {data?.items.map(item => item.cluster === null && item.id !== chosen?.id
           ? <Pin key={item.id} place={item} label={item.kind === "trail" && named} offset={offsets?.get(item.id)} onSelect={pick} /> : null)}
-        {data?.clusters.map((cluster, index) => <Marker key={`${cluster.longitude},${cluster.latitude}`} lngLat={[cluster.longitude, cluster.latitude]} isCluster zIndex={3}
-          className="bunch" interactionId={`cluster:${index}`} ariaLabel={`${clusterCountLabel(cluster.count)} 묶음, ${cluster.same_spot ? "눌러 고르기" : "눌러 확대"}`}
-          onClick={(_event, _context, marker) => open(cluster, index, marker.getElement())}>
-          <span className="marker"><span className="vis" style={bunchSize(cluster.count)}>{cluster.count.toLocaleString()}</span></span>
-        </Marker>)}
+        {data?.clusters.map((cluster, index) => <Bunch key={`${cluster.longitude},${cluster.latitude}`} cluster={cluster} index={index} pick={picks(cluster, zoom)} onOpen={open} />)}
         {chosen ? <Pin place={chosen} chosen /> : null}
       </>}
       {me ? <Marker lngLat={me} zIndex={2}><span className="me" role="img" aria-label="내 위치" /></Marker> : null}

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { CENTER, FOREST, GONE, mock, PLACES, SECOND } from "./fixtures";
+import { CENTER, FOREST, GONE, mock, PLACES, SECOND, TRAIL } from "./fixtures";
 
 const PHONE = { width: 390, height: 844 };
 const list = (page: Page) => page.getByRole("region", { name: "이 화면의 장소" });
@@ -151,6 +151,31 @@ test("한자리에 겹친 장소는 목록에서 고른다", async ({ page }) =>
   await expect(picker.getByRole("button", { name: "석굴" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
+});
+
+test("끝까지 확대해도 묶여 있으면 고르는 목록이 열린다", async ({ page }) => {
+  await mock(page, data => ({ ...data, clusters: data.clusters.map(cluster => ({ ...cluster, same_spot: false })) }));
+  await open(page);
+  for (let step = 0; step < 4; step++) {
+    const zoom = await onMap(page, map => map.getZoom());
+    await page.getByRole("button", { name: "2곳 묶음, 눌러 확대" }).click();
+    await expect.poll(() => onMap(page, map => map.isMoving() ? 0 : map.getZoom())).toBeCloseTo(Math.min(18, zoom + 3), 1);
+  }
+  await page.getByRole("button", { name: "2곳 묶음, 눌러 고르기" }).click();
+  await expect(page.getByRole("region", { name: "겹친 장소 고르기" }).getByRole("button", { name: "석굴" })).toBeVisible();
+});
+
+test("산길 화면의 겹친 시설은 묶고, 누르면 확대해 풀린다", async ({ page }) => {
+  await mock(page);
+  await page.route("**/v1/public/trails/**", async route => {
+    const near = [0, 1, 2].map(index => ({ ...TRAIL.facilities[0], id: `5555555${index}-5555-4555-8555-555555555555`, name: `대피소${index}`, longitude: 127 + index * .0004, latitude: 37.63 }));
+    await route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { ...TRAIL, facilities: near } });
+  });
+  await open(page, "?trail=북한산");
+  const bunch = page.getByRole("button", { name: "3곳 묶음, 눌러 확대" });
+  await expect(bunch.locator(".vis")).toHaveCSS("width", "22px");
+  await bunch.click();
+  await expect(page.getByRole("button", { name: /^대피소\d, 국립공원 시설$/ })).toHaveCount(3);
 });
 
 test("받은 주소로 같은 화면을 연다", async ({ page }) => {
