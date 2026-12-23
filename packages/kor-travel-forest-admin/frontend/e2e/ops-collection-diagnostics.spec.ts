@@ -36,12 +36,12 @@ test("320px에서 전체 운영 메뉴의 확장 링크를 키보드로 전환�
   const nav = page.getByRole("navigation", { name: "주요 메뉴" });
   const current = nav.locator('[aria-current="page"]');
   await expect(current).toHaveText("로그·요청 타임라인");
-  await expect(nav.getByRole("link")).toHaveCount(19);
+  await expect(nav.getByRole("link")).toHaveCount(20);
   // 공용 buildAdminMenu 순서: 홈 → 도메인 → 운영 콘솔(수집 파이프라인·모니터링·앱 전용 링크(숲·산 운영 도구)) → 시스템.
   const texts = await nav.getByRole("link").allTextContents();
   expect(texts.slice(0, 6)).toEqual(["홈", "자연휴양림", "숲길 코스", "숲길 지점", "휴양·공원 시설", "추천 명단"]);
-  expect(texts.slice(-13)).toEqual([
-    "운영 개요", "Dagster 카탈로그", "실패 알림", "스케줄·센서", "데이터셋 신선도",
+  expect(texts.slice(-14)).toEqual([
+    "운영 개요", "Dagster 카탈로그", "실패 알림", "스케줄·센서", "수집 일정", "데이터셋 신선도",
     "자원·실시간 지표", "API 호출", "로그·요청 타임라인", "수집 상태", "설정", "API 점검", "로그인·관리자 감사", "비밀번호·키",
   ]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
