@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -460,6 +461,32 @@ def test_db_value_is_loaded_at_startup(tmp_path: Path) -> None:
     restarted = _settings(tmp_path)
     with TestClient(create_app(restarted)) as client:
         assert restarted.data_go_kr_service_key == "db-public-key-7777"
+
+
+@pytest.mark.parametrize("key", [
+    "+//+AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxw=",
+    "-__-AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxw=",
+])
+def test_value_sealed_by_cryptography_50_is_loaded_at_startup(tmp_path: Path, key: str) -> None:
+    """cryptography 50.0.2로 만든 고정 값이다. 두 key는 같은 32바이트를 표준 base64와 URL용 base64로 적은 시험용이다."""
+    sealed = (
+        "gAAAAABlU_EAAAAAAAAAAAAAAAAAAAAAAFBegPnI8womqYGWWCN08UKQ-vy7GAYhoIDpAZYmBGN07DYEWv0U3KWBA3jvH-g_"
+        "QQW-xDDn3yZvlVWIYuWUAZU="
+    )
+    from app.models import RuntimeSetting
+
+    with TestClient(create_app(_settings(tmp_path, forest_credential_encryption_key=key))) as client:
+        async def store() -> None:
+            async with client.app.state.session_factory() as session:
+                session.add(RuntimeSetting(key="data_go_kr_service_key", ciphertext=sealed, hint="0001",
+                                           updated_at=datetime(2026, 12, 23, tzinfo=UTC)))
+                await session.commit()
+
+        client.portal.call(store)
+
+    restarted = _settings(tmp_path, forest_credential_encryption_key=key)
+    with TestClient(create_app(restarted)):
+        assert restarted.data_go_kr_service_key == "test-provider-key-0001"
 
 
 def test_auth_events_record_and_page_newest_first(tmp_path: Path) -> None:
