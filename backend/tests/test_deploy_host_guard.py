@@ -106,7 +106,7 @@ if name=='ssh':
  raise SystemExit(result.returncode)
 if name=='hostname':print(os.environ.get('LOCAL_ADDRESSES','192.0.2.7 ::1'));raise SystemExit(0)
 if name=='sudo':
- assert sys.argv[1:]==['-n','ktdctl','targets','validate','--json']
+ assert sys.argv[1:]==['-n','/opt/kor-travel-docker-manager/backend/.venv/bin/ktdctl','targets','validate','--json']
  if os.environ.get('SUDO_FAIL'):print('owned-sensitive-error',file=sys.stderr);raise SystemExit(int(os.environ['SUDO_FAIL']))
  print(os.environ['DOCUMENT']);raise SystemExit(0)
 raise SystemExit(98)
@@ -226,7 +226,7 @@ def test_manager_validation_allows_a_bounded_response_after_thirty_seconds(modul
     assert module.main(["--host", ADDR, "--env-file", str(envfile)]) == 0
     assert calls == [
         (["hostname", "-I"], 15),
-        (["sudo", "-n", "ktdctl", "targets", "validate", "--json"], 60),
+        (["sudo", "-n", "/opt/kor-travel-docker-manager/backend/.venv/bin/ktdctl", "targets", "validate", "--json"], 60),
     ]
 
 

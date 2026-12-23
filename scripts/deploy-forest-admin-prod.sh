@@ -147,12 +147,11 @@ cd "${REMOTE_APP_DIR}"
 # compose 출력에는 비밀값이 있으므로 파이프로만 넘긴다.
 require_password_gate() {
   docker compose --project-name kor-travel-forest --env-file "${REMOTE_ENV_FILE}" "$@" config --format json \
-    | sudo -n "${ktdctl}" ui-password gate forest "${gate_image[@]}" || {
+    | sudo -n "${MANAGER_CLI}" ui-password gate forest "${gate_image[@]}" || {
     echo "관리자 비밀번호 저장소가 준비되지 않았거나 확인할 수 없습니다. 배포를 멈춥니다(Manager docs/ui-password.md)." >&2
     exit 2
   }
 }
-ktdctl=/opt/kor-travel-docker-manager/backend/.venv/bin/ktdctl
 # BEGIN admin replacement gate
 if [[ "${admin_deploy_mode}" == deploy-prebuilt ]]; then
   gate_image=(--image "${prebuilt_admin_id}")

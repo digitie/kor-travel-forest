@@ -16,7 +16,7 @@ RUN npm run check:dependencies && npm run build && node scripts/compress.mjs
 FROM nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
 ARG RELEASE_SHA=unknown
 LABEL org.opencontainers.image.revision=${RELEASE_SHA}
-COPY deploy/forest-public/nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY --chmod=644 deploy/forest-public/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=builder /app/out /usr/share/nginx/html
 # 이미지에 들어 있는 nginx 계정. 쓰는 곳은 compose의 tmpfs뿐이다.
 USER 101:101
