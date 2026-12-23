@@ -64,7 +64,7 @@ Dagster 화면은 공용 `https://dagster.digitie.mywire.org`다. forest 전용 
 | `DATA_GO_KR_SERVICE_KEY` | 숲길 지점과 산사태 예보 수집만 실패한다. 기동과 다른 수집은 그대로다. 첫 배포에는 비워 둬도 된다. 화면에서 저장해도 된다 |
 | `FOREST_ADMIN_WRITE_TOKEN` | 관리 화면의 조회와 실행이 모두 막힌다 |
 | `KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY` | 화면에서 제공자 키를 저장하지 못한다(503) |
-| `FOREST_SERVICE_EXPORT_TOKEN` | Map이 내보내기를 읽지 못한다. Map은 같은 서버의 `127.0.0.1:12402`로 이 토큰을 보내 읽는다. gateway로는 읽지 않으므로 `FOREST_EXPORT_CONSUMER_CIDR`은 비워 둔다 |
+| `FOREST_SERVICE_EXPORT_TOKEN` | PinVi가 숲·산 장소를 읽지 못한다. PinVi는 같은 서버의 `127.0.0.1:12402`로 이 토큰을 보내 읽는다. PinVi에도 같은 값을 넣고, 다른 서비스의 토큰과는 달라야 한다. gateway로는 읽지 않으므로 `FOREST_EXPORT_CONSUMER_CIDR`은 비워 둔다 |
 | `KT_OPS_LIVE_TICKET_SECRET`, `KT_OPS_LIVE_ALLOWED_ORIGINS`, `FOREST_OPS_LIVE_URL` | 실시간 로그가 열리지 않는다 |
 | `OPS_TELEMETRY_ENABLED=true` | 운영 콘솔의 조회가 막히고 호출 기록이 쌓이지 않는다 |
 | `OPS_BRIDGE_ENABLED=true` | 수집 실행의 변화가 운영 콘솔에 바로 나타나지 않는다. 위의 `OPS_TELEMETRY_ENABLED`도 켜야 한다 |
@@ -295,6 +295,8 @@ Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 �
 
 **되돌릴 때는 스키마를 먼저 내린다.** 백엔드는 DB의 스키마 판이 자기 것과 다르면 뜨지 않는다. 옛 이미지로 바로 바꾸면 API가 멈춘다.
 
+**PinVi를 forest로 바꾼 뒤라면 PinVi의 forest 주소를 먼저 비운다.** 바꾸기 전이면 할 일이 없다. 그다음 아래를 한다.
+
 1. 일정과 센서를 멈추고 백엔드와 코드 서버를 멈춘다.
 2. **새 이미지로** 스키마를 내린다. 옛 이미지에는 `0003_place_extras` 파일이 없어 내리지 못한다.
 
@@ -305,7 +307,6 @@ Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 �
 4. 멈춘 것을 `restore`로 되돌린다.
 
 지워지는 것은 추천 명단, 사진, 같은 곳의 번호뿐이다. 다시 올린 뒤 명령을 한 번 돌리면 채워진다. 이어받은 장소 번호와 그동안 받은 자료는 남는다.
-PinVi가 forest를 직접 읽고 있으면 PinVi의 forest 주소를 먼저 비운다.
 
 ## 배포 뒤 확인
 

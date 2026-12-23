@@ -113,7 +113,7 @@ Map에서 확인한 목록이다. 시작할 때 Map의 등록부와 다시 대�
 | `krforest_mountain_trails` | 산림청 등산로 | `python-krforest-api` | 옮김 |
 | `krforest_dulle_trails` | 산림청 둘레길 | `python-krforest-api` | 옮김 |
 | `krforest_landslide_forecast_issues` | 산사태 예보 발령·해제 | `python-krforest-api` | 옮김 |
-| `krmount_points`, `krmount_courses` | 숲길 지점과 GPX 코스(100대 명산 포함) | `python-krmount-api` | 처음부터 forest에서. Map 운영에 0건 |
+| `krmount_points`, `krmount_courses` | 숲길 지점과 GPX 코스(100대 명산 포함) | `python-krmount-api` | 처음부터 forest에서 |
 | `knps_trails` | 국립공원 탐방로 | `python-knps-api` | 옮김 |
 | `knps_protected_areas` | 국립공원 23곳과 보호지역 경계 | `python-knps-api` | 옮김. 아래 주의 |
 | `knps_visitor_centers`, `knps_shelters`, `knps_campgrounds`, `knps_restrooms` | 탐방안내소, 대피소, 야영장, 화장실 | `python-knps-api` | 옮김 |

@@ -63,6 +63,12 @@ def seed(client: TestClient, *rows: SourceFeature) -> None:
     run(client, action)
 
 
+def revisions(client) -> dict[str, int]:
+    async def action(session):
+        return dict((await session.execute(select(SourceFeature.source_entity_id, SourceFeature.revision))).all())
+    return run(client, action)
+
+
 def test_matching_prefers_the_source_number_then_the_name_nearby():
     candidates = [
         ForestPlace(1, "20102010001", "갑사화장실", 36.3659, 127.1862, True),
@@ -90,10 +96,15 @@ def test_map_numbers_are_inherited_once_and_old_numbers_still_resolve(client):
     live, old, lost = map_place("갑사화장실", 36.3659, 127.1862), map_place("갑사화장실", 36.366, 127.1862, active=False), \
         map_place("사라진 곳", 36.0, 127.0)
     places = [old, lost, live]
+    before = revisions(client)
     counts, unmatched = run(client, lambda session: import_map_places(session, places, now_utc()))
     assert counts == {PARKS: {"name": 2, "not_found": 1, "inherited": 1}}
     assert [row["feature_id"] for row in unmatched] == [str(lost.feature_id)]
+    # 번호가 달라진 항목만 다시 읽게 한다.
+    changed = revisions(client)
+    assert changed == {**before, "1": before["1"] + 1, lost.source_entity_id: 1}
     again, _ = run(client, lambda session: import_map_places(session, places, now_utc()))
+    assert revisions(client) == changed
     # 두 번째에는 남겨 둔 항목이 원천 식별자로 이어진다.
     assert again == {PARKS: {"name": 2, "source_id": 1, "already_linked": 3, "inherited": 0}}
     # 이을 곳이 없는 장소도 번호, 이름, 위치가 남는다. 목록에는 나오지 않는다.
@@ -234,7 +245,11 @@ def test_numbers_of_a_renamed_place_move_to_the_new_one(client):
     async def revive(session):
         await session.execute(update(SourceFeature).where(SourceFeature.name == "옛이름").values(retired_at=None))
         return await assign_place_ids(session, PARKS, today)
+    before = revisions(client)
     assert run(client, revive) == 0
+    # 번호와 거기 붙은 명단, 사진을 돌려준 쪽도 달라졌다.
+    assert revisions(client) == {**before, "옛이름": before["옛이름"] + 1, "새이름": before["새이름"] + 1}
+    assert run(client, revive) == 0 and revisions(client)["새이름"] == before["새이름"] + 1
     assert client.get(f"{PATH}/{old}").json()["name"] == "옛이름" and client.get(f"{PATH}/{new}").json()["aliases"] == []
 
 

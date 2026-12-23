@@ -8,6 +8,8 @@
 - [ ] **FOREST-TRUST-PROXY / P2 / Forest** — 앞단 설정을 확인한 뒤 [로그인 제한 설정](runbooks/deployment.md#로그인-제한을-주소별로-바꾸기)을 정한다. 다른 배포와 섞지 않는다.
 - [ ] **FOREST-SCRIPT-PAGE / P3 / Forest** — HTTP 200으로 `<script>`만 오는 응답도 일시 오류로 다룰지 정한다. 지금은 `<html>`이나 `<!doctype html>`로 시작하는
   본문만 다시 받고, 나머지는 원천 형식 변경으로 멈춘다. 실제로 온 응답을 보고 정한다.
+- [ ] **FOREST-COURSE-SOURCES / P3 / Forest** — 산림청의 다른 등산로와 숲길 자료(`3034022`, `3034163`, `15113562`, `15110618`, `15112801`)를 더할지 정한다. 지금 자료에 없는
+  거리, 걸리는 시간, 난이도가 있을 수 있다. 둘레길은 원천 파일에서 이름이 깨져 있어 숲길 API(`15002725`)로 바꿀지 함께 본다. Map의 `T-HIKE-SOURCES`를 옮긴 것이다.
 - [ ] **FOREST-SCHEDULES / P1 / Forest** — 수집 일정 세 개와 재실행 센서를 함께 켠다. 방법은 [배포 런북](runbooks/deployment.md#수집-일정-켜기)에 있다.
 - [ ] **FOREST-ALERTS / P1 / Forest·Manager** — 45일 넘게 갱신되지 않은 데이터셋을 알리는 규칙은 만들었다. 지표 토큰을 넣고 Manager #777을 설치해 첫 정기 수집(2027-01-04) 전에 켠다.
 

@@ -45,6 +45,14 @@ def forest_place_id(source: str, source_entity_id: str) -> UUID:
     return uuid5(PLACE_NAMESPACE, f"{source}|{source_entity_id}")
 
 
+async def _touch(session: AsyncSession, feature_ids: Iterable[int], now: datetime) -> None:
+    """번호나 번호에 붙은 것이 달라진 항목이다. 장소를 보관하는 쪽이 다시 읽게 한다."""
+    ids = sorted(set(feature_ids))
+    for start in range(0, len(ids), _BATCH):
+        await session.execute(update(SourceFeature).where(SourceFeature.id.in_(ids[start:start + _BATCH])).values(
+            revision=SourceFeature.revision + 1, changed_at=now).execution_options(synchronize_session=False))
+
+
 async def assign_place_ids(session: AsyncSession, source: str, now: datetime) -> int:
     """번호가 없는 항목에 forest 번호를 붙인다. 부른 쪽이 commit한다.
 
@@ -55,13 +63,14 @@ async def assign_place_ids(session: AsyncSession, source: str, now: datetime) ->
         SourceFeature.source == source, ~exists().where(PlaceId.source_feature_id == SourceFeature.id)))).all()
     numbers = {forest_place_id(source, row.source_entity_id): row for row in rows}
     asked = list(numbers)
-    moved = [number for start in range(0, len(asked), _BATCH) for number in (await session.scalars(
-        select(PlaceId.place_id).where(PlaceId.place_id.in_(asked[start:start + _BATCH])))).all()]
-    for number in moved:
+    moved = {row.place_id: row.source_feature_id for start in range(0, len(asked), _BATCH) for row in (await session.execute(
+        select(PlaceId.place_id, PlaceId.source_feature_id).where(PlaceId.place_id.in_(asked[start:start + _BATCH])))).all()}
+    for number, holder in moved.items():
         if numbers[number].retired_at is None:
+            await _touch(session, [holder, numbers[number].id], now)
             await session.execute(update(PlaceId).where(PlaceId.place_id == number).values(
                 source_feature_id=numbers[number].id, is_primary=True).execution_options(synchronize_session=False))
-    rows = [row for number, row in numbers.items() if number not in set(moved)]
+    rows = [row for number, row in numbers.items() if number not in moved]
     for start in range(0, len(rows), _BATCH):
         await session.execute(insert(PlaceId), [
             {"place_id": forest_place_id(source, row.source_entity_id), "source_feature_id": row.id, "origin": "forest",
@@ -126,8 +135,7 @@ async def move_place_ids(session: AsyncSession, old_id: UUID, new_id: UUID) -> i
     moved = await session.execute(update(PlaceId).where(PlaceId.source_feature_id == old.id).values(
         source_feature_id=new.id, is_primary=False).execution_options(synchronize_session=False))
     # 번호에 붙은 추천 명단과 사진도 함께 옮겨 온다.
-    await session.execute(update(SourceFeature).where(SourceFeature.id.in_([old.id, new.id])).values(
-        revision=SourceFeature.revision + 1, changed_at=now_utc()).execution_options(synchronize_session=False))
+    await _touch(session, [old.id, new.id], now_utc())
     return moved.rowcount
 
 
@@ -280,6 +288,7 @@ async def import_map_places(
                           "is_primary": False, "created_at": now})
             if match.place.active and match.feature_id not in inherited:
                 chosen.setdefault(match.feature_id, match.place)
+        await _touch(session, (row["source_feature_id"] for row in added), now)
         session.add_all(row for _place_id, row in kept)
         await session.flush()
         added += [{"place_id": place_id, "source_feature_id": row.id, "origin": "map", "is_primary": True, "created_at": now}
