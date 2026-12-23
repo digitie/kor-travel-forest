@@ -216,6 +216,12 @@ shared_dagster_version() {
   curl -fsS --max-time 20 -H 'Content-Type: application/json' -d '{"query":"{ version }"}' "${shared_dagster_graphql_url}" |
     python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["version"])'
 }
+# 앱의 dagster($1)를 공용 host($2)에서 돌릴 수 있는가 — 같은 minor이고 host보다 높지 않아야 한다. 정식 X.Y.Z가 아니면(빈 값, 사전 배포) 거부한다.
+# 같은 함수가 Manager(scripts/dagster-shared-cutover.sh)·transport·forest(scripts/deploy-prod-remote.sh)에 있다. 바꾸면 셋을 함께 바꾼다.
+dagster_runs_on_host() {
+  [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$2" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+  [[ "${1%.*}" == "${2%.*}" ]] && ((10#${1##*.} <= 10#${2##*.}))
+}
 # 이 release의 Alembic head가 운영 DB의 현재 revision인가 — 전환은 migrate를 돌리지 않는다.
 database_at_release_head() {
   compose run --rm --no-deps -T migrate alembic current 2>/dev/null | grep -q '(head)'
@@ -245,12 +251,13 @@ else
 compose build
 fi
 
-# code-server의 dagster는 공용 plane 호스트와 **같은 버전**이어야 한다. 높으면 공용 webserver가 unhealthy가 되어
-# 다른 테넌트까지 내려가고(버전 상한), 낮아도 run worker가 다른 버전의 instance ref를 읽는다. 컨테이너를 바꾸기 전에 본다.
+# code-server의 dagster는 공용 plane 호스트와 같은 minor이고 호스트보다 높지 않아야 한다. 높으면 공용 webserver가 unhealthy가 되어
+# 다른 테넌트까지 내려간다(버전 상한). 호스트를 먼저 올리므로 앱은 한동안 더 낮은 patch로 돈다(Manager docs/dagster-host-upgrade.md).
+# 컨테이너를 바꾸기 전에 본다.
 image_version="$(image_dagster_version)" || { echo "Refusing production deployment: cannot read the dagster version of ${BACKEND_RUNTIME_IMAGE}." >&2; exit 1; }
 host_version="$(shared_dagster_version)" || { echo "Refusing production deployment: cannot ask the shared Dagster webserver for its version." >&2; exit 1; }
-if [[ "${image_version}" != "${host_version}" ]]; then
-  echo "Refusing production deployment: ${BACKEND_RUNTIME_IMAGE} has dagster ${image_version}, the shared Dagster plane runs ${host_version} — pin backend/pyproject.toml to the host version." >&2
+if ! dagster_runs_on_host "${image_version}" "${host_version}"; then
+  echo "Refusing production deployment: ${BACKEND_RUNTIME_IMAGE} has dagster ${image_version}, the shared Dagster plane runs ${host_version} — pin backend/pyproject.toml to the same minor, at or below the host version." >&2
   exit 2
 fi
 

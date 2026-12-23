@@ -1,7 +1,7 @@
 """공용 Dagster 합류의 펜스 전 가드(2026-10-03 적대 리뷰 H1·M2·M3).
 
-- H1: code-server의 dagster는 공용 plane 호스트와 **같은 버전**이어야 한다. 높으면 공용 webserver가 unhealthy가 되어
-  전 테넌트가 내려간다(버전 상한). 그래서 Dagster 계열을 정확히 고정하고(`pyproject.toml`·`uv.lock`), 배포 스크립트가
+- H1: code-server의 dagster는 공용 plane 호스트와 같은 minor이고 호스트보다 높지 않아야 한다. 높으면 공용 webserver가
+  unhealthy가 되어 전 테넌트가 내려간다(버전 상한). 그래서 Dagster 계열을 정확히 고정하고(`pyproject.toml`·`uv.lock`), 배포 스크립트가
   빌드 직후 이미지의 버전을 공용 webserver의 버전과 대조한다.
 - M2: Manager 전환은 code-server만 다시 만들고 Alembic migrate를 돌리지 않는다 — prepare가 운영 DB가 이 release의
   head인지 본다.
@@ -59,28 +59,52 @@ def test_the_dagster_family_is_pinned_exactly_and_the_lock_agrees() -> None:
 def _version_guard() -> str:
     text = _REMOTE.read_text(encoding="utf-8")
     start = text.index('image_version="$(image_dagster_version)"')
-    return text[start : text.index("\nfi\n", start) + 4]
+    return _function(text, "dagster_runs_on_host") + text[start : text.index("\nfi\n", start) + 4]
 
 
 @pytest.mark.parametrize(
-    ("image", "host", "code", "said"),
+    ("image", "host", "allowed"),
     [
-        ("1.13.25", "1.13.24", 2, "has dagster 1.13.25, the shared Dagster plane runs 1.13.24"),
-        ("1.13.23", "1.13.24", 2, "has dagster 1.13.23"),
-        ("1.13.24", "1.13.24", 0, "PASSED"),
+        ("1.13.24", "1.13.24", True),  # 같은 버전
+        ("1.13.24", "1.13.35", True),  # patch가 낮음
+        ("1.13.9", "1.13.35", True),  # 글자 순서가 아니라 숫자로 비교한다
+        ("1.13.36", "1.13.35", False),  # patch가 높음
+        ("1.13.35", "1.13.9", False),
+        ("1.12.40", "1.13.35", False),  # minor가 다름
+        ("1.14.0", "1.13.35", False),
+        ("2.13.24", "1.13.35", False),
+        ("", "1.13.35", False),  # 못 읽음
+        ("1.13.24", "", False),
+        ("1.13.35rc1", "1.13.35", False),  # 사전 배포 버전
+        ("1.13.24", "1.13.35rc1", False),
+        ("1.13.24+local", "1.13.35", False),
     ],
 )
-def test_deploy_refuses_an_image_whose_dagster_differs_from_the_shared_plane(
-    image: str, host: str, code: int, said: str
-) -> None:
+def test_deploy_takes_only_an_image_the_shared_plane_can_run(image: str, host: str, allowed: bool) -> None:
     script = (
         "BACKEND_RUNTIME_IMAGE=kor-travel-forest-backend:rel-x\n"
         f"image_dagster_version() {{ echo {image}; }}\nshared_dagster_version() {{ echo {host}; }}\n"
         + _version_guard() + "echo PASSED\n"
     )
     result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
-    assert result.returncode == code, result.stderr
-    assert said in result.stdout + result.stderr
+    if allowed:
+        assert (result.returncode, result.stdout) == (0, "PASSED\n"), result.stderr
+    else:
+        assert (result.returncode, result.stdout) == (2, ""), result.stderr
+        assert f"has dagster {image}, the shared Dagster plane runs {host} " in result.stderr
+
+
+@pytest.mark.parametrize("broken", ["image", "shared"])
+def test_deploy_refuses_when_a_version_cannot_be_read(broken: str) -> None:
+    script = "BACKEND_RUNTIME_IMAGE=x\n" + "".join(
+        f"{name}_dagster_version() {{ {'return 1' if name == broken else 'echo 1.13.24'}; }}\n"
+        for name in ("image", "shared")
+    )
+    result = subprocess.run(
+        ["bash", "-c", script + _version_guard() + "echo PASSED\n"], capture_output=True, text=True, check=False
+    )
+    assert (result.returncode, result.stdout) == (1, ""), result.stderr
+    assert "Refusing production deployment: cannot " in result.stderr
 
 
 def test_the_version_guard_runs_after_the_build_and_before_any_container_change() -> None:
