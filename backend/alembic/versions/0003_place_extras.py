@@ -1,6 +1,7 @@
 """장소에 덧붙이는 것: 추천 명단, 관광사진, 같은 곳의 kor-travel-map 번호.
 
-`python -m app.deploy.place_extras`가 채운다. 새 표만 더하므로 옛 backend가 그대로 돈다.
+`python -m app.deploy.place_extras`가 채운다. 새 표만 더하므로 이미 떠 있는 옛 백엔드는 그대로 돈다. 다시 뜨지는 못한다. 옛 이미지로 되돌리려면
+먼저 `0002_place_ids`로 내린다. 지워지는 것은 이 표들뿐이고 명령을 다시 돌리면 채워진다.
 
 Revision ID: 0003_place_extras
 Revises: 0002_place_ids

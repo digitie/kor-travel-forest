@@ -65,7 +65,8 @@ def test_lists_photos_and_twins_come_with_the_place(client, place, tmp_path):
     assert (before["lists"], before["photos"], before["map_place_ids"]) == ([], [], [])
     for _ in range(2):  # 다시 넣어도 같다.
         run(client, lambda session: apply_file(session, write(tmp_path, place, twins=twins, photos=2)))
-    want = {"lists": [{"key": f"korean-tourism-100:{year}", "title": f"{year} 한국관광 100선", "provider": "korea-tourism-organization"}
+    want = {"lists": [{"key": f"korean-tourism-100:{year}", "title": f"{year} 한국관광 100선", "provider": "korea-tourism-organization",
+                       "source_name": "한국관광공사", "source_url": "https://example.test/"}
                       for year in ("2023-2024", "2025-2026")], "map_place_ids": [str(twin) for twin in twins]}
     inside = {row["name"]: row for row in client.get(PATH, params={"bbox": BBOX}).json()["items"]}
     answers = [client.get(f"{PATH}/{place}").json(), client.get(f"{PATH}/batch", params={"id": str(place)}).json()["items"][0]["place"],
@@ -77,10 +78,14 @@ def test_lists_photos_and_twins_come_with_the_place(client, place, tmp_path):
     assert inside["다른 수목원"]["lists"] == []
     listed = client.get(PATH, params={"bbox": BBOX, "listed": True}).json()["items"]
     assert [row["name"] for row in listed] == ["국립수목원"]
+    # 달라진 장소만 revision과 changed_at이 오른다. 같은 파일을 다시 넣으면 그대로다.
+    assert answers[0]["revision"] == before["revision"] + 1 and answers[0]["changed_at"] > before["changed_at"]
+    assert inside["다른 수목원"]["revision"] == before["revision"]
     # 파일에서 뺀 것은 DB에서도 빠진다.
     run(client, lambda session: apply_file(session, write(tmp_path, place, photos=0)))
     after = client.get(f"{PATH}/{place}").json()
     assert (after["photos"], after["map_place_ids"], len(after["lists"])) == ([], [], 2)
+    assert after["revision"] == before["revision"] + 2
 
 
 def test_extras_follow_a_number_that_moved_to_the_renamed_place(client, place, tmp_path):
@@ -93,8 +98,18 @@ def test_extras_follow_a_number_that_moved_to_the_renamed_place(client, place, t
         await session.flush()
         await move_place_ids(session, place, forest_place_id(PARKS, "9"))
     run(client, rename)
+    assert run(client, lambda session: apply_file(session, write(tmp_path, place)))["retired_places"] == []
     answer = client.get(f"{PATH}/{place}").json()
     assert (answer["name"], len(answer["lists"]), len(answer["photos"])) == ("국립수목원 새 이름", 2, 1)
+    assert answer["revision"] == 2
+
+
+def test_extras_of_a_retired_place_are_reported(client, place, tmp_path):
+    async def retire(session):
+        (await session.scalar(select(SourceFeature).where(SourceFeature.source_entity_id == "1"))).retired_at = now_utc()
+    run(client, retire)
+    result = run(client, lambda session: apply_file(session, write(tmp_path, place)))
+    assert (result["retired_places"], result["changed_places"], result["place_photos"]) == ([str(place)], 1, 1)
 
 
 def test_an_unknown_place_changes_nothing(client, place, tmp_path):

@@ -138,6 +138,8 @@ class ExportPlaceListEntry(BaseModel):
     key: str
     title: str
     provider: str
+    source_name: str = Field(description="명단을 만든 곳. 화면에 적을 출처")
+    source_url: str = Field(description="명단을 알린 곳의 주소")
 
 
 class ExportPlacePhoto(BaseModel):

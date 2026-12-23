@@ -19,10 +19,11 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import PlaceId, PlaceList, PlaceListItem, PlaceMapTwin, PlacePhoto
+from app.core.time_utils import now_utc
+from app.models import PlaceId, PlaceList, PlaceListItem, PlaceMapTwin, PlacePhoto, SourceFeature
 
 PATH = Path(__file__).parents[1] / "services" / "place_extras.json"
 #: 사진은 모두 한국관광공사 관광사진이고 공공누리 제1유형이다.
@@ -58,8 +59,13 @@ def read_file(path: Path = PATH) -> dict[type, list[dict[str, Any]]]:
     return rows
 
 
-async def apply_file(session: AsyncSession, path: Path = PATH) -> dict[str, int]:
-    """네 표를 파일의 내용으로 바꾼다. 모르는 장소가 하나라도 있으면 아무것도 바꾸지 않는다. 부른 쪽이 commit한다."""
+async def apply_file(session: AsyncSession, path: Path = PATH) -> dict[str, Any]:
+    """네 표를 파일의 내용으로 바꾼다. 모르는 장소가 하나라도 있으면 아무것도 바꾸지 않는다. 부른 쪽이 commit한다.
+
+    은퇴한 장소에 붙은 것은 `retired_places`로 알린다. 지도에 나오지 않으므로 사람이 보고 파일을 고친다.
+
+    밖에 주는 값이 달라진 장소는 `revision`과 `changed_at`도 올린다. 저장본과 견주는 소비자가 놓치지 않게 한다.
+    """
     rows = read_file(path)
     wanted = {row["place_id"] for table in rows for row in rows[table] if "place_id" in row}
     known = set((await session.scalars(select(PlaceId.place_id).where(PlaceId.place_id.in_(wanted)))).all())
@@ -68,12 +74,27 @@ async def apply_file(session: AsyncSession, path: Path = PATH) -> dict[str, int]
     twins = {row["map_place_id"] for row in rows[PlaceMapTwin]}
     if own := (await session.scalars(select(PlaceId.place_id).where(PlaceId.place_id.in_(twins)))).all():
         raise PlaceExtrasError(f"forest 장소를 Map에 남는 장소로 적었습니다: {', '.join(map(str, own[:20]))}")
+    before = await read_extras(session, await _linked(session))
     for table in reversed(rows):
         await session.execute(delete(table))
     for table, values in rows.items():
         if values:
             await session.execute(insert(table), values)
-    return {table.__tablename__: len(values) for table, values in rows.items()}
+    after = await read_extras(session, await _linked(session))
+    changed = [number for number in before.keys() | after.keys() if before.get(number) != after.get(number)]
+    if changed:
+        await session.execute(update(SourceFeature).where(SourceFeature.id.in_(changed)).values(
+            revision=SourceFeature.revision + 1, changed_at=now_utc()).execution_options(synchronize_session=False))
+    retired = (await session.scalars(select(PlaceId.place_id).join(SourceFeature, SourceFeature.id == PlaceId.source_feature_id).where(
+        PlaceId.place_id.in_(wanted), SourceFeature.retired_at.is_not(None)).order_by(PlaceId.place_id))).all()
+    return {**{table.__tablename__: len(values) for table, values in rows.items()}, "changed_places": len(changed),
+            "retired_places": [str(number) for number in retired]}
+
+
+async def _linked(session: AsyncSession) -> set[int]:
+    """덧붙인 것이 있는 항목."""
+    return {number for table in (PlaceListItem, PlacePhoto, PlaceMapTwin) for number in await session.scalars(
+        select(PlaceId.source_feature_id).join(table, table.place_id == PlaceId.place_id).distinct())}
 
 
 async def read_extras(session: AsyncSession, feature_ids: Collection[int]) -> dict[int, Extras]:
@@ -82,10 +103,12 @@ async def read_extras(session: AsyncSession, feature_ids: Collection[int]) -> di
     if not feature_ids:
         return found
     ids = select(PlaceId.place_id, PlaceId.source_feature_id).where(PlaceId.source_feature_id.in_(feature_ids)).subquery()
-    for row in (await session.execute(select(ids.c.source_feature_id, PlaceList.list_key, PlaceList.title, PlaceList.provider)
+    for row in (await session.execute(select(ids.c.source_feature_id, PlaceList)
             .join(PlaceListItem, PlaceListItem.place_id == ids.c.place_id)
             .join(PlaceList, PlaceList.list_key == PlaceListItem.list_key).order_by(PlaceList.list_key))).all():
-        entry = {"key": row.list_key, "title": row.title, "provider": row.provider}
+        found_list: PlaceList = row.PlaceList
+        entry = {"key": found_list.list_key, "title": found_list.title, "provider": found_list.provider,
+                 "source_name": found_list.source_name, "source_url": found_list.source_url}
         if entry not in found[row.source_feature_id].lists:
             found[row.source_feature_id].lists.append(entry)
     for photo, feature_id in (await session.execute(select(PlacePhoto, ids.c.source_feature_id)

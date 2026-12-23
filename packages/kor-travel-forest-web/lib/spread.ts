@@ -61,12 +61,15 @@ export const SMALL_PIN = 22;
 /** 지도를 가장 크게 확대한 단계. */
 export const MAX_ZOOM = 18;
 
-/**
- * 산길 화면의 시설을 서로 겹치지 않게 묶는다. 가장 가까운 둘부터 합치고, 남은 표식이 모두 떨어지면 끝난다.
- * 끝까지 확대해도 풀리지 않는 묶음은 `same_spot`이고, 누르면 고르는 목록이 열린다.
- */
-export function bunchFacilities(places: Place[], zoom: number): { items: MapItem[]; clusters: Cluster[] } {
-  const size = SMALL_PIN + GAP, at = pixels(zoom), closest = pixels(MAX_ZOOM);
+/** 묶음을 누르면 이만큼 확대한다. 가장 큰 단계까지 가므로 그래도 풀리지 않는 묶음은 목록으로 고른다. */
+export const closer = (zoom: number) => Math.min(MAX_ZOOM, zoom + 3);
+export const picks = (cluster: Cluster, zoom: number) => cluster.same_spot || zoom > MAX_ZOOM - .05;
+
+type Group = { longitude: number; latitude: number; members: Place[] };
+
+/** 가장 가까운 둘부터 합치고, 남은 표식이 모두 떨어지면 끝난다. */
+function grouped(places: Place[], zoom: number): Group[] {
+  const size = SMALL_PIN + GAP, at = pixels(zoom);
   const groups = places.map(place => ({ longitude: place.longitude, latitude: place.latitude, members: [place] }));
   for (;;) {
     let pair: [number, number] | null = null, least = size;
@@ -74,18 +77,20 @@ export function bunchFacilities(places: Place[], zoom: number): { items: MapItem
       const one = at(groups[a]), other = at(groups[b]), gap = Math.hypot(one.x - other.x, one.y - other.y);
       if (gap < least) { least = gap; pair = [a, b]; }
     }
-    if (!pair) break;
+    if (!pair) return groups;
     const [kept] = groups.splice(pair[1], 1), into = groups[pair[0]];
     const total = into.members.length + kept.members.length;
     for (const axis of ["longitude", "latitude"] as const) into[axis] = (into[axis] * into.members.length + kept[axis] * kept.members.length) / total;
     into.members.push(...kept.members);
   }
+}
+
+/** 산길 화면의 시설을 서로 겹치지 않게 묶는다. 끝까지 확대해도 풀리지 않는 묶음은 `same_spot`이고, 누르면 고르는 목록이 열린다. */
+export function bunchFacilities(places: Place[], zoom: number): { items: MapItem[]; clusters: Cluster[] } {
   const clusters: Cluster[] = [], items: MapItem[] = [];
-  for (const { longitude, latitude, members } of groups) {
-    const spots = members.map(closest);
-    const stuck = spots.every(({ x, y }) => Math.hypot(x - spots[0].x, y - spots[0].y) < size);
+  for (const { longitude, latitude, members } of grouped(places, zoom)) {
     items.push(...members.map(place => ({ ...place, cluster: members.length > 1 ? clusters.length : null })));
-    if (members.length > 1) clusters.push({ longitude, latitude, count: members.length, same_spot: stuck });
+    if (members.length > 1) clusters.push({ longitude, latitude, count: members.length, same_spot: grouped(members, MAX_ZOOM).length === 1 });
   }
   return { items, clusters };
 }

@@ -84,7 +84,7 @@ class PublicCluster(BaseModel):
     longitude: float
     latitude: float
     count: int
-    same_spot: bool = Field(description="모두 한자리에 있어 확대해도 풀리지 않는다")
+    same_spot: bool = Field(description="끝까지 확대해도 풀리지 않는다")
 
 
 class PublicMap(BaseModel):
@@ -250,15 +250,12 @@ def render_map(catalog: Catalog, bbox: tuple[float, float, float, float], kinds:
     clusters = catalogs.clusters_of(places, zoom, MAX_ITEMS if truncated else None)
     member = {index: number for number, cluster in enumerate(clusters) for index in cluster.members}
 
-    def same_spot(members: list[int]) -> bool:
-        return len({(round(places[i].longitude, 5), round(places[i].latitude, 5)) for i in members}) == 1
-
     return PublicMap(
         counts=dict(Counter(place.kind for place in places)), truncated=truncated,
         items=[PublicMapItem(**_public(place), cluster=member.get(index)) for index, place in enumerate(places)
                if not (truncated and index in member)],
         clusters=[PublicCluster(longitude=round(cluster.longitude, 5), latitude=round(cluster.latitude, 5),
-                                count=len(cluster.members), same_spot=same_spot(cluster.members)) for cluster in clusters])
+                                count=len(cluster.members), same_spot=catalogs.stays_together([places[i] for i in cluster.members])) for cluster in clusters])
 
 
 def _source(row: Any) -> PublicSource:
@@ -273,7 +270,7 @@ def render_place(catalog: Catalog, row: Any, place: Place | None) -> PublicPlace
     else:
         kind, icon, label = (place.kind, place.icon, place.label) if place else catalogs.PLACE_DATASETS[row.source]
     trail_id = catalog.course_trails.get(str(row.place_id))
-    near = catalogs.nearest(place, (trail.place for trail in catalog.trails.values()), 5, NEARBY_METERS) if place and not row.retired_at else []
+    near = catalogs.nearest_trails(place, catalog.trails.values(), 5, NEARBY_METERS) if place and not row.retired_at else []
     return PublicPlaceDetail(
         id=str(row.place_id), kind=kind, icon=icon, label=label, name=row.name, longitude=row.longitude, latitude=row.latitude,
         address=row.address, phone_number=row.phone_number, homepage_url=_homepage(row.homepage_url),

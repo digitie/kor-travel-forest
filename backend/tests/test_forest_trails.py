@@ -10,7 +10,7 @@ import io
 import json
 import zipfile
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -34,7 +34,8 @@ from app.models import PlaceId, SourceFeature
 from app.services import forest_trails
 from app.services.collection_failures import MissingServiceKeyError, SourceFileError, failure_code, rerun_delay
 from app.services.forest_trails import ReferenceLine, TrailFile, select_dulle_trails, select_mountain_trails, to_segments
-from app.services.landslide_forecasts import KEPT_FOR, ForecastRows, fetch_landslide_forecasts, select_landslide_forecasts
+from app.services.landslide_forecasts import (
+    KEPT_FOR, ForecastRows, check_readable, fetch_landslide_forecasts, select_landslide_forecasts)
 from app.services.place_ids import MapPlace, import_map_places
 from app.services.provider_status import provider_status
 from app.services.source_feature_types import FetchContext, Fetched
@@ -238,10 +239,58 @@ def test_every_forecast_page_is_read_or_the_collection_fails(monkeypatch, test_s
     call = fetch_landslide_forecasts(context, transport=httpx.MockTransport(answer))
     if max_pages > 1:
         fetched = asyncio.run(call)
-        assert len(fetched.items.rows) == 3 and fetched.provenance == {"pages": 2, "source_rows": 3} and asked == [1, 2]
+        assert len(fetched.items.rows) == 3 and fetched.provenance == {
+            "pages": 2, "source_rows": 3, "unreadable": 0, "no_end": 0, "unreadable_end": 0} and asked == [1, 2]
     else:
         with pytest.raises(SourceFileError):
             asyncio.run(call)
+
+
+@pytest.mark.parametrize("change", [
+    {"frstFrcstIssuDt": "26년 12월 13일"}, {"frstFrcstIssuDt": None}, {"ocrnFrcstIssuInsttNm": " "}, {"frcstIssuKindNm": None},
+    {"lastFrcstRmvDt": "26년 12월 13일"}])
+def test_a_changed_source_format_fails_instead_of_looking_empty(change):
+    good, bad = (forecasts(row).rows[0] for row in ({}, change))
+    assert check_readable("예보", [good] * 9_990 + [bad] * 10)["no_end"] == 0  # 몇 건은 원천의 실수로 본다.
+    with pytest.raises(SourceFileError, match="읽지 못했습니다"):
+        check_readable("예보", [good] * 9_989 + [bad] * 11)
+
+
+def test_a_renamed_end_field_fails_but_forecasts_without_an_end_do_not():
+    ended, automatic = (forecasts(row).rows[0] for row in ({}, {"lastFrcstRmvDt": None}))
+    assert check_readable("예보", [ended] * 6 + [automatic] * 4) == {"unreadable": 0, "no_end": 4, "unreadable_end": 0}
+    with pytest.raises(SourceFileError, match="해제 시각이 없습니다"):
+        check_readable("예보", [automatic] * 10)
+
+
+def test_unreadable_forecasts_do_not_delete_the_stored_ones(monkeypatch, test_settings):
+    monkeypatch.setattr("app.services.landslide_forecasts.MIN_SOURCE_ROWS", 1)
+    key, row = "krforest_landslide_forecast_issues", FIXTURE["landslide_forecasts"][0]
+    now = now_utc().astimezone(timezone(timedelta(hours=9)))
+    good = {**row, "frstFrcstIssuDt": f"{now - timedelta(hours=2):%Y-%m-%d %H:%M:%S}", "lastFrcstRmvDt": f"{now:%Y-%m-%d %H:%M:%S}"}
+    old = {**row, "frstFrcstIssuDt": "2020-08-01 10:00:00", "lastFrcstRmvDt": "2020-08-02 10:00:00"}
+
+    async def body(app):
+        kept = []
+        async with app.state.session_factory() as session:
+            for items, fails in (([good], False), ([{**good, "frstFrcstIssuDt": "26년 12월"}], True), ([old], False)):
+                async def fetch(context, items=items):
+                    return await fetch_landslide_forecasts(replace(context, settings=SimpleNamespace(data_go_kr_service_key="k" * 20)),
+                        transport=httpx.MockTransport(lambda _request: httpx.Response(200, json={"response": {
+                            "header": {"resultCode": "00", "resultMsg": "NORMAL SERVICE."},
+                            "body": {"items": {"item": items}, "numOfRows": 1000, "pageNo": 1, "totalCount": 1}}})))
+
+                call = SourceFeatureCollectionService(test_settings, replace(DATASETS[key], fetch=fetch)).collect(session)
+                if fails:
+                    with pytest.raises(SourceFileError):
+                        await call
+                else:
+                    await call
+                kept.append(await session.scalar(select(func.count()).select_from(SourceFeature).where(SourceFeature.source == key)))
+        return kept
+
+    with TestClient(create_app(test_settings), client=("127.0.0.1", 50000)) as client:
+        assert client.portal.call(body, client.app) == [1, 1, 0]
 
 
 def test_forecasts_need_a_key(test_settings):

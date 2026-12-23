@@ -24,6 +24,7 @@ from uuid import UUID, uuid5
 from sqlalchemy import exists, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.time_utils import now_utc
 from app.models import PlaceId, SourceFeature
 from app.services.source_feature_identity import haversine_meters, make_payload_hash, normalize_korean_text
 
@@ -124,6 +125,9 @@ async def move_place_ids(session: AsyncSession, old_id: UUID, new_id: UUID) -> i
         raise PlaceMoveError("같은 데이터셋의 사라진 장소에서 지금 있는 장소로만 옮깁니다")
     moved = await session.execute(update(PlaceId).where(PlaceId.source_feature_id == old.id).values(
         source_feature_id=new.id, is_primary=False).execution_options(synchronize_session=False))
+    # 번호에 붙은 추천 명단과 사진도 함께 옮겨 온다.
+    await session.execute(update(SourceFeature).where(SourceFeature.id.in_([old.id, new.id])).values(
+        revision=SourceFeature.revision + 1, changed_at=now_utc()).execution_options(synchronize_session=False))
     return moved.rowcount
 
 

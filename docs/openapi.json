@@ -1029,6 +1029,16 @@
             "title": "Provider",
             "type": "string"
           },
+          "source_name": {
+            "description": "명단을 만든 곳. 화면에 적을 출처",
+            "title": "Source Name",
+            "type": "string"
+          },
+          "source_url": {
+            "description": "명단을 알린 곳의 주소",
+            "title": "Source Url",
+            "type": "string"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -1037,7 +1047,9 @@
         "required": [
           "key",
           "title",
-          "provider"
+          "provider",
+          "source_name",
+          "source_url"
         ],
         "title": "ExportPlaceListEntry",
         "type": "object"
@@ -5872,7 +5884,7 @@
             "type": "number"
           },
           "same_spot": {
-            "description": "모두 한자리에 있어 확대해도 풀리지 않는다",
+            "description": "끝까지 확대해도 풀리지 않는다",
             "title": "Same Spot",
             "type": "boolean"
           }

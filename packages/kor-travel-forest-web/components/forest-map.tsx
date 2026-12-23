@@ -5,13 +5,13 @@ import * as maplibregl from "maplibre-gl";
 import { Marker, Popup, useMap, VWorldMapView, type MapLibreMap } from "vworld-map-web";
 import { MapStatusOverlay, createMapStatusFallback, useMapBasemap } from "@kor-travel/ui/map-engine";
 import { MapMarkerSkipLink, MapMarkerSkipTarget } from "@kor-travel/ui/map-marker-skip";
-import { clusterCountLabel, clusterFlyZoom } from "@kor-travel/ui/map-markers";
+import { clusterCountLabel } from "@kor-travel/ui/map-markers";
 import { focusClusterCanvas, MapOverlapPicker } from "@kor-travel/ui/map-presentation";
 import { NEUTRAL_TILE_DATA_URI, parseVWorldBrowserKey } from "@kor-travel/ui/vworld-key";
 
 import type { Cluster, Course, MapData, MapItem, Place, Trail } from "@/lib/api";
 import { KINDS, kindColor } from "@/lib/format";
-import { bunchFacilities, bunchPixels, MAX_ZOOM, TRAIL_ZOOM, trailOffsets } from "@/lib/spread";
+import { bunchFacilities, bunchPixels, closer, MAX_ZOOM, picks, TRAIL_ZOOM, trailOffsets } from "@/lib/spread";
 import { KindIcon } from "./kind-icon";
 
 maplibregl.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
@@ -154,9 +154,9 @@ function Pin({ place, label = false, chosen = false, small = false, offset, onSe
 }
 
 /** 여러 곳을 묶은 표식. 산길 화면의 시설 묶음(`small`)은 시설과 같은 색이고 작다. */
-function Bunch({ cluster, index, small = false, onOpen }: { cluster: Cluster; index: number; small?: boolean; onOpen: (cluster: Cluster, index: number, element: HTMLElement) => void }) {
+function Bunch({ cluster, index, pick, small = false, onOpen }: { cluster: Cluster; index: number; pick: boolean; small?: boolean; onOpen: (cluster: Cluster, index: number, element: HTMLElement) => void }) {
   return <Marker lngLat={[cluster.longitude, cluster.latitude]} isCluster zIndex={3} className={small ? "bunch small" : "bunch"} interactionId={`cluster:${index}`}
-    ariaLabel={`${clusterCountLabel(cluster.count)} 묶음, ${cluster.same_spot ? "눌러 고르기" : "눌러 확대"}`}
+    ariaLabel={`${clusterCountLabel(cluster.count)} 묶음, ${pick ? "눌러 고르기" : "눌러 확대"}`}
     onClick={(_event, _context, marker) => onOpen(cluster, index, marker.getElement())}>
     <span className="marker" style={small ? kindColor("park") : undefined}><span className="vis" style={small ? undefined : bunchSize(cluster.count)}>{cluster.count.toLocaleString()}</span></span>
   </Marker>;
@@ -196,13 +196,13 @@ export default function ForestMap({ data, zoom, trail, course, chosen, me, listI
   const open = (cluster: Cluster, index: number, element: HTMLElement) => {
     const center: [number, number] = [cluster.longitude, cluster.latitude];
     const items = (facilities ?? data)?.items.filter(item => item.cluster === index) ?? [];
-    if (cluster.same_spot && items.length) {
+    if (picks(cluster, zoom) && items.length) {
       setOverlap({ center, items, opener: element });
       requestAnimationFrame(() => picker.current?.querySelector("button")?.focus());
       return;
     }
     focusClusterCanvas(element, container.current?.querySelector<HTMLCanvasElement>("canvas.maplibregl-canvas") ?? null);
-    onMove(center, clusterFlyZoom(zoom));
+    onMove(center, closer(zoom));
   };
 
   return <div ref={container} className="map" role="region" aria-label="숲·산 지도" tabIndex={-1}>
@@ -214,12 +214,12 @@ export default function ForestMap({ data, zoom, trail, course, chosen, me, listI
       {trail ? <>
         <TrailLines courses={trail.courses} chosen={course?.id ?? null} onCourse={onCourse} />
         {facilities?.items.map(item => item.cluster === null ? <Pin key={item.id} place={item} small onSelect={pick} /> : null)}
-        {facilities?.clusters.map((cluster, index) => <Bunch key={`${cluster.longitude},${cluster.latitude}`} cluster={cluster} index={index} small onOpen={open} />)}
+        {facilities?.clusters.map((cluster, index) => <Bunch key={`${cluster.longitude},${cluster.latitude}`} cluster={cluster} index={index} pick={picks(cluster, zoom)} small onOpen={open} />)}
         {course ? <Marker lngLat={course.lines[0][0]} zIndex={5}><span className="start-mark"><span>출발</span></span></Marker> : null}
       </> : <>
         {data?.items.map(item => item.cluster === null && item.id !== chosen?.id
           ? <Pin key={item.id} place={item} label={item.kind === "trail" && named} offset={offsets?.get(item.id)} onSelect={pick} /> : null)}
-        {data?.clusters.map((cluster, index) => <Bunch key={`${cluster.longitude},${cluster.latitude}`} cluster={cluster} index={index} onOpen={open} />)}
+        {data?.clusters.map((cluster, index) => <Bunch key={`${cluster.longitude},${cluster.latitude}`} cluster={cluster} index={index} pick={picks(cluster, zoom)} onOpen={open} />)}
         {chosen ? <Pin place={chosen} chosen /> : null}
       </>}
       {me ? <Marker lngLat={me} zIndex={2}><span className="me" role="img" aria-label="내 위치" /></Marker> : null}
