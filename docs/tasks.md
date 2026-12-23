@@ -5,16 +5,14 @@
 
 ## 배포와 수집
 
-- [ ] **FOREST-N150-DEPLOY / P1 / Forest·Manager** — 첫 배포를 마무리한다. 컨테이너 네 개는 2026-12-23에 떴고 `0001_initial`을 [배포 기록](runbooks/deployment.md#스키마)에 적었다.
-  남은 일은 공개 주소 연결, Manager 등록, 공용 Dagster에 싣기, 백업, 첫 수집이다. 순서는 [배포 런북](runbooks/deployment.md#첫-배포)에 있다. 공개 웹은 띄우지 않는다.
 - [ ] **FOREST-TRUST-PROXY / P2 / Forest** — 공개 지도(#36)를 배포하며 관리 화면을 다시 만들 때 로그인 제한을 전체 합산에서 클라이언트 주소별로 바꾼다.
   켜고 확인하고 되돌리는 방법은 [배포 런북](runbooks/deployment.md#로그인-제한을-주소별로-바꾸기)에 있다.
-- [ ] **FOREST-TRAIL-SOURCES / P1 / Forest** — 배포한 뒤 숲길 지점 두 자료를 한 번씩 끝까지 받은 것을 확인한다. 월간 일정은 Map이 직접 수집을 끈 뒤 켠다. 504가 이어지면 다음 실행이
-  실패한 페이지부터 받는다([숲·산 원천 수집](architecture/forest-sources.md)).
 - [ ] **FOREST-LANDSLIDE-LIVE / P2 / Forest** — 산사태 예보를 한 번 받아 실제 API의 건수와 형식을 확인한다. 수집기는 저장된 원천 행으로만 확인했다. **일정을 켜기 전에 소유자
   확인을 받는다.** 하루 약 66번을 부르며, 소유자가 승인한 호출(숲길 지점, 한 달 약 33번)에 들어 있지 않다([호출 수](architecture/forest-sources.md#산사태-예보)).
 - [ ] **FOREST-SCRIPT-PAGE / P3 / Forest** — HTTP 200으로 `<script>`만 오는 응답도 일시 오류로 다룰지 정한다. 지금은 `<html>`이나 `<!doctype html>`로 시작하는
   본문만 다시 받고, 나머지는 원천 형식 변경으로 멈춘다. 실제로 온 응답을 보고 정한다.
+- [ ] **FOREST-SCHEDULES / P1 / Forest** — 수집 일정 세 개와 재실행 센서를 함께 켠다. 방법은 [배포 런북](runbooks/deployment.md#수집-일정-켜기)에 있다.
+- [ ] **FOREST-ALERTS / P1 / Forest·Manager** — 데이터셋이 45일 넘게 갱신되지 않으면 알리는 경보를 더한다. 첫 정기 수집(2027-01-04) 전에 설치한다.
 
 ## Map과 PinVi
 
