@@ -61,6 +61,7 @@ async def _set_state(session, source: str, **values) -> None:
     *(f"/v1/service/exports/source-features/{dataset}" for dataset in DATASETS),
     "/v1/service/exports/places?bbox=127,37,128,38", "/v1/service/exports/places/search?q=산림",
     "/v1/service/exports/places/batch?id=6f0c3d0e-5b0f-5c53-9f55-1a7f2a1d7c11",
+    "/v1/service/exports/places/containing?latitude=37.6&longitude=127",
 ])
 def test_exports_hide_without_token_or_from_a_remote_peer(test_settings: Settings, path: str) -> None:
     test_settings.forest_service_export_token = TOKEN
