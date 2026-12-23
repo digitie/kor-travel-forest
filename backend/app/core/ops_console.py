@@ -130,7 +130,7 @@ def _secret_variants(value: str) -> set[str]:
 def configured_secrets(settings: Any) -> tuple[str, ...]:
     names = (
         "data_go_kr_service_key",
-        "forest_admin_write_token", "forest_service_export_token",
+        "forest_admin_write_token", "forest_service_export_token", "forest_service_export_token_next",
     )
     raw = {str(getattr(settings, name, None) or "").strip() for name in names}
     raw.add(str(getattr(settings, "kt_ops_telegram_bot_token", None) or "").strip())

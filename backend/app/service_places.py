@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -18,12 +18,11 @@ from kortravelcommon.web.problems import ProblemException, unavailable
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import Settings
 from app.core.time_utils import serialize_utc
 from app.models import PlaceId, PlaceList, PlaceListItem, SourceFeature
 from app.schemas import (ExportListedPlace, ExportPlace, ExportPlaceBatch, ExportPlaceBatchItem, ExportPlaceDetail, ExportPlaceList,
                          ExportPlaceListDetail)
-from app.service_exports import begin_snapshot, bounded, end_snapshot, require_service_access
+from app.service_exports import begin_snapshot, bounded, end_snapshot
 from app.services.containing_areas import ContainingAreas
 from app.services.place_extras import Extras, read_extras
 from app.services.source_features import DATASETS
@@ -90,10 +89,9 @@ def _bbox(value: str) -> tuple[float, float, float, float]:
     return west, south, east, north
 
 
-def build_service_place_router(settings: Settings, get_db: Callable[..., AsyncIterator[AsyncSession]]) -> APIRouter:
-    def require_service_token(request: Request) -> None:
-        require_service_access(request, settings)
-
+def build_service_place_router(
+    get_db: Callable[..., AsyncIterator[AsyncSession]], require_service_token: Callable[..., Awaitable[Any]],
+) -> APIRouter:
     areas = ContainingAreas()
     router = APIRouter(prefix="/service/exports/places", dependencies=[Depends(require_service_token)], tags=["service-places"])
 

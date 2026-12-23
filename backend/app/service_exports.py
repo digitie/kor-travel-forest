@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import asyncio
 import gzip
-import ipaddress
 import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
@@ -38,8 +37,9 @@ from typing import Any
 
 from anyio import CapacityLimiter, to_thread
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from kortravelcommon.auth import constant_time_equal, peer_in_networks
 from kortravelcommon.pg_errors import pg_error_info
+from kortravelcommon.service_tokens import ServiceKey, ServiceTokenUsage
+from kortravelcommon.web.service_tokens import hidden_rejection, service_token_dependency
 from pydantic import BaseModel, TypeAdapter
 from sqlalchemy import Text, cast, func, select
 from sqlalchemy.exc import DBAPIError
@@ -61,7 +61,6 @@ from app.services.source_feature_types import SourceDataset
 from app.services.source_geometry import to_geojson
 
 SERVICE_TOKEN_HEADER = "x-kor-travel-forest-service-token"
-MIN_SERVICE_TOKEN_LENGTH = 32
 #: 참조 데이터 stale 기준 — 집합을 원천과 마지막으로 맞춘 때(`last_applied_at`)에서 이만큼 지나면 503(그 사이의 실패한
 #: 시도는 503 사유가 아니다). 데이터셋마다 그때의 정기 주기의 3배다.
 def reference_stale_after(source: str, moment: datetime | None = None) -> timedelta:
@@ -125,11 +124,8 @@ _SOURCE_FEATURE_COLUMNS = (
 
 
 def build_service_export_router(
-    settings: Settings, get_db: Callable[..., AsyncIterator[AsyncSession]],
+    get_db: Callable[..., AsyncIterator[AsyncSession]], require_service_token: Callable[..., Awaitable[Any]],
 ) -> APIRouter:
-    def require_service_token(request: Request) -> None:
-        require_service_access(request, settings)
-
     router = APIRouter(prefix="/service/exports", dependencies=[Depends(require_service_token)],
                        tags=["service-exports"])
     # app마다 하나. 기동 전(event loop 밖)에 만들어도 anyio가 첫 사용 때 backend에 묶는다.
@@ -182,27 +178,17 @@ def _page_length(sizes: Sequence[int]) -> int:
     return len(sizes)
 
 
-def require_service_access(request: Request, settings: Settings) -> None:
-    """서비스 토큰과 실제 접속 주소를 함께 본다."""
-    configured = settings.forest_service_export_token or ""
-    provided = request.headers.get(SERVICE_TOKEN_HEADER, "")
-    if len(configured) < MIN_SERVICE_TOKEN_LENGTH or not constant_time_equal(
-        provided.encode(), configured.encode(),
-    ) or not _client_allowed(request, settings):
-        raise HTTPException(status_code=404, detail="Not Found")
+def service_keys(settings: Settings) -> list[ServiceKey]:
+    """내보내기를 여는 키. 바꾸는 동안에는 지금 키와 다음 키가 모두 통한다."""
+    return [ServiceKey("exports", settings.forest_service_export_token, settings.forest_service_export_token_next,
+                       actor="service:exports")]
 
 
-def _client_allowed(request: Request, settings: Settings) -> bool:
-    """접속한 peer 주소가 허용 대역 안인가. IPv4-mapped IPv6는 IPv4로 본다."""
-    if request.client is None:
-        return False
-    try:
-        address = ipaddress.ip_address(request.client.host)
-    except ValueError:
-        return False
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-        address = address.ipv4_mapped
-    return peer_in_networks(address, settings.service_export_allowed_client_networks)
+def service_access(settings: Settings, usage: ServiceTokenUsage) -> Callable[..., Awaitable[Any]]:
+    """서비스 토큰과 실제 접속 주소를 함께 보는 의존성. 통과하지 못하면 없는 경로와 같은 404다."""
+    return service_token_dependency(
+        service_keys(settings), header=SERVICE_TOKEN_HEADER, networks=settings.service_export_allowed_client_networks,
+        usage=usage, on_reject=hidden_rejection)
 
 
 def _busy() -> HTTPException:

@@ -34,6 +34,7 @@ services:
       # Map 내부 export(ADR-013). bridge network라 host에서 들어온 접속도 docker gateway 주소로 보인다 —
       # standalone에서 Map을 붙이려면 그 대역을 SERVICE_EXPORT_ALLOWED_CLIENTS_CSV에 더한다.
       FOREST_SERVICE_EXPORT_TOKEN: "${FOREST_SERVICE_EXPORT_TOKEN:-}"
+      FOREST_SERVICE_EXPORT_TOKEN_NEXT: "${FOREST_SERVICE_EXPORT_TOKEN_NEXT:-}"
       SERVICE_EXPORT_ALLOWED_CLIENTS_CSV: "${SERVICE_EXPORT_ALLOWED_CLIENTS_CSV:-127.0.0.1/32,::1/128}"
       BACKUP_DIR: "${BACKUP_DIR:-/app/backups}"
       BACKUP_RETENTION_COUNT: "${BACKUP_RETENTION_COUNT:-14}"

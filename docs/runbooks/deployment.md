@@ -64,7 +64,7 @@ Dagster 화면은 공용 `https://dagster.digitie.mywire.org`다. forest 전용 
 | `DATA_GO_KR_SERVICE_KEY` | 숲길 지점과 산사태 예보 수집만 실패한다. 기동과 다른 수집은 그대로다. 첫 배포에는 비워 둬도 된다. 화면에서 저장해도 된다 |
 | `FOREST_ADMIN_WRITE_TOKEN` | 관리 화면의 조회와 실행이 모두 막힌다 |
 | `KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY` | 화면에서 제공자 키를 저장하지 못한다(503) |
-| `FOREST_SERVICE_EXPORT_TOKEN` | PinVi가 숲·산 장소를 읽지 못한다. PinVi는 같은 서버의 `127.0.0.1:12402`로 이 토큰을 보내 읽는다. PinVi에도 같은 값을 넣고, 다른 서비스의 토큰과는 달라야 한다. gateway로는 읽지 않으므로 `FOREST_EXPORT_CONSUMER_CIDR`은 비워 둔다 |
+| `FOREST_SERVICE_EXPORT_TOKEN` | PinVi가 숲·산 장소를 읽지 못한다. 32자보다 짧거나 예시 값이면 백엔드가 뜨지 않는다. PinVi는 같은 서버의 `127.0.0.1:12402`로 이 토큰을 보내 읽는다. PinVi에도 같은 값을 넣고, 다른 서비스의 토큰과는 달라야 한다. gateway로는 읽지 않으므로 `FOREST_EXPORT_CONSUMER_CIDR`은 비워 둔다 |
 | `KT_OPS_LIVE_TICKET_SECRET`, `KT_OPS_LIVE_ALLOWED_ORIGINS`, `FOREST_OPS_LIVE_URL` | 실시간 로그가 열리지 않는다 |
 | `OPS_TELEMETRY_ENABLED=true` | 운영 콘솔의 조회가 막히고 호출 기록이 쌓이지 않는다 |
 | `OPS_BRIDGE_ENABLED=true` | 수집 실행의 변화가 운영 콘솔에 바로 나타나지 않는다. 위의 `OPS_TELEMETRY_ENABLED`도 켜야 한다 |
@@ -462,6 +462,18 @@ DB까지 함께 버리는 실험은 `docker compose -f docker-compose.live.yml u
 `FOREST_UI_TRUST_PROXY`(`true`는 1)를 쓴다. 앞단 설정을 확인한 뒤 바꾼다. 확인하고 되돌리는 방법은 Manager의
 [forest 등록 문서](https://github.com/digitie/kor-travel-docker-manager/blob/main/docs/forest-onboarding.md) 4절 10번에 있다. 값은 관리 화면 컨테이너를 만들 때만 읽으므로
 바꾼 뒤 관리 화면을 다시 만든다. 앞단 프록시를 바꾸면 다시 확인한다.
+
+## 접근 토큰 바꾸기
+
+백엔드는 `FOREST_SERVICE_EXPORT_TOKEN`과 `FOREST_SERVICE_EXPORT_TOKEN_NEXT`를 함께 받는다. 평소에는 뒤의 값을 비운다. 순서는 공용
+[접근 키 문서](https://github.com/digitie/kor-travel-common/blob/main/docs/runbooks/api-callers.md)의 "끊김 없이 바꾸기"를 따른다. 배포하기 전에 백엔드 이미지로
+값을 보이지 않고 확인한다.
+
+```bash
+python -m kortravelcommon.service_tokens FOREST_SERVICE_EXPORT_TOKEN
+```
+
+옛 토큰이 아직 쓰이는지는 지표 `forest_service_token_last_used_timestamp_seconds{key="exports",slot="current"}`로 본다.
 
 ## 스키마
 

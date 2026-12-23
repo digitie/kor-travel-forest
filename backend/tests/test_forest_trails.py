@@ -45,7 +45,7 @@ from app.services.source_features import DATASETS, SourceFeatureCollectionServic
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "forest_trails.json").read_text(encoding="utf-8"))
 SELECT = {"mountain_trails": select_mountain_trails, "dulle_trails": select_dulle_trails}
-TOKEN = "s" * 40
+TOKEN = "forest-test-token-Zq7Lw2Xc9Rb4Tn6Vm1"
 
 
 def trail_file(key: str, *, compared: bool = True, backwards: bool = False) -> TrailFile:
@@ -193,7 +193,7 @@ def test_ended_forecasts_are_deleted_and_an_empty_result_is_a_success(test_setti
                 if not rows:
                     exported = client.get(f"/v1/service/exports/source-features/{key}?limit=1")
                     assert (exported.status_code, exported.json()["items"]) == (200, [])
-            state = next(item for item in (await provider_status(session, test_settings)).items if item.source == key)
+            state = next(item for item in (await provider_status(session, service_key_ready=True)).items if item.source == key)
         return results, state
 
     test_settings.forest_service_export_token = TOKEN
@@ -309,7 +309,7 @@ def _forecast_app(monkeypatch, test_settings):
     """`collect(원천이 준 행)`은 실패 문구와 저장된 예보(기관 이름 → 속성)를 돌려준다."""
     monkeypatch.setattr("app.services.landslide_forecasts.MIN_SOURCE_ROWS", 1)
     test_settings.data_go_kr_service_key = "k" * 20
-    test_settings.forest_service_export_token = "t" * 40
+    test_settings.forest_service_export_token = TOKEN
 
     async def run_once(app, items):
         async def fetch(context):
@@ -329,7 +329,7 @@ def _forecast_app(monkeypatch, test_settings):
                 if isinstance(exc, SourceFileError):
                     assert failure_code(exc) == "SOURCE_SCHEMA_DRIFT" and rerun_delay(exc) is None
             run = await session.scalar(select(CollectionRun).order_by(CollectionRun.id.desc()).limit(1))
-            state = next(item for item in (await provider_status(session, test_settings)).items if item.source == LANDSLIDE)
+            state = next(item for item in (await provider_status(session, service_key_ready=True)).items if item.source == LANDSLIDE)
             assert (run.status, state.status) == (("failed", "failed") if error else ("success", "success"))
             assert error in {None, "unreachable"} or error in run.error_message
             rows = (await session.scalars(select(SourceFeature).where(SourceFeature.source == LANDSLIDE))).all()
@@ -402,7 +402,7 @@ def test_an_unreadable_row_does_not_stop_the_export_but_a_dead_source_does(monke
 
     with _forecast_app(monkeypatch, test_settings) as (client, collect):
         def exported():
-            return client.get(f"/v1/service/exports/source-features/{LANDSLIDE}", headers={SERVICE_TOKEN_HEADER: "t" * 40})
+            return client.get(f"/v1/service/exports/source-features/{LANDSLIDE}", headers={SERVICE_TOKEN_HEADER: TOKEN})
 
         def admin():
             return client.get(f"/v1/forest/source-features/{LANDSLIDE}").json()
@@ -505,7 +505,7 @@ def test_a_missing_key_fails_only_the_collections_that_need_it(test_settings, ke
             async with factory() as session:
                 with pytest.raises(Exception) as caught:
                     await SourceFeatureCollectionService(test_settings, DATASETS[key]).collect(session)
-                states = (await provider_status(session, test_settings)).items
+                states = (await provider_status(session, service_key_ready=False)).items
                 return caught.value, {item.source: (item.status, item.error_code) for item in states}
         finally:
             await engine.dispose()

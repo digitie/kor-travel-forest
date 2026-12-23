@@ -27,12 +27,13 @@ from app.core.log_redaction import install_request_log_redaction
 from app.core.read_timing import ReadTimingMiddleware
 from app.core.export_guard import ExportTransientDbMiddleware
 from app.core.problems import SERVICE_EXPORT_PATH_PREFIX, problem_body
+from kortravelcommon.service_tokens import ServiceTokenUsage, require_usable_service_keys
 from kortravelcommon.web.problems import ProblemException
 from app.services.provider_keys import DATA_GO_KR, api_keys
 from app.db.ops_console_restore import reset_restored_ledger
 from app.db.session import ALEMBIC_HEAD, create_engine_and_session_factory, init_database
 from app.public_api import build_public_router
-from app.service_exports import build_service_export_router
+from app.service_exports import build_service_export_router, service_access, service_keys
 from app.service_places import build_service_place_router
 from app.services.source_feature_routes import build_source_feature_router
 from app.models import ForestCollectionState
@@ -116,6 +117,7 @@ ADMIN_FORBIDDEN_DETAIL = "이 작업을 할 수 있는 관리 역할이 없습�
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     resolved_settings = settings or get_settings()
+    require_usable_service_keys(service_keys(resolved_settings))
     engine, session_factory = create_engine_and_session_factory(resolved_settings.database_url)
 
     def hide_provider_keys(_changed: frozenset[str]) -> None:
@@ -570,8 +572,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(build_public_router(get_db, get_session_factory), prefix="/v1")
     # 내부 서비스 일괄 export(ADR-013) — 서비스 토큰과 접속한 쪽의 주소(peer, 기본 loopback)로 닫힌다.
     app.state.provider_keys = provider_keys
-    app.include_router(build_service_export_router(resolved_settings, get_db), prefix="/v1")
-    app.include_router(build_service_place_router(resolved_settings, get_db), prefix="/v1")
+    app.state.service_token_usage = ServiceTokenUsage("forest", [key.name for key in service_keys(resolved_settings)])
+    require_service_token = service_access(resolved_settings, app.state.service_token_usage)
+    app.include_router(build_service_export_router(get_db, require_service_token), prefix="/v1")
+    app.include_router(build_service_place_router(get_db, require_service_token), prefix="/v1")
     # 공용 운영 콘솔 `{ops}`(capabilities·WS live·polling).
     app.include_router(ops_live.build_ops_router(
         ops_runtime, not_found_detail=ADMIN_NOT_FOUND_DETAIL,

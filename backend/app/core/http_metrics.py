@@ -83,7 +83,7 @@ class HttpMetrics:
         with self._lock:
             for operation, count in self._errors.items():
                 lines.append(f'forest_metrics_errors_total{{operation="{operation}"}} {count}')
-        shared = provider_keys_exposition("forest", request.app.state.provider_keys)
+        shared = provider_keys_exposition("forest", request.app.state.provider_keys) + request.app.state.service_token_usage.exposition()
         return self.render() + "\n".join(lines) + "\n" + shared.decode()
 
     async def measure(self, request: Request, call_next) -> Response:
@@ -124,6 +124,7 @@ def install_http_metrics(app: FastAPI, runtime: ops_live.OpsRuntime, *, not_foun
     if token in {
         (settings.forest_admin_write_token or "").strip(),
         (settings.forest_service_export_token or "").strip(),
+        (settings.forest_service_export_token_next or "").strip(),
     }:
         token = None
     bearer = bearer_metrics_dependency(token)

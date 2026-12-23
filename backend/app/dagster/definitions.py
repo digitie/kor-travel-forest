@@ -125,7 +125,8 @@ _PASSTHROUGH_ERRORS = (KeyboardInterrupt, SystemExit, DagsterExecutionInterrupte
 def _secret_forms() -> list[str]:
     try:
         settings = get_settings()
-        secrets = [settings.data_go_kr_service_key, settings.forest_admin_write_token, settings.forest_service_export_token]
+        secrets = [settings.data_go_kr_service_key, settings.forest_admin_write_token, settings.forest_service_export_token,
+                   settings.forest_service_export_token_next]
         # 외부 API 키는 환경 설정의 값과 이 프로세스가 읽은 저장값을 모두 가린다.
         secrets.extend(worker_keys(settings).secret_values())
         try:

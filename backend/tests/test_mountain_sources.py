@@ -35,7 +35,7 @@ from app.services.trail_points import fetch_points, select_points
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "mountain_sources.json").read_text(encoding="utf-8"))
 FILES, ROWS = FIXTURE["courses"]["files"], FIXTURE["points"]["rows"]
-TOKEN = "s" * 40
+TOKEN = "forest-test-token-Zq7Lw2Xc9Rb4Tn6Vm1"
 HEADERS = {"X-Kor-Travel-Forest-Service-Token": TOKEN}
 KEY = "test-service-key"
 

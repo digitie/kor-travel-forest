@@ -36,10 +36,12 @@ class Settings(BaseSettings):
     #: `kortravelcommon.secrets.credential_key_env_name("FOREST_")`). 쉼표로 구분한 Fernet key 목록, 첫 key로 암호화한다.
     #: 없으면 키 저장(PATCH)은 503 `SECRET_KEY_MISSING`이고 실효 키는 env다. API·Dagster 둘 다 같은 값이 필요하다.
     forest_credential_encryption_key: SecretStr | None = None
-    # kor-travel-map 등 내부 서비스가 `/v1/service/exports/*`를 읽는 토큰(ADR-013). 32자 미만이면
-    # 경로 전체가 404다. 허용 Host는 loopback 이름만 — 외부 reverse proxy(pr-api)를 거친 요청은
+    # kor-travel-map 등 내부 서비스가 `/v1/service/exports/*`를 읽는 토큰(ADR-013). 없으면 경로 전체가 404이고,
+    # 짧거나 예시 값이면 앱이 뜨지 않는다. 허용 Host는 loopback 이름만 — 외부 reverse proxy(pr-api)를 거친 요청은
     # 토큰이 맞아도 닫힌다.
     forest_service_export_token: str | None = None
+    #: 토큰을 바꾸는 동안 함께 받는 다음 토큰.
+    forest_service_export_token_next: str | None = None
     #: export에 접속할 수 있는 peer 주소 대역(CIDR). Host 헤더가 아니라 실제 접속 주소로 판정한다.
     service_export_allowed_clients_csv: str = "127.0.0.1/32,::1/128"
     #: 필드 채움률 게이트(`services/field_completeness.py`): 직전 성공 기준선보다 채움률이 이 값(절대 비율)보다 더 떨어진
