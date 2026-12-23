@@ -22,6 +22,7 @@ from app.core.time_utils import serialize_utc
 from app.models import PlaceId, SourceFeature
 from app.schemas import ExportPlace, ExportPlaceBatch, ExportPlaceBatchItem, ExportPlaceDetail, ExportPlaceList
 from app.service_exports import begin_snapshot, bounded, end_snapshot, require_service_access
+from app.services.containing_areas import ContainingAreas
 from app.services.source_features import DATASETS
 from app.services.source_geometry import in_korea, to_geojson
 
@@ -87,6 +88,7 @@ def build_service_place_router(settings: Settings, get_db: Callable[..., AsyncIt
     def require_service_token(request: Request) -> None:
         require_service_access(request, settings)
 
+    areas = ContainingAreas()
     router = APIRouter(prefix="/service/exports/places", dependencies=[Depends(require_service_token)], tags=["service-places"])
 
     @router.get("", response_model=ExportPlaceList)
@@ -145,6 +147,20 @@ def build_service_place_router(settings: Settings, get_db: Callable[..., AsyncIt
         await end_snapshot(session)
         return ExportPlaceBatch(items=[ExportPlaceBatchItem(
             requested_id=key, place=ExportPlace(**_place(rows[key])) if key in rows else None) for key in dict.fromkeys(id)])
+
+    @router.get("/containing", response_model=ExportPlaceList)
+    @bounded
+    async def areas_containing(
+        latitude: Annotated[float, Query(ge=32, le=39.5, allow_inf_nan=False)],
+        longitude: Annotated[float, Query(ge=123, le=133, allow_inf_nan=False)],
+        session: AsyncSession = Depends(get_db),
+    ) -> ExportPlaceList:
+        """이 좌표를 덮는 국립공원과 보호지역. 작은 면이 앞이다. 없으면 빈 목록이다. 자르지 않는다."""
+        await begin_snapshot(session)
+        ids = await areas.find(session, longitude, latitude)
+        rows = (await session.execute(_active().where(SourceFeature.id.in_(ids)))).all() if ids else []
+        await end_snapshot(session)
+        return _list(sorted(rows, key=lambda row: ids.index(row.id)), len(rows))
 
     @router.get("/{place_id}", response_model=ExportPlaceDetail, responses={404: {"description": "모르는 장소 번호"}})
     @bounded

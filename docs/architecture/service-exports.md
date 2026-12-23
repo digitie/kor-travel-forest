@@ -59,6 +59,7 @@ PinVi 서버가 쓴다. 인증과 시간 상한은 위와 같고 코드의 정�
 | `/v1/service/exports/places?bbox=&dataset=` | 범위 안의 장소 | 500개 |
 | `/v1/service/exports/places/search?q=&dataset=` | 이름 검색 | 2자 이상, 50개 |
 | `/v1/service/exports/places/batch?id=&id=` | 번호 여러 개를 한꺼번에 | 100개 |
+| `/v1/service/exports/places/containing?latitude=&longitude=` | 좌표를 덮는 국립공원과 보호지역. 작은 면이 앞이다 | 없음 |
 | `/v1/service/exports/places/{place_id}?geometry=true` | 상세. `geometry`를 주면 경로의 선도 낸다 | 1개 |
 
 - **번호 규칙**: forest 번호는 `UUIDv5(6f0c3d0e-5b0f-5c53-9f55-1a7f2a1d7c11, "데이터셋|원천 식별자")`다. DB를 새로 만들어도 같다. 규칙이 바뀌면 저장된 여행이

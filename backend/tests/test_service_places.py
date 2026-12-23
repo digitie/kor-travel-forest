@@ -16,13 +16,14 @@ from app.deploy.place_ids import read_places
 from app.main import create_app
 from app.models import PlaceId, SourceFeature
 from app.services.place_ids import (
-    DatasetNotCollectedError, ForestPlace, MapPlace, assign_place_ids, forest_place_id, import_map_places, match_places)
+    DatasetNotCollectedError, ForestPlace, MapPlace, PlaceMoveError, assign_place_ids, forest_place_id, import_map_places, match_places,
+    move_place_ids, rename_candidates)
 from app.services.source_geometry import encode_lines
 
 TOKEN = "s" * 40
 HEADERS = {"X-Kor-Travel-Forest-Service-Token": TOKEN}
 PATH = "/v1/service/exports/places"
-PARKS, COURSES = "knps_restrooms", "krmount_courses"
+PARKS, COURSES, AREAS = "knps_restrooms", "krmount_courses", "knps_protected_areas"
 
 
 def feature(source: str, key: str, name: str, latitude: float | None, longitude: float | None, **values) -> SourceFeature:
@@ -156,7 +157,7 @@ def test_bounds_and_search_filter_sort_and_report_truncation(client):
 @pytest.mark.parametrize("query", [
     "", "?bbox=1,2,3", "?bbox=a,b,c,d", "?bbox=128,36,127,37", "?bbox=0,0,1,1", "?bbox=nan,36,128,37",
     "?bbox=127,36,128,37&dataset=unknown", "?bbox=127,36,128,37&limit=501", "/search?q=가", "/search?q=%20%20가",
-    "/batch", "/not-a-uuid", "/batch?" + "&".join(["id=6f0c3d0e-5b0f-5c53-9f55-1a7f2a1d7c11"] * 101)])
+    "/batch", "/not-a-uuid", "/containing", "/containing?latitude=10&longitude=127", "/containing?latitude=nan&longitude=127", "/batch?" + "&".join(["id=6f0c3d0e-5b0f-5c53-9f55-1a7f2a1d7c11"] * 101)])
 def test_bad_requests_are_refused(client, query):
     assert client.get(PATH + query).status_code == 422
 
@@ -182,6 +183,59 @@ def test_import_file_is_checked_before_anything_is_written(tmp_path):
         path.write_text("\n".join(map(json.dumps, bad)), encoding="utf-8")
         with pytest.raises(SystemExit):
             read_places(path)
+
+
+def box(west: float, south: float, east: float, north: float) -> bytes:
+    import shapely
+
+    return shapely.to_wkb(shapely.box(west, south, east, north), byte_order=1, output_dimension=2)
+
+
+def test_areas_covering_a_point_come_smallest_first_and_follow_changes(client):
+    seed(client,
+         feature(AREAS, "park", "큰 국립공원", 36.5, 127.5, geometry_wkb=box(127, 36, 128, 37),
+                 attributes_json={"area_kind": "national_park", "category_code": "01020101"}),
+         feature(AREAS, "wet", "작은 습지", 36.15, 127.15, geometry_wkb=box(127.1, 36.1, 127.2, 36.2),
+                 attributes_json={"area_kind": "protected_area", "category_code": "01020400"}),
+         feature(AREAS, "gone", "없어진 곳", 36.5, 127.5, geometry_wkb=box(127, 36, 128, 37), retired_at=now_utc()))
+
+    def names(latitude, longitude):
+        response = client.get(f"{PATH}/containing", params={"latitude": latitude, "longitude": longitude})
+        assert response.status_code == 200 and response.json()["truncated"] is False
+        return [item["name"] for item in response.json()["items"]]
+    assert names(36.15, 127.15) == ["작은 습지", "큰 국립공원"]
+    assert names(36.2, 127.2) == ["작은 습지", "큰 국립공원"]  # 경계선 위
+    assert names(36.5, 127.5) == ["큰 국립공원"] and names(35.0, 127.5) == []
+    # 항목이 바뀌면 색인을 다시 만든다.
+    run(client, lambda session: session.execute(update(SourceFeature).where(SourceFeature.source_entity_id == "wet").values(
+        retired_at=now_utc(), changed_at=now_utc())))
+    assert names(36.15, 127.15) == ["큰 국립공원"]
+
+
+def test_numbers_of_a_renamed_place_move_to_the_new_one(client):
+    long_ago, today = now_utc() - timedelta(days=60), now_utc()
+    seed(client, feature(PARKS, "옛이름", "옛이름", 36.0, 127.0, first_seen_at=long_ago, retired_at=today),
+         feature(PARKS, "새이름", "새이름", 36.0005, 127.0, first_seen_at=today),
+         feature(PARKS, "원래 있던 곳", "원래 있던 곳", 36.0005, 127.0, first_seen_at=long_ago))
+    old, new, other = (forest_place_id(PARKS, key) for key in ("옛이름", "새이름", "원래 있던 곳"))
+    found = run(client, rename_candidates)
+    assert [(item.old_id, item.new_id, item.distance_meters) for item in found] == [(old, new, 56)]
+    for wrong in ((new, old), (other, new), (old, uuid4())):
+        with pytest.raises(PlaceMoveError):
+            run(client, lambda session, pair=wrong: move_place_ids(session, *pair))
+    assert run(client, lambda session: move_place_ids(session, old, new)) == 1
+    body = client.get(f"{PATH}/{old}").json()
+    assert (body["place_id"], body["name"], body["retired_at"], body["aliases"]) == (str(new), "새이름", None, [str(old)])
+    assert run(client, rename_candidates) == [] and run(client, lambda session: move_place_ids(session, old, new)) == 0
+    # 은퇴한 옛 항목에는 번호를 다시 붙이지 않는다. 원천에 되살아나면 자기 번호를 도로 가져온다.
+    assert run(client, lambda session: assign_place_ids(session, PARKS, today)) == 0
+    assert client.get(f"{PATH}/{old}").json()["name"] == "새이름"
+
+    async def revive(session):
+        await session.execute(update(SourceFeature).where(SourceFeature.name == "옛이름").values(retired_at=None))
+        return await assign_place_ids(session, PARKS, today)
+    assert run(client, revive) == 0
+    assert client.get(f"{PATH}/{old}").json()["name"] == "옛이름" and client.get(f"{PATH}/{new}").json()["aliases"] == []
 
 
 def test_place_numbers_never_change():

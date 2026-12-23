@@ -451,6 +451,21 @@ python -m app.deploy.place_ids
 Map의 번호는 PinVi를 바꾸기 전에 이어받는다. 목록을 뽑는 쿼리는 [설계](../design/2026-12-22-forest-public-map.md#map-목록-뽑기)에 있다. 먼저 결과만 보고, 잇지 못한 장소를
 확인한 뒤 `--apply`를 붙인다.
 
+탐방로, 경계, 산림청 등산로, 둘레길은 서로 견주므로 `park_trail_collection_job`, `protected_area_collection_job`, `mountain_trail_collection_job`,
+`dulle_trail_collection_job` 순서로 받은 뒤 이어받는다. 받지 않은 자료가 목록에 있으면 아무것도 바꾸지 않고 멈춘다. 이미 이어받은 자료가 목록에 다시 있어도 된다.
+
+#### 이름이 바뀐 장소
+
+수목원, 산림복지, 대피소, 지질명소, 탐방로는 원천이 번호를 주지 않아 이름으로 식별자를 만든다. 이름이 바뀌면 옛 항목은 은퇴하고 새 항목이 생겨, 저장된 여행에서는
+없어진 곳으로 보인다. 수집 결과에 은퇴한 항목이 있으면 확인한다.
+
+```bash
+python -m app.deploy.place_ids --renamed                       # 은퇴한 곳에서 200m 안에 새로 생긴 곳
+python -m app.deploy.place_ids --move <옛 번호> <새 번호>          # 옮길 수를 보고, 맞으면 --apply를 붙인다
+```
+
+같은 곳인지 사람이 확인하고 하나씩 옮긴다. 옛 번호는 새 장소의 다른 번호가 된다.
+
 ## 보안 기준
 
 - API 문서 경로는 운영 compose가 꺼 둔다. 환경 파일로 켤 수 없다. 바깥에는 gateway의 허용 목록만 열린다.

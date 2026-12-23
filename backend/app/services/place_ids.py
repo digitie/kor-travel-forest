@@ -17,7 +17,7 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid5
 
@@ -45,14 +45,86 @@ def forest_place_id(source: str, source_entity_id: str) -> UUID:
 
 
 async def assign_place_ids(session: AsyncSession, source: str, now: datetime) -> int:
-    """번호가 없는 항목에 forest 번호를 붙인다. 부른 쪽이 commit한다."""
-    rows = (await session.execute(select(SourceFeature.id, SourceFeature.source_entity_id).where(
+    """번호가 없는 항목에 forest 번호를 붙인다. 부른 쪽이 commit한다.
+
+    이름이 바뀐 장소로 번호를 옮긴(`move_place_ids`) 옛 항목이 되살아나면 그 항목의 forest 번호를 도로 가져온다. 번호를 옮긴 채 은퇴해 있는
+    동안은 그대로 둔다.
+    """
+    rows = (await session.execute(select(SourceFeature.id, SourceFeature.source_entity_id, SourceFeature.retired_at).where(
         SourceFeature.source == source, ~exists().where(PlaceId.source_feature_id == SourceFeature.id)))).all()
+    numbers = {forest_place_id(source, row.source_entity_id): row for row in rows}
+    asked = list(numbers)
+    moved = [number for start in range(0, len(asked), _BATCH) for number in (await session.scalars(
+        select(PlaceId.place_id).where(PlaceId.place_id.in_(asked[start:start + _BATCH])))).all()]
+    for number in moved:
+        if numbers[number].retired_at is None:
+            await session.execute(update(PlaceId).where(PlaceId.place_id == number).values(
+                source_feature_id=numbers[number].id, is_primary=True).execution_options(synchronize_session=False))
+    rows = [row for number, row in numbers.items() if number not in set(moved)]
     for start in range(0, len(rows), _BATCH):
         await session.execute(insert(PlaceId), [
             {"place_id": forest_place_id(source, row.source_entity_id), "source_feature_id": row.id, "origin": "forest",
              "is_primary": True, "created_at": now} for row in rows[start:start + _BATCH]])
     return len(rows)
+
+
+class PlaceMoveError(ValueError):
+    """옮길 수 없는 번호다. 아무것도 바꾸지 않았다."""
+
+
+@dataclass(frozen=True, slots=True)
+class Rename:
+    """사라진 항목과, 이름만 바뀐 같은 곳으로 보이는 새 항목."""
+
+    dataset: str
+    old_id: UUID
+    old_name: str
+    new_id: UUID
+    new_name: str
+    distance_meters: int
+
+
+async def rename_candidates(session: AsyncSession) -> list[Rename]:
+    """이름이 바뀌어 번호가 끊긴 것으로 보이는 장소. 사람이 보고 하나씩 옮긴다.
+
+    원천이 번호를 주지 않는 자료는 이름으로 식별자를 만든다. 이름이 바뀌면 옛 항목은 은퇴하고 새 항목이 생긴다. 은퇴할 무렵 200m 안에 새로
+    생긴 항목을 찾는다. 확신할 수 없으므로 자동으로 옮기지 않는다.
+    """
+    rows = (await session.execute(select(
+        SourceFeature.source, SourceFeature.name, SourceFeature.latitude, SourceFeature.longitude, SourceFeature.first_seen_at,
+        SourceFeature.retired_at, PlaceId.place_id,
+    ).join(PlaceId, PlaceId.source_feature_id == SourceFeature.id).where(
+        PlaceId.is_primary.is_(True), SourceFeature.latitude.is_not(None)).order_by(SourceFeature.id))).all()
+    gone, alive = [row for row in rows if row.retired_at], defaultdict(list)
+    for row in rows:
+        if row.retired_at is None:
+            alive[row.source].append(row)
+    found = []
+    for old in gone:
+        for new in alive[old.source]:
+            if new.first_seen_at < old.retired_at - timedelta(days=1):
+                continue
+            meters = haversine_meters((old.latitude, old.longitude), (new.latitude, new.longitude))
+            if meters <= SAME_NAME_DISTANCE_M:
+                found.append(Rename(old.source, old.place_id, old.name, new.place_id, new.name, round(meters)))
+    return found
+
+
+async def move_place_ids(session: AsyncSession, old_id: UUID, new_id: UUID) -> int:
+    """사라진 장소의 번호를 모두 새 장소의 옛 번호로 옮긴다. 저장된 여행의 번호가 새 장소를 가리킨다. 부른 쪽이 commit한다."""
+    rows = {row.place_id: row for row in (await session.execute(select(
+        PlaceId.place_id, SourceFeature.id, SourceFeature.source, SourceFeature.retired_at,
+    ).join(SourceFeature, SourceFeature.id == PlaceId.source_feature_id).where(PlaceId.place_id.in_([old_id, new_id])))).all()}
+    if old_id not in rows or new_id not in rows:
+        raise PlaceMoveError("모르는 장소 번호입니다")
+    old, new = rows[old_id], rows[new_id]
+    if old.id == new.id:
+        return 0
+    if old.source != new.source or old.retired_at is None or new.retired_at is not None:
+        raise PlaceMoveError("같은 데이터셋의 사라진 장소에서 지금 있는 장소로만 옮깁니다")
+    moved = await session.execute(update(PlaceId).where(PlaceId.source_feature_id == old.id).values(
+        source_feature_id=new.id, is_primary=False).execution_options(synchronize_session=False))
+    return moved.rowcount
 
 
 @dataclass(frozen=True, slots=True)

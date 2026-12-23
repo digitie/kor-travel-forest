@@ -17,13 +17,11 @@
 ## Map과 PinVi
 
 - [ ] **FOREST-PINVI-DIRECT / P1 / Forest·PinVi** — 장소 조회 API와 번호 이어받기는 만들었다. PinVi가 상세, 지도, 검색 순서로 바꾼다([설계](design/2026-12-22-forest-public-map.md#4-pinvi가-직접-읽기)).
-- [ ] **FOREST-PLACE-RENAME / P2 / Forest** — 이름이 바뀌면 장소 번호가 끊기는 자료(수목원, 산림복지, 대피소, 지질명소, 탐방로)의 새 항목에 옛 번호를 잇는 절차를 만든다.
-  PinVi를 연결하기 전에 필요하다.
 - [ ] **FOREST-COMMON-UX-PALETTE / P3 / Common·Forest** — `consumer_adoption.py`에 색 파일을 지정하는 옵션을 더한다. common #308과 #310이 병합된 뒤에 한다. 그 뒤
   `common-adoption.yml`이 `ux_lint.py`를 직접 부르는 단계를 지운다.
 - [ ] **FOREST-COMMON-MAP-PARTS / P3 / Common·Forest** — 공개 지도의 부품 가운데 [후보](design/2026-12-22-forest-public-map.md#공용으로-올릴-후보)를 common에 올릴지 정한다.
 - [ ] **FOREST-MAP-REMOVAL / P3 / Map** — [조건](design/2026-12-22-forest-public-map.md#5-map에서-지워도-되는-조건)을 모두 확인한 뒤 Map에서 숲·산 항목과 그 문서를 지운다.
-  - [ ] **그 전에** 산림청 등산로를 수집하고 그 자료의 Map 번호를 이어받는다. 저장된 여행의 등산로 20곳이 여기서 이어진다. 끝나기 전에는 Map에서 지우지 않는다.
+  - [ ] **그 전에** 산림청 등산로를 수집하고 그 자료의 Map 번호를 [이어받는다](runbooks/deployment.md#장소-번호). 저장된 여행의 등산로 20곳이 여기서 이어진다. 끝나기 전에는 Map에서 지우지 않는다.
 
 ## 저장소 정리
 

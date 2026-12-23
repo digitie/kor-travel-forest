@@ -11124,6 +11124,72 @@
         ]
       }
     },
+    "/v1/service/exports/places/containing": {
+      "get": {
+        "description": "이 좌표를 덮는 국립공원과 보호지역. 작은 면이 앞이다. 없으면 빈 목록이다. 자르지 않는다.",
+        "operationId": "areas_containing_v1_service_exports_places_containing_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "latitude",
+            "required": true,
+            "schema": {
+              "maximum": 39.5,
+              "minimum": 32,
+              "title": "Latitude",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "longitude",
+            "required": true,
+            "schema": {
+              "maximum": 133,
+              "minimum": 123,
+              "title": "Longitude",
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportPlaceList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "요청 검증 오류"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          }
+        },
+        "summary": "Areas Containing",
+        "tags": [
+          "service-places"
+        ]
+      }
+    },
     "/v1/service/exports/places/search": {
       "get": {
         "description": "이름, 주소, 산 이름으로 찾는다. 이름이 검색어로 시작하는 것, 이름에 든 것, 나머지 순서이고 짧은 이름이 먼저다.",
