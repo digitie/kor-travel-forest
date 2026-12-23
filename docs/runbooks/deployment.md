@@ -88,13 +88,13 @@ Dagster 화면은 공용 `https://dagster.digitie.mywire.org`다. forest 전용 
 SHA=<배포할 커밋 40자>
 OUT=<저장소 밖의 새 폴더>
 python3 scripts/build-images.py --repo "$PWD" --revision "$SHA" --expected-tree "$(git rev-parse "$SHA^{tree}")" \
-  --role backend --role forest-admin-web --architecture amd64 --output docker --output-dir "$OUT" --public-inputs "$INPUTS"
+  --role backend --role dagster-code-server --role forest-admin-web --architecture amd64 --output docker --output-dir "$OUT" --public-inputs "$INPUTS"
 ```
 
 `INPUTS`는 저장소 밖에 권한 600으로 만든 JSON 파일이다. `NEXT_PUBLIC_VWORLD_API_KEY`와 `NEXT_PUBLIC_FOREST_DAGSTER_URL` 두 이름에 문자열 값을 적는다. 값은
 화면과 명령 기록에 남기지 않는다.
 
-마지막 줄에 이미지 ID 두 개가 나온다. 받은 파일이 깨지지 않았는지 해시로 확인하고, 불러온 뒤의 ID가 이 값과 같은지 본다.
+코드 서버는 백엔드와 같은 이미지지만 `--role dagster-code-server`도 적는다. 빠지면 `apply-core-candidate`가 빌드 기록을 거절한다. 마지막 줄에 이미지 ID 두 개가 나온다. 받은 파일이 깨지지 않았는지 해시로 확인하고, 불러온 뒤의 ID가 이 값과 같은지 본다.
 
 ```bash
 docker save <백엔드 태그> <관리 화면 태그> | zstd -3 > forest-images.tar.zst    # 태그는 docker image ls kor-travel-forest-build
