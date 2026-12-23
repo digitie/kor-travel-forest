@@ -118,6 +118,7 @@ def create_engine_and_session_factory(
         "future": True,
         "pool_pre_ping": True,
         "pool_recycle": 1800,
+        "hide_parameters": True,  # 오류 문장과 로그에 조회 값(좌표, 검색어)을 싣지 않는다
     }
     if database_url.startswith("postgresql"):
         default_timeout = COLLECTOR_STATEMENT_TIMEOUT_SECONDS if collector else API_STATEMENT_TIMEOUT_SECONDS
