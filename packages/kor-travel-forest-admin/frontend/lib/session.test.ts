@@ -8,7 +8,10 @@ const PREVIOUS_COOKIE = [
   "fG-usUrhMcSmTux_ALhaallP2WDwgeZIY5d9kkzqHes",
 ].join(".");
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+});
 
 describe("관리 UI 세션", () => {
   it("서명된 현재 사용자 세션만 승인한다", async () => {
@@ -24,8 +27,12 @@ describe("관리 UI 세션", () => {
     vi.useFakeTimers({ now: new Date("2026-12-23T10:00:00Z") });
     vi.stubEnv("FOREST_UI_USER", "admin");
     vi.stubEnv("FOREST_UI_SESSION_SECRET", "s".repeat(32));
-    expect((await adminSession().verify(PREVIOUS_COOKIE)).status).toBe("valid");
-    vi.useRealTimers();
+    // 세션은 처음 만들 때의 시계를 계속 쓴다. 고정한 시각을 보게 새로 불러온다.
+    vi.resetModules();
+    const { adminSession: freshSession } = await import("./session");
+    expect((await freshSession().verify(PREVIOUS_COOKIE)).status).toBe("valid");
+    vi.setSystemTime(new Date("2026-12-23T17:00:01Z"));
+    expect((await freshSession().verify(PREVIOUS_COOKIE)).status).not.toBe("valid");
   });
   it("운영에서 짧은 세션 비밀은 설정 오류로 처리한다", async () => {
     vi.stubEnv("NODE_ENV", "production");
