@@ -39,15 +39,19 @@ from app.services.source_feature_identity import make_payload_hash, normalize_ko
 from app.services.source_feature_types import FetchContext, Fetched, SelectContext, Selection, SourceFeatureRecord
 
 PAGE_SIZE = 1000
-#: 2026년 12월에 약 10,600건이다. 이 쪽수를 넘으면 원천이 달라진 것으로 보고 멈춘다.
+#: 2026-12-23에 10,563건이다. 이 쪽수를 넘으면 원천이 달라진 것으로 보고 멈춘다.
 MAX_PAGES = 50
 #: 이력은 늘기만 한다. 이보다 적으면 원천이 일부만 준 것이다. 그대로 믿으면 발효 중인 예보를 지운다.
 MIN_SOURCE_ROWS = 10_000
-#: 지난 예보 가운데 읽지 못한 것의 상한. Map이 저장한 이력에는 하나도 없다(2026-12-23). 넘으면 원천의 표기가 바뀐 것이다.
-MAX_UNREADABLE_RATIO = 0.001
-#: 지난 예보 가운데 기관이 비어 있는 것의 상한. 원천에 원래 1.5% 있다(2026-09-19에 Map이 10,562건을 셌다). Map은 이런 행을 저장하지 않아
-#: 저장한 이력에는 보이지 않는다. 필드 이름이 바뀌면 100%가 된다.
-MAX_NO_INSTITUTION_RATIO = 0.05
+#: 읽지 못한 행의 상한. 넘으면 원천의 표기가 바뀐 것으로 본다. 2026-12-23에 실제 API의 10,563건을 세어 정했다. 이력이 1만 건이 안 되면 그 전에
+#: 멈추므로(`MIN_SOURCE_ROWS`) 비율이 아니라 건수로 둔다.
+#: 지난 예보. 발령 시각, 종류, 해제 시각을 읽지 못한 것이 하나도 없었다.
+MAX_UNREADABLE_PAST = 10
+#: 지난 예보 가운데 기관만 빈 것. 156건 있었다. 필드 이름이 바뀌면 모두 빈다.
+MAX_NO_INSTITUTION_PAST = 500
+#: 지난 것이 확실하지 않은 행. 없었다. 기관이 빈 행이 가장 많던 해에도 한 해에 77건이다. 상한이 없으면 두 시각의 표기가 함께 바뀌었을 때 한 건도
+#: 읽지 못하고도 새 자료로 보인다.
+MAX_UNREADABLE_RECENT = 100
 #: 해제 시각을 읽지 못해도 발령한 지 이만큼 지났으면 지난 예보로 본다.
 OLD_AFTER = timedelta(days=365)
 #: 해제 시각이 있는 행의 하한. 같은 이력에서는 78%다. 필드 이름이 바뀌면 0%가 된다.
@@ -119,7 +123,7 @@ def _is_past(row: LandslideForecastIssue, since: datetime) -> bool:
 def check_readable(source: str, rows: Sequence[LandslideForecastIssue], since: datetime | None = None) -> dict[str, int]:
     """원천의 표기나 필드 이름이 통째로 바뀌었으면 실패하고 아무것도 바꾸지 않는다.
 
-    최근 행을 읽지 못한 것은 여기서 막지 않는다. `select_landslide_forecasts`가 저장분을 지키면서 나머지를 반영한다.
+    최근 행 몇 건을 읽지 못한 것은 여기서 막지 않는다. `select_landslide_forecasts`가 저장분을 지키면서 나머지를 반영한다.
     """
     since = since or now_utc() - KEPT_FOR
     unread = [(_is_past(row, since), fields) for row in rows if (fields := _unread_fields(row))]
@@ -128,8 +132,10 @@ def check_readable(source: str, rows: Sequence[LandslideForecastIssue], since: d
     changed = [fields for fields in past if fields != ["기관"]]
     counts = {"unreadable_past": len(changed), "no_institution_past": len(past) - len(changed),
               "unreadable_recent": len(unread) - len(past), "no_end": sum(not _end_text(row) for row in rows)}
-    if len(changed) > len(rows) * MAX_UNREADABLE_RATIO or counts["no_institution_past"] > len(rows) * MAX_NO_INSTITUTION_RATIO:
-        raise SourceFileError(f"{source}: 지난 예보 {len(past)}건을 읽지 못했습니다({_by_field(past)}). 원천의 표기가 바뀌었는지 봅니다")
+    if (counts["unreadable_past"] > MAX_UNREADABLE_PAST or counts["no_institution_past"] > MAX_NO_INSTITUTION_PAST
+            or counts["unreadable_recent"] > MAX_UNREADABLE_RECENT):
+        raise SourceFileError(f"{source}: 예보 {len(unread)}건을 읽지 못했습니다({_by_field(fields for _is_past, fields in unread)}). "
+                              "원천의 표기가 바뀌었는지 봅니다")
     if len(rows) - counts["no_end"] < len(rows) * MIN_ENDED_RATIO:
         raise SourceFileError(f"{source}: {len(rows)}건 가운데 {counts['no_end']}건에 해제 시각이 없습니다. 필드 이름이 바뀌었는지 봅니다")
     return counts

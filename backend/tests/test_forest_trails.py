@@ -265,6 +265,13 @@ def test_only_a_few_past_rows_may_be_unreadable(name):
         check_readable("예보", [good] * (9_999 - allowed) + [bad] * (allowed + 1))
 
 
+def test_too_many_recent_unreadable_rows_mean_the_format_changed():
+    good, bad = (forecasts(row).rows[0] for row in ({}, {"frstFrcstIssuDt": "26년 12월", "lastFrcstRmvDt": None}))
+    assert check_readable("예보", [good] * 9_900 + [bad] * 100)["unreadable_recent"] == 100
+    with pytest.raises(SourceFileError, match="발령 시각 101건"):
+        check_readable("예보", [good] * 9_899 + [bad] * 101)
+
+
 def test_the_usual_blank_institutions_do_not_stop_the_collection(monkeypatch, test_settings):
     """원천의 1.5%는 기관이 비어 있다. 끝난 지 7일이 지났으면 올해 것이어도 문제가 아니다. 아직 발효 중일 수 있으면 알린다."""
     history = [_issued("전라남도 구례군", hours=24 * 400 + index, **({"ocrnFrcstIssuInsttNm": ""} if index % 66 == 0 else {})) for index in range(1_000)]
@@ -433,6 +440,14 @@ def test_an_unreadable_row_does_not_stop_the_export_but_a_dead_source_does(monke
         assert collect(UNREACHABLE)[0]
         response = exported()
         assert (response.status_code, response.json()["code"]) == (503, "EXPORT_SOURCE_NOT_CURRENT")
+        # 두 시각의 표기가 함께 바뀌면 지난 예보인지조차 알 수 없다. 한 건도 읽지 못한 것을 새 자료로 보면 안 된다.
+        reformatted = [{**_issued("전라남도 구례군", hours=24 * 900 + index), "frstFrcstIssuDt": "2026년 12월 23일 10시",
+                        "lastFrcstRmvDt": "2026년 12월 23일 10시"} for index in range(200)]
+        for days in (0, 1, 10, 30):
+            passed[0] += timedelta(days=days)
+            error, stored = collect(reformatted)
+            assert "발령 시각 200건, 해제 시각 200건" in error and set(stored) == {"강원특별자치도 가군"}
+            assert exported().status_code == 503
         # 원천이 고쳐지면 모두 돌아온다.
         assert collect([going])[0] is None
         _names, state = shown(exported())

@@ -20,7 +20,7 @@
 - [ ] **FOREST-MIGRATE-1 / P1 / Forest** — 서비스 토큰을 넣어 배포하고, 남은 자료 네 가지를 받아 Map 번호를 [이어받는다](runbooks/deployment.md#장소-번호).
   이어서 [추천 명단과 사진](runbooks/deployment.md#추천-명단과-사진)을 넣는다. 끝나기 전에는 Map에서 지우지 않는다.
 - [ ] **FOREST-MIGRATE-2 / P1 / Forest·Map** — 산사태 예보를 [옮긴다](plans/forest-data-migration.md#산사태-예보를-옮기는-순서). 소유자가 승인했다. 실제 API의 건수와 형식은
-  이때 처음 확인한다. 첫 수집에 성공하면 경보가 나이를 재기 시작하므로 같은 날 일정을 켠다.
+  2026-12-23에 확인했다. 첫 수집에 성공하면 경보가 나이를 재기 시작하므로 같은 날 일정을 켠다.
 - [ ] **FOREST-MIGRATE-3 / P1 / Forest·PinVi** — PinVi가 상세, 지도, 검색, 추천, 저장된 여행을 [직접 읽는다](design/2026-12-22-forest-public-map.md#4-pinvi가-직접-읽기).
 - [ ] **FOREST-MIGRATE-4 / P2 / Map** — 배포 뒤 1시간을 보고 [조건](design/2026-12-22-forest-public-map.md#5-map에서-지워도-되는-조건)을 확인한 다음 수집기, 화면, 문서와 자료를 지운다. 되돌릴 수 없다.
 - [ ] **FOREST-LANDSLIDE-SHIFT / P3 / Forest** — 산사태 예보를 받는 도중 원천에서 행이 지워지면 쪽이 밀려 한 건이 빠질 수 있다. 다음 수집에서 돌아온다. 막을지 정한다.

@@ -136,7 +136,7 @@ gateway는 nginx 공식 이미지를 그대로 쓴다. 기동 명령이 `--pull 
 `shelter_collection_job`(22), `campground_collection_job`(54), `restroom_collection_job`(600), `geosite_collection_job`(248),
 `park_trail_collection_job`(1,890, 저장 476), `protected_area_collection_job`(1,516, 저장 472)을 실행한다. 모두 파일이고 키가 필요 없다. 뒤의 둘은 도형을 읽느라 1~2분 걸린다.
 그다음 `mountain_trail_collection_job`(57,060, 저장 14,255, 약 5분), `dulle_trail_collection_job`(26, 저장 24),
-`landslide_forecast_collection_job`(약 10,600, 저장은 끝난 지 7일이 안 된 것만이라 0건일 수 있다. 키가 필요하다)을 실행한다. 등산로는 탐방로 다음에, 둘레길은 숲길 코스 다음에 실행해야 같은 길을 가려낸다.
+`landslide_forecast_collection_job`(2026-12-23에 10,563, 저장은 끝난 지 7일이 안 된 것만이라 0건일 수 있다. 키가 필요하다)을 실행한다. 등산로는 탐방로 다음에, 둘레길은 숲길 코스 다음에 실행해야 같은 길을 가려낸다.
 일정 시각은 [숲·산 원천 수집](../architecture/forest-sources.md)에 있다.
 
 ### 수집 일정 켜기
