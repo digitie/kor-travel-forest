@@ -20,6 +20,7 @@ def storage(tmp_path, monkeypatch):
     app.mkdir(parents=True)
     build.mkdir(mode=0o700)
     (app / ".env.prod").write_text("FIXTURE=1\n")
+    disk.chmod(0o755)
     link = tmp_path / "approved"
     link.symlink_to(app, target_is_directory=True)
     original_stat = Path.stat
@@ -129,6 +130,56 @@ def test_bind_mount_checkout_is_accepted(storage, tmp_path):
     app.unlink()
     app.symlink_to(bound, target_is_directory=True)
     assert module.validate_storage(app, build) == build
+
+
+@pytest.mark.parametrize("mode", [0o775, 0o757])
+def test_parent_directory_writable_by_others_is_rejected(storage, mode, capsys, monkeypatch):
+    app, build = storage
+    build.parent.chmod(mode)
+    monkeypatch.setattr(module, "APP", app)
+    monkeypatch.setattr(module, "BUILD", build)
+    assert module.main(["--app-dir", str(app)]) == 2
+    assert "reason=parent directory writable" in capsys.readouterr().err
+    assert list(build.iterdir()) == []
+
+
+def test_symlinked_staging_path_is_rejected(storage, tmp_path):
+    app, build = storage
+    link = tmp_path / "linked-build"
+    link.symlink_to(build, target_is_directory=True)
+    with pytest.raises(ValueError, match="symlinked staging"):
+        module.validate_storage(app, link)
+
+
+def test_only_a_private_regular_lock_is_accepted(storage, tmp_path):
+    lock = storage[1] / module.LOCK
+    lock.touch()
+    for mode in (0o600, 0o644):
+        lock.chmod(mode)
+        assert module.validate_storage(*storage) == storage[1]
+    for mode in (0o664, 0o646):
+        lock.chmod(mode)
+        with pytest.raises(ValueError, match="deploy lock writable"):
+            module.validate_storage(*storage)
+    lock.unlink()
+    lock.symlink_to(tmp_path / "missing")
+    with pytest.raises(ValueError, match="unsafe deploy lock"):
+        module.validate_storage(*storage)
+
+
+@pytest.mark.parametrize(("name", "variable"), [("deploy-prod.sh", "RELEASE_LOCK_PATH"),
+                                                ("deploy-forest-admin-prod.sh", "release_lock_path"),
+                                                ("deploy-prod-remote.sh", "release_lock_path")])
+def test_new_lock_is_private_and_the_umask_is_restored(tmp_path, name, variable):
+    source = (ROOT / "scripts" / name).read_text()
+    assert module.LOCK in source
+    start = source.index('previous_umask="$(umask)"')
+    block = source[start:source.index("\n", source.index('umask "${previous_umask}"'))]
+    lock = tmp_path / "lock"
+    result = subprocess.run(["bash", "-c", f'set -eu; umask 0002; {variable}="$1"; {block}\numask', "_", str(lock)],
+                            capture_output=True, text=True, check=True)
+    assert lock.stat().st_mode & 0o777 == 0o600
+    assert result.stdout.strip() == "0002"
 
 
 @pytest.mark.parametrize("linked", [False, True])

@@ -115,7 +115,10 @@ readonly admin_deploy_mode prebuilt_admin_id prebuilt_gateway_id
 # backend 동기화·빌드와 Dagster Compose 교체가 끝날 때까지 같은 checkout을 건드리지 않는다.
 release_lock_path="/home/digitie/apps/.kor-travel-forest-build/.kor-travel-forest-deploy.lock"
 [[ ! -L "${release_lock_path}" ]] || { echo "Refusing deployment: symlink lock." >&2; exit 2; }
+# 새로 만들 때도 소유자만 쓸 수 있게 한다. 이미 있는 파일의 권한은 바뀌지 않는다.
+previous_umask="$(umask)"; umask 077
 exec 9>"${release_lock_path}"
+umask "${previous_umask}"
 flock -n 9 || { echo "공유 checkout을 다른 배포가 변경 중입니다." >&2; exit 2; }
 port_from_env() {
   local key="$1" fallback="$2" line value
@@ -133,6 +136,15 @@ tar -xzf "${REMOTE_ARCHIVE}" -C "${stage}"
 # Manager current release 표식(ADR-60): checkout과 컨테이너를 바꾸기 전에 실행 이미지가 current와 같아야 한다.
 source "${stage}/scripts/manager-release-pointer.sh"
 require_release_pointer_in_sync || exit 2
+# BEGIN admin prebuilt check
+# 넘겨받은 이미지가 이 커밋의 것인지 checkout을 덮기 전에 본다.
+if [[ "${admin_deploy_mode}" == deploy-prebuilt ]]; then
+  # 소스 폴더 밖에 둔다. 안에 두면 checkout으로 복사된다.
+  prebuilt_admin_compose="${REMOTE_STAGE}/prebuilt-admin-compose.json"
+  python3 -B "${stage}/scripts/verify-prebuilt-handoff.py" --admin-overlay --revision "${CANDIDATE_SHA}" \
+    --admin-image-id "${prebuilt_admin_id}" --gateway-image-id "${prebuilt_gateway_id}" > "${prebuilt_admin_compose}"
+fi
+# END admin prebuilt check
 # 두 배포가 같은 checkout을 쓴다. 관리자 동기화도 backend staging 증거를
 # 무효화해야 수동 remote 재시도에서 혼합 파일을 release로 오인하지 않는다.
 rm -f -- "${REMOTE_APP_DIR}/.staged-release-sha"
@@ -147,18 +159,14 @@ cd "${REMOTE_APP_DIR}"
 # compose 출력에는 비밀값이 있으므로 파이프로만 넘긴다.
 require_password_gate() {
   docker compose --project-name kor-travel-forest --env-file "${REMOTE_ENV_FILE}" "$@" config --format json \
-    | sudo -n "${ktdctl}" ui-password gate forest "${gate_image[@]}" || {
+    | sudo -n "${MANAGER_CLI}" ui-password gate forest "${gate_image[@]}" || {
     echo "관리자 비밀번호 저장소가 준비되지 않았거나 확인할 수 없습니다. 배포를 멈춥니다(Manager docs/ui-password.md)." >&2
     exit 2
   }
 }
-ktdctl=/opt/kor-travel-docker-manager/backend/.venv/bin/ktdctl
 # BEGIN admin replacement gate
 if [[ "${admin_deploy_mode}" == deploy-prebuilt ]]; then
   gate_image=(--image "${prebuilt_admin_id}")
-  prebuilt_admin_compose="${stage}/prebuilt-admin-compose.json"
-  python3 ./scripts/verify-prebuilt-handoff.py --admin-overlay --revision "${CANDIDATE_SHA}" \
-    --admin-image-id "${prebuilt_admin_id}" --gateway-image-id "${prebuilt_gateway_id}" > "${prebuilt_admin_compose}"
   require_password_gate -f docker-compose.forest-admin.yml -f "${prebuilt_admin_compose}"
   FOREST_ADMIN_RELEASE_SHA="${CANDIDATE_SHA}" docker compose --project-name kor-travel-forest --env-file "${REMOTE_ENV_FILE}" -f docker-compose.forest-admin.yml -f "${prebuilt_admin_compose}" up -d --no-build --pull never --no-deps --force-recreate forest-api-gateway forest-admin-web
 else
@@ -180,6 +188,11 @@ for url in "http://127.0.0.1:${api_port}/health" "http://127.0.0.1:${web_port}/l
   done
   "${ready}" || { echo "health check 시간 초과: ${url}" >&2; exit 1; }
 done
+# compose가 쓰는 이름도 새 이미지를 가리키게 한다. 옛 이미지를 가리키면 손으로 다시 띄울 때 옛 화면이 뜬다.
+if [[ "${admin_deploy_mode}" == deploy-prebuilt ]]; then
+  docker tag "${prebuilt_admin_id}" kor-travel-forest-forest-admin-web:latest \
+    || echo "경고: kor-travel-forest-forest-admin-web:latest를 새 이미지로 옮기지 못했습니다. 손으로 옮기세요." >&2
+fi
 printf '%s\n' "${CANDIDATE_SHA}" > .forest-admin-release-sha
 chmod 600 .forest-admin-release-sha
 # health 뒤에만 새 current를 발행한다. 이 배포는 migrate를 바꾸지 않으므로 현재 표식의 migrate ID를 넘긴다.

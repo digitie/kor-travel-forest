@@ -69,8 +69,8 @@ def test_show_uses_exact_cli_and_no_prepare_or_local_config_read(monkeypatch, tm
     assert helper.validate_remote(ADDR, envfile, instance_config=True) == shown()
     assert calls == [
         (["hostname", "-I"], 15),
-        (["sudo", "-n", "ktdctl", "targets", "validate", "--json"], 60),
-        (["sudo", "-n", "ktdctl", "dagster-instance-config", "show", "--json"], 30),
+        (["sudo", "-n", "/opt/kor-travel-docker-manager/backend/.venv/bin/ktdctl", "targets", "validate", "--json"], 60),
+        (["sudo", "-n", "/opt/kor-travel-docker-manager/backend/.venv/bin/ktdctl", "dagster-instance-config", "show", "--json"], 30),
     ]
     # 합성 정본 path는 실제 존재하지 않는다. 일반 계정의 별도 file read를 요구하지 않는다.
     assert not Path(shown()["path"]).exists()
@@ -120,7 +120,7 @@ def test_actual_binding_rejects_override_and_changed_show(tmp_path, override, ch
     sudo.write_text(f"#!{sys.executable}\n" +
         "import json,os,sys\nfrom pathlib import Path\n"
         "a=sys.argv[1:]\n"
-        "assert a in (['-n','ktdctl','targets','validate','--json'],['-n','ktdctl','dagster-instance-config','show','--json'])\n"
+        "assert a in (['-n','/opt/kor-travel-docker-manager/backend/.venv/bin/ktdctl','targets','validate','--json'],['-n','/opt/kor-travel-docker-manager/backend/.venv/bin/ktdctl','dagster-instance-config','show','--json'])\n"
         "if 'targets' in a: print(os.environ['REGISTRY']);raise SystemExit(0)\n"
         "p=Path(os.environ['COUNTER']);n=int(p.read_text()) if p.exists() else 0;p.write_text(str(n+1))\n"
         "d=json.loads(os.environ['SHOWN'])\n"
@@ -176,6 +176,6 @@ def test_oversize_registry_is_rejected_before_json_parse(monkeypatch, tmp_path, 
     if instance_config:
         args.append("--instance-config")
     assert helper.main(args) == 2
-    assert calls == [["hostname", "-I"], ["sudo", "-n", "ktdctl", "targets", "validate", "--json"]]
+    assert calls == [["hostname", "-I"], ["sudo", "-n", "/opt/kor-travel-docker-manager/backend/.venv/bin/ktdctl", "targets", "validate", "--json"]]
     output = capsys.readouterr()
     assert output.out == "" and "sensitive-sentinel" not in output.err

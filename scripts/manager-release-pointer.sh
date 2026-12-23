@@ -10,8 +10,11 @@
 # health는 통과했지만 표식 발행만 실패한 종료 코드. 외부 controller는 이 값을 배포 실패로 복구하지 않는다.
 RELEASE_POINTER_UNPUBLISHED_EXIT=3
 
+# sudo의 경로에 없을 수 있어 절대 경로로 부른다.
+MANAGER_CLI=/opt/kor-travel-docker-manager/backend/.venv/bin/ktdctl
+
 release_pointer_cli() {
-  sudo -n ktdctl service-release "$@"
+  sudo -n "${MANAGER_CLI}" service-release "$@"
 }
 
 # ALLOW_RELEASE_POINTER_DRIFT=forward-fix: 직전 배포가 검증 뒤 실패해(migration 적용 등) 발행되지 않은
@@ -30,7 +33,7 @@ require_release_pointer_in_sync() {
       echo "WARNING: running forest images drift from the Manager current release; continuing as an explicit forward-fix (ALLOW_RELEASE_POINTER_DRIFT=forward-fix)." >&2
       return 0
     fi
-    echo "Refusing production deployment: running forest images drift from the Manager current release. If the running set is the verified one, register it: sudo ktdctl service-release adopt forest --confirm --replace-current --oneshot-image migrate=sha256:<id>. To deploy a forward-fix over an unpublished failed release, set ALLOW_RELEASE_POINTER_DRIFT=forward-fix." >&2
+    echo "Refusing production deployment: running forest images drift from the Manager current release. If the running set is the verified one, register it: sudo ${MANAGER_CLI} service-release adopt forest --confirm --replace-current --oneshot-image migrate=sha256:<id>. To deploy a forward-fix over an unpublished failed release, set ALLOW_RELEASE_POINTER_DRIFT=forward-fix." >&2
   else
     echo "Refusing production deployment: cannot verify the Manager current release of forest (Manager without service-release, missing or invalid pointer)." >&2
   fi
@@ -58,7 +61,7 @@ publish_release_pointer() {
     fi
     ((attempt < attempts)) && sleep "${delay}"
   done
-  echo "Deployment is healthy but the Manager current release was NOT published. Run: sudo ktdctl service-release adopt forest --confirm --replace-current --oneshot-image migrate=${migrate_id}" >&2
+  echo "Deployment is healthy but the Manager current release was NOT published. Run: sudo ${MANAGER_CLI} service-release adopt forest --confirm --replace-current --oneshot-image migrate=${migrate_id}" >&2
   return "${RELEASE_POINTER_UNPUBLISHED_EXIT}"
 }
 

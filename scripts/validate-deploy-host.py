@@ -11,6 +11,8 @@ import sys
 from ipaddress import IPv4Address
 from pathlib import Path, PurePosixPath
 
+#: Manager CLI. sudo의 경로에 없을 수 있어 절대 경로로 부른다.
+MANAGER_CLI = "/opt/kor-travel-docker-manager/backend/.venv/bin/ktdctl"
 #: 시간 초과 때 SIGTERM(sudo가 자식 ktdctl에 전달한다) 뒤 kill 전까지 기다리는 시간.
 TERMINATE_GRACE_SECONDS = 5
 
@@ -120,7 +122,7 @@ def validate_remote(
             continue
     if address not in local:
         raise DeployHostError("address")
-    manager = _run(["sudo", "-n", "ktdctl", "targets", "validate", "--json"], timeout=60)
+    manager = _run(["sudo", "-n", MANAGER_CLI, "targets", "validate", "--json"], timeout=60)
     if len(manager) > 1048576:
         raise DeployHostError("output")
     registry = _json(manager)
@@ -129,7 +131,7 @@ def validate_remote(
     if not env_file.is_file() or not os.access(env_file, os.R_OK):
         raise DeployHostError("env")
     if instance_config:
-        shown = _run(["sudo", "-n", "ktdctl", "dagster-instance-config", "show", "--json"], timeout=30)
+        shown = _run(["sudo", "-n", MANAGER_CLI, "dagster-instance-config", "show", "--json"], timeout=30)
         if len(shown) > 16384:
             raise DeployHostError("output")
         document = _json(shown, object_pairs_hook=_unique_object)

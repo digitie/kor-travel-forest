@@ -68,7 +68,7 @@ def _call(tmp_path: Path, script: str, **env: str) -> tuple[subprocess.Completed
 def test_in_sync_pointer_lets_the_deploy_continue(tmp_path: Path) -> None:
     result, calls = _call(tmp_path, "require_release_pointer_in_sync")
     assert result.returncode == 0, result.stderr
-    assert calls == [["-n", "ktdctl", "service-release", "verify", "forest", "--ui-password-gated", "--json"]]
+    assert calls == [["-n", "/opt/kor-travel-docker-manager/backend/.venv/bin/ktdctl", "service-release", "verify", "forest", "--ui-password-gated", "--json"]]
 
 
 @pytest.mark.parametrize(("code", "message"), [("1", "drift"), ("2", "cannot verify"), ("127", "cannot verify")])
@@ -81,7 +81,7 @@ def test_drift_or_unverifiable_pointer_stops_the_deploy(tmp_path: Path, code: st
 def test_publish_records_the_runtime_with_the_explicit_migrate_id(tmp_path: Path) -> None:
     result, calls = _call(tmp_path, f'publish_release_pointer "{_ID}"')
     assert result.returncode == 0, result.stderr
-    assert calls == [["-n", "ktdctl", "service-release", "adopt", "forest", "--confirm",
+    assert calls == [["-n", "/opt/kor-travel-docker-manager/backend/.venv/bin/ktdctl", "service-release", "adopt", "forest", "--confirm",
                       "--replace-current", "--oneshot-image", f"migrate={_ID}"]]
 
 

@@ -256,7 +256,7 @@ def admin_overlay(revision: str, admin_id: str, gateway_id: str, run=command) ->
     if not re.fullmatch(r"[0-9a-f]{40}", revision or "") or any(
             not re.fullmatch(r"sha256:[0-9a-f]{64}", v or "") for v in (admin_id, gateway_id)):
         raise ContractError("admin handoff requires a full revision and two image IDs")
-    admin = run(["docker", "image", "inspect", LOCATION + "-forest-admin-web"])[0]
+    admin = run(["docker", "image", "inspect", admin_id])[0]
     gateway = run(["docker", "image", "inspect", gateway_id])[0]
     release = [s.split("=", 1)[1] for s in admin["Config"]["Env"] if s.startswith("FOREST_ADMIN_RELEASE_SHA=")]
     if (admin["Id"] != admin_id or admin["Architecture"] != "amd64" or release != [revision]

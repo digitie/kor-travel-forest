@@ -327,7 +327,7 @@ def test_admin_handoff_checks_only_its_two_pinned_images(guard, change):
     def command(args):
         calls.append(args)
         assert args[:3] == ["docker", "image", "inspect"]
-        return [admin if args[3].endswith("forest-admin-web") else gateway]
+        return [admin if args[3] == _ID else gateway]
 
     if change:
         with pytest.raises(guard.ContractError):
@@ -342,10 +342,13 @@ def test_admin_handoff_checks_only_its_two_pinned_images(guard, change):
 @pytest.mark.parametrize("failed", [False, True])
 def test_official_admin_branch_has_no_build_and_never_falls_back(tmp_path, failed):
     text = (_SCRIPTS / "deploy-forest-admin-prod.sh").read_text()
-    branch = text[text.index("# BEGIN admin replacement gate"):text.index("# END admin replacement gate")]
+    # 이미지 확인은 checkout을 덮기 전에 끝난다.
+    assert text.index("# END admin prebuilt check") < text.index("rsync -a ") < text.index("# BEGIN admin replacement gate")
+    branch = "\n".join(text[text.index(f"# BEGIN admin {name}"):text.index(f"# END admin {name}")]
+                       for name in ("prebuilt check", "replacement gate"))
     log = tmp_path / "admin-calls"
     script = ('set -euo pipefail\nadmin_deploy_mode=deploy-prebuilt\n'
-              + 'stage="$APP"\nCANDIDATE_SHA="$SHA"\nprebuilt_admin_id="$ID"\nprebuilt_gateway_id="$ID"\nREMOTE_ENV_FILE=.env.prod\n'
+              + 'stage="$APP"\nREMOTE_STAGE="$APP"\nCANDIDATE_SHA="$SHA"\nprebuilt_admin_id="$ID"\nprebuilt_gateway_id="$ID"\nREMOTE_ENV_FILE=.env.prod\n'
               + 'python3() { echo validate >> "$CALLS"; ' + ('return 2; ' if failed else 'echo "{}"; ') + '}\n'
               + 'docker() { echo "$*" >> "$CALLS"; }\n'
               + 'require_password_gate() { echo "gate ${gate_image[*]} $*" >> "$CALLS"; }\n' + branch)

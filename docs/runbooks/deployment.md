@@ -177,7 +177,7 @@ DEPLOY_STAGE_ONLY=true ./scripts/deploy-prod.sh --host <n150 IPv4>
 ```
 
 **2. 백엔드와 코드 서버는 Manager 명령으로 바꾼다.** 먼저 `--dry-run`으로 보고 `--confirm`으로 적용한다. 바로 앞에 아래
-[코드 서버를 바꿀 때](#코드-서버를-바꿀-때)의 절차로 일정을 멈춘다.
+[코드 서버를 바꿀 때](#코드-서버를-바꿀-때)의 절차로 일정을 멈춘다. 이 문서의 `ktdctl`은 Manager 설치 폴더의 `backend/.venv/bin/ktdctl`이다. sudo의 경로에 없으면 이 절대 경로로 부른다.
 
 ```bash
 ktdctl service-release apply-core-candidate forest --source-sha <커밋> --source-clone <소스 폴더> \
@@ -341,10 +341,27 @@ docker save <이미지 이름> | zstd -3 > forest-public.tar.zst     # 옮기고
 자동으로 되돌리지 않는다. 스키마가 이미 올라갔으면 옛 코드가 새 스키마에서 돌지 않을 수 있다.
 
 - 코드 서버와 백엔드: 이번 배포가 스키마를 바꾸지 않았으면 직전 이미지로 같은 명령을 다시 실행한다. 바꿨으면 고친 버전을 앞으로 올린다.
-- 관리 화면: 직전 이미지 ID로 같은 스크립트를 다시 실행한다. 비밀번호 변경 기능이 없는 옛 이미지로는 돌아갈 수 없다.
+- 관리 화면: 직전 이미지 ID로 같은 스크립트를 다시 실행한다. 비밀번호 변경 기능이 없는 옛 이미지로는 돌아갈 수 없다. 스크립트는 그 이미지를
+  만든 커밋의 것을 쓴다. `d8d9822f`까지의 이미지는 [따로 정한 순서](#d8d9822f까지의-관리-화면으로-되돌릴-때)를 따른다.
 - 자료까지 되돌려야 하면 [백업과 복원](../architecture/backup-restore.md)을 따른다.
 
 직전 이미지는 다음 배포가 안정될 때까지 지우지 않는다. `.env.prod.bak-*`는 배포가 지우지 않는다.
+
+관리 화면을 배포하면 `latest`가 새 이미지로 옮겨 간다. 직전 이미지에 다른 태그가 없으면 정리할 때 지워질 수 있으므로, 배포 전에
+`docker tag <직전 이미지 ID> kor-travel-forest-admin-web:rel-<커밋 12자>`로 태그를 남긴다.
+
+### d8d9822f까지의 관리 화면으로 되돌릴 때
+
+이때까지의 스크립트는 이미지를 `latest`라는 이름으로 확인하고, 일부 Manager 명령을 경로 없이 부른다.
+
+1. 운영 서버에서 `docker tag <직전 이미지 ID> kor-travel-forest-forest-admin-web:latest`를 실행한다.
+2. sudo의 경로에 `ktdctl`이 없으면 그 커밋의 임시 clone에서 아래 두 파일을 고친다. 커밋하지 않는다. 커밋하면 이미지의 커밋과 달라 거절된다.
+   - `scripts/validate-deploy-host.py`: `"ktdctl"` 두 곳을 절대 경로로 바꾼다.
+   - `scripts/deploy-forest-admin-prod.sh`: `source "${stage}/scripts/manager-release-pointer.sh"` 바로 다음 줄에
+     `release_pointer_cli() { sudo -n <절대 경로> service-release "$@"; }`를 넣는다.
+
+   다른 파일을 고쳐도 소용없다. 서버로 가는 소스는 커밋된 내용이다.
+3. 같은 clone에서 관리 화면 배포 명령을 실행한다.
 
 ## gateway 설정
 
@@ -413,7 +430,7 @@ DB까지 함께 버리는 실험은 `docker compose -f docker-compose.live.yml u
 
 ## 스키마
 
-- 배포한 파일은 고치지 않고 새 파일을 더한다. `0001_initial`은 2026-12-23에 배포했으므로 다음은 `0002`다.
+- 배포한 파일은 고치지 않고 새 파일을 더한다. `0001_initial`과 `0002_place_ids`는 2026-12-23에 배포했으므로 다음은 `0003`이다.
 - CI가 이를 막는다. 기준은 `backend/alembic/deployed.sha256`이다. **스키마를 올린 배포가 끝나면** 배포한 커밋을 적어 PR로 올린다.
   그때부터 그 파일은 고칠 수 없다.
 
