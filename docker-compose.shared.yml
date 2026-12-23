@@ -76,7 +76,7 @@ services:
       FOREST_ADMIN_ROLES_REQUIRED: "${FOREST_ADMIN_ROLES_REQUIRED:-true}"
       # 관리 화면 로그인 기록 보존 일수(기록할 때 더 오래된 행을 지운다).
       ADMIN_AUTH_EVENT_RETENTION_DAYS: "${ADMIN_AUTH_EVENT_RETENTION_DAYS:-365}"
-      # 관리자 설정 provider 키 저장 시 암호화 key(kortravelcommon.secrets, Fernet; `NEW,OLD`로 회전). 없으면 키 저장은 503.
+      # 관리자 설정 provider 키 저장 시 암호화 키(kortravelcommon.secrets, Fernet; `NEW,OLD`로 회전). 없으면 키 저장은 503.
       FOREST_CREDENTIAL_ENCRYPTION_KEY: "${KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY:-${FOREST_CREDENTIAL_ENCRYPTION_KEY:-}}"
       KT_OPS_PROMETHEUS_URL: "${KT_OPS_PROMETHEUS_URL:-}"
       KT_OPS_APP: "${KT_OPS_APP:-forest}"
@@ -88,6 +88,7 @@ services:
       OPS_DAGSTER_GRAPHQL_URL: "${OPS_DAGSTER_GRAPHQL_URL:-${FOREST_DAGSTER_INTERNAL_URL:-http://127.0.0.1:11002}/graphql}"
       # kor-travel-map이 읽는 내부 export 토큰(ADR-013). 비면 /v1/service/exports/*는 404다.
       FOREST_SERVICE_EXPORT_TOKEN: "${FOREST_SERVICE_EXPORT_TOKEN:-}"
+      FOREST_SERVICE_EXPORT_TOKEN_NEXT: "${FOREST_SERVICE_EXPORT_TOKEN_NEXT:-}"
       # export에 접속할 수 있는 peer 대역(CIDR). 운영은 Map이 host network라 loopback만 연다.
       SERVICE_EXPORT_ALLOWED_CLIENTS_CSV: "${SERVICE_EXPORT_ALLOWED_CLIENTS_CSV:-127.0.0.1/32,::1/128}"
       # slow_request 로그 임계(ms). export 요청은 값과 무관하게 항상 남는다(docs/runbooks/request-timing-logs.md).

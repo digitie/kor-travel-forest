@@ -17,13 +17,18 @@ from dagster import (
     DagsterExecutionInterruptedError, DagsterRunStatus, DefaultScheduleStatus, DefaultSensorStatus, Definitions, Failure,
     RunRequest, RunsFilter, SkipReason, op, sensor,
 )
-from sqlalchemy.engine import make_url
+from sqlalchemy import text
+from sqlalchemy.engine import Engine, make_url
 from kortravelcommon.dagster_deadline import remaining_run_seconds
+from kortravelcommon.dagster_schedule_settings import load_schedule_settings
 from kortravelcommon.dagster_schedules import schedule_factory
 from kortravelcommon.deadline import call_with_deadline
 from kortravelcommon.dagster import PROJECT_TAG, RecoveryPolicy, infrastructure_retry_sensor, reconciliation_sensor
+from kortravelcommon.collection_sampler import mark_current_run, start_collection_sampler
 from kortravelcommon.dagster_catch_up import regular_schedule_running
 from kortravelcommon.dagster_jobs import JobFactory
+from kortravelcommon.provider_keys import ProviderKeyUnavailable
+from kortravelcommon.schedule_settings import ScheduleSetting, read_settings
 
 from app.dagster import recovery
 from app.dagster.native_recovery import with_native_recovery
@@ -35,13 +40,15 @@ from app.dagster.recovery import (
 from app.core.config import Settings, get_settings
 from app.core import ops_console
 from app.core.log_redaction import forward_logs, install_request_log_redaction, secret_forms
-from app.db.session import create_engine_and_session_factory
-from app.services import runtime_settings
+from app.db.session import create_engine_and_session_factory, create_sync_engine
+from app.models import collection_loads, schedule_settings
+from app.services.collection_catalog import CATALOG, schedule_name
 from app.services.collection_failures import (
     COLLECTION_FAILED, RERUN_LIMIT, RunDeadlineExceeded, failure_code, rerun_delay, run_deadline,
 )
 from app.services.upstream_errors import sanitize_upstream_error
 from app.services.schema_drift import SOURCE_SCHEMA_DRIFT, is_schema_drift_error, mentions_schema_drift
+from app.services.provider_keys import DATA_GO_KR, worker_keys
 from app.services.source_features import DATASETS, SourceFeatureCollectionService
 from app.services.source_feature_types import SourceDataset
 from app.services.field_completeness import (
@@ -123,14 +130,11 @@ _PASSTHROUGH_ERRORS = (KeyboardInterrupt, SystemExit, DagsterExecutionInterrupte
 
 def _secret_forms() -> list[str]:
     try:
-        try:
-            settings = runtime_settings.refresh_sync(get_settings())
-        except runtime_settings.ProviderKeysUnavailable:
-            # 키를 못 읽어도 DB 비밀번호·토큰·env 원래 키(`secret_values`)는 계속 가린다.
-            settings = get_settings()
-        secrets = [settings.data_go_kr_service_key,  settings.forest_admin_write_token, settings.forest_service_export_token]
-        # 관리자 설정의 provider 키: env 원래 값과 DB 덮어쓰기 값 모두 가린다.
-        secrets.extend(runtime_settings.secret_values(settings))
+        settings = get_settings()
+        secrets = [settings.data_go_kr_service_key, settings.forest_admin_write_token, settings.forest_service_export_token,
+                   settings.forest_service_export_token_next]
+        # 외부 API 키는 환경 설정의 값과 이 프로세스가 읽은 저장값을 모두 가린다.
+        secrets.extend(worker_keys(settings).secret_values())
         try:
             secrets.append(make_url(settings.database_url).password)
         except Exception:  # noqa: BLE001 — 해석할 수 없는 URL은 통째로 가린다.
@@ -356,10 +360,20 @@ async def _run_with_session_body(
         await engine.dispose()
 
 
-def _settings() -> Settings:
-    # 관리자 설정에서 바꾼 provider 키(DB 값이 env보다 우선)를 op 시작 때 적용한다(`runtime_settings`). 한 번도 못 읽었으면
-    # `ProviderKeysUnavailable`이다(env로 대신하지 않는다).
-    return runtime_settings.refresh_sync(get_settings())
+def _settings(dataset: SourceDataset) -> Settings:
+    """이 수집에 쓸 설정. 키가 필요한 수집만 저장소에서 키를 읽는다.
+
+    저장한 키를 읽지 못하면 비워 둔다. 수집은 `MissingServiceKeyError`로 실패하고 실행 기록에 남는다.
+    """
+    settings = get_settings()
+    if not dataset.needs_service_key:
+        return settings
+    try:
+        key = worker_keys(settings).get(DATA_GO_KR)
+    except ProviderKeyUnavailable as exc:
+        logging.getLogger(__name__).error("provider_key_unavailable source=%s code=%s", dataset.key, exc.code)
+        key = None
+    return settings.model_copy(update={DATA_GO_KR: key})
 
 
 #: 회수 keyset 위치. sensor cursor는 common 정체 시계가 소유하므로 code-server 프로세스에 둔다.
@@ -455,10 +469,11 @@ def _source_feature_job(dataset: SourceDataset):
     @op(name=f"collect_{dataset.job_name.removesuffix('_collection_job')}")
     @_redact_op_errors
     def collect_source_features(context) -> dict[str, Any]:
+        mark_current_run(context.run_id, context.job_name)
         with collection_owner(context.run_id, context.instance):
             try:
-                settings = _settings()
-                secrets = (settings.data_go_kr_service_key, *runtime_settings.secret_values(settings))
+                settings = _settings(dataset)
+                secrets = (settings.data_go_kr_service_key, *worker_keys(settings).secret_values())
                 install_request_log_redaction(secrets)
                 service = SourceFeatureCollectionService(settings, dataset)
                 with forward_logs(PROGRESS_LOGGERS, context.log.log, secrets):
@@ -483,13 +498,31 @@ def _source_feature_job(dataset: SourceDataset):
 SOURCE_FEATURE_JOBS = {key: _source_feature_job(dataset) for key, dataset in DATASETS.items()}
 
 
-def _cron(value: str | tuple[str, ...]) -> Any:
-    """Dagster는 식 여러 개를 목록으로 받는다."""
-    return value if isinstance(value, str) else list(value)
+@functools.cache
+def _sync_engine() -> Engine:
+    """코드 서버가 저장한 주기를 읽고 부하를 적는 연결. 쓸 때만 하나 연다."""
+    return create_sync_engine(get_settings().database_url)
 
 
-_regular_schedules = {
-    job.name: _stopped_schedule(job=job, cron_schedule=_cron(DATASETS[key].cron)) for key, job in SOURCE_FEATURE_JOBS.items()}
+def _saved_schedules() -> dict[str, ScheduleSetting]:
+    with _sync_engine().begin() as conn:
+        if conn.dialect.name == "postgresql":
+            conn.execute(text("SET LOCAL statement_timeout = '5s'"))
+        return read_settings(conn, schedule_settings)
+
+
+_saved = load_schedule_settings(_saved_schedules, CATALOG.specs)
+
+
+def _regular_schedule(dataset: SourceDataset, job: Any) -> Any:
+    """관리 화면에서 바꾼 주기가 있으면 그것으로, 없으면 `DATASETS`의 cron으로 만든다."""
+    name = schedule_name(dataset)
+    return _stopped_schedule(job=job, name=name, cron_schedule=_saved.cron(name, dataset.cron),
+                             metadata=_saved.metadata(name), should_execute=_saved.should_execute(name))
+
+
+_regular_schedules = {job.name: _regular_schedule(DATASETS[key], job) for key, job in SOURCE_FEATURE_JOBS.items()}
+start_collection_sampler(_sync_engine, collection_loads)
 
 
 @sensor(name="forest_collection_rerun", jobs=list(SOURCE_FEATURE_JOBS.values()), minimum_interval_seconds=RERUN_INTERVAL_SECONDS,

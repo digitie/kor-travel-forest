@@ -22,7 +22,7 @@ from app.services.source_feature_types import Selection, SourceFeatureRecord
 from app.services.source_features import DATASETS, replace_source_features
 from app.services.source_geometry import encode_lines
 
-TOKEN = "s" * 40
+TOKEN = "forest-test-token-Zq7Lw2Xc9Rb4Tn6Vm1"
 HEADERS = {"X-Kor-Travel-Forest-Service-Token": TOKEN}
 PATH = "/v1/service/exports/places"
 PARKS, COURSES, AREAS = "knps_restrooms", "krmount_courses", "knps_protected_areas"

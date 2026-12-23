@@ -32,7 +32,7 @@ from app.services.source_feature_types import Fetched
 from app.services.source_features import DATASETS, RECREATION_FORESTS, SourceFeatureCollectionService
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "recreation_forests.json").read_text(encoding="utf-8"))
-TOKEN = "s" * 40
+TOKEN = "forest-test-token-Zq7Lw2Xc9Rb4Tn6Vm1"
 HEADERS = {"X-Kor-Travel-Forest-Service-Token": TOKEN}
 
 
@@ -316,6 +316,6 @@ def test_dagster_job_collects(test_settings, monkeypatch):
         await engine.dispose()
 
     asyncio.run(prepare())
-    monkeypatch.setattr(module, "_settings", lambda: test_settings)
+    monkeypatch.setattr(module, "_settings", lambda _dataset: test_settings)
     result = module._source_feature_job(replace(RECREATION_FORESTS, fetch=fetch)).execute_in_process()
     assert result.success and result.output_for_node("collect_recreation_forest")["stored"] == 51

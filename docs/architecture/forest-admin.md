@@ -10,6 +10,7 @@
 | `/forests/*` | 자연휴양림, 숲길 코스, 숲길 지점의 목록과 지도. 고른 항목의 상세와 경로 |
 | `/collections` | 데이터셋별 마지막 성공, 실패, 채움률 |
 | `/ops` | 운영 콘솔 |
+| `/ops/x/schedules` | 수집 일정과 부하. 월 1회 수집의 날짜와 시각을 바꾼다 |
 | `/settings` | 제공자 키, 비밀번호, 로그인 기록 |
 | `/api-test` | 연결 점검. 관리자만 쓴다 |
 
@@ -29,11 +30,12 @@
 
 ## 로그인
 
-- 세션은 서명한 HttpOnly 쿠키다. `FOREST_UI_SESSION_SECRET`은 32자 이상이어야 한다.
+- 세션, 로그인, 로그아웃, 비밀번호 변경은 공용 `@kor-travel/ui/admin-auth`가 한다. 앱의 설정은 `lib/admin-auth.ts`와 `lib/session.ts`에 있다.
+- 세션은 서명한 HttpOnly 쿠키다. `FOREST_UI_SESSION_SECRET`은 32자 이상이어야 한다. 비밀번호를 바꾸면 그 전에 만든 세션은 모두 끊기고, 바꾼 기기만 새 쿠키를 받는다.
 - 비밀번호는 저장소 파일(`FOREST_UI_PASSWORD_DB`)에서 확인한다. 파일이 없거나 손상되면 로그인을 막는다. 준비, 변경, 복구는
   [관리자 비밀번호](../admin-password-rotation.md)를 따른다.
 - 로그인과 쓰기 요청은 `FOREST_UI_PUBLIC_ORIGIN`과 같은 출처만 받는다.
-- 로그인 시도는 항상 제한한다. 앞단이 전달한 주소를 쓸지는 `FOREST_UI_TRUST_PROXY`로 정하고, [앞단 설정을 확인한 뒤](../runbooks/deployment.md#로그인-제한을-주소별로-바꾸기) 바꾼다.
+- 로그인 시도는 항상 제한한다. 앞단이 전달한 주소를 쓸지는 `FOREST_UI_TRUSTED_PROXY_HOPS`로 정하고, [앞단 설정을 확인한 뒤](../runbooks/deployment.md#로그인-제한을-주소별로-바꾸기) 바꾼다.
 - 역할은 `viewer`, `operator`, `admin`이다. 세션의 역할은 `FOREST_ADMIN_SESSION_ROLES`로 정하고 백엔드가 요청마다 다시 확인한다.
 
 ## 지도
@@ -56,6 +58,17 @@
   지표는 `KT_OPS_PROMETHEUS_URL`에서 읽고, 비어 있으면 "확인 불가"로 보인다.
 - 보존 기간은 이벤트 24시간, 로그 14일, 요청 7일, 외부 호출 30일, 관리 동작 400일이다.
 - `OPS_TELEMETRY_ENABLED=false`면 기록하지 않는다. 첫 배포에서 스키마를 확인한 뒤 켠다.
+
+## 수집 일정
+
+공용 수집 화면을 쓴다. 붙이는 법과 규칙의 정본은 공용 저장소의 `docs/runbooks/dagster-adoption.md` §23이다. 이 저장소가 정한 것만 적는다.
+
+- 수집마다의 설명, 추천 주기, 바꿀 수 있는 범위는 `backend/app/services/collection_catalog.py`에 있다. 이름, 출처, 기본 주기는 `DATASETS`에서 온다. 확인하지 못한 값은 `TO_CONFIRM`으로 적고 화면에 "확인 필요"로 보인다.
+- 월 1회 수집은 날짜와 시각만 바꾼다. 더 자주 또는 더 드물게 받게 바꾸지 못한다. 산사태 예보는 주기를 바꾸지 못한다. 둘 다 서버가 막는다.
+- 주기를 바꾸는 권한은 `admin`이다. 사유를 적어야 하고 관리 동작 기록에 남는다. 일정을 켜고 끄는 것은 운영 콘솔의 스케줄·센서 화면에서 한다.
+- 바꾼 주기는 DB(`dagster_schedule_settings`)에 남아 배포와 재시작 뒤에도 유지되고, 코드의 기본값보다 먼저다. "기본값으로 되돌리기"를 누르면 코드의 값으로 돌아간다.
+- 저장하면 코드 위치를 다시 읽어 반영한다. 실패하면 화면이 아직 반영되지 않았다고 알리고, 브리지(`OPS_BRIDGE_ENABLED`)가 1분마다 다시 시도한다.
+- 부하는 수집이 도는 동안 코드 서버가 잰다. 메모리 경고에는 `KT_OPS_PROMETHEUS_URL`이 있어야 한다. 부하 기록은 90일 뒤 지운다.
 
 ## 시험
 

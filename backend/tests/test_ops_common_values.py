@@ -2,7 +2,7 @@
 
 import pytest
 from app.core.ops_models import OpsTimelineItem
-from app.schemas import AuthEventCreate, AuthEventRecord, SecretStatus
+from app.schemas import AuthEventCreate, AuthEventRecord
 from kortravelcommon.settings import AuthEventOutcome, AuthEventType
 from pydantic import ValidationError
 
@@ -22,9 +22,6 @@ def test_auth_event_contract() -> None:
 def test_wire_id_and_status_errors() -> None:
     props = AuthEventRecord.model_json_schema()["properties"]
     assert props["id"]["type"] == "string"
-    assert SecretStatus(configured=True, error="SECRET_KEY_MISSING").hint is None
-    with pytest.raises(ValidationError):
-        SecretStatus.model_validate({"configured": True, "error": "UNKNOWN"})
     props = OpsTimelineItem.model_json_schema()["properties"]
     assert props["kind"]["enum"] == ["request", "call", "log", "action", "run_event"]
     assert props["level"]["anyOf"][0] == {"type": "string"}

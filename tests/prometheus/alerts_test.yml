@@ -52,7 +52,7 @@ tests:
               job: kor-travel-forest-backend
             exp_annotations:
               summary: Forest has not reported provider key status
-              description: The backend is reachable but key readability is unknown. Check the provider_keys operation in forest_metrics_errors_total.
+              description: The backend is reachable but does not report key readability. Check the deployed backend version.
 
   - interval: 1m
     input_series:
@@ -84,7 +84,7 @@ tests:
               code: SECRET_DECRYPT_FAILED
             exp_annotations:
               summary: Forest cannot read a stored provider key
-              description: 'Stored provider keys are unreadable with code SECRET_DECRYPT_FAILED (SECRET_KEY_MISSING: encryption key not configured; SECRET_DECRYPT_FAILED: key list cannot decrypt a stored value). Collection that needs the key fails until it is restored.'
+              description: 'Stored provider keys are unreadable with code SECRET_DECRYPT_FAILED (SECRET_KEY_MISSING: encryption key not configured; SECRET_DECRYPT_FAILED: key list cannot decrypt a stored value; PROVIDER_KEYS_NOT_LOADED: the store has not been read since startup). Collection that needs the key fails until it is restored.'
       - eval_time: 20m
         alertname: KorTravelForestSecretUnreadable
         exp_alerts:
@@ -93,7 +93,7 @@ tests:
               code: SECRET_DECRYPT_FAILED
             exp_annotations:
               summary: Forest cannot read a stored provider key
-              description: 'Stored provider keys are unreadable with code SECRET_DECRYPT_FAILED (SECRET_KEY_MISSING: encryption key not configured; SECRET_DECRYPT_FAILED: key list cannot decrypt a stored value). Collection that needs the key fails until it is restored.'
+              description: 'Stored provider keys are unreadable with code SECRET_DECRYPT_FAILED (SECRET_KEY_MISSING: encryption key not configured; SECRET_DECRYPT_FAILED: key list cannot decrypt a stored value; PROVIDER_KEYS_NOT_LOADED: the store has not been read since startup). Collection that needs the key fails until it is restored.'
       - eval_time: 21m
         alertname: KorTravelForestSecretUnreadable
         exp_alerts: []

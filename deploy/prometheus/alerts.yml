@@ -48,7 +48,7 @@ groups:
           severity: critical
         annotations:
           summary: "Forest cannot read a stored provider key"
-          description: "Stored provider keys are unreadable with code {{ $labels.code }} (SECRET_KEY_MISSING: encryption key not configured; SECRET_DECRYPT_FAILED: key list cannot decrypt a stored value). Collection that needs the key fails until it is restored."
+          description: "Stored provider keys are unreadable with code {{ $labels.code }} (SECRET_KEY_MISSING: encryption key not configured; SECRET_DECRYPT_FAILED: key list cannot decrypt a stored value; PROVIDER_KEYS_NOT_LOADED: the store has not been read since startup). Collection that needs the key fails until it is restored."
 
       - alert: KorTravelForestSecretStateUnknown
         expr: |
@@ -59,7 +59,7 @@ groups:
           severity: warning
         annotations:
           summary: "Forest has not reported provider key status"
-          description: "The backend is reachable but key readability is unknown. Check the provider_keys operation in forest_metrics_errors_total."
+          description: "The backend is reachable but does not report key readability. Check the deployed backend version."
 
       # 산사태 예보를 뺀 원천은 한 달에 한 번 받는다. 45일은 정기 수집 한 번과 2주의 여유다. 내보내기는 93일에 멈춘다
       # (`forest_source_stale_threshold_seconds`). 한 번도 성공하지 않은 원천은 지표가 없어 보지 않는다.

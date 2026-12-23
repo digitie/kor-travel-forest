@@ -150,7 +150,7 @@ async def test_foreign_record_and_revocation_during_observation(api):
     rest.actions.observed.assert_not_awaited()
     rest.actions.store.get.return_value = record
 
-    async def revoke(_record):
+    async def revoke(_record, _actor_name=None):
         settings.forest_ops_action_grants = {}
         return ops_actions.Decision("unchanged")
 

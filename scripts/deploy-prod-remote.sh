@@ -158,7 +158,7 @@ export BACKEND_RUNTIME_IMAGE="kor-travel-forest-backend:rel-${CANDIDATE_SHA:0:12
 # 우선하므로 runtime env에서 그 줄을 지운 것만으로는 옛 SHA가 이긴다. 셸 env도 candidate로 덮는다.
 export RELEASE_SHA="${CANDIDATE_SHA}"
 
-# provider 자격증명 암호화 key(common AC-16)는 n150 공용 `/opt/kor-travel-docker-manager/.env`(root 0600)의
+# provider 자격증명 암호화 키(common AC-16)는 n150 공용 `/opt/kor-travel-docker-manager/.env`(root 0600)의
 # `KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY` **한 줄만** 읽어 셸 env로 준다(docs/plans/credential-key-naming-alignment.md).
 # 공용 .env 전체를 --env-file로 넘기지 않는다 — `KT_OPS_*` 등 다른 이름이 forest compose에 섞인다. 셸 env는 --env-file보다
 # 우선하고, compose가 컨테이너 안 이름 `FOREST_CREDENTIAL_ENCRYPTION_KEY`로 매핑한다(없으면 옛 이름으로 대체, 릴리스 N 동안).

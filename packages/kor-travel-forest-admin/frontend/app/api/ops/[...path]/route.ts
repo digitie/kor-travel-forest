@@ -17,6 +17,8 @@ const getRoutes: Array<readonly [RegExp, string[]]> = [
   [/^dagster\/runs$/, ["job_key", "status", "signature", "started_from", "started_to", "cursor", "page_size"]],
   [/^dagster\/runs\/[^/]+(?:\/stall)?$/, []],
   [/^dagster\/runs\/[^/]+\/events$/, ["cursor", "page_size", "min_level", "step_key", "errors_only"]],
+  [/^collections(?:\/[^/]+)?$/, []],
+  [/^collections\/[^/]+\/preview$/, ["cron"]],
   [/^failures$/, ["state", "include_canceled", "cursor", "page_size"]],
   [/^failures\/[^/]+$/, []],
   [/^calls\/outbound$/, ["hours"]],

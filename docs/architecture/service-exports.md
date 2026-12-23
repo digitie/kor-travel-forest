@@ -9,11 +9,11 @@
 
 | 확인 | 설정 | 어긋나면 |
 |---|---|---|
-| 헤더 `X-Kor-Travel-Forest-Service-Token` | `FOREST_SERVICE_EXPORT_TOKEN`(32자 이상) | 404 |
+| 헤더 `X-Kor-Travel-Forest-Service-Token` | `FOREST_SERVICE_EXPORT_TOKEN`(32자 이상). 바꾸는 동안 `FOREST_SERVICE_EXPORT_TOKEN_NEXT`도 받는다 | 404 |
 | 백엔드에 접속한 주소 | `SERVICE_EXPORT_ALLOWED_CLIENTS_CSV`(기본 loopback) | 404 |
 | gateway에 접속한 주소 | `FOREST_EXPORT_CONSUMER_CIDR`(비우면 모두 거절) | 403 |
 
-토큰이 없거나 짧으면 이 경로는 없는 것처럼 404다. gateway는 GET만 넘긴다.
+토큰을 설정하지 않으면 이 경로는 없는 것처럼 404다. 짧거나 예시 값이면 백엔드가 뜨지 않는다. 같은 헤더를 둘 보내면 값이 맞아도 404다. gateway는 GET만 넘긴다.
 
 ## 응답
 

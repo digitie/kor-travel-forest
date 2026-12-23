@@ -31,7 +31,7 @@ from app.services.source_geometry import to_geojson
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "park_routes.json").read_text(encoding="utf-8"))
 SELECT = {"knps_trails": select_trails, "knps_protected_areas": select_areas}
-TOKEN = "s" * 40
+TOKEN = "forest-test-token-Zq7Lw2Xc9Rb4Tn6Vm1"
 
 
 def rows(key: str) -> list[KnpsGeoRecord]:

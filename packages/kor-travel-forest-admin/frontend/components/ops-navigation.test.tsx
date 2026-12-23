@@ -42,7 +42,7 @@ test("홈과 주요 메뉴가 공통 그룹·순서·라벨·경로를 공유하
   const texts = nav().getAllByRole("link").map(link => link.textContent);
   expect(texts.slice(0, 2)).toEqual(["홈", "자연휴양림"]);
   const opsAndSystem = [
-    "운영 개요", "Dagster 카탈로그", "실패 알림", "스케줄·센서", "데이터셋 신선도",
+    "운영 개요", "Dagster 카탈로그", "실패 알림", "스케줄·센서", "수집 일정", "데이터셋 신선도",
     "자원·실시간 지표", "API 호출", "로그·요청 타임라인", "수집 상태",
     "설정", "API 점검", "로그인·관리자 감사", "비밀번호·키",
   ];
@@ -53,7 +53,7 @@ test("홈과 주요 메뉴가 공통 그룹·순서·라벨·경로를 공유하
     const links = menu.getAllByRole("link").filter(link => link.getAttribute("href")?.startsWith("/ops"));
     expect(links.map(link => [link.textContent, link.getAttribute("href")])).toEqual([
       ["운영 개요", "/ops"], ["Dagster 카탈로그", "/ops?view=dagster"],
-      ["실패 알림", "/ops?view=failures"], ["스케줄·센서", "/ops?view=schedules"],
+      ["실패 알림", "/ops?view=failures"], ["스케줄·센서", "/ops?view=schedules"], ["수집 일정", "/ops/x/schedules"],
       ["데이터셋 신선도", "/ops?view=datasets"], ["자원·실시간 지표", "/ops?view=resources"],
       ["API 호출", "/ops?view=calls"], ["로그·요청 타임라인", "/ops?view=logs"],
       ["수집 상태", "/ops/x/collections"],

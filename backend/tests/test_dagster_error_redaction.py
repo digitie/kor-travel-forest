@@ -45,7 +45,7 @@ def _secret_settings() -> Settings:
 
 
 def _patch_settings(monkeypatch) -> None:
-    monkeypatch.setattr(dagster_definitions, "_settings", _secret_settings)
+    monkeypatch.setattr(dagster_definitions, "_settings", lambda _dataset: _secret_settings())
     monkeypatch.setattr(dagster_definitions, "get_settings", _secret_settings)
 
 

@@ -14,7 +14,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import FileResponse, JSONResponse
 from kortravelcommon.health import ProbeFailure, bounded_probe
+from kortravelcommon.ops.redaction import Redactor
 from kortravelcommon.validation import safe_validation_errors
+from kortravelcommon.web.access_log import install_access_log_redaction
 from kortravelcommon.web.security_headers import apply_security_headers
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from sqlalchemy import exists, select
@@ -27,12 +29,13 @@ from app.core.log_redaction import install_request_log_redaction
 from app.core.read_timing import ReadTimingMiddleware
 from app.core.export_guard import ExportTransientDbMiddleware
 from app.core.problems import SERVICE_EXPORT_PATH_PREFIX, problem_body
+from kortravelcommon.service_tokens import ServiceTokenUsage, require_usable_service_keys
 from kortravelcommon.web.problems import ProblemException
-from app.services import runtime_settings
+from app.services.provider_keys import DATA_GO_KR, api_keys
 from app.db.ops_console_restore import reset_restored_ledger
 from app.db.session import ALEMBIC_HEAD, create_engine_and_session_factory, init_database
 from app.public_api import build_public_router
-from app.service_exports import build_service_export_router
+from app.service_exports import build_service_export_router, service_access, service_keys
 from app.service_places import build_service_place_router
 from app.services.source_feature_routes import build_source_feature_router
 from app.models import ForestCollectionState
@@ -97,14 +100,7 @@ class _RedactExceptionLogFilter(logging.Filter):
 _REDACTED_EXCEPTION_LOGGERS = (__name__, "uvicorn.error")
 
 
-def _install_exception_log_redaction(settings: Settings) -> None:
-    secrets_to_hide = tuple(
-        secret
-        for secret in (settings.data_go_kr_service_key,
-                       # 관리자 설정의 provider 키(env 원래 값 + DB 덮어쓰기 값).
-                       *runtime_settings.secret_values(settings))
-        if secret
-    )
+def _install_exception_log_redaction(secrets_to_hide: tuple[str, ...]) -> None:
     for name in _REDACTED_EXCEPTION_LOGGERS:
         target = logging.getLogger(name)
         for existing in [item for item in target.filters if isinstance(item, _RedactExceptionLogFilter)]:
@@ -123,8 +119,18 @@ ADMIN_FORBIDDEN_DETAIL = "이 작업을 할 수 있는 관리 역할이 없습�
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     resolved_settings = settings or get_settings()
-    _install_exception_log_redaction(resolved_settings)
+    require_usable_service_keys(service_keys(resolved_settings))
     engine, session_factory = create_engine_and_session_factory(resolved_settings.database_url)
+
+    def hide_provider_keys(_changed: frozenset[str]) -> None:
+        _install_exception_log_redaction(provider_keys.secret_values())
+        ops_console.remember_secrets(provider_keys.secret_values())
+
+    provider_keys = api_keys(engine, resolved_settings, on_change=hide_provider_keys)
+    _install_exception_log_redaction(provider_keys.secret_values())
+    # uvicorn은 접근 로그에 주소를 query까지 쓴다. 키와 함께 이용자의 위치일 수 있는 좌표도 가린다.
+    install_access_log_redaction(
+        Redactor(extra_query_params=("latitude", "longitude", "bbox")), loggers=("uvicorn.access",))
     # 운영 콘솔 실시간 채널·Dagster 브리지(PR②). 설정이 없으면 live는 꺼진 채 경로만 있다(OpenAPI 고정).
     ops_runtime = ops_live.OpsRuntime(resolved_settings, fallback_engine=engine)
     ops_api = ops_rest.OpsRest(ops_runtime)
@@ -137,45 +143,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     ops_live.ops_lifespan(ops_runtime), aclosing(ops_api), _app_lifespan(app)):
             yield
 
-    async def refresh_provider_keys(app: FastAPI, *, force: bool) -> None:
-        """관리자 설정의 provider 키 DB 값을 다시 읽어 `resolved_settings`에 제자리 적용한다(`runtime_settings`).
-
-        모든 서비스가 같은 `Settings` 객체를 호출 때 읽으므로 키 교체는 재시작 없이 반영된다.
-        """
-        was_withheld = runtime_settings.withheld(resolved_settings)
-        changed = await runtime_settings.refresh(resolved_settings, session_factory, force=force)
-        withheld_flipped = was_withheld != runtime_settings.withheld(resolved_settings)
-        if not changed and not withheld_flipped:
-            return
-        _install_exception_log_redaction(resolved_settings)
-        ops_console.remember_secrets(runtime_settings.secret_values(resolved_settings))
-        logger.info("provider_keys_applied changed=%s", ",".join(sorted(changed)))
-
-    async def refresh_provider_keys_safely(app: FastAPI, *, force: bool) -> None:
-        try:
-            await refresh_provider_keys(app, force=force)
-        except Exception as exc:  # noqa: BLE001 — 읽기 실패는 마지막 값을 유지한다.
-            logger.warning("provider_key_refresh_failed error=%s", type(exc).__name__)
-            # 한 번도 읽지 못했으면 env 키로 대신하지 않고 비운다(AC-16). 주기 확인이 성공하면 다시 채운다.
-            runtime_settings.fail_closed(resolved_settings)
-
-    async def provider_key_refresh_loop(app: FastAPI) -> None:
-        while True:
-            await asyncio.sleep(runtime_settings.REFRESH_TTL_SECONDS)
-            await refresh_provider_keys_safely(app, force=True)
-
     @asynccontextmanager
     async def _app_lifespan(app: FastAPI) -> AsyncIterator[None]:
         await init_database(engine)
-        # 서비스를 만들기 전에 관리자 설정의 provider 키를 적용한다(그 뒤로는 주기 확인·PATCH 직후 적용).
-        await refresh_provider_keys_safely(app, force=True)
+        # 첫 요청부터 키의 상태를 알 수 있게 한 번 읽고, 그 뒤로는 `watch`가 읽는다.
+        await provider_keys.refresh(force=True)
         app.state.engine = engine
         app.state.session_factory = session_factory
         app.state.settings = resolved_settings
         # 백업·복원은 한 번에 하나만 돈다.
         app.state.maintenance_lock = asyncio.Lock()
         startup_warmup_task = None
-        app.state.provider_key_task = asyncio.create_task(provider_key_refresh_loop(app))
+        app.state.provider_key_task = asyncio.create_task(provider_keys.watch())
         try:
             # yield 전에는 기다리지 않는다(task만 만든다 — 포트 개방을 늦추지 않는다).
             if engine.dialect.name == "postgresql":
@@ -494,7 +473,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @router.get("/forest/providers", response_model=ProviderStatusResponse)
     async def forest_providers(request: Request, session: AsyncSession = Depends(get_db)) -> ProviderStatusResponse:
-        return await provider_status(session, request.app.state.settings)
+        return await provider_status(session, service_key_ready=provider_keys.state(DATA_GO_KR) == "available")
 
     @router.get("/admin/backups", response_model=BackupListResponse, dependencies=[Depends(require_admin_token)])
     async def admin_backups() -> BackupListResponse:
@@ -591,15 +570,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # (ADR-005) -- a clean-cut, no legacy unprefixed alias.
     app.include_router(router, prefix="/v1")
     app.include_router(build_admin_settings_router(
-        resolved_settings, get_db, require_admin_token,
-        lambda: refresh_provider_keys_safely(app, force=True),
+        resolved_settings, get_db, require_admin_token, provider_keys,
     ), prefix="/v1")
     app.include_router(build_source_feature_router(get_db), prefix="/v1")
     # 공개 지도. 로그인 없이 읽는다. 공개 gateway는 이 경로만 넘긴다.
     app.include_router(build_public_router(get_db, get_session_factory), prefix="/v1")
     # 내부 서비스 일괄 export(ADR-013) — 서비스 토큰과 접속한 쪽의 주소(peer, 기본 loopback)로 닫힌다.
-    app.include_router(build_service_export_router(resolved_settings, get_db), prefix="/v1")
-    app.include_router(build_service_place_router(resolved_settings, get_db), prefix="/v1")
+    app.state.provider_keys = provider_keys
+    app.state.service_token_usage = ServiceTokenUsage("forest", [key.name for key in service_keys(resolved_settings)])
+    require_service_token = service_access(resolved_settings, app.state.service_token_usage)
+    app.include_router(build_service_export_router(get_db, require_service_token), prefix="/v1")
+    app.include_router(build_service_place_router(get_db, require_service_token), prefix="/v1")
     # 공용 운영 콘솔 `{ops}`(capabilities·WS live·polling).
     app.include_router(ops_live.build_ops_router(
         ops_runtime, not_found_detail=ADMIN_NOT_FOUND_DETAIL,

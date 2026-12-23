@@ -16,7 +16,7 @@
 | `collection_runs` | 수집 실행 한 번 | 수집, 회수 센서 |
 | `raw_api_responses` | 성공한 수집의 요약 | 수집 |
 | `runtime_settings` | 관리 화면에서 바꾼 제공자 키(암호문) | 관리 API |
-| `runtime_setting_audits` | 설정 변경 기록. 비밀값은 `[REDACTED]`로 남긴다 | 관리 API |
+| `runtime_setting_audits` | 제공자 키를 저장하거나 지운 기록. 값은 남기지 않고 키의 이름만 남긴다 | 관리 API |
 | `admin_auth_events` | 관리 화면 로그인·로그아웃 기록 | 관리 API |
 
 `source_features`의 열과 식별자 규칙은 [숲·산 원천 수집](forest-sources.md)에 있다.
@@ -37,7 +37,7 @@
 
 - `0001_initial`은 2026-12-23에 배포했다. 이 파일은 고치지 않는다. `0002_place_ids`가 장소 번호와 위치 인덱스를, `0003_place_extras`가
   추천 명단, 관광사진, 같은 곳의 Map 번호, 일부만 읽은 수집의 시각(`forest_collection_states.last_partial_at`)을 더한다. `0004_place_list_ids`는
-  Map과 같은 명단·항목 번호를 더한다. 스키마를 바꾸면 새 파일을 만든다.
+  Map과 같은 명단·항목 번호와 수집 화면의 표 세 개(`dagster_schedule_settings`, `collection_run_load`, `collection_run_load_watch`)를 더한다. 스키마를 바꾸면 새 파일을 만든다.
   배포한 파일은 `backend/alembic/deployed.sha256`에 적고 CI가 수정을 막는다([배포 런북](../runbooks/deployment.md#스키마)).
 - 적용은 한 transaction이다. 실패하면 아무것도 남지 않는다.
 - 모델과 버전 파일이 같은지는 CI의 `alembic check`가 확인한다.

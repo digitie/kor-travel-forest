@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { createSessionValue, SESSION_COOKIE } from "@/lib/session";
+import { adminSession, SESSION_COOKIE } from "@/lib/session";
 
 import { GET } from "./route";
 
@@ -22,7 +22,7 @@ describe("GET /api/release", () => {
     process.env.FOREST_ADMIN_RELEASE_SHA = "a".repeat(40);
     process.env.FOREST_UI_PASSWORD = "correct";
     process.env.FOREST_UI_SESSION_SECRET = "s".repeat(32);
-    const session = await createSessionValue("admin");
+    const session = await adminSession().issue("admin");
     const request = new NextRequest("http://forest.test/api/release", { headers: { cookie: `${SESSION_COOKIE}=${session}` } });
 
     const response = await GET(request);

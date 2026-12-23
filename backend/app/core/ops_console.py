@@ -46,6 +46,7 @@ from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, ur
 import asyncpg
 import httpx
 from kortravelcommon.auth import constant_time_equal
+from kortravelcommon.collection_load import delete_old_loads
 from kortravelcommon.ops.calllog import QueueCallSink, build_call_record
 from kortravelcommon.ops.context import actor_var, bind_call_context, request_id_var, writing_var
 from kortravelcommon.ops.events import LedgerConfig, purge_ledger
@@ -59,6 +60,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import StatementError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
+
+from app.models import collection_loads
 
 APP_NAME = "forest"
 SCHEMA = "ops_console"
@@ -130,7 +133,7 @@ def _secret_variants(value: str) -> set[str]:
 def configured_secrets(settings: Any) -> tuple[str, ...]:
     names = (
         "data_go_kr_service_key",
-        "forest_admin_write_token", "forest_service_export_token",
+        "forest_admin_write_token", "forest_service_export_token", "forest_service_export_token_next",
     )
     raw = {str(getattr(settings, name, None) or "").strip() for name in names}
     raw.add(str(getattr(settings, "kt_ops_telegram_bot_token", None) or "").strip())
@@ -756,6 +759,12 @@ async def _purge_done_actions(engine: AsyncEngine, keep: timedelta, batch: int, 
             return total
 
 
+async def _purge_loads(engine: AsyncEngine, batch: int) -> int:
+    # 숲·산 수집은 하루 수십 번을 넘지 않아 한 번이면 다 지운다.
+    async with engine.begin() as conn:
+        return await conn.run_sync(lambda sync: delete_old_loads(sync, collection_loads, batch=batch))
+
+
 async def purge_once(engine: AsyncEngine, *, batch: int = 5000, budget_seconds: float = 30.0) -> dict[str, int]:
     """보존 기간이 지난 관측 행을 지운다(§11). 표마다 따로 실패한다 — 한 표의 실패가 다른 표를 막지 않는다."""
 
@@ -772,7 +781,8 @@ async def purge_once(engine: AsyncEngine, *, batch: int = 5000, budget_seconds: 
                                       budget_seconds=budget_seconds)
 
     totals, failed = await run_purge_jobs(
-        ("ops_event", ledger), [(name, partial(purge_table, name)) for name in RETENTION],
+        ("ops_event", ledger),
+        [*((name, partial(purge_table, name)) for name in RETENTION), ("collection_run_load", partial(_purge_loads, engine, batch))],
     )
     if failed:
         _log.warning("ops console 보존 삭제 일부 실패: %s", ",".join(failed))

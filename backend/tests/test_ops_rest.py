@@ -11,6 +11,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from graphql import parse, validate as validate_graphql
@@ -412,3 +413,23 @@ async def test_dispatch_never_mutates_foreign_runs_and_requires_success_typename
     decision = await actions.dispatch(OpsActionRequest(action="schedule.start", target=schedule), "actor", str(uuid4()), None)
     assert (decision.result, decision.reason_code) == ("blocked", "DAGSTER_REJECTED")
     assert fake.toggles == 1
+
+
+@pytest.mark.asyncio
+async def test_shared_code_gets_the_whole_body_and_reload_may_take_30_seconds(monkeypatch: pytest.MonkeyPatch) -> None:
+    """코드 위치를 다시 읽는 동안에는 답이 오지 않는다. httpx의 기본 5초로 끊으면 저장한 주기가 실패로 보인다."""
+    body = {"data": {"reload": None}, "errors": [{"message": "내부 주소"}]}
+    timeouts = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        timeouts.append(request.extensions["timeout"])
+        return httpx.Response(200, json=body)
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr("app.core.ops_dagster.httpx.AsyncClient",
+                        lambda **kwargs: real(transport=httpx.MockTransport(answer), **kwargs))
+    dagster = OpsDagster(LOCATION, "http://127.0.0.1:1/graphql")
+    assert await dagster.common("mutation OpsReloadLocation { x }", {}) == body
+    assert timeouts[0]["read"] == 30 and timeouts[0]["connect"] == 5
+    with pytest.raises(DagsterUnavailable, match="GRAPHQL_ERROR"):
+        await dagster.execute(next(iter(DOCUMENTS)), {})
