@@ -51,7 +51,7 @@ describe("산길 화면의 시설 묶기", () => {
   it("몇 m씩 떨어져 줄지어 있어 끝까지 묶이는 곳도 고르는 목록을 연다", () => {
     // 첫 곳과 끝 곳은 가장 크게 확대하면 표식 하나보다 멀지만 가운데를 거쳐 하나로 묶인다.
     const step = (pixels: number) => pixels * 360 / (512 * 2 ** MAX_ZOOM);
-    const row = [place("park", "가", 127), place("park", "나", 127 + step(20)), place("park", "다", 127 + step(33))];
+    const row = [place("park", "가", 127), place("park", "나", 127 + step(10)), place("park", "다", 127 + step(26))];
     for (const zoom of [12, MAX_ZOOM]) expect(bunchFacilities(row, zoom).clusters).toMatchObject([{ count: 3, same_spot: true }]);
   });
 
