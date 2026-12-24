@@ -72,6 +72,7 @@ for (const [width, height] of [[1440, 1000], [390, 844]] as const) {
       await second.locator("[data-slot=login-password]").fill(temporary);
       await second.getByRole("button", { name: "로그인", exact: true }).click();
       await expect(second.getByRole("heading", { name: "새 비밀번호를 정하세요" })).toBeVisible();
+      await expect(second.getByLabel("임시 비밀번호", { exact: true })).toBeVisible();
       await shoot(second, "4-first-password");
       await second.goto("/collections");
       await expect(second).toHaveURL(/\/password$/);
