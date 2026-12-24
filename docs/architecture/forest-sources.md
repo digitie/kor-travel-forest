@@ -90,7 +90,7 @@ Map `d2e269f3e`의 `providers/krforest.py`와 `docs/etl/forest-feature-etl.md` �
 Map `d2e269f3e`의 `providers/krforest.py`에서 옮겼다. 식별자는 수목원이 `이름::지역 코드`, 산림복지가 기관 이름이다.
 
 - 수목원 자료 212건은 휴양림 160, 수목원 51, 시험림 1이다. 국립휴양림 약 35곳은 휴양림 표준데이터에 없고 여기에만 있다. 겹치는 휴양림도 모두 저장하고,
-  공개 화면에서 하나만 보여 준다([설계](../design/2026-12-22-forest-public-map.md#보여-주는-규칙)).
+  공개 지도와 PinVi용 조회에서 하나만 보여 준다([설계](../design/2026-12-22-forest-public-map.md#보여-주는-규칙)).
 - 산림복지는 16곳이고 한 곳은 좌표가 없다.
 
 ## 국립공원 시설과 지질명소

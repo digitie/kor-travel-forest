@@ -30,7 +30,9 @@ from app.core.time_utils import serialize_utc
 from app.service_exports import begin_snapshot, end_snapshot
 from app.services import public_catalog as catalogs
 from app.services.public_catalog import KINDS, Catalog, CatalogUnavailableError, Kind, Place, PublicCatalog
+from app.services.same_forests import SITES, other_name
 from app.services.source_feature_identity import haversine_meters
+from app.services.source_features import DATASETS
 from app.services.source_geometry import to_geojson
 
 #: 낱개로 내는 상한. 넘으면 묶음과 묶이지 않은 곳만 낸다. 그래도 넘으면 둘의 합이 이 안에 들 때까지 더 크게 묶는다.
@@ -271,10 +273,18 @@ def render_place(catalog: Catalog, row: Any, place: Place | None) -> PublicPlace
         kind, icon, label = (place.kind, place.icon, place.label) if place else catalogs.PLACE_DATASETS[row.source]
     trail_id = catalog.course_trails.get(str(row.place_id))
     near = catalogs.nearest_trails(place, catalog.trails.values(), 5, NEARBY_METERS) if place and not row.retired_at else []
+    sites = place.repeated if place else ()
+    phone = row.phone_number or next((site.phone_number for site in sites if site.phone_number), None)
+    homepage = _homepage(row.homepage_url) or next(filter(None, (_homepage(site.homepage_url) for site in sites)), None)
+    facts = place_facts(row.source, row.attributes_json)
+    if name := other_name(row.name, sites):
+        facts.append(PublicFact(label="다른 이름", value=name))
+    if name or (phone, homepage) != (row.phone_number, _homepage(row.homepage_url)):
+        facts.append(PublicFact(label="함께 쓴 자료", value=DATASETS[SITES].attribution))
     return PublicPlaceDetail(
         id=str(row.place_id), kind=kind, icon=icon, label=label, name=row.name, longitude=row.longitude, latitude=row.latitude,
-        address=row.address, phone_number=row.phone_number, homepage_url=_homepage(row.homepage_url),
-        operating_status=row.operating_status, facts=place_facts(row.source, row.attributes_json), source=_source(row),
+        address=row.address, phone_number=phone, homepage_url=homepage,
+        operating_status=row.operating_status, facts=facts, source=_source(row),
         trail_id=trail_id, retired_at=serialize_utc(row.retired_at) if row.retired_at else None,
         nearby_trails=[PublicNearby(**_public(other), distance_meters=round(meters)) for other, meters in near])
 

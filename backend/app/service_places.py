@@ -5,11 +5,13 @@
 장소 번호(`place_id`)는 바뀌지 않는다. 옛 번호로 물어도 같은 장소를 준다. 은퇴한 장소도 마지막 내용과 `retired_at`을 함께 준다. 그래서
 저장된 여행에 든 장소는 언제나 이름과 위치를 보여 줄 수 있다. 목록과 검색은 은퇴한 장소와 다른 자료의 같은 길(`attributes.duplicate_of`)을 빼고, 많으면
 자르고 `truncated`로 알린다.
+
+두 자료에 함께 있는 휴양림도 대표 하나만 낸다(`services/same_forests.py`). 명단, 사진, 같은 곳의 번호는 대표에 합친다.
 """
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -25,6 +27,7 @@ from app.schemas import (ExportListedPlace, ExportPlace, ExportPlaceBatch, Expor
 from app.service_exports import begin_snapshot, bounded, end_snapshot
 from app.services.containing_areas import ContainingAreas
 from app.services.place_extras import Extras, read_extras
+from app.services.same_forests import SITES, STANDARD, SameForestIndex, SameForests
 from app.services.source_features import DATASETS
 from app.services.source_geometry import in_korea, to_geojson
 
@@ -48,7 +51,47 @@ def _active() -> Select[Any]:
         SourceFeature.attributes_json["duplicate_of"]["dataset"].as_string().is_(None))
 
 
-def _place(row: Any, extras: Mapping[int, Extras]) -> dict[str, Any]:
+def _once(sources: Sequence[str], same: SameForests) -> Select[Any]:
+    """두 자료에 함께 있는 휴양림은 대표만 낸다. 대표의 자료를 묻지 않았으면 위치도의 것을 그대로 낸다."""
+    query = _active().where(SourceFeature.source.in_(sources))
+    return query.where(SourceFeature.id.not_in(same.shown)) if STANDARD in sources and same.shown else query
+
+
+def _merged(rows: Sequence[Extras]) -> Extras:
+    """여러 항목에 덧붙인 것을 겹치지 않게 모은다."""
+    result = Extras()
+    for extra in rows:
+        result.lists += [entry for entry in extra.lists if entry not in result.lists]
+        result.photos += [photo for photo in extra.photos if photo["url"] not in {known["url"] for known in result.photos}]
+        result.map_place_ids += [number for number in extra.map_place_ids if number not in result.map_place_ids]
+    return result
+
+
+async def _extras(session: AsyncSession, ids: Collection[int], same: SameForests) -> dict[int, Extras]:
+    """대표에는 위치도의 항목에 덧붙인 것까지 준다."""
+    sites = {number: [row.id for row in same.repeated.get(number, ())] for number in ids}
+    found = await read_extras(session, {*ids, *(site for rows in sites.values() for site in rows)})
+    return {number: _merged([found[key] for key in (number, *sites[number]) if key in found]) for number in ids}
+
+
+def _place(row: Any, extras: Mapping[int, Extras], same: SameForests) -> dict[str, Any]:
+    place = _stored_place(row, extras)
+    if shown := same.shown.get(row.id):
+        place["attributes"] = {**row.attributes_json, "duplicate_of": {
+            "dataset": shown.source, "source_entity_id": shown.source_entity_id, "name": shown.name, "place_id": str(shown.place_id)}}
+    if sites := same.repeated.get(row.id):
+        for name in ("phone_number", "homepage_url"):
+            if not place[name] and (value := next((value for site in sites if (value := getattr(site, name))), None)):
+                place[name] = value
+                place["attribution"] = f"{DATASETS[row.source].attribution}, {DATASETS[SITES].attribution}"
+        place["attributes"] = {**row.attributes_json, "also_listed": [{
+            "place_id": str(site.place_id), "dataset": site.source, "name": site.name, "address": site.address,
+            "phone_number": site.phone_number, "homepage_url": site.homepage_url, "attribution": DATASETS[SITES].attribution,
+            "reference_date": DATASETS[SITES].reference_date} for site in sites]}
+    return place
+
+
+def _stored_place(row: Any, extras: Mapping[int, Extras]) -> dict[str, Any]:
     spec, extra = DATASETS[row.source], extras.get(row.id) or Extras()
     return {
         "place_id": row.place_id, "dataset": row.source, "subset": row.subset, "kind": spec.kind,
@@ -65,10 +108,10 @@ def _place(row: Any, extras: Mapping[int, Extras]) -> dict[str, Any]:
     }
 
 
-async def _list(session: AsyncSession, rows: Sequence[Any], limit: int) -> ExportPlaceList:
-    extras = await read_extras(session, [row.id for row in rows[:limit]])
+async def _list(session: AsyncSession, rows: Sequence[Any], limit: int, same: SameForests) -> ExportPlaceList:
+    extras = await _extras(session, [row.id for row in rows[:limit]], same)
     await end_snapshot(session)
-    return ExportPlaceList(items=[ExportPlace(**_place(row, extras)) for row in rows[:limit]], truncated=len(rows) > limit)
+    return ExportPlaceList(items=[ExportPlace(**_place(row, extras, same)) for row in rows[:limit]], truncated=len(rows) > limit)
 
 
 def _datasets(names: list[str] | None) -> list[str]:
@@ -92,7 +135,7 @@ def _bbox(value: str) -> tuple[float, float, float, float]:
 def build_service_place_router(
     get_db: Callable[..., AsyncIterator[AsyncSession]], require_service_token: Callable[..., Awaitable[Any]],
 ) -> APIRouter:
-    areas = ContainingAreas()
+    areas, forests = ContainingAreas(), SameForestIndex()
     router = APIRouter(prefix="/service/exports/places", dependencies=[Depends(require_service_token)], tags=["service-places"])
 
     @router.get("", response_model=ExportPlaceList)
@@ -108,14 +151,17 @@ def build_service_place_router(
         west, south, east, north = _bbox(bbox)
         sources = _datasets(dataset)
         await begin_snapshot(session)
-        query = _active().where(
-            SourceFeature.source.in_(sources), SourceFeature.latitude.between(south, north),
+        same = await forests.get(session)
+        query = _once(sources, same).where(
+            SourceFeature.latitude.between(south, north),
             SourceFeature.longitude.between(west, east))
         if listed:
-            query = query.where(SourceFeature.id.in_(select(PlaceId.source_feature_id).join(
-                PlaceListItem, PlaceListItem.place_id == PlaceId.place_id)))
+            numbers = select(PlaceId.source_feature_id).join(PlaceListItem, PlaceListItem.place_id == PlaceId.place_id)
+            # 명단이 위치도의 번호를 가리켜도 대표가 나온다.
+            sites = await session.scalars(numbers.where(PlaceId.source_feature_id.in_(same.shown)).distinct()) if same.shown else ()
+            query = query.where(SourceFeature.id.in_(numbers) | SourceFeature.id.in_({same.shown[site].id for site in sites}))
         rows = (await session.execute(query.order_by(SourceFeature.id).limit(limit + 1))).all()
-        return await _list(session, rows, limit)
+        return await _list(session, rows, limit, same)
 
     @router.get("/search", response_model=ExportPlaceList)
     @bounded
@@ -131,15 +177,16 @@ def build_service_place_router(
             raise HTTPException(422, "검색어는 두 글자 이상입니다.")
         sources = _datasets(dataset)
         await begin_snapshot(session)
-        rows = (await session.execute(_active().where(
-            SourceFeature.source.in_(sources), or_(*(column.icontains(word, autoescape=True) for column in (
+        same = await forests.get(session)
+        rows = (await session.execute(_once(sources, same).where(
+            or_(SourceFeature.id.in_(same.named(word)), *(column.icontains(word, autoescape=True) for column in (
                 SourceFeature.name, SourceFeature.address, SourceFeature.attributes_json["mountain_name"].as_string()))),
         ).order_by(
             # 이름의 가나다순은 DB의 정렬 규칙에 따라 달라져 쓰지 않는다.
             SourceFeature.name.istartswith(word, autoescape=True).desc(),
             SourceFeature.name.icontains(word, autoescape=True).desc(), func.length(SourceFeature.name), SourceFeature.id,
         ).limit(limit + 1))).all()
-        return await _list(session, rows, limit)
+        return await _list(session, rows, limit, same)
 
     @router.get("/batch", response_model=ExportPlaceBatch)
     @bounded
@@ -149,11 +196,11 @@ def build_service_place_router(
     ) -> ExportPlaceBatch:
         """저장된 장소를 한 번에 다시 읽는다. 요청한 번호마다 한 줄이고, 모르는 번호는 `place`가 null이다."""
         await begin_snapshot(session)
-        rows = await _resolve(session, id)
-        extras = await read_extras(session, {row.id for row in rows.values()})
+        rows, same = await _resolve(session, id), await forests.get(session)
+        extras = await _extras(session, {row.id for row in rows.values()}, same)
         await end_snapshot(session)
         return ExportPlaceBatch(items=[ExportPlaceBatchItem(
-            requested_id=key, place=ExportPlace(**_place(rows[key], extras)) if key in rows else None) for key in dict.fromkeys(id)])
+            requested_id=key, place=ExportPlace(**_place(rows[key], extras, same)) if key in rows else None) for key in dict.fromkeys(id)])
 
     @router.get("/containing", response_model=ExportPlaceList)
     @bounded
@@ -166,7 +213,7 @@ def build_service_place_router(
         await begin_snapshot(session)
         ids = await areas.find(session, longitude, latitude)
         rows = (await session.execute(_active().where(SourceFeature.id.in_(ids)))).all() if ids else []
-        return await _list(session, sorted(rows, key=lambda row: ids.index(row.id)), len(rows))
+        return await _list(session, sorted(rows, key=lambda row: ids.index(row.id)), len(rows), SameForests())
 
     @router.get("/lists/{list_id}", response_model=ExportPlaceListDetail, responses={
         404: {"description": "숲·산 장소가 든 명단이 아니다"}, 503: {"description": "명단을 아직 넣지 않았다"}})
@@ -182,14 +229,17 @@ def build_service_place_router(
             raise ProblemException(404, "숲·산 장소가 든 명단이 아닙니다.", code="PLACE_LIST_NOT_FOUND")
         items = (await session.execute(select(PlaceListItem.item_id, PlaceListItem.position, PlaceListItem.name, PlaceListItem.place_id)
                  .where(PlaceListItem.list_key == found.list_key).order_by(PlaceListItem.position, PlaceListItem.item_id))).all()
-        rows = await _resolve(session, [item.place_id for item in items])
-        extras = await read_extras(session, {row.id for row in rows.values()})
+        rows, same = await _resolve(session, [item.place_id for item in items]), await forests.get(session)
+        if sites := {key: same.shown[row.id].place_id for key, row in rows.items() if row.id in same.shown}:
+            shown = await _resolve(session, list(sites.values()))
+            rows |= {key: shown[number] for key, number in sites.items()}
+        extras = await _extras(session, {row.id for row in rows.values()}, same)
         await end_snapshot(session)
         return ExportPlaceListDetail(
             list_id=list_id, key=found.list_key, **{name: getattr(found, name) for name in (
                 "title", "provider", "source_name", "source_url", "item_summary")},
             items=[ExportListedPlace(item_id=item.item_id, position=item.position, name=item.name,
-                                     place=ExportPlace(**_place(rows[item.place_id], extras))) for item in items])
+                                     place=ExportPlace(**_place(rows[item.place_id], extras, same))) for item in items])
 
     @router.get("/{place_id}", response_model=ExportPlaceDetail, responses={404: {"description": "모르는 장소 번호"}})
     @bounded
@@ -206,9 +256,10 @@ def build_service_place_router(
         aliases = (await session.scalars(select(PlaceId.place_id).where(
             PlaceId.source_feature_id == row.id, PlaceId.is_primary.is_(False)).order_by(PlaceId.place_id))).all()
         shape = await session.scalar(select(SourceFeature.geometry_wkb).where(SourceFeature.id == row.id)) if geometry else None
-        extras = await read_extras(session, [row.id])
+        same = await forests.get(session)
+        extras = await _extras(session, [row.id], same)
         await end_snapshot(session)
-        return ExportPlaceDetail(**_place(row, extras), aliases=list(aliases), geometry=to_geojson(shape) if shape else None)
+        return ExportPlaceDetail(**_place(row, extras, same), aliases=list(aliases), geometry=to_geojson(shape) if shape else None)
 
     return router
 
