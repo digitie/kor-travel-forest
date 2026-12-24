@@ -525,6 +525,7 @@ async def test_call_receipts_hide_endpoint_and_body_and_limit_to_twenty(api):
 
 
 async def test_partial_query_keeps_actor_binding_and_scoped_cursor(monkeypatch):
+    from kortravelcommon.ops.action_store import ACTION_VISIBLE_SQL
     from kortravelcommon.ops.cursor import CursorCodec
 
     from app.core.ops_actions import OpsError
@@ -539,8 +540,8 @@ async def test_partial_query_keeps_actor_binding_and_scoped_cursor(monkeypatch):
 
         @asynccontextmanager
         async def stream(self, statement, params):
-            seen.append(params["actor"])
-            assert "actor = :actor" in str(statement)
+            seen.append(params["audit_actor"])
+            assert ACTION_VISIBLE_SQL in str(statement)
 
             async def rows():
                 for key in ("b", "a"):
@@ -557,7 +558,7 @@ async def test_partial_query_keeps_actor_binding_and_scoped_cursor(monkeypatch):
 
     async def read(actor, cursor=None):
         return await ops_log_console.stored_logs(
-            reads, app="forest", actor=actor, source="audit", minutes=15,
+            reads, app="forest", audit_actor=actor, source="audit", minutes=15,
             page_size=5, cursor=cursor, q="match", min_level=None,
         )
 

@@ -216,7 +216,7 @@ class ForestActions:
             return await self.failure(req, actor_name or actor)
         if req.action in COLLECTION_ACTIONS:
             # 권한은 라우터가 이미 확인했다. 여기서는 누가 바꿨는지만 넘긴다.
-            caller = ActionAccess(actor, frozenset(), frozenset(), actor_name=actor_name)
+            caller = ActionAccess(actor, frozenset(), frozenset(), actor_name=actor_name, all_actors=False)
             return collection_decision(await self.collections.execute(caller, req))
         if req.action in INSTIGATION:
             return await self.instigation(req)

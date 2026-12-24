@@ -73,6 +73,10 @@ for (const width of [320, 390, 414, 768, 1100, 1440]) {
     await expect(detail).toHaveAttribute("href", "/ops?view=call&id=c_1");
     expect(reads.at(-1)?.searchParams.get("target")).toBe(target);
     await fits(page);
+    // 좁은 화면에서는 줄의 단추와 링크가 모두 손가락으로 누를 크기다.
+    if (width < 768) for (const control of await explorer.locator("tbody td:last-child :is(a, button)").all()) {
+      expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
     await explorer.getByRole("button", { name: "호출 c_1 JSON 보기" }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("c_1");

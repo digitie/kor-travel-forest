@@ -75,7 +75,7 @@ DEFAULT_ACTOR = "forest-admin"
 MAX_ACTOR_CHARS = 200
 MIN_TICKET_KEY_BYTES = 32
 #: PR①이 내는 원장 topic(`ops_log`와 같은 transaction의 `log.tail`).
-#: 공용 `action` topic은 내지 않는다. 채널이 구독자의 역할을 보지 않아 운영자에게 다른 계정의 동작까지 간다. 쓰는 화면도 없다.
+#: 공용 `action` topic은 내지 않는다. 구독하는 화면이 없다.
 TELEMETRY_TOPICS = ("log.tail",)
 #: 브리지가 켜졌을 때만 내는 topic.
 BRIDGE_TOPICS = ("dagster.run", "dagster.step", "dagster.run_log", "failure.signature")
@@ -271,7 +271,9 @@ class AdminPrincipal(Principal):
 def action_access(settings: Settings, caller: Principal) -> ActionAccess:
     grants = settings.forest_ops_action_grants
     actions: frozenset[str] = frozenset()
+    all_actors = False
     if isinstance(caller, AdminPrincipal):
+        all_actors = admin_roles.has_role(caller.roles, admin_roles.ADMIN)
         by_role = frozenset(
             name for name in ADMIN_ACTIONS
             if admin_roles.has_role(caller.roles, admin_roles.OPS_ACTION_ROLES.get(name, "admin"))
@@ -280,7 +282,8 @@ def action_access(settings: Settings, caller: Principal) -> ActionAccess:
             actions = by_role.intersection(grants.get(caller.sub, ()))
         elif _FULL_ADMIN_SCOPES <= caller.scopes:
             actions = by_role
-    return ActionAccess(caller.sub, caller.scopes, actions, actor_name=getattr(caller, "name", None))
+    return ActionAccess(caller.sub, caller.scopes, actions, actor_name=getattr(caller, "name", None),
+                        all_actors=all_actors)
 
 
 def principal_dependency(runtime: OpsRuntime, *, not_found_detail: str) -> Callable[..., Awaitable[Principal]]:

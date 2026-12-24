@@ -98,7 +98,7 @@ def test_live_order_and_registered_topics_survive_cursor_outage(monkeypatch):
         assert "live_cursor" not in body["meta"]
         assert body["data"] == {
             "ops_contract": 1, "capabilities": ["live", "calls", "logs", "resources"],
-            "topics": ["action", "dagster.run", "log.tail"], "actions": [],
+            "topics": ["dagster.run", "log.tail"], "actions": [],
         }
         monkeypatch.setattr(ops_live, "ADMIN_SCOPES", frozenset({"ops:read"}))
         assert client.get("/capabilities").json()["data"] == {
@@ -148,7 +148,7 @@ def test_live_ticket_replay_polling_and_ledger_replacement() -> None:
     with TestClient(create_app(settings)) as client:
         caps = client.get("/v1/ops/capabilities", headers=headers).json()
         assert caps["data"]["topics"] == ["log.tail"]
-        # 동작 기록은 실시간으로 내지 않는다. 채널은 역할을 보지 않아 운영자가 다른 계정의 동작을 받게 된다.
+        # 동작 기록은 실시간으로 내지 않는다. 구독하는 화면이 없다.
         for role in ("operator", "admin,operator"):
             actions = urlsafe_b64encode(json.dumps([{"sub_id": "a", "topic": "action", "since": "0"}]).encode()).decode().rstrip("=")
             denied = client.get("/v1/ops/live/events", params={"subs": actions},

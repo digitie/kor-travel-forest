@@ -64,7 +64,7 @@ describe("POST /api/auth/login", () => {
     const blocked = await login("correct", 99);
     expect(blocked.status).toBe(429);
     expect(Number(blocked.headers.get("retry-after"))).toBeLessThanOrEqual(60);
-  });
+  }, 20_000); // 해시를 20번 확인한다. PC가 바쁘면 5초를 넘는다.
   it("origin, credentials, local redirect, HttpOnly session을 함께 확인한다", async () => {
     const response = await POST(request({ username: "admin", password: "correct", next: "https://bad.example" }));
     expect(response.status).toBe(200); expect((await response.json()).next).toBe("/");
@@ -111,7 +111,7 @@ describe("POST /api/auth/login", () => {
     expect((await POST(request({ username: "other", password: input }))).status).toBe(401);
     expect((await POST(request({ username: "admin", password: encoded }))).status).toBe(401);
   });
-  it("같은 주소의 동시 요청은 하나씩만 해시를 검증한다", async () => {
+  it("같은 주소의 동시 요청은 차례로 확인하고 한도를 넘으면 해시를 검증하지 않는다", async () => {
     vi.stubEnv("FOREST_UI_TRUST_PROXY", "true");
     const input = randomBytes(24).toString("base64url");
     vi.stubEnv("FOREST_UI_PASSWORD", hashOf(input));
@@ -124,9 +124,8 @@ describe("POST /api/auth/login", () => {
     const client = "192.0.2.1";
     expect((await login(client, "wrong")).status).toBe(401);
     const burst = await Promise.all(Array.from({ length: 7 }, () => login(client, "wrong")));
-    expect(burst.map(response => response.status).sort()).toEqual([401, 429, 429, 429, 429, 429, 429]);
+    expect(burst.map(response => response.status).sort()).toEqual([401, 401, 401, 401, 429, 429, 429]);
     expect(burst.every(response => !response.headers.has("set-cookie"))).toBe(true);
-    for (let index = 0; index < 3; index += 1) expect((await login(client, "wrong")).status).toBe(401);
     expect((await login(client, input)).status).toBe(429);
     expect(derive).toHaveBeenCalledTimes(5);
     const other = await login("192.0.2.2", input);
