@@ -194,7 +194,7 @@ class OpsDatasets(_Model):
 
 
 class OpsAction(_Model):
-    action_id: str | None = Field(default=None, description="자기 동작일 때만(남의 키는 숨김)")
+    action_id: str | None = Field(default=None, description="동작 번호. 상세를 여는 데 쓴다")
     action: str
     target_kind: str
     target_id: str
@@ -210,6 +210,7 @@ class OpsOverview(_Model):
     stalled_runs: int | None
     stale_datasets: int
     recent_actions: list[OpsAction]
+    recent_actions_scope: Literal["all", "own"] = Field(description="모두의 동작인지 자기 동작만인지")
 
 
 class OpsInbound(_Model):

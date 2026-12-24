@@ -119,7 +119,7 @@ function OverviewDetails({ data, meta, capabilities }: {
       {pipeline && data.provided.includes("stalled_runs") && <span>정체 의심 {count(data.stalled_runs)}</span>}
     </div>
     {data.provided.includes("recent_actions") && <section>
-      <h3 className="font-semibold">내 최근 동작</h3>
+      <h3 className="font-semibold">{data.recent_actions_scope === "all" ? "최근 동작" : "내 최근 동작"}</h3>
       {data.recent_actions?.length === 0 && <p>동작 기록이 없습니다.</p>}
       <ul>{data.recent_actions?.map(row => row.action_id && <li key={row.action_id} className="flex flex-wrap items-center gap-2">
         {row.result == null || row.result === "blocked"

@@ -12,6 +12,18 @@
             "title": "Action Id",
             "type": "string"
           },
+          "actor_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "남의 동작일 때 그 동작을 한 계정",
+            "title": "Actor Name"
+          },
           "effect": {
             "anyOf": [
               {
@@ -33,6 +45,12 @@
                 "type": "null"
               }
             ]
+          },
+          "read_only": {
+            "default": false,
+            "description": "남의 동작이라 읽기만 할 수 있는지",
+            "title": "Read Only",
+            "type": "boolean"
           },
           "reason_code": {
             "anyOf": [
@@ -1583,7 +1601,7 @@
                 "type": "null"
               }
             ],
-            "description": "자기 동작일 때만(남의 키는 숨김)",
+            "description": "동작 번호. 상세를 여는 데 쓴다",
             "title": "Action Id"
           },
           "actor": {
@@ -5819,6 +5837,15 @@
             "title": "Recent Actions",
             "type": "array"
           },
+          "recent_actions_scope": {
+            "description": "모두의 동작인지 자기 동작만인지",
+            "enum": [
+              "all",
+              "own"
+            ],
+            "title": "Recent Actions Scope",
+            "type": "string"
+          },
           "running_runs": {
             "anyOf": [
               {
@@ -5852,7 +5879,8 @@
           "running_runs",
           "stalled_runs",
           "stale_datasets",
-          "recent_actions"
+          "recent_actions",
+          "recent_actions_scope"
         ],
         "title": "OpsOverview",
         "type": "object"

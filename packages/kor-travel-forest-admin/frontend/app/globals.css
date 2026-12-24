@@ -321,8 +321,7 @@
 }
 
 /* 공통 컴포넌트는 Map의 기존 의미 색상에 연결한다. */
-:root,
-.map-common-surface {
+:root {
   --kt-surface-page: var(--surface-page);
   --kt-surface-subtle: var(--surface-subtle);
   --kt-surface-muted: var(--surface-muted);

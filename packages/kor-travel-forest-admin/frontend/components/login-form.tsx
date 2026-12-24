@@ -9,7 +9,6 @@ import { ADMIN_BRAND, ADMIN_RAIL_SERVICE } from "@/components/admin-nav";
 export function LoginForm({ nextPath }: { nextPath: string }) {
   return (
     <AdminLoginPage
-      surfaceClassName="map-common-surface"
       brand={ADMIN_BRAND}
       railService={ADMIN_RAIL_SERVICE}
       defaultUsername="admin"
