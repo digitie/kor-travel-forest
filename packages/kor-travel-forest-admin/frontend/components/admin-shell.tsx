@@ -10,7 +10,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useLayoutEffect, useState, type ReactNode } from "react";
 
-import { getActiveAdminItem, getAdminPageHeading } from "@/components/admin-nav";
+import { ADMIN_BRAND, ADMIN_RAIL_SERVICE, getActiveAdminItem, getAdminPageHeading } from "@/components/admin-nav";
 import { useAdminIdentity } from "@/components/admin-identity-query";
 import { forestMenuGroups } from "@/components/admin-menu-groups";
 import { activeOpsItem, opsQuery } from "./ops-menu";
@@ -55,7 +55,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     <OpsMenuProvider scope={navigationKey}>
       {pathname === "/ops" && <Suspense fallback={null}><OpsQuery onChange={setQuery} /></Suspense>}
       <CommonAdminShell
-        area="숲·산"
+        area={ADMIN_BRAND}
         title={heading?.title ?? active?.label ?? "관리"}
         description={heading?.description}
         navigationKey={navigationKey ?? pathname}
@@ -68,10 +68,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
         mainClassName="px-6 py-6"
         // Concierge식 브랜드 rail(common AC-7). rail 안에는 kt- 토큰만 쓴다.
         railTone="brand"
-        railService="forest"
+        railService={ADMIN_RAIL_SERVICE}
         menu={<AdminMenu pathname={pathname} view={view} />}
         brand={({ collapsed }) => (
-          <AdminBrandLink collapsed={collapsed} href="/" brand="숲·산" compact="숲" ariaLabel="숲·산 홈" title="숲·산 홈"
+          <AdminBrandLink collapsed={collapsed} href="/" brand={ADMIN_BRAND} compact={ADMIN_BRAND[0]} ariaLabel={`${ADMIN_BRAND} 홈`} title={`${ADMIN_BRAND} 홈`}
             linkComponent={Link} />
         )}
         railFooter={({ collapsed }) => (

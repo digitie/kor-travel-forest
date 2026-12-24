@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import json
 import re
 import time
 from collections import Counter, defaultdict
@@ -88,6 +89,8 @@ class RecoveryInput(BaseModel):
 
 class ActionState(OpsActionOutcome):
     observed: OpsActionOutcome | None = None
+    actor_name: str | None = Field(None, description="남의 동작일 때 그 동작을 한 계정")
+    read_only: bool = Field(False, description="남의 동작이라 읽기만 할 수 있는지")
 
 
 class OpsCallsPage(BaseModel):
@@ -423,6 +426,30 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
             raise OpsError(409, "RECOVERY_NEEDS_OPERATOR", result="blocked", action_id=action_id)
         return record
 
+    async def others_action(caller: Principal, action_id: str) -> ActionState | None:
+        """다른 계정의 동작을 읽는다. 관리자만 볼 수 있고, 결과를 확인하거나 확정하지 않는다."""
+        access = access_for(caller)
+        names = access.visible(TIERS)
+        if not access.all_actors or not can_read_audit(caller.scopes) or not names:
+            return None
+        rows = await rest.reads.rows(
+            "SELECT action, target_kind, target_id, result, effect, reason_code, "
+            "coalesce(effect->>'actor_name', actor) AS actor_name FROM ops_console.ops_action "
+            "WHERE action_id = CAST(:action_id AS uuid) AND actor <> :self "
+            "AND action = ANY(CAST(:names AS text[])) LIMIT 2",
+            {"action_id": action_id, "self": caller.sub, "names": names},
+        )
+        # 번호는 계정마다 따로 센다. 두 계정이 같은 번호를 썼으면 어느 것인지 정할 수 없다.
+        if len(rows) != 1 or TARGETS.get(rows[0]["action"]) != rows[0]["target_kind"]:
+            return None
+        row = rows[0]
+        code = row["reason_code"] if row["result"] else "IDEMPOTENCY_IN_PROGRESS"
+        effect = json.loads(row["effect"]) if isinstance(row["effect"], str) else row["effect"]
+        return ActionState(action_id=action_id, action=row["action"],
+                           target=OpsActionTarget(kind=row["target_kind"], id=row["target_id"]),
+                           result=row["result"] or "unknown", effect=effect, reason_code=code,
+                           actor_name=row["actor_name"], read_only=True)
+
     action_responses = {202: {"model": OpsEnvelope[ActionState]}, **ACTION_ERRORS}
 
     @router.post("/actions", response_model=OpsEnvelope[ActionState], responses=action_responses)
@@ -450,7 +477,13 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
 
     @router.get("/actions/{action_id}", response_model=OpsEnvelope[ActionState], responses=action_responses)
     async def action_status(request: Request, action_id: str, caller: Principal = Depends(principal)):
-        record = await lookup(caller, action_key(action_id, status=404))
+        action_id = action_key(action_id, status=404)
+        try:
+            record = await lookup(caller, action_id)
+        except OpsError as error:
+            if error.code != "ACTION_NOT_FOUND" or (state := await others_action(caller, action_id)) is None:
+                raise
+            return envelope(request, state)
         if record.result == "unknown":
             observation = await rest.actions.observed(record, access_for(caller).actor_name)
             if observation is not None and observation.result in {"accepted", "unchanged", "blocked"}:
@@ -519,15 +552,16 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
         return envelope(request, data, sources=sources, generated_at=generated_at)
 
     async def recent_actions(caller: Principal) -> list[dict[str, Any]]:
-        names = access_for(caller).visible(TIERS)
+        access = access_for(caller)
+        names = access.visible(TIERS)
         if not can_read_audit(caller.scopes) or not names:
             return []
         return await rest.reads.rows(
             "SELECT action_id::text, action, target_kind, target_id, result, "
             "coalesce(effect->>'actor_name', actor) AS actor, created_at AS at "
-            "FROM ops_console.ops_action WHERE actor = :actor AND action = ANY(CAST(:names AS text[])) "
+            f"FROM ops_console.ops_action WHERE {ACTION_VISIBLE_SQL} AND action = ANY(CAST(:names AS text[])) "
             "ORDER BY created_at DESC LIMIT 10",
-            {"actor": caller.sub, "names": names},
+            {"audit_actor": access.audit_actor, "names": names},
         )
 
     @router.get("/overview", response_model=OpsEnvelope[OpsOverview], responses=READ_ERRORS)
@@ -556,6 +590,7 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
             running_runs=running, stalled_runs=stalled, open_signatures=totals[0]["n"],
             stale_datasets=sum(row.state in {"stale", "failing"} for row in datasets.items),
             recent_actions=[OpsAction(**row) for row in actions],
+            recent_actions_scope="all" if access_for(caller).all_actors else "own",
         ), snapshot=snap, sources=[source])
 
     @router.get("/dagster/catalog", response_model=OpsEnvelope[OpsCatalog], responses=READ_ERRORS)

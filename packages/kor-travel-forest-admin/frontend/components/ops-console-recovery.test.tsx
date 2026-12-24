@@ -70,3 +70,30 @@ test("원인 코드가 있는 미확정 결과는 최근 표본 밖에서도 복
   await screen.findByLabelText("복구 사유");
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+test("관리자가 연 남의 동작은 누가 했는지 보이고 미확정이어도 복구 양식이 없다", async () => {
+  const { data } = await detail().json();
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({ data: { ...data, actor_name: "다른 관리자", read_only: true } })));
+  render(<ActionRecovery id={id} />);
+  await screen.findByText("다른 관리자 계정이 한 동작입니다. 읽기만 할 수 있습니다.");
+  expect(screen.getByText(/결과 미확정/)).toBeTruthy();
+  expect(screen.queryByLabelText("복구 사유")).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test("끝나지 않은 남의 동작도 누가 했는지 보인다", async () => {
+  const { data } = await detail("IDEMPOTENCY_IN_PROGRESS").json();
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({ data: { ...data, actor_name: "다른 관리자", read_only: true } })));
+  render(<ActionRecovery id={id} />);
+  await screen.findByText("처리 중");
+  expect(screen.getByText("다른 관리자 계정이 한 동작입니다. 읽기만 할 수 있습니다.")).toBeTruthy();
+  expect(screen.queryByLabelText("복구 사유")).toBeNull();
+});
+
+test("운영자가 남의 번호를 열면 찾을 수 없다고만 보이고 개요로 돌아갈 수 있다", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({ code: "ACTION_NOT_FOUND" }, { status: 404 })));
+  render(<ActionRecovery id={id} />);
+  await screen.findByText("동작을 찾을 수 없습니다.");
+  expect(screen.getByRole("link", { name: "운영 개요로 돌아가기" }).getAttribute("href")).toBe("/ops?view=overview");
+  expect(screen.queryByRole("button")).toBeNull();
+});

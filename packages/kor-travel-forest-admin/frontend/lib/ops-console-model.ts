@@ -25,6 +25,7 @@ export type ForestOverview = {
   recent_actions: (Omit<OpsOverviewAction, "target" | "action_id" | "result"> & {
     target_kind: string; target_id: string; action_id: string | null; result: OpsOverviewAction["result"] | null;
   })[];
+  recent_actions_scope?: "all" | "own";
 };
 export type ForestCatalog = {
   locations: (Omit<OpsDagsterCatalog["locations"][number], "assets_stale" | "error_code" | "updated_at" | "jobs"> & { jobs: Job[] })[];

@@ -79,8 +79,18 @@ test.each(["failure.ack", "failure.mute", "failure.unmute"])("실패 동작 %s�
   expect(target.kind).toBe("failure_signature");
 });
 
-test.each([401, 403, 404])("동작 제출·결과·상세·복구에서 권한 거부 %i는 화면을 폐기한다", async status => {
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ code: "ACTION_NOT_FOUND" }, { status })));
+test("찾을 수 없는 동작은 화면을 폐기하지 않는다", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ code: "ACTION_NOT_FOUND" }, { status: 404 })));
+  expect(await readActionDetail("a", new AbortController().signal)).toEqual({ data: { result: "missing" } });
+  expect(await checkOpsAction("a")).toMatchObject({ result: "rejected", reason_code: "ACTION_NOT_FOUND" });
+  expect(await recoverOpsAction("a", "검토")).toMatchObject({ result: "rejected", reason_code: "ACTION_NOT_FOUND" });
+  expect(discardAdminView).not.toHaveBeenCalled();
+});
+
+test.each([
+  [401, "ACTION_NOT_FOUND"], [403, "ACTION_NOT_FOUND"], [404, "OPS_UNAVAILABLE"], [404, undefined],
+])("동작 제출·결과·상세·복구에서 권한 거부 %i(%s)는 화면을 폐기한다", async (status, code) => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ code }, { status })));
   await submitOpsAction({ actionId: "a", action: "failure.ack", target: { kind: "failure_signature", id: "sig" } });
   await checkOpsAction("a");
   await expect(readActionDetail("a", new AbortController().signal)).rejects.toThrow();

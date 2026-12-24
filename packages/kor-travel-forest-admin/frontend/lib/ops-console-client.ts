@@ -32,8 +32,8 @@ export function accessKey(data: ForestCapabilities) {
 function denied(response: Response, path: string, problem?: Problem | null) {
   if (isOpsAccessDenied(response)) return true;
   if (response.status !== 404) return false;
-  // 사라진 개별 대상과 관리자 토큰·동작 권한 은폐 응답을 구분한다.
-  return !problem?.code || problem.code === "OPS_UNAVAILABLE" || problem.code === "ACTION_NOT_FOUND"
+  // 사라진 개별 대상과 관리자 토큰을 거부한 은폐 응답을 구분한다. 볼 수 없는 동작은 찾을 수 없다고만 한다.
+  return !problem?.code || problem.code === "OPS_UNAVAILABLE"
     || path === "resources" || path === "capabilities" || path.startsWith("live/");
 }
 
@@ -45,7 +45,7 @@ export async function readOps<T>(path: string, signal?: AbortSignal): Promise<En
     if (hidden && !signal?.aborted) discardAdminView();
     const id = response.headers.get("x-request-id") ?? problem?.request_id;
     const error = new Error(`조회 실패 (${problem?.code ?? response.status})${id ? ` · 요청 ID ${id}` : ""}`);
-    throw Object.assign(error, { status: hidden && response.status === 404 ? 403 : response.status });
+    throw Object.assign(error, { status: hidden && response.status === 404 ? 403 : response.status, requestId: id });
   }
   const envelope = await response.json();
   if (path === "capabilities") {
@@ -91,8 +91,8 @@ export const submitOpsAction: OpsActionHandlers["run"] = intent => {
   return actions.run({ ...intent, target: { kind: target.kind, id } }).catch(actionFailure);
 };
 
-type ActionDetail = (OpsActionOutcome & { observed?: OpsActionOutcome | null; mayBeProcessing?: boolean })
-  | { result: "blocked" | "processing" };
+type ActionState = OpsActionOutcome & { observed?: OpsActionOutcome | null; actor_name?: string | null; read_only?: boolean };
+type ActionDetail = (ActionState & { mayBeProcessing?: boolean }) | { result: "blocked" | "processing" | "missing"; actor_name?: string | null };
 
 export async function readActionDetail(id: string, signal: AbortSignal): Promise<{ data: ActionDetail }> {
   const response = await fetch("/api/ops/actions/" + encodeURIComponent(id), { signal, cache: "no-store" });
@@ -102,11 +102,14 @@ export async function readActionDetail(id: string, signal: AbortSignal): Promise
     if (response.status === 409 && problem?.result === "blocked") {
       return { data: { result: problem.code === "IDEMPOTENCY_IN_PROGRESS" ? "processing" : "blocked" } };
     }
+    if (response.status === 404 && problem?.code === "ACTION_NOT_FOUND") return { data: { result: "missing" } };
     throw new Error("동작 조회 실패 (" + response.status + ")");
   }
-  const { data } = await response.json() as Envelope<OpsActionOutcome & { observed?: OpsActionOutcome | null }>;
-  if (data.result == null || data.reason_code === "IDEMPOTENCY_IN_PROGRESS") return { data: { result: "processing" } };
-  if (data.result !== "unknown" || data.reason_code) return { data };
+  const { data } = await response.json() as Envelope<ActionState>;
+  if (data.result == null || data.reason_code === "IDEMPOTENCY_IN_PROGRESS") {
+    return { data: { result: "processing", actor_name: data.actor_name } };
+  }
+  if (data.result !== "unknown" || data.reason_code || data.read_only) return { data };
 
   // 상세 GET은 만료된 동작과 처리 중인 동작을 모두 unknown으로 반환할 수 있다.
   // 최근 표본으로 구별할 수 없을 때는 수동 복구 요청 시 서버가 원장을 다시 확인한다.

@@ -104,7 +104,7 @@
     input:is([type="search"], [type="text"], [type="date"], [type="datetime-local"], [type="time"], [type="number"])
   ):not(.kt-map-workspace *, [data-slot="ops-dashboard"] *, [data-size="sm"]) {
     height: var(--control-h);
-    min-height: var(--control-h);
+    min-height: var(--control-min-h);
     border: 1px solid var(--control-line);
     border-radius: var(--radius-control);
     background-color: var(--card);
@@ -129,7 +129,7 @@
 
   :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) [data-slot="select-trigger"]:not(.kt-map-workspace *) {
     height: var(--control-h);
-    min-height: var(--control-h);
+    min-height: var(--control-min-h);
     border-color: var(--control-line);
     border-radius: var(--radius-control);
     background-color: var(--card);
@@ -179,17 +179,7 @@
   }
 
 
-  /* ── 숫자 요약(StatStrip): 줄바꿈해도 구분선·들여쓰기가 맞게 ─────────────────
-     모든 항목에 왼쪽 hairline을 두고 줄 맨 앞 항목의 선만 1px 잘라 숨긴다. */
-  .ktt-admin main [data-slot="stat-strip"]:not(.rounded-panel) {
-    margin-left: -1rem;
-    clip-path: inset(-0.5rem -0.5rem -0.5rem 1px);
-    row-gap: 1.25rem;
-  }
-  .ktt-admin main [data-slot="stat-strip"]:not(.rounded-panel) > * {
-    padding-left: 1rem;
-    border-left: 1px solid var(--border);
-  }
+  /* ── 숫자 요약(StatStrip): 글자 크기와 간격 ─────────────── */
   .ktt-admin main [data-slot="stat-strip"] > * {
     gap: 0.375rem;
   }
@@ -255,7 +245,7 @@
     color: var(--destructive);
   }
   /* 본문에서 글자만 빨갛던 조회 실패 문구도 같은 오류 상자로 보인다(지도 작업면의 겹침 안내는 제외). */
-  :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) :is(p, div)[role="alert"].text-destructive:not(.kt-map-workspace *) {
+  :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) :is(p, div)[role="alert"].text-destructive:not([data-slot="alert"], .kt-map-workspace *) {
     margin: 0;
     padding: 0.625rem 0.875rem;
     border: 1px solid color-mix(in oklch, var(--destructive) 35%, transparent);
@@ -274,10 +264,7 @@
 
 /* 공용 map-controls.css의 필터 칸 select·검색 입력(30px)은 레이어 밖이라 여기서 덮는다.
    지도 작업면 밖 페이지 본문에서만 다른 컨트롤과 같은 36px·본문 글자 크기로 맞춘다. */
-.ktt-admin main .kt-map-filter-field:not(.kt-map-workspace *) :is(select, input[type="search"]) { height: var(--control-h); min-height: var(--control-h); font-size: var(--text-sm); }
-@media (pointer: coarse) {
-  .ktt-admin main .kt-map-filter-field:not(.kt-map-workspace *) :is(select, input[type="search"]) { min-height: 2.75rem; }
-}
+.ktt-admin main .kt-map-filter-field:not(.kt-map-workspace *) :is(select, input[type="search"]) { height: var(--control-h); min-height: var(--control-min-h); font-size: var(--text-sm); }
 
 /* ── 관리 화면 도메인 목록·탭(레이어 밖 globals 규칙 위에 `.ktt-admin`으로만 건다) ─────────── */
 

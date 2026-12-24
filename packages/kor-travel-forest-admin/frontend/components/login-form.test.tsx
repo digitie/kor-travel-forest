@@ -24,10 +24,9 @@ describe("LoginForm", () => {
     render(<LoginForm nextPath="/" />);
     const main = screen.getByRole("main");
     expect(main.hasAttribute("data-kt-surface")).toBe(true);
-    expect(main.classList.contains("map-common-surface")).toBe(true);
     expect(main.contains(screen.getByTestId("forest-common-login"))).toBe(true);
     expect(screen.getByText("내부 전용 관리 콘솔")).toBeTruthy();
-    expect(screen.getByText("kor-travel-forest admin · 내부 전용 콘솔")).toBeTruthy();
+    expect(screen.getByText("숲·산 · 내부 전용 콘솔")).toBeTruthy();
   });
 
   it("submit uses current form values instead of stale React state", async () => {

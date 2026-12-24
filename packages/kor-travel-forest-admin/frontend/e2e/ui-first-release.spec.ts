@@ -13,11 +13,12 @@ async function login(page: Page) {
   await expect(page).toHaveURL(/\/$/);
 }
 
-for (const width of [320, 375, 414, 768, 1440]) test(`운영 홈과 주요 메뉴 ${width}px`, async ({ page }) => {
+for (const width of [320, 375, 414, 768, 1440]) test(`홈과 주요 메뉴 ${width}px`, async ({ page }) => {
   test.setTimeout(90_000); requireLoginPassword();
   await page.setViewportSize({ width, height: 1000 });
   await login(page);
-  await expect(page.getByRole("heading", { level: 1, name: "숲·산 - 운영 홈", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "숲·산 - 홈", exact: true })).toBeVisible();
+  await expect(page).toHaveTitle("홈 · kor-travel-forest admin");
   await expect(page.getByTestId("home-stat-sources")).toContainText("1");
   // 공통 AdminShell: 1024px 미만은 주요 메뉴를 "메뉴 열기" drawer에 둔다.
   if (width < 1024) {

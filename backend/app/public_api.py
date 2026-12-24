@@ -30,7 +30,7 @@ from app.core.time_utils import serialize_utc
 from app.service_exports import begin_snapshot, end_snapshot
 from app.services import public_catalog as catalogs
 from app.services.public_catalog import KINDS, Catalog, CatalogUnavailableError, Kind, Place, PublicCatalog
-from app.services.same_forests import SITES, other_name
+from app.services.same_forests import borrowed, other_name
 from app.services.source_feature_identity import haversine_meters
 from app.services.source_features import DATASETS
 from app.services.source_geometry import to_geojson
@@ -274,13 +274,15 @@ def render_place(catalog: Catalog, row: Any, place: Place | None) -> PublicPlace
     trail_id = catalog.course_trails.get(str(row.place_id))
     near = catalogs.nearest_trails(place, catalog.trails.values(), 5, NEARBY_METERS) if place and not row.retired_at else []
     sites = place.repeated if place else ()
-    phone = row.phone_number or next((site.phone_number for site in sites if site.phone_number), None)
-    homepage = _homepage(row.homepage_url) or next(filter(None, (_homepage(site.homepage_url) for site in sites)), None)
+    phone, phone_source = borrowed(row, sites, "phone_number")
+    homepage, homepage_source = borrowed(row, sites, "homepage_url", _homepage)
     facts = place_facts(row.source, row.attributes_json)
     if name := other_name(row.name, sites):
         facts.append(PublicFact(label="다른 이름", value=name))
-    if name or (phone, homepage) != (row.phone_number, _homepage(row.homepage_url)):
-        facts.append(PublicFact(label="함께 쓴 자료", value=DATASETS[SITES].attribution))
+    # 같은 자료의 옛 기록은 출처가 이미 적혀 있다.
+    named = [site.source for site in sites if other_name(row.name, [site])]
+    if used := dict.fromkeys(source for source in (*named, phone_source, homepage_source) if source and source != row.source):
+        facts.append(PublicFact(label="함께 쓴 자료", value=", ".join(DATASETS[source].attribution for source in used)))
     return PublicPlaceDetail(
         id=str(row.place_id), kind=kind, icon=icon, label=label, name=row.name, longitude=row.longitude, latitude=row.latitude,
         address=row.address, phone_number=phone, homepage_url=homepage,

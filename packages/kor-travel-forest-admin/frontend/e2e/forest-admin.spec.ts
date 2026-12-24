@@ -28,9 +28,9 @@ async function login(page: Page) {
   await expect(page).toHaveURL(/\/$/);
 }
 
-// 로그인 뒤 홈(운영 홈). 옛 `ForestDashboard`는 2026-10-24부터 어느 경로에도 그려지지 않았고 2026-12-03 삭제했다.
+// 로그인 뒤 홈. 옛 `ForestDashboard`는 2026-10-24부터 어느 경로에도 그려지지 않았고 2026-12-03 삭제했다.
 function homeHeading(page: Page) {
-  return page.getByRole("heading", { level: 1, name: "숲·산 - 운영 홈", exact: true });
+  return page.getByRole("heading", { level: 1, name: "숲·산 - 홈", exact: true });
 }
 
 async function expectJsonArray(request: APIRequestContext, url: string, arrayKey: string) {
@@ -90,7 +90,7 @@ test.describe("인증된 관리 proxy 행렬과 UI", () => {
   });
   test.afterAll(async () => { await context?.close(); });
 
-  test("release SHA와 운영 홈을 표시한다", async () => {
+  test("release SHA와 홈을 표시한다", async () => {
     if (expectedReleaseSha) {
       const release = await page.request.get("/api/release");
       expect(release.status()).toBe(200);
@@ -119,7 +119,7 @@ test.describe("인증된 관리 proxy 행렬과 UI", () => {
       const mobileContext = await browser.newContext({ baseURL: webBase, viewport: { width, height: 900 } });
       const mobilePage = await mobileContext.newPage();
       await login(mobilePage);
-      for (const [path, heading] of [["/", "운영 홈"], ["/forests/recreation", "자연휴양림"], ["/forests/courses", "숲길 코스"], ["/forests/points", "숲길 지점"], ["/forests/facilities", "휴양·공원 시설"], ["/forests/lists", "추천 명단"]] as const) {
+      for (const [path, heading] of [["/", "홈"], ["/forests/recreation", "자연휴양림"], ["/forests/courses", "숲길 코스"], ["/forests/points", "숲길 지점"], ["/forests/facilities", "휴양·공원 시설"], ["/forests/lists", "추천 명단"]] as const) {
         await mobilePage.goto(path);
         await expect(mobilePage.getByRole("heading", { level: 1, name: `숲·산 - ${heading}`, exact: true })).toBeVisible();
         expect(await mobilePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

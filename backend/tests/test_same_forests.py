@@ -1,7 +1,9 @@
-"""두 자료에 함께 있는 휴양림: PinVi용 조회와 공개 지도가 대표 하나만 내고, 두 번호가 모두 열린다."""
+"""같은 휴양림: PinVi용 조회와 공개 지도가 대표 하나만 내고, 숨긴 번호도 모두 열린다."""
 
 from __future__ import annotations
 
+import logging
+from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
@@ -11,7 +13,8 @@ from app.core.time_utils import now_utc
 from app.models import SourceFeature
 from app.services.place_extras import apply_file
 from app.services.place_ids import forest_place_id
-from app.services.same_forests import SITES, STANDARD, repeated_forests
+from app.services import same_forests
+from app.services.same_forests import SITES, STANDARD, repeated_forests, repeated_standard
 from test_place_extras import LISTS, write
 from test_place_extras import client as client  # noqa: PLC0414 - fixture
 from test_service_places import PATH, feature, run, seed
@@ -121,3 +124,153 @@ def test_the_public_place_names_what_it_took_from_the_other_record(forests):
         "061-000-0000", "https://forest.example.test/", "산림청 휴양림·수목원 위치도")
     found = forests.get("/v1/public/search", params={"q": "가학산"}).json()["items"]
     assert [place["name"] for place in found] == ["흑석산자연휴양림"]
+
+
+def standard(key: str, name: str, latitude: float, day: str, area: float | None = 1000.0, page: str | None = "https://book.example.test/7", **values):
+    return feature(STANDARD, key, name, latitude, 127.0, homepage_url=page,
+                   attributes_json={"reference_date": day, "area_as_published": area}, **values)
+
+
+@pytest.fixture
+def chain(client):
+    """위치도의 것은 옛 기록과 이어지고, 옛 기록은 새 기록과 이어진다."""
+    seed(client, standard("새것", "가온산 자연휴양림", 37.0, "2026-11-01", phone_number="041-000-0001"),
+         standard("옛것", "가온산자연휴양림(나루)", 37.004, "2026-06-30", phone_number="041-000-0002"),
+         feature(SITES, "위치도", "옛가온자연휴양림", 37.0043, 127.0, address="나루군 가온길 9", attributes_json=RESORT))
+    return client
+
+
+def test_records_of_one_forest_meet_in_the_newest(chain):
+    shown, old, site = number(STANDARD, "새것"), number(STANDARD, "옛것"), number(SITES, "위치도")
+    listed = chain.get(PATH, params=BBOX).json()["items"]
+    assert [row["place_id"] for row in listed] == [str(shown)]
+    # 소비자는 이 번호들로 저장된 장소와 대표를 잇는다.
+    assert listed[0]["map_place_ids"] == [str(old), str(site)]
+    assert [(row["place_id"], row["reference_date"]) for row in listed[0]["attributes"]["also_listed"]][0] == (str(old), "2026-06-30")
+    for word in ("가온산", "나루", "옛가온", "나루군"):
+        assert [row["place_id"] for row in chain.get(f"{PATH}/search", params={"q": word}).json()["items"]] == [str(shown)]
+        assert [row["id"] for row in chain.get("/v1/public/search", params={"q": word}).json()["items"]] == [str(shown)]
+    # 표준데이터만 물어도 한 번이다.
+    assert len(names(chain.get(PATH, params={**BBOX, "dataset": STANDARD}))) == 1
+    for key, name in ((old, "가온산자연휴양림(나루)"), (site, "옛가온자연휴양림")):
+        place = chain.get(f"{PATH}/{key}").json()
+        assert (place["place_id"], place["name"], place["attributes"]["duplicate_of"]["place_id"]) == (str(key), name, str(shown))
+
+
+def test_lists_that_name_any_hidden_record_show_the_newest(chain, tmp_path):
+    run(chain, lambda session: apply_file(session, write(tmp_path, number(SITES, "위치도"), twins=[UUID(int=7)])))
+    row, = chain.get(PATH, params={**BBOX, "listed": True}).json()["items"]
+    assert (row["place_id"], len(row["lists"])) == (str(number(STANDARD, "새것")), 2)
+
+
+def test_an_old_record_that_left_the_source_still_leads_to_the_newest(chain, tmp_path):
+    """원천이 옛 기록을 지워도 그 번호로 저장한 여행, 옛 번호의 명단, 옛 기록으로만 이어지던 위치도의 것이 대표를 떠나지 않는다."""
+    shown, old, site = number(STANDARD, "새것"), number(STANDARD, "옛것"), number(SITES, "위치도")
+    run(chain, lambda session: apply_file(session, write(tmp_path, old, twins=[])))
+
+    def leave(session):
+        return session.execute(update(SourceFeature).where(SourceFeature.source_entity_id == "옛것").values(retired_at=now_utc()))
+
+    assert len(chain.get(PATH, params=BBOX).json()["items"]) == 1
+    run(chain, leave)
+    for params in (BBOX, {**BBOX, "listed": True}):
+        row, = chain.get(PATH, params=params).json()["items"]
+        assert (row["place_id"], len(row["lists"]), row["map_place_ids"]) == (str(shown), 2, [str(old), str(site)])
+        assert [bool(other["retired_at"]) for other in row["attributes"]["also_listed"]] == [True, False]
+    item, = chain.get(f"{PATH}/lists/{LISTS['2025-2026']}").json()["items"]
+    assert item["place"]["place_id"] == str(shown)
+    place = chain.get(f"{PATH}/{old}").json()
+    assert place["retired_at"] and place["attributes"]["duplicate_of"]["place_id"] == str(shown)
+    found = chain.get("/v1/public/search", params={"q": "가온"}).json()["items"]
+    assert [row["id"] for row in found] == [str(shown)]
+
+
+def test_records_come_back_when_the_newest_leaves(chain):
+    run(chain, lambda session: session.execute(update(SourceFeature).where(SourceFeature.source_entity_id == "새것").values(retired_at=now_utc())))
+    row, = chain.get(PATH, params=BBOX).json()["items"]
+    assert (row["place_id"], row["map_place_ids"]) == (
+        str(number(STANDARD, "옛것")), [str(number(STANDARD, "새것")), str(number(SITES, "위치도"))])
+
+
+@pytest.mark.parametrize("left, stays", (("가", "나"), ("나", "가")))
+def test_a_renamed_record_with_the_same_date_leads_to_the_one_that_stays(client, left, stays):
+    """이름만 바뀌어 다시 등록되면 기준일이 같다. 식별자 순서와 상관없이 원천에 남은 쪽으로 잇는다."""
+    seed(client, standard(left, "가온산자연휴양림(나루)", 37.001, "2026-11-01", retired_at=now_utc()),
+         standard(stays, "가온산자연휴양림", 37.0, "2026-11-01"))
+    row, = client.get(PATH, params=BBOX).json()["items"]
+    assert (row["place_id"], row["map_place_ids"]) == (str(number(STANDARD, stays)), [str(number(STANDARD, left))])
+
+
+def test_values_of_a_record_that_left_the_source_are_not_borrowed(client):
+    seed(client, standard("새것", "가온산자연휴양림", 37.0, "2026-11-01"),
+         standard("옛것", "가온산자연휴양림(나루)", 37.001, "2026-06-30", phone_number="041-000-0002", retired_at=now_utc()))
+    shown = number(STANDARD, "새것")
+    assert client.get(f"{PATH}/{shown}").json()["phone_number"] is None
+    assert client.get(f"/v1/public/places/{shown}").json()["phone_number"] is None
+
+
+def test_values_from_the_same_dataset_do_not_add_a_source(client):
+    seed(client, standard("새것", "가온산자연휴양림", 37.0, "2026-11-01", page=None, phone_number="041-000-0001"),
+         standard("옛것", "가온산자연휴양림(나루)", 37.001, "2026-06-30", phone_number="041-000-0001"))
+    place = client.get(f"{PATH}/{number(STANDARD, '새것')}").json()
+    assert (place["homepage_url"], place["attribution"].count("전국휴양림표준데이터")) == ("https://book.example.test/7", 1)
+    body = client.get(f"/v1/public/places/{number(STANDARD, '새것')}").json()
+    assert body["homepage_url"] == "https://book.example.test/7" and "함께 쓴 자료" not in {fact["label"] for fact in body["facts"]}
+
+
+@pytest.mark.parametrize("other", [
+    standard("다른 곳", "국립가온산자연휴양림", 37.08, "2026-06-30", 9000.0, None, phone_number="041-000-0009"),  # 이름만 같다
+    standard("다른 곳", "가온산가족마을", 37.0, "2026-06-30", 250.0),  # 같은 자리, 같은 예약 페이지, 다른 면적
+    standard("다른 곳", "가온산자연휴양림", 37.02, "2026-06-30"),  # 1km 밖
+    standard("다른 곳", "마루산자연휴양림", 37.0, "2026-06-30"),  # 이름이 다르다
+    standard("다른 곳", "가온산자연휴양림", 37.0, "2026-06-30", None),  # 면적을 모른다
+    standard("다른 곳", "가온산자연휴양림", 37.0, "2026-06-30", page="https://book.example.test/8"),
+    standard("다른 곳", "가온산자연휴양림", 37.0, "2026-06-30", page=None),
+    standard("다른 곳", "자연휴양림", 37.0, "2026-06-30"),
+], ids=["이름만", "면적", "거리", "이름", "면적 없음", "예약 페이지", "견줄 값 없음", "이름 핵심 없음"])
+def test_places_that_only_look_alike_stay_apart(other):
+    assert repeated_standard([standard("하나", "가온산자연휴양림", 37.0, "2026-11-01"), other]) == {}
+
+
+def test_one_pair_can_be_taken_out(monkeypatch):
+    def row(key: str, day: str) -> SimpleNamespace:
+        return SimpleNamespace(source=STANDARD, source_entity_id=key, place_id=number(STANDARD, key), name=f"{key[0]}산자연휴양림", latitude=37.0,
+                               longitude=127.0, phone_number="1", homepage_url=None, retired_at=None, attributes_json={"reference_date": day, "area_as_published": 1.0})
+
+    rows = [row("가1", "2026-01-01"), row("가2", "2026-02-01"), row("나1", "2026-01-01"), row("나2", "2026-02-01")]
+    assert repeated_standard(rows) == {"가1": "가2", "나1": "나2"}
+    monkeypatch.setattr(same_forests, "KEEP_APART", frozenset({frozenset(str(number(STANDARD, key)) for key in ("가1", "가2"))}))
+    assert repeated_standard(rows) == {"나1": "나2"}
+
+
+def test_newly_matched_places_are_logged(client, caplog, monkeypatch):
+    monkeypatch.setattr(same_forests, "_logged", None)  # 막 뜬 프로세스
+
+    def messages() -> list[str]:
+        return [record.getMessage() for record in caplog.records if record.name == same_forests.__name__]
+
+    def line(old: str, new: str) -> str:
+        return f"{number(STANDARD, old)}→{number(STANDARD, new)}"
+
+    seed(client, standard("새것", "가온산자연휴양림", 37.0, "2026-11-01"), standard("옛것", "가온산자연휴양림(나루)", 37.001, "2026-06-30"))
+    with caplog.at_level(logging.WARNING, logger=same_forests.__name__):
+        client.get(PATH, params=BBOX)
+        client.get("/v1/public/search", params={"q": "가온"})
+        message, = messages()  # 공개 지도가 같은 것을 읽어도 한 번이다.
+        assert "1곳" in message and line("옛것", "새것") in message and "가온" not in message
+        caplog.clear()
+        seed(client, standard("새 둘", "마루산자연휴양림", 36.5, "2026-11-01"), standard("옛 둘", "마루산자연휴양림(나루)", 36.501, "2026-06-30"))
+        client.get(PATH, params=BBOX)
+        client.get(PATH, params=BBOX)
+    message, = messages()
+    assert "새로 합친 휴양림 1곳" in message and line("옛 둘", "새 둘") in message
+
+
+def test_both_answers_fill_from_the_same_record(client):
+    # 위치도의 항목이 먼저 저장됐어도 표준데이터의 옛 기록 값이 앞선다.
+    seed(client, feature(SITES, "위치도", "가온산자연휴양림", 37.001, 127.0, phone_number="041-000-0009", attributes_json=RESORT))
+    seed(client, standard("옛것", "가온산자연휴양림(나루)", 37.001, "2026-06-30", phone_number="041-000-0002"),
+         standard("새것", "가온산자연휴양림", 37.0, "2026-11-01"))
+    shown = number(STANDARD, "새것")
+    assert client.get(f"{PATH}/{shown}").json()["phone_number"] == "041-000-0002"
+    assert client.get(f"/v1/public/places/{shown}").json()["phone_number"] == "041-000-0002"

@@ -137,3 +137,12 @@ test("처리 중인 동작도 만료 여부를 조회할 수 있고 확정 차�
   expect(within(rows[1]).queryByRole("link")).toBeNull();
   expect(within(rows[2]).getByRole("link").getAttribute("href")).toBe("/ops?view=action&id=unknown");
 });
+
+test.each([["all", "최근 동작"], ["own", "내 최근 동작"]])("범위 %s의 제목은 %s이고 한 사람을 보인다", async (scope, title) => {
+  setup(response({ provided: ["recent_actions"], recent_actions_scope: scope, recent_actions: [
+    { action_id: "a", action: "run.cancel", target_id: "r1", actor: "다른 관리자", result: "accepted", at },
+  ] }));
+  render(<Overview capabilities={["overview"]} />);
+  await screen.findByRole("heading", { name: title });
+  expect(screen.getByRole("listitem").textContent).toContain("다른 관리자");
+});

@@ -163,6 +163,18 @@ def test_action_status_resolves_existing_launch_without_resubmitting(monkeypatch
         assert replay.headers["Idempotency-Replayed"] == "true"
         assert replay.json()["data"]["result"] == "accepted"
         assert len(fake.submissions) == 1
+        other = admin("different")
+        seen = client.get(f"{prefix}/{action}", headers={**other, "X-Forest-Admin-Roles": "admin"})
+        assert seen.status_code == 200
+        shown = seen.json()["data"]
+        assert (shown["result"], shown["read_only"]) == ("accepted", True) and isinstance(shown["effect"], dict)
+        hidden = client.get(f"{prefix}/{action}", headers={**other, "X-Forest-Admin-Roles": "operator"})
+        assert (hidden.status_code, hidden.json()["code"]) == (404, "ACTION_NOT_FOUND")
+        assert client.post(f"{prefix}/{action}/recover", headers=other, json={}).status_code == 404
+        recent = {role: client.get("/v1/ops/overview", headers={**other, "X-Forest-Admin-Roles": role}).json()["data"]
+                  for role in ("admin", "operator")}
+        assert action in [row["action_id"] for row in recent["admin"]["recent_actions"]]
+        assert (recent["operator"]["recent_actions"], recent["operator"]["recent_actions_scope"]) == ([], "own")
 
     async def read_audit():
         engine = ops_console.ops_engine(PG_URL, application_name="forest-ops-action-test")
@@ -253,7 +265,10 @@ def test_action_store_replay_conflict_ownership_and_unknown_recovery(monkeypatch
         first = client.post("/v1/ops/actions", headers=header, json=body)
         assert first.status_code == 202 and first.json()["data"]["result"] == "unknown", first.text
         url = f"/v1/ops/actions/{action}"
-        assert client.get(url, headers=admin("different")).status_code == 404
+        other = admin("different")
+        seen = client.get(url, headers=other)
+        assert seen.status_code == 200 and seen.json()["data"]["read_only"] is True
+        assert client.get(url, headers={**other, "X-Forest-Admin-Roles": "operator"}).status_code == 404
         assert client.post("/v1/ops/actions", headers={**admin("different"), "Idempotency-Key": action},
                            json=body).status_code == 404
         conflict = client.post("/v1/ops/actions", headers=header, json={**body, "reason": "다른 사유를 입력했습니다"})
