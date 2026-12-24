@@ -4,9 +4,9 @@
 
 ## 2026-12-24 — 숲·산 이전
 
-- [x] **FOREST-SCHEDULES** — 수집 일정과 재실행 센서를 모두 켰다.
+- [x] **FOREST-SCHEDULES** — 수집 15개의 일정과 재시도, 재실행 센서를 모두 켰다. 산사태 예보만 자주 받고 나머지는 월 1회다.
 - [x] **FOREST-MIGRATE-1** — 남은 자료를 받고 Map의 번호, 추천 명단, 관광사진을 이어받았다.
-- [x] **FOREST-MIGRATE-2** — 산사태 예보를 forest가 받는다. 일정을 켰다.
+- [x] **FOREST-MIGRATE-2** — 산사태 예보를 Map 대신 forest가 받는다. 일정을 켰고 5~10월에는 한 시간, 나머지 달에는 네 시간마다 받는다.
 - [x] **FOREST-MIGRATE-3** — PinVi가 검색, 상세, 지도, 추천, 저장된 여행을 forest에서 읽는다. Map에서 지우는 일은 FOREST-MIGRATE-4에 남았다.
 
 ## 2026-12-23 — 공용 기준에 맞춘 버전
