@@ -8,9 +8,10 @@ from uuid import uuid4
 
 from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
+from kortravelcommon.ops.live import SCOPE_AUDIT
 from sqlalchemy import text
 
-from app.core import admin_roles, ops_console
+from app.core import admin_roles, ops_console, ops_live
 from app.core.config import Settings
 from app.core.ops_actions import ADMIN_ACTIONS
 from app.main import create_app
@@ -138,3 +139,18 @@ def test_operator_cannot_widen_an_action_through_the_body() -> None:
         restore = client.post("/v1/admin/backups/restore", headers=headers, files={"file": ("a.dump", b"PGDMP")})
         assert restore.status_code == 403
         assert name not in client.get("/v1/ops/logs/console", params={"source": "audit", "q": name}, headers=headers).text
+
+
+def test_only_admins_read_every_account_and_nobody_gets_live_audit(tmp_path: Path) -> None:
+    config = Settings(_env_file=None, database_url=f"sqlite+aiosqlite:///{tmp_path / 'a.db'}")
+
+    def access(roles: set[str]):
+        caller = ops_live.AdminPrincipal(sub="me", scopes=ops_live.ADMIN_SCOPES, roles=frozenset(roles), name="이름")
+        return ops_live.action_access(config, caller)
+
+    assert access({"admin"}).audit_actor is None
+    assert access({"admin", "operator"}).audit_actor is None
+    assert access({"operator"}).audit_actor == "me"
+    assert access(set()).audit_actor == "me"
+    # 동작 기록의 실시간 알림을 받는 권한은 관리자의 ticket에도 넣지 않는다. 구독하는 화면이 없다.
+    assert SCOPE_AUDIT not in ops_live.ADMIN_SCOPES

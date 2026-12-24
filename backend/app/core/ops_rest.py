@@ -19,7 +19,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from kortravelcommon.ops.action_handler import ActionAccess
-from kortravelcommon.ops.action_store import REPLAY_HEADERS, ActionRecord
+from kortravelcommon.ops.action_store import ACTION_VISIBLE_SQL, REPLAY_HEADERS, ActionRecord
 from kortravelcommon.ops.actions import action_problem, parse_idempotency_key, result_http_status
 from kortravelcommon.ops.collection_console import COLLECTION_ACTIONS
 from kortravelcommon.ops.cursor import CursorCodec, query_fingerprint
@@ -46,7 +46,7 @@ from kortravelcommon.sync_freshness import FreshnessInputs, freshness_state
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import admin_roles, ops_console, ops_live
+from app.core import ops_console, ops_live
 from app.core.ops_actions import (
     TARGETS, TIERS, Decision, OpsError, ForestActions, can_resend, failure_actions,
     instigator_disabled, run_actions, validate,
@@ -146,12 +146,6 @@ def problem(request: Request, error: OpsError) -> JSONResponse:
         request_id=request_id(), action_id=error.action_id,
     )
     return JSONResponse(body, status_code=error.status, headers=error.headers, media_type="application/problem+json")
-
-
-def audit_actor(caller: Principal) -> str | None:
-    """동작 기록을 볼 범위. 관리자는 모든 계정의 것(None), 나머지는 자기 것만."""
-    admin = isinstance(caller, ops_live.AdminPrincipal) and admin_roles.has_role(caller.roles, admin_roles.ADMIN)
-    return None if admin else caller.sub
 
 
 def request_id() -> str:
@@ -868,7 +862,7 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
         """
         _check_query(request, {"source", "minutes", "q", "min_level", "cursor", "page_size"})
         data, page, anchor, sources = await stored_logs(
-            rest.reads, app=rest.app, actor=audit_actor(caller), source=source, minutes=minutes,
+            rest.reads, app=rest.app, audit_actor=access_for(caller).audit_actor, source=source, minutes=minutes,
             page_size=page_size, q=q, min_level=min_level, cursor=cursor,
         )
         return envelope(request, data, page=page, generated_at=anchor, sources=sources)
@@ -909,10 +903,10 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
                 raise OpsError(422, "BAD_FILTER")
             predicates.append("level = ANY(CAST(:levels AS text[]))")
             params["levels"] = list(LEVELS[LEVELS.index(min_level):])
-        audited = audit_actor(caller) if source == "audit" else None
-        if audited is not None:
-            predicates.append("actor = :actor")
-            params["actor"] = audited
+        audited = access_for(caller).audit_actor if source == "audit" else None
+        if source == "audit":
+            predicates.append(ACTION_VISIBLE_SQL)
+            params["audit_actor"] = audited
         rows, page = await rest.reads.page(
             table, page_size=page_size, cursor=cursor, predicates=tuple(predicates), params=params,
             filters={"view": "logs", "q": q, "level": min_level, "rid": request_id, "run": run_id,
@@ -938,7 +932,7 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
                        local_only: bool = False):
         if not is_valid_request_id(request_id):
             raise OpsError(422, "BAD_REQUEST_ID")
-        data, sources = await stored_timeline(rest.reads, app=rest.app, actor=audit_actor(caller), request_id=request_id)
+        data, sources = await stored_timeline(rest.reads, app=rest.app, audit_actor=access_for(caller).audit_actor, request_id=request_id)
         return envelope(request, data, sources=sources)
 
     return router
