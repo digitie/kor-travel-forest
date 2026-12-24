@@ -154,6 +154,14 @@ def test_forecast_is_kept_for_seven_days_after_it_ends(released, since, kept):
     assert (len(selection.records), selection.excluded["ended_long_ago"]) == ((1, 0) if kept else (0, 1))
 
 
+def test_a_forecast_time_of_24_is_midnight_of_the_next_day():
+    """Python 3.14부터 읽는 표기다. 3.12에서는 읽지 못한 예보로 셌다."""
+    attributes = select_landslide_forecasts(forecasts(
+        {"frstFrcstIssuDt": "2026-08-01 24:00", "lastFrcstRmvDt": "2026-08-02 24:00:00"})).records[0].attributes
+    assert attributes["issued_at"] == "2026-08-02T00:00:00+09:00"
+    assert (attributes["ends_at"], attributes["is_end_assumed"]) == ("2026-08-03T00:00:00+09:00", False)
+
+
 def test_the_end_of_a_forecast_is_never_guessed_silently():
     selection = select_landslide_forecasts(forecasts())
     assert selection.excluded["ended_long_ago"] == 1
