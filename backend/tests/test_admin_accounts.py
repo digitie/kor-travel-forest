@@ -14,7 +14,7 @@ from app.core import admin_roles, ops_console
 from app.core.config import Settings
 from app.core.ops_actions import ADMIN_ACTIONS
 from app.main import create_app
-from tests.test_ops_rest import PG_URL, TOKEN, needs_pg, settings
+from test_ops_rest import PG_URL, TOKEN, needs_pg, settings
 
 #: 쓰기 API와 최소 역할. 새 쓰기 API는 누가 쓸 수 있는지 정해 여기에 더한다.
 WRITES = {

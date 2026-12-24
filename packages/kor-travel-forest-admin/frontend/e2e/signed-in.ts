@@ -6,10 +6,16 @@ const sessions = new Map<string, Promise<Cookies>>();
 
 async function login(page: Page, origin: string): Promise<Cookies> {
   // 화면이 아니라 context의 요청이라 시험이 건 page.route 모의를 지나지 않는다.
-  const response = await page.context().request.post(origin + "/api/auth/login", {
+  const post = () => page.context().request.post(origin + "/api/auth/login", {
     headers: { origin }, maxRedirects: 0,
     data: { username: process.env.E2E_FOREST_UI_USER ?? "admin", password: loginPassword },
   });
+  let response = await post();
+  // 비밀번호 확인은 한 번에 하나씩 한다. 다른 worker가 로그인하는 중이면 "1초 뒤"라고 답한다.
+  for (let left = 10; left > 0 && response.status() === 429 && response.headers()["retry-after"] === "1"; left -= 1) {
+    await page.waitForTimeout(1000);
+    response = await post();
+  }
   const cookies = await page.context().cookies(origin);
   if (!cookies.length) throw new Error(`격리 시험의 로그인이 실패했습니다(${response.status()}).`);
   return cookies;

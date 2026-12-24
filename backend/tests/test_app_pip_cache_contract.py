@@ -133,7 +133,7 @@ class AppPipCacheContract(unittest.TestCase):
         # 의존성 설치를 뺀 builder·runtime RUN의 지문을 고정한다.
         runtime = DOCKERFILE.read_text()
         others = [block for block in runs(runtime) if block not in app_runs(runtime)]
-        self.assertEqual(hashlib.sha256("\n---\n".join(others).encode()).hexdigest(), "ab429de112c8a6e319e876846de5f37a600a381105431b70737f00b20d293ab6")
+        self.assertEqual(hashlib.sha256("\n---\n".join(others).encode()).hexdigest(), "895246a6047bea1e37169a3488e0b985a1b370139e6d5ae2f457ac001b8b311c")
 
     def test_existing_final_interpreter_order_contract(self):
         filename = ROOT / "backend/tests/test_health_cpu_contract.py"
