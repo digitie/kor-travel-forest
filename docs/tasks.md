@@ -21,7 +21,6 @@
 - [ ] **FOREST-SAVED-SITE-NUMBERS / P3 / PinVi** — 저장된 여행이 수목원 자료의 번호를 가리킬 때 지도와 추천에서 대표 휴양림과 같은 곳으로 알아보게 한다. 번호로 읽은 응답의
   `attributes.duplicate_of.place_id`가 대표의 번호다. 저장된 번호는 바꾸지 않는다. 검색 결과를 합쳐 순위를 매길 때
   `attributes.also_listed`의 이름도 보게 한다. 지금은 수목원 자료에만 적힌 이름으로 찾으면 대표가 뒤로 밀릴 수 있다. PinVi의 다음 PR에서 한다.
-- [ ] **FOREST-STANDARD-TWICE / P3 / Forest** — 휴양림표준데이터 안에 같은 휴양림으로 보이는 기록이 둘 있는 곳을 하나로 보일지 정한다. 번지가 달라 지금 규칙으로는 가려지지 않는다.
 - [ ] **FOREST-MAP-TWIN-FEES / P3 / PinVi** — 저장된 여행에서 Map 쪽 번호로 연 상세에도 forest의 이용료와 숙박 정보를 붙일지 정한다.
 - [ ] **FOREST-COMMON-UX-PALETTE / P3 / Common·Forest** — `consumer_adoption.py`에 색 파일을 지정하는 옵션을 더한다. common #308과 #310이 병합된 뒤에 한다. 그 뒤
   `common-adoption.yml`이 `ux_lint.py`를 직접 부르는 단계를 지운다.

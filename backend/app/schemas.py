@@ -180,7 +180,7 @@ class ExportPlace(BaseModel):
     has_geometry: bool
     lists: list[ExportPlaceListEntry] = Field(default=[], description="이 장소가 든 추천 명단")
     photos: list[ExportPlacePhoto] = []
-    map_place_ids: list[UUID] = Field(default=[], description="같은 곳을 가리키는 다른 번호. kor-travel-map의 다른 자료 가운데 확인한 것과, 이 장소가 대신하는 수목원 자료의 번호다")
+    map_place_ids: list[UUID] = Field(default=[], description="같은 곳을 가리키는 다른 번호. kor-travel-map의 다른 자료 가운데 확인한 것과, 이 장소가 대신하는 다른 기록의 번호다")
     revision: int
     changed_at: datetime
     retired_at: datetime | None = Field(default=None, description="원천에서 사라진 것을 확인한 시각. 나머지 값은 마지막으로 받은 내용이다")

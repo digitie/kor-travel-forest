@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.models import ForestCollectionState, PlaceId, SourceFeature
 from app.service_exports import begin_snapshot
 from app.services.mountain_courses import COURSE_DATES, COURSE_SUBSETS, TOP_100_SUBSET
-from app.services.same_forests import SITES, STANDARD, repeated_forests
+from app.services.same_forests import STANDARD, hidden_forests
 from app.services.source_feature_identity import haversine_meters
 from app.services.source_features import DATASETS
 
@@ -129,15 +129,15 @@ def kilometers(meters: float) -> str:
 
 
 def without_repeated_forests(places: Sequence[Place]) -> list[Place]:
-    """위치도에만 있는 휴양림은 남기고, 표준데이터에도 있는 휴양림은 표준데이터 것만 남긴다. 위치도의 이름과 주소로도 찾게 한다."""
-    pairs = repeated_forests(place.row for place in places)
+    """같은 휴양림은 대표만 남긴다(`same_forests.py`). 숨긴 기록의 이름과 주소로도 찾게 한다."""
+    hidden = hidden_forests(place.row for place in places)
     repeated: dict[str, list[Place]] = defaultdict(list)
     for place in places:
-        if place.row.source == SITES and (shown := pairs.get(place.row.source_entity_id)):
+        if shown := hidden.get((place.row.source, place.row.source_entity_id)):
             repeated[shown].append(place)
     kept = []
     for place in places:
-        if place.row.source == SITES and place.row.source_entity_id in pairs:
+        if (place.row.source, place.row.source_entity_id) in hidden:
             continue
         if place.row.source == STANDARD and (others := repeated.get(place.row.source_entity_id)):
             place = replace(place, repeated=tuple(other.row for other in others), text=" ".join((place.text, *(other.text for other in others))))

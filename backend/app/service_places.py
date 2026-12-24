@@ -27,7 +27,7 @@ from app.schemas import (ExportListedPlace, ExportPlace, ExportPlaceBatch, Expor
 from app.service_exports import begin_snapshot, bounded, end_snapshot
 from app.services.containing_areas import ContainingAreas
 from app.services.place_extras import Extras, read_extras
-from app.services.same_forests import SITES, STANDARD, SameForestIndex, SameForests
+from app.services.same_forests import STANDARD, SameForestIndex, SameForests
 from app.services.source_features import DATASETS
 from app.services.source_geometry import in_korea, to_geojson
 
@@ -52,7 +52,7 @@ def _active() -> Select[Any]:
 
 
 def _once(sources: Sequence[str], same: SameForests) -> Select[Any]:
-    """두 자료에 함께 있는 휴양림은 대표만 낸다. 대표의 자료를 묻지 않았으면 위치도의 것을 그대로 낸다."""
+    """같은 휴양림은 대표만 낸다. 대표의 자료를 묻지 않았으면 위치도의 것을 그대로 낸다."""
     query = _active().where(SourceFeature.source.in_(sources))
     return query.where(SourceFeature.id.not_in(same.shown)) if STANDARD in sources and same.shown else query
 
@@ -68,7 +68,7 @@ def _merged(rows: Sequence[Extras]) -> Extras:
 
 
 async def _extras(session: AsyncSession, ids: Collection[int], same: SameForests) -> dict[int, Extras]:
-    """대표에는 위치도의 항목에 덧붙인 것과 그 번호까지 준다. 소비자가 가진 자료가 위치도의 번호를 가리켜도 한 곳으로 합쳐진다."""
+    """대표에는 숨긴 항목에 덧붙인 것과 그 번호까지 준다. 소비자가 가진 자료가 숨긴 번호를 가리켜도 한 곳으로 합쳐진다."""
     sites = {number: same.repeated.get(number, ()) for number in ids}
     found = await read_extras(session, {*ids, *(row.id for rows in sites.values() for row in rows)})
     return {number: _merged([*(found[key] for key in (number, *(row.id for row in sites[number])) if key in found),
@@ -81,14 +81,16 @@ def _place(row: Any, extras: Mapping[int, Extras], same: SameForests) -> dict[st
         place["attributes"] = {**row.attributes_json, "duplicate_of": {
             "dataset": shown.source, "source_entity_id": shown.source_entity_id, "name": shown.name, "place_id": str(shown.place_id)}}
     if sites := same.repeated.get(row.id):
+        used = {row.source: DATASETS[row.source].attribution}
         for name in ("phone_number", "homepage_url"):
-            if not place[name] and (value := next((value for site in sites if (value := getattr(site, name))), None)):
-                place[name] = value
-                place["attribution"] = f"{DATASETS[row.source].attribution}, {DATASETS[SITES].attribution}"
+            if not place[name] and (site := next((site for site in sites if getattr(site, name)), None)):
+                place[name] = getattr(site, name)
+                used[site.source] = DATASETS[site.source].attribution
+        place["attribution"] = ", ".join(used.values())
         place["attributes"] = {**row.attributes_json, "also_listed": [{
             "place_id": str(site.place_id), "dataset": site.source, "name": site.name, "address": site.address,
-            "phone_number": site.phone_number, "homepage_url": site.homepage_url, "attribution": DATASETS[SITES].attribution,
-            "reference_date": DATASETS[SITES].reference_date} for site in sites]}
+            "phone_number": site.phone_number, "homepage_url": site.homepage_url, "attribution": DATASETS[site.source].attribution,
+            "reference_date": site.attributes_json.get("reference_date") or DATASETS[site.source].reference_date} for site in sites]}
     return place
 
 
@@ -158,7 +160,7 @@ def build_service_place_router(
             SourceFeature.longitude.between(west, east))
         if listed:
             numbers = select(PlaceId.source_feature_id).join(PlaceListItem, PlaceListItem.place_id == PlaceId.place_id)
-            # 명단이 위치도의 번호를 가리켜도 대표가 나온다.
+            # 명단이 숨긴 번호를 가리켜도 대표가 나온다.
             sites = await session.scalars(numbers.where(PlaceId.source_feature_id.in_(same.shown)).distinct()) if same.shown else ()
             query = query.where(SourceFeature.id.in_(numbers) | SourceFeature.id.in_({same.shown[site].id for site in sites}))
         rows = (await session.execute(query.order_by(SourceFeature.id).limit(limit + 1))).all()

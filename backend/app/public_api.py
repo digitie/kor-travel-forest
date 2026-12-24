@@ -30,7 +30,7 @@ from app.core.time_utils import serialize_utc
 from app.service_exports import begin_snapshot, end_snapshot
 from app.services import public_catalog as catalogs
 from app.services.public_catalog import KINDS, Catalog, CatalogUnavailableError, Kind, Place, PublicCatalog
-from app.services.same_forests import SITES, other_name
+from app.services.same_forests import other_name
 from app.services.source_feature_identity import haversine_meters
 from app.services.source_features import DATASETS
 from app.services.source_geometry import to_geojson
@@ -279,8 +279,12 @@ def render_place(catalog: Catalog, row: Any, place: Place | None) -> PublicPlace
     facts = place_facts(row.source, row.attributes_json)
     if name := other_name(row.name, sites):
         facts.append(PublicFact(label="다른 이름", value=name))
-    if name or (phone, homepage) != (row.phone_number, _homepage(row.homepage_url)):
-        facts.append(PublicFact(label="함께 쓴 자료", value=DATASETS[SITES].attribution))
+    # 같은 자료의 옛 기록은 출처가 이미 적혀 있다.
+    used = {DATASETS[site.source].attribution: None for site in sites if site.source != row.source and (
+        other_name(row.name, [site]) or (not row.phone_number and phone and site.phone_number == phone)
+        or (not _homepage(row.homepage_url) and homepage and _homepage(site.homepage_url) == homepage))}
+    if used:
+        facts.append(PublicFact(label="함께 쓴 자료", value=", ".join(used)))
     return PublicPlaceDetail(
         id=str(row.place_id), kind=kind, icon=icon, label=label, name=row.name, longitude=row.longitude, latitude=row.latitude,
         address=row.address, phone_number=phone, homepage_url=homepage,
