@@ -13,7 +13,9 @@ const labels: Record<OpsActionOutcome["result"], string> = {
 };
 
 /** 상세를 줄 수 없는 동작의 상태만 보인다. */
-function NoDetail({ id, result, retry }: { id: string; result: "blocked" | "processing" | "missing"; retry: ReactNode }) {
+function NoDetail({ id, result, actor, retry }: {
+  id: string; result: "blocked" | "processing" | "missing"; actor?: string | null; retry: ReactNode;
+}) {
   if (result === "missing") return <section className="space-y-3">
     <h2>동작 결과</h2>
     <p role="status">동작을 찾을 수 없습니다.</p>
@@ -23,6 +25,7 @@ function NoDetail({ id, result, retry }: { id: string; result: "blocked" | "proc
     <h2>동작 결과</h2>
     <p role="status">{result === "blocked" ? "차단됨" : "처리 중"}</p>
     <p>동작 ID <code>{id}</code></p>
+    {actor && <p>{actor} 계정이 한 동작입니다. 읽기만 할 수 있습니다.</p>}
     {result !== "blocked" && retry}
   </section>;
 }
@@ -57,7 +60,7 @@ export function ActionRecovery({ id }: { id: string }) {
   }
   if (!action) return <OpsScreenFallback {...state} slot="forest-action" />;
   const retry = <Button type="button" variant="outline" disabled={state.loading} onClick={state.onRetry}>상태 다시 조회</Button>;
-  if (!("action" in action)) return <NoDetail id={id} result={action.result} retry={retry} />;
+  if (!("action" in action)) return <NoDetail id={id} result={action.result} actor={action.actor_name} retry={retry} />;
   return <section className="space-y-3">
     <h2>동작 결과</h2>
     <p>{action.action} · {action.target.id} · {labels[action.result]}</p>

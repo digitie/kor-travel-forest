@@ -107,8 +107,12 @@ def test_actions_keep_the_name_of_each_account() -> None:
         assert first in audit(owner, signatures[first]) and second in audit(owner, signatures[second])
         assert second in audit(operator, signatures[second])
         assert first not in audit(operator, signatures[first])
-        # 남의 동작은 관리자도 이어받지 못한다.
-        assert client.get(f"/v1/ops/actions/{ids[second]}", headers=owner).status_code == 404
+        # 관리자는 남의 동작을 읽기만 하고 이어받지 못한다. 운영자에게는 남의 동작이 없는 것과 같다.
+        shown = client.get(f"/v1/ops/actions/{ids[second]}", headers=owner)
+        assert shown.status_code == 200, shown.text
+        assert (shown.json()["data"]["read_only"], shown.json()["data"]["actor_name"]) == (True, second)
+        assert client.post(f"/v1/ops/actions/{ids[second]}/recover", headers=owner, json={}).status_code == 404
+        assert client.get(f"/v1/ops/actions/{ids[first]}", headers=operator).status_code == 404
 
 
 @needs_pg

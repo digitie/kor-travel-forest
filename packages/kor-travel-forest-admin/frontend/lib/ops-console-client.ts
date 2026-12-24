@@ -92,7 +92,7 @@ export const submitOpsAction: OpsActionHandlers["run"] = intent => {
 };
 
 type ActionState = OpsActionOutcome & { observed?: OpsActionOutcome | null; actor_name?: string | null; read_only?: boolean };
-type ActionDetail = (ActionState & { mayBeProcessing?: boolean }) | { result: "blocked" | "processing" | "missing" };
+type ActionDetail = (ActionState & { mayBeProcessing?: boolean }) | { result: "blocked" | "processing" | "missing"; actor_name?: string | null };
 
 export async function readActionDetail(id: string, signal: AbortSignal): Promise<{ data: ActionDetail }> {
   const response = await fetch("/api/ops/actions/" + encodeURIComponent(id), { signal, cache: "no-store" });
@@ -106,7 +106,9 @@ export async function readActionDetail(id: string, signal: AbortSignal): Promise
     throw new Error("동작 조회 실패 (" + response.status + ")");
   }
   const { data } = await response.json() as Envelope<ActionState>;
-  if (data.result == null || data.reason_code === "IDEMPOTENCY_IN_PROGRESS") return { data: { result: "processing" } };
+  if (data.result == null || data.reason_code === "IDEMPOTENCY_IN_PROGRESS") {
+    return { data: { result: "processing", actor_name: data.actor_name } };
+  }
   if (data.result !== "unknown" || data.reason_code || data.read_only) return { data };
 
   // 상세 GET은 만료된 동작과 처리 중인 동작을 모두 unknown으로 반환할 수 있다.
