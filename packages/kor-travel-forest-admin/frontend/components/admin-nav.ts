@@ -1,16 +1,18 @@
 // 메뉴 정본. AdminShell(사이드바)과 PageHeader(섹션 라벨)가 같은 그룹·라우트를 쓴다.
 // 이 파일에는 JSX가 없어 PageHeader와 AdminShell이 서로 순환 import하지 않는다.
+import { ADMIN_HOME_MENU_LABEL } from "@kor-travel/ui/admin-menu";
 import { OPS_COLLECTIONS_LABEL } from "@kor-travel/ui/ops";
 import {
-  ChartNoAxesCombinedIcon,
-  HomeIcon,
   ListChecksIcon,
   MapPinIcon,
   RouteIcon,
-  SettingsIcon,
   TentTreeIcon,
   TreesIcon,
 } from "lucide-react";
+
+/** 로그인, 첫 비밀번호, 메뉴가 같은 이름과 색을 쓴다. */
+export const ADMIN_BRAND = "kor-travel-forest admin";
+export const ADMIN_RAIL_SERVICE = "forest";
 
 /**
  * 홈과 앱 도메인 nav 그룹 — nav·섹션 라벨·헤더 섹션 라벨의 단일 정본.
@@ -22,7 +24,7 @@ export const NAV_GROUPS = [
     group: null,
     section: "개요",
     items: [
-      { href: "/", label: "홈", icon: HomeIcon },
+      { href: "/", label: ADMIN_HOME_MENU_LABEL },
     ],
   },
   {
@@ -38,15 +40,15 @@ export const NAV_GROUPS = [
   },
 ] as const;
 
-/** 시스템 그룹 항목. 라벨은 공용 `ADMIN_SYSTEM_MENU_LABELS`(설정·API 점검, 이 순서)와 같다. */
+/** 시스템 그룹 항목. 라벨은 공용 `ADMIN_SYSTEM_MENU_LABELS`(설정·API 점검, 이 순서)와 같다. 아이콘은 공용 기본값을 쓴다. */
 export const SECURITY_NAV = {
-  audit: { href: "/settings/audit", label: "로그인·관리자 감사", icon: ChartNoAxesCombinedIcon },
-  credentials: { href: "/settings/credentials", label: "비밀번호·키", icon: SettingsIcon },
+  audit: { href: "/settings/audit", label: "로그인·관리자 감사" },
+  credentials: { href: "/settings/credentials", label: "비밀번호·키" },
 } as const;
 
 export const SYSTEM_NAV = {
-  settings: { href: "/settings", label: "설정", icon: SettingsIcon },
-  apiCheck: { href: "/api-test", label: "API 점검", icon: ChartNoAxesCombinedIcon },
+  settings: { href: "/settings", label: "설정" },
+  apiCheck: { href: "/api-test", label: "API 점검" },
 } as const;
 
 /** 운영 콘솔 앱 전용 링크 그룹(`ops-extensions`)의 표시 이름(common `opsMenuGroups({ extensionsLabel })`). */
@@ -85,7 +87,7 @@ export function getActiveAdminItem(pathname: string | null | undefined) {
  * 메뉴 href별 기본 제목·설명. 운영 콘솔 안에서는 선택한 화면의 공통 라벨로 제목을 바꾼다.
  */
 export const PAGE_HEADINGS = {
-  "/": { title: "운영 홈", description: "운영 상태를 한 화면에서 확인합니다." },
+  "/": { title: ADMIN_HOME_MENU_LABEL, description: "운영 상태를 한 화면에서 확인합니다." },
   "/forests/recreation": { title: "자연휴양림", description: "전국휴양림표준데이터로 받은 휴양림의 위치와 이용 정보를 확인합니다." },
   "/forests/courses": { title: "숲길 코스", description: "한국등산·트레킹지원센터 GPX로 받은 등산·둘레길 코스의 선을 확인합니다." },
   "/forests/points": { title: "숲길 지점", description: "숲길 주변의 전망·편의·안내 지점을 확인합니다." },

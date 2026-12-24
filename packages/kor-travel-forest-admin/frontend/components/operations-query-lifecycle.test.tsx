@@ -16,7 +16,7 @@ let host: HTMLDivElement, root: Root;
 beforeEach(() => { Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); host = document.createElement("div"); document.body.append(host); root = createRoot(host); vi.mocked(forestGet).mockReset(); vi.mocked(getDagsterOverview).mockReset(); });
 afterEach(async () => { vi.unstubAllGlobals(); await act(async () => root.unmount()); host.remove(); });
 
-test("운영 홈은 Dagster가 늦어도 먼저 완료된 제공기관 요약을 표시한다", async () => {
+test("홈은 Dagster가 늦어도 먼저 완료된 제공기관 요약을 표시한다", async () => {
   const pipeline = deferred<DagsterOverview>();
   vi.mocked(forestGet).mockResolvedValue(providers); vi.mocked(getDagsterOverview).mockReturnValue(pipeline.promise);
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ data: { capabilities: ["dagster"] } })));

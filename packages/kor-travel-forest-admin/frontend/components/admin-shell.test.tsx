@@ -112,7 +112,7 @@ test("페이지 헤더는 breadcrumbs가 있으면 섹션 라벨 대신 breadcru
 });
 
 test.each([
-  ["/", "운영 홈"],
+  ["/", "홈"],
   ["/collections", "수집 상태"],
   ["/ops/x/collections", "수집 상태"],
   ["/forests/recreation", "자연휴양림"],

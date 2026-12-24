@@ -32,7 +32,7 @@ test("축소 거부를 수집 화면에서 저장하지 않은 실패로 알린�
 });
 
 // 느린 수집 상태 조회가 홈의 다른 영역을 가로막지 않고, 늦게 와도 반영되는지 본다.
-test("느린 수집 상태 조회가 운영 홈을 가로막지 않는다", async ({ page }) => {
+test("느린 수집 상태 조회가 홈을 가로막지 않는다", async ({ page }) => {
   let release: (() => void) | undefined;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   let started: (() => void) | undefined;
@@ -45,7 +45,7 @@ test("느린 수집 상태 조회가 운영 홈을 가로막지 않는다", asyn
   await login(page);
   await providersStarted;
   try {
-    await expect(page.getByRole("heading", { level: 1, name: "숲·산 - 운영 홈", exact: true })).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByRole("heading", { level: 1, name: "숲·산 - 홈", exact: true })).toBeVisible({ timeout: 5_000 });
     await expect(page.getByRole("navigation", { name: "숲·산 정보 바로가기" })).toBeVisible();
     await expect(page.getByText("수집 상태를 확인하는 중입니다…")).toBeVisible();
   } finally {

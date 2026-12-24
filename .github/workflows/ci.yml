@@ -16,9 +16,9 @@ jobs:
   common-policy:
     permissions:
       contents: read
-    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@efa7d358a5e47fcb07ef0084a467116482d49d75
+    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@7c6ef82167886afd90692b19037587fa6632791e
     with:
-      common-ref: efa7d358a5e47fcb07ef0084a467116482d49d75
+      common-ref: 7c6ef82167886afd90692b19037587fa6632791e
       frontends: >-
         [{"package":"packages/kor-travel-forest-admin/frontend/package.json","lock":"packages/kor-travel-forest-admin/frontend/package-lock.json","workspace":"","profile":"web"},
         {"package":"packages/kor-travel-forest-web/package.json","lock":"packages/kor-travel-forest-web/package-lock.json","workspace":"","profile":"web"}]
@@ -111,7 +111,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: digitie/kor-travel-common
-          ref: efa7d358a5e47fcb07ef0084a467116482d49d75
+          ref: 7c6ef82167886afd90692b19037587fa6632791e
           fetch-depth: 0
           path: .common-python-policy
           persist-credentials: false
