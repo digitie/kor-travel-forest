@@ -1,7 +1,7 @@
 # Common UI 1.11.0
 
 - 제작 커밋 b2622fb854e8d83f53b0412ce0914349169054fe
-- Common CI 정책 b2622fb854e8d83f53b0412ce0914349169054fe
+- Common CI 정책 92194cff281b0cacd29203839490379c54f3a36b
 - kor-travel-toast-1.11.0.tgz SHA-256 d4df5373444687eba9ccec6c9cccafe6a740da1edd697a19f7228576671f5d2a
 - kor-travel-tokens-1.11.0.tgz SHA-256 a5acd5943c994770f5b30d73560058d722cba3d8d2d90e1ca38b85bec0fde85a
 - kor-travel-ui-1.11.0.tgz SHA-256 1bf82c82060b18e969c9e749c5b41b25a4f90233cf267fbd17f4df3b699f01fa

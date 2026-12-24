@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: digitie/kor-travel-common
-          ref: b2622fb854e8d83f53b0412ce0914349169054fe
+          ref: 92194cff281b0cacd29203839490379c54f3a36b
           path: common
           persist-credentials: false
       - name: Check Common adoption
@@ -51,16 +51,16 @@ jobs:
           cd consumer && python3 -IB ../common/tools/ux_lint.py --root packages/kor-travel-forest-web --base "$BASE" --token-files app/forest-palette.css
 
   migrations:
-    uses: digitie/kor-travel-common/.github/workflows/alembic-check.yml@b2622fb854e8d83f53b0412ce0914349169054fe
+    uses: digitie/kor-travel-common/.github/workflows/alembic-check.yml@92194cff281b0cacd29203839490379c54f3a36b
     with:
       name: migration-contract
-      common-ref: b2622fb854e8d83f53b0412ce0914349169054fe
+      common-ref: 92194cff281b0cacd29203839490379c54f3a36b
 
   docs:
-    uses: digitie/kor-travel-common/.github/workflows/docs-check.yml@b2622fb854e8d83f53b0412ce0914349169054fe
+    uses: digitie/kor-travel-common/.github/workflows/docs-check.yml@92194cff281b0cacd29203839490379c54f3a36b
     with:
       name: documentation-policy
-      common-ref: b2622fb854e8d83f53b0412ce0914349169054fe
+      common-ref: 92194cff281b0cacd29203839490379c54f3a36b
       # The step above runs Common's link validator with the journal fold location.
       link-check: false
       redaction-scope: docs
