@@ -105,7 +105,7 @@ jobs:
           test "$actual" = "fsync=off,full_page_writes=off,synchronous_commit=off"
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.14"
       - name: Checkout immutable Common Python application policy
         if: matrix.shard == 1
         uses: actions/checkout@v4

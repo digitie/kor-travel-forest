@@ -36,7 +36,7 @@ export FOREST_UI_USER=admin FOREST_UI_PASSWORD="$(openssl rand -hex 24)"
 export E2E_FOREST_UI_PASSWORD="$FOREST_UI_PASSWORD" FOREST_UI_SESSION_SECRET="$(openssl rand -hex 32)"
 
 cd "$backend_root"
-uv sync --python 3.12 --locked --extra dev >"$test_dir/setup.log" 2>&1
+uv sync --python 3.14 --locked --extra dev >"$test_dir/setup.log" 2>&1
 uv run --no-sync alembic upgrade head >>"$test_dir/setup.log" 2>&1
 .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 12552 >"$test_dir/backend.log" 2>&1 &
 backend_pid=$!

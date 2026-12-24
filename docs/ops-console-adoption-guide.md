@@ -137,7 +137,7 @@
 
 ## 6. 시험·CI 요령
 
-- 로컬: WSL Docker의 일회용 컨테이너(`--rm`) — `postgres:18`과 `python:3.12` + `uv==0.14.0`, `UV_PROJECT_ENVIRONMENT=/venv`로
+- 로컬: WSL Docker의 일회용 컨테이너(`--rm`) — `postgres:18`과 `python:3.14` + `uv==0.14.0`, `UV_PROJECT_ENVIRONMENT=/venv`로
   `uv sync --extra dev --locked`. env `TEST_DATABASE_URL`·`DATABASE_URL`·`KOR_TRAVEL_FOREST_TEST_DATABASE=1`. `alembic upgrade head` →
   `alembic check` → `downgrade -1` → `upgrade head`, `pytest tests -q`, `python ../scripts/export_openapi.py --check`(OpenAPI 바뀌면 재생성).
   dev box 메모리가 적다 — 컨테이너 하나씩, 끝나면 정지. `ruff format` 금지.

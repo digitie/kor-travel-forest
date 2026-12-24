@@ -14,7 +14,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 DOCKERFILE = Path(os.environ.get("FOREST_DOCKERFILE_UNDER_TEST", ROOT / "backend/Dockerfile"))
 # cache id에 대상 arch를 넣는다(common 권장안 §7.3). 하위 경로의 SOABI·glibc 범위는 그대로 둔다.
-CACHE_MOUNT = "--mount=type=cache,id=forest-pip-py312-${TARGETARCH},target=/root/.cache/pip,sharing=locked"
+CACHE_MOUNT = "--mount=type=cache,id=forest-pip-py314-${TARGETARCH},target=/root/.cache/pip,sharing=locked"
 
 
 def runs(text: str) -> list[str]:
@@ -116,7 +116,7 @@ class AppPipCacheContract(unittest.TestCase):
             ("sharing=locked", "sharing=shared"),
             ('sysconfig.get_config_var("SOABI")', '"fixed-abi"'),
             ('os.confstr("CS_GNU_LIBC_VERSION")', '"fixed-libc"'),
-            ("id=forest-pip-py312-${TARGETARCH}", "id=forest-pip-py312"),
+            ("id=forest-pip-py314-${TARGETARCH}", "id=forest-pip-py312"),
             ("env -u PIP_NO_CACHE_DIR", "env"),
             ("--locked --extra dev", "--extra dev"),
             ("--no-deps -r", "-r"),
