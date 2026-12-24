@@ -66,6 +66,11 @@ def test_shared_key_contract(test_settings: Settings, store: type, case) -> None
     """API(비동기)와 Dagster(동기)가 쓰는 저장소를 forest의 표, 접속, 감사 기록으로 돌린다."""
     names = (DATA_GO_KR, "second_test_key")
     url = test_settings.database_url
+    if url.startswith("sqlite"):
+        if case.__name__ == "concurrent_writers_never_mix_values":
+            pytest.skip("PostgreSQL 전용: SQLite에는 행 잠금이 없다")
+        if case.__name__ == "values_never_leak" and store is AsyncProviderKeys:
+            pytest.skip("PostgreSQL 전용: aiosqlite가 DEBUG 기록에 바인드 값을 적는다")
 
     def make(encryption_key, environment):
         api = store is AsyncProviderKeys

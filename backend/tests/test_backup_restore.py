@@ -183,3 +183,22 @@ async def test_create_backup_checks_dump_size_before_moving_into_backup_dir(
     assert second.filename != created.filename
     assert (tmp_path / created.filename).exists()
     assert (tmp_path / second.filename).exists()
+
+
+@pytest.mark.asyncio
+async def test_unreadable_backup_is_an_error_not_a_missing_file(tmp_path: Path, monkeypatch) -> None:
+    """권한 오류를 "없음"으로 보면 목록에서 빠지고 보관 수와 용량 계산이 틀어진다."""
+    name = "kor-travel-forest-20261002T000000Z.dump"
+    (tmp_path / name).write_bytes(b"dump")
+    lstat = Path.lstat
+
+    def denied(path: Path):
+        if path.name == name:
+            raise PermissionError(13, "denied", str(path))
+        return lstat(path)
+
+    monkeypatch.setattr(Path, "lstat", denied)
+    with pytest.raises(PermissionError):
+        await list_backups(str(tmp_path))
+    with pytest.raises(PermissionError):
+        await backup_restore.restore_backup(str(tmp_path), "postgresql://u:p@127.0.0.1:1/t", name, 1)

@@ -4,6 +4,7 @@ import { useSettingsSession } from "@/components/settings-session";
 import {
   AuthEventSection, SettingsBoundary, useSettingsQuery, SecretSettingsForm, providerKeyField, AdminPasswordSection, SettingsWorkspace, SettingsSection, type AuthEventRow, type ProviderKeyItem,
 } from "@kor-travel/ui/settings";
+import { AdminAccountsSection, type AdminRoleOption } from "@kor-travel/ui/settings-accounts";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,12 @@ const SAVE_ERROR: Record<string, string> = {
 
 const PAGE = 50;
 
+/** 백엔드가 나눈 권한(`backend/app/core/admin_roles.py`)을 그대로 적는다. */
+const ACCOUNT_ROLES: readonly AdminRoleOption[] = [
+  { id: "admin", label: "관리자", description: "모든 화면. 계정, 키, 수집 주기 변경과 연결 검사, 강제 종료, 로그인 기록" },
+  { id: "operator", label: "운영자", description: "조회, 수집 실행과 중지, 자동 수집 켜고 끄기, 실패 확인" },
+];
+
 class HttpError extends Error {
   constructor(readonly status: number, readonly code?: string) { super(String(status)); }
 }
@@ -37,11 +44,11 @@ async function readJsonFrom<T>(url: string, signal?: AbortSignal): Promise<T> {
   return readJson<T>(await fetch(url, { cache: "no-store", signal }));
 }
 
-/** 역할 설정 오류(403)는 일반 실패와 구분해 알린다. */
+/** 권한이 모자란 것(403)은 일반 실패와 구분해 알린다. */
 function failureMessage(error: unknown, what: string) {
   const status = error instanceof Error ? (error as { status?: unknown }).status : undefined;
   return status === 403
-    ? `${what}을(를) 볼 수 있는 관리 역할이 없습니다. 관리 화면 역할 설정(FOREST_ADMIN_SESSION_ROLES)을 확인하세요.`
+    ? `이 계정의 권한으로는 ${what}을(를) 볼 수 없습니다.`
     : `${what}을(를) 불러오지 못했습니다.`;
 }
 
@@ -156,23 +163,28 @@ function ProviderKeySections({ access }: { access: ReturnType<typeof useSettings
   );
 }
 
-/** 설정: 로그인 기록 · 제공기관 키 상태(읽기 전용) · 제공기관 키 변경(관리자). 공용 `@kor-travel/ui/settings` 구역을 쓴다. */
+/** 설정: 제공기관 키, 관리자 계정과 비밀번호, 로그인 기록. 공용 `@kor-travel/ui/settings` 구역을 쓴다. */
 export function SettingsClient({ view }: { view?: "audit" | "credentials" } = {}) {
   const access = useSettingsSession();
   const { sessionKey, identity, isAdmin } = access;
+  // "비밀번호·키"에서 관리자의 비밀번호는 계정 구역에 있다.
+  const ownPassword = view !== "audit" && (view !== "credentials" || !isAdmin);
   return (
-    <div data-testid="forest-settings">
+    <div data-testid="forest-settings" className="grid min-w-0 gap-4">
+      {/* 창에 돌아와도 열린 임시 비밀번호 창이 남도록 세션 경계 밖에 둔다. */}
+      {view === "credentials" ? <AdminAccountsSection session={access} roles={ACCOUNT_ROLES} /> : null}
       <SettingsBoundary sessionKey={sessionKey} state={access.state}
         deniedMessage="관리자만 변경할 수 있습니다."
         errorFallback={<FailureNotice message={failureMessage(identity.query.error, "관리 권한")} onRetry={access.retry} />}>
         <SettingsWorkspace sections={{
           providers: view !== "audit" && <ProviderKeySections access={access} />,
-          credentials: view !== "audit" && isAdmin && (
+          credentials: ownPassword && (
             <div onSubmitCapture={access.guardPasswordSubmit}>
-              <AdminPasswordSection sessionKey={sessionKey} />
+              <AdminPasswordSection sessionKey={sessionKey} title="내 비밀번호" />
             </div>
           ),
-          audit: view !== "credentials" && sessionKey && <AuthEventsSection sessionKey={sessionKey} />,
+          audit: view !== "credentials" && sessionKey && (isAdmin ? <AuthEventsSection sessionKey={sessionKey} />
+            : view === "audit" && <p role="status">로그인 기록은 관리자만 볼 수 있습니다.</p>),
         }} />
       </SettingsBoundary>
     </div>

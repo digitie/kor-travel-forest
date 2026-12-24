@@ -116,7 +116,7 @@ gateway는 nginx 공식 이미지를 그대로 쓴다. 기동 명령이 `--pull 
 1. Manager에 forest의 DB 비밀번호와 주소를 넣고 DB, 역할, 상태 볼륨을 만든다.
 2. 앱 폴더에 소스와 `.env.prod`를 두고 이미지를 불러온다. 컨테이너를 띄우기 전에 아래 [쓰기 폴더](#쓰기-폴더)를 준비한다.
 3. `migrate`, `backend`, `dagster-code-server`를 띄운다.
-4. 관리자 비밀번호 저장소를 준비하고 켠다([관리자 비밀번호](../admin-password-rotation.md)). 그 뒤 관리 화면과 gateway를 띄운다.
+4. 관리자 계정 저장소를 준비하고 켠다([관리자 계정과 비밀번호](../admin-password-rotation.md)). 그 뒤 관리 화면과 gateway를 띄운다.
 5. 네 컨테이너(`backend`, `dagster-code-server`, `forest-api-gateway`, `forest-admin-web`)가 모두 `healthy`인지 `docker ps`로 확인한다. `ktdctl status`는
    백엔드만 보므로 이 확인에 쓰지 않는다. 그 뒤 forest가 등록된 Manager를 설치하고 공용 Dagster를 수렴시킨다. 이때부터 공용 Dagster 화면에 `kor-travel-forest`가 보인다.
 6. 도는 이미지를 release 표식으로 등록한다. 이 뒤부터 배포 스크립트를 쓴다.

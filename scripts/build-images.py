@@ -53,6 +53,15 @@ def run(argv, *, cwd=None) -> bytes:
     return p.stdout
 
 
+def present(path: Path) -> bool:
+    """항목이 있는지. `exists()`는 3.14부터 권한 오류도 "없음"으로 답한다."""
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    return True
+
+
 def git(repo: Path, *args: str) -> str:
     return (
         run(
@@ -86,9 +95,7 @@ def verify_source(repo: Path, revision: str, tree: str) -> None:
     if Path(git(repo, "rev-parse", "--show-toplevel")).resolve() != repo:
         raise ContractError("repo root context가 아닙니다")
     metadata = Path(git(repo, "rev-parse", "--absolute-git-dir"))
-    if (metadata / "objects/info/alternates").exists() or (
-        metadata / "info/grafts"
-    ).exists():
+    if any(present(metadata / name) for name in ("objects/info/alternates", "info/grafts")):
         raise ContractError("외부 object/graft를 거부합니다")
     if git(repo, "remote", "get-url", "origin") != contract.BUILD_SOURCE:
         raise ContractError("canonical origin 불일치")
@@ -262,7 +269,7 @@ def build(args, inputs: dict) -> dict:
     repo = args.repo.resolve()
     output = args.output_dir.absolute()
     if (
-        output.exists()
+        present(output)
         or output.is_relative_to(repo)
         or any(p.is_symlink() for p in output.parents)
     ):

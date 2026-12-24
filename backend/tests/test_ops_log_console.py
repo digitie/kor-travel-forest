@@ -28,7 +28,8 @@ needs_pg = pytest.mark.skipif(
 LOGS = "/v1/ops/logs/console"
 TIMELINE = "/v1/ops/timeline/"
 CALLS = "/v1/ops/calls"
-ADMIN = {"X-Forest-Admin-Token": "v" * 40, "X-Forest-Admin-Actor": "operator"}
+ADMIN = {"X-Forest-Admin-Token": "v" * 40, "X-Forest-Admin-Actor": "operator",
+         "X-Forest-Admin-Roles": "operator"}
 
 
 def config(url: str) -> Settings:

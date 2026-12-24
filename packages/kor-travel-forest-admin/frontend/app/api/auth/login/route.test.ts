@@ -5,6 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SESSION_AUDIENCE } from "@/lib/session";
 import { POST } from "./route";
 
+function hashOf(password: string, iterations = 100_000) {
+  const salt = randomBytes(16);
+  const digest = pbkdf2Sync(password, salt, iterations, 32, "sha256");
+  return ["pbkdf2_sha256", iterations, salt.toString("base64url"), digest.toString("base64url")].join("$");
+}
+
 /** 시험끼리 실패 횟수가 섞이지 않게 공용 메모리 저장소를 비운다. */
 function resetLoginLimit() {
   const root = globalThis as unknown as Record<symbol, Map<string, unknown> | undefined>;
@@ -18,7 +24,7 @@ function request(body: object, client?: string) {
 
 beforeEach(() => {
   vi.stubEnv("FOREST_UI_USER", "admin");
-  vi.stubEnv("FOREST_UI_PASSWORD", "correct");
+  vi.stubEnv("FOREST_UI_PASSWORD", hashOf("correct"));
   vi.stubEnv("FOREST_UI_SESSION_SECRET", "s".repeat(32));
   vi.stubEnv("FOREST_UI_PUBLIC_ORIGINS", undefined);
   vi.stubEnv("FOREST_UI_PUBLIC_ORIGIN", "http://forest.test");
@@ -40,8 +46,10 @@ describe("POST /api/auth/login", () => {
     const credentials = { username: "admin", password: "correct" };
     const invalid = fromClient({ ...credentials, padding: "x".repeat(1_048_576) });
     expect((await POST(invalid)).status).toBe(413);
-    for (let i = 0; i < 5; i++) expect((await POST(fromClient({}))).status).toBe(401);
+    for (let i = 0; i < 5; i++) expect((await POST(fromClient({ ...credentials, password: "wrong" }))).status).toBe(401);
     expect((await POST(fromClient(credentials))).status).toBe(429);
+    // 실패는 계정마다 세므로 다른 계정의 로그인을 막지 않는다.
+    expect((await POST(fromClient({ username: "other", password: "wrong" }))).status).toBe(401);
   });
   it.each([undefined, "false"])("프록시 설정이 %s여도 반복된 실패를 제한하고 전달된 주소로 피할 수 없다", async trust => {
     vi.stubEnv("FOREST_UI_TRUST_PROXY", trust);
@@ -94,10 +102,8 @@ describe("POST /api/auth/login", () => {
     expect((await POST(request({ username: "admin", password: "wrong" }))).status).toBe(401);
   });
   it("공용 해시 설정에서는 원래 암호와 올바른 관리자 이름만 허용한다", async () => {
-    const salt = randomBytes(16);
     const input = randomBytes(24).toString("base64url");
-    const digest = pbkdf2Sync(input, salt, 100_000, 32, "sha256");
-    const encoded = ["pbkdf2_sha256", 100_000, salt.toString("base64url"), digest.toString("base64url")].join("$");
+    const encoded = hashOf(input);
     vi.stubEnv("FOREST_UI_PASSWORD", encoded);
     const response = await POST(request({ username: "admin", password: input }));
     expect(response.status).toBe(200);
@@ -107,10 +113,8 @@ describe("POST /api/auth/login", () => {
   });
   it("같은 주소의 동시 요청은 하나씩만 해시를 검증한다", async () => {
     vi.stubEnv("FOREST_UI_TRUST_PROXY", "true");
-    const salt = randomBytes(16);
     const input = randomBytes(24).toString("base64url");
-    const digest = pbkdf2Sync(input, salt, 100_000, 32, "sha256");
-    vi.stubEnv("FOREST_UI_PASSWORD", ["pbkdf2_sha256", 100_000, salt.toString("base64url"), digest.toString("base64url")].join("$"));
+    vi.stubEnv("FOREST_UI_PASSWORD", hashOf(input));
     const derive = vi.spyOn(crypto.subtle, "deriveBits");
     const login = (client: string, password: string) => {
       const attempt = request({ username: "admin", password });
@@ -144,8 +148,7 @@ describe("POST /api/auth/login", () => {
     expect(JSON.parse(String(init.body)).client).toBe(hops === "0" ? null : "192.0.2.1");
     vi.unstubAllGlobals();
   });
-  it("잘못된 해시를 평문으로 대조하지 않고 세션을 발급하지 않는다", async () => {
-    const invalid = "pbkdf2_sha256$invalid";
+  it.each(["pbkdf2_sha256$invalid", "plain-password"])("해시가 아닌 설정(%s)을 원문으로 대조하지 않고 세션을 발급하지 않는다", async (invalid) => {
     vi.stubEnv("FOREST_UI_PASSWORD", invalid);
     const response = await POST(request({ username: "admin", password: invalid }));
     expect(response.status).toBe(503);

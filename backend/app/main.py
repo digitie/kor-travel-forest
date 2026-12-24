@@ -51,6 +51,8 @@ from app.services.provider_status import provider_status
 from app.services.backup_restore import (
     backup_path_for_download,
     create_backup,
+    file_info,
+    is_regular,
     list_backups,
     remove_backup,
     restore_backup,
@@ -503,7 +505,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             path = backup_path_for_download(resolved_settings.backup_dir, filename)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if path.is_symlink() or not path.is_file():
+        if not is_regular(file_info(path)):
             raise HTTPException(status_code=404, detail="백업 파일을 찾지 못했습니다.")
         return FileResponse(path, media_type="application/octet-stream", filename=filename)
 

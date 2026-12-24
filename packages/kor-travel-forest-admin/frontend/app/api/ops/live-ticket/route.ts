@@ -1,7 +1,7 @@
 import { issueOpsTicket, OPS_TICKET_TTL_SECONDS } from "@kor-travel/ui/ops-ticket";
 import { NextRequest, NextResponse } from "next/server";
 
-import { adminSessionUser } from "@/lib/auth";
+import { requestAdmin } from "@/lib/auth";
 import { opsAdminHeaders, opsAdminToken, opsApiOrigin, opsLiveUrl } from "@/lib/ops-admin";
 import { isAllowedOrigin } from "@/lib/origin";
 
@@ -24,8 +24,8 @@ function reply(status: number, code: string) {
 }
 
 export async function POST(request: NextRequest) {
-  const actor = await adminSessionUser(request);
-  if (!actor) return reply(401, "SESSION_REQUIRED");
+  const admin = await requestAdmin(request);
+  if ("status" in admin) return reply(admin.status, admin.code);
   const origin = request.headers.get("origin");
   const origins = process.env.KT_OPS_LIVE_ALLOWED_ORIGINS?.trim();
   if (!origin || !origins || request.headers.get("sec-fetch-site") !== "same-origin" || !isAllowedOrigin(request) ||
@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
     if ((parsed.protocol !== "https:" && !(parsed.protocol === "http:" && loopback)) || origin !== parsed.origin) {
       return reply(403, "ORIGIN_DENIED");
     }
-    const identity = opsAdminHeaders(actor, token);
+    const identity = opsAdminHeaders(admin, token);
     if (!admit(identity.get("x-forest-admin-actor")!)) return NextResponse.json({ code: "RATE_LIMITED" }, {
       status: 429, headers: { ...headers, "retry-after": "60" },
     });

@@ -14,7 +14,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 DOCKERFILE = Path(os.environ.get("FOREST_DOCKERFILE_UNDER_TEST", ROOT / "backend/Dockerfile"))
 # cache id에 대상 arch를 넣는다(common 권장안 §7.3). 하위 경로의 SOABI·glibc 범위는 그대로 둔다.
-CACHE_MOUNT = "--mount=type=cache,id=forest-pip-py312-${TARGETARCH},target=/root/.cache/pip,sharing=locked"
+CACHE_MOUNT = "--mount=type=cache,id=forest-pip-py314-${TARGETARCH},target=/root/.cache/pip,sharing=locked"
 
 
 def runs(text: str) -> list[str]:
@@ -116,7 +116,7 @@ class AppPipCacheContract(unittest.TestCase):
             ("sharing=locked", "sharing=shared"),
             ('sysconfig.get_config_var("SOABI")', '"fixed-abi"'),
             ('os.confstr("CS_GNU_LIBC_VERSION")', '"fixed-libc"'),
-            ("id=forest-pip-py312-${TARGETARCH}", "id=forest-pip-py312"),
+            ("id=forest-pip-py314-${TARGETARCH}", "id=forest-pip-py312"),
             ("env -u PIP_NO_CACHE_DIR", "env"),
             ("--locked --extra dev", "--extra dev"),
             ("--no-deps -r", "-r"),
@@ -133,7 +133,7 @@ class AppPipCacheContract(unittest.TestCase):
         # 의존성 설치를 뺀 builder·runtime RUN의 지문을 고정한다.
         runtime = DOCKERFILE.read_text()
         others = [block for block in runs(runtime) if block not in app_runs(runtime)]
-        self.assertEqual(hashlib.sha256("\n---\n".join(others).encode()).hexdigest(), "ab429de112c8a6e319e876846de5f37a600a381105431b70737f00b20d293ab6")
+        self.assertEqual(hashlib.sha256("\n---\n".join(others).encode()).hexdigest(), "895246a6047bea1e37169a3488e0b985a1b370139e6d5ae2f457ac001b8b311c")
 
     def test_existing_final_interpreter_order_contract(self):
         filename = ROOT / "backend/tests/test_health_cpu_contract.py"

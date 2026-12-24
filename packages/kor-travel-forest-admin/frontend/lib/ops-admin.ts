@@ -1,8 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import { ADMIN_ROLES_HEADER, adminRolesHeaderValue } from "./admin-roles";
+import type { AdminActor } from "./auth";
 
-export function opsAdminHeaders(actor: string, token: string, requestId = randomUUID()) {
+/** 로그인한 계정의 권한을 싣는 헤더. 판정은 API(`backend/app/core/admin_roles.py`)가 한다. */
+export const ADMIN_ROLES_HEADER = "x-forest-admin-roles";
+
+export function opsAdminHeaders({ actor, roles }: AdminActor, token: string, requestId = randomUUID()) {
   return new Headers({
     accept: "application/json, application/problem+json",
     "x-request-id": requestId,
@@ -10,7 +13,7 @@ export function opsAdminHeaders(actor: string, token: string, requestId = random
     "x-forest-admin-actor": createHash("sha256").update("forest/ops/admin\0").update(actor).digest("hex"),
     // 바꾼 기록에 보일 이름. 권한과 소유 확인은 위의 해시로만 한다.
     "x-forest-admin-actor-name": encodeURIComponent(actor),
-    [ADMIN_ROLES_HEADER]: adminRolesHeaderValue(),
+    [ADMIN_ROLES_HEADER]: roles,
   });
 }
 

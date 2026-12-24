@@ -201,6 +201,8 @@ def test_image_job_checks_the_deployed_dockerfile():
   --build-arg FOREST_ADMIN_RELEASE_SHA="$GITHUB_SHA" \\
   --build-arg NEXT_PUBLIC_VWORLD_API_KEY=forest-layout-local-fixture --tag "$IMAGE" .""": None,
         'docker run --rm --network none --entrypoint node "$IMAGE" /app/verify-web-runtime.cjs forest-admin-web "$GITHUB_SHA"': None,
+        """docker run --rm --interactive --network none --entrypoint node "$IMAGE" --input-type=module - \\
+  < packages/kor-travel-forest-admin/frontend/scripts/check-image-login.mjs""": None,
         """docker run --detach --name forest-admin-web --publish 127.0.0.1:12405:12405 "$IMAGE"
 for _ in $(seq 1 30); do
   if curl -sf -o /dev/null http://127.0.0.1:12405/login; then exit 0; fi

@@ -163,6 +163,11 @@ def validate(request: OpsActionRequest, action_id: str) -> OpsActionRequest:
     return normalized
 
 
+def named(decision: Decision, actor_name: str | None) -> Decision:
+    """누가 했는지 화면에 보일 계정 이름을 결과에 붙인다. `actor`는 이름을 알 수 없는 값이다."""
+    return replace(decision, effect={**(decision.effect or {}), "actor_name": actor_name}) if actor_name else decision
+
+
 def collection_decision(found: ActionDecision) -> Decision:
     if found.result == "rejected":
         raise OpsError(found.rejected_status, found.code or "ACTION_REJECTED", result="rejected")
@@ -208,7 +213,7 @@ class ForestActions:
     async def dispatch(self, req: OpsActionRequest, actor: str, action_id: str, request_id: str | None,
                        actor_name: str | None = None) -> Decision:
         if req.action.startswith("failure."):
-            return await self.failure(req, actor)
+            return await self.failure(req, actor_name or actor)
         if req.action in COLLECTION_ACTIONS:
             # 권한은 라우터가 이미 확인했다. 여기서는 누가 바꿨는지만 넘긴다.
             caller = ActionAccess(actor, frozenset(), frozenset(), actor_name=actor_name)
@@ -332,7 +337,7 @@ class ForestActions:
         repo = await self.dagster.catalog()
         return next((row for row in repo.get(f"{kind}s", []) if row.get("name") == target), None)
 
-    async def failure(self, req: OpsActionRequest, actor: str) -> Decision:
+    async def failure(self, req: OpsActionRequest, ack_by: str) -> Decision:
         signature = req.target.id
         verb = req.action.partition(".")[2]
         async with self.engine.begin() as conn:
@@ -351,7 +356,7 @@ class ForestActions:
                 await conn.execute(text(
                     "UPDATE ops_console.ops_failure_signature SET state = 'acked', ack_by = :actor, "
                     "ack_at = now(), ack_memo = :memo WHERE signature = :s"),
-                    {"actor": actor, "memo": scrub(memo)[:500] if memo else None, "s": signature})
+                    {"actor": ack_by, "memo": scrub(memo)[:500] if memo else None, "s": signature})
                 state = "acked"
             elif verb == "mute":
                 if mute_until and mute_until > datetime.now(UTC):
@@ -370,15 +375,15 @@ class ForestActions:
         return Decision("accepted")
 
     async def observed(self, record: ActionRecord, actor_name: str | None = None) -> Decision | None:
+        # 자기 요청만 다시 확인하므로 지금 이름이 그때 이름이다.
+        found = await self._observe(record)
+        return named(found, actor_name) if found else None
+
+    async def _observe(self, record: ActionRecord) -> Decision | None:
         try:
             if record.action in COLLECTION_ACTIONS:
                 found = await self.collections.observe(record)
-                if found is None:
-                    return None
-                decision = collection_decision(found)
-                # 자기 요청만 다시 확인하므로 지금 이름이 그때 이름이다.
-                return (replace(decision, effect={**decision.effect, "actor_name": actor_name})
-                        if decision.effect and actor_name else decision)
+                return collection_decision(found) if found else None
             if record.action == "job.launch":
                 run = await self.launch_match(record.target_id, record.actor, record.action_id)
                 return self.run_decision(run, "accepted") if run else None
@@ -414,6 +419,7 @@ class ForestActions:
             raise OpsError(exc.status, exc.code, result="rejected", action_id=action_id) from exc
         except (DagsterUnavailable, TimeoutError):
             decision = Decision("unknown", "DAGSTER_UNAVAILABLE")
+        decision = named(decision, actor_name)
         try:
             return await self.store.complete(
                 actor=actor, action_id=action_id, token=token, result=decision.result,

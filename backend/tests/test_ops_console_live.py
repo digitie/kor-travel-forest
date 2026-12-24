@@ -147,7 +147,13 @@ def test_live_ticket_replay_polling_and_ledger_replacement() -> None:
 
     with TestClient(create_app(settings)) as client:
         caps = client.get("/v1/ops/capabilities", headers=headers).json()
-        assert caps["data"]["topics"] == ["action", "log.tail"]
+        assert caps["data"]["topics"] == ["log.tail"]
+        # 동작 기록은 실시간으로 내지 않는다. 채널은 역할을 보지 않아 운영자가 다른 계정의 동작을 받게 된다.
+        for role in ("operator", "admin,operator"):
+            actions = urlsafe_b64encode(json.dumps([{"sub_id": "a", "topic": "action", "since": "0"}]).encode()).decode().rstrip("=")
+            denied = client.get("/v1/ops/live/events", params={"subs": actions},
+                                headers={**headers, "X-Forest-Admin-Roles": role})
+            assert denied.status_code == 422, denied.text
         spec = {
             "sub_id": "logs",
             "topic": "log.tail",
@@ -160,7 +166,11 @@ def test_live_ticket_replay_polling_and_ledger_replacement() -> None:
             pytest.fail("unlisted origin accepted")
         with client.websocket_connect("/v1/ops/live", headers={"Origin": ORIGIN}, subprotocols=protocols) as ws:
             assert ws.accepted_subprotocol == protocols[0]
-            assert ws.receive_json()["ledger_id"] == caps["meta"]["ledger_id"]
+            hello = ws.receive_json()
+            assert (hello["ledger_id"], hello["topics_allowed"]) == (caps["meta"]["ledger_id"], ["log.tail"])
+            ws.send_json({"type": "subscribe", "id": "sub-action", "subs": [{"sub_id": "a", "topic": "action", "since": "0"}]})
+            refused = ws.receive_json()
+            assert refused["type"] != "subscribed", refused
             ws.send_json({"type": "subscribe", "id": "sub-logs", "subs": [spec]})
             assert ws.receive_json()["type"] == "subscribed"
             asyncio.run(emit_and_replace(replace=False))
