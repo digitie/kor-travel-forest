@@ -63,7 +63,7 @@ OPS_PREFIX = "/v1/ops"
 SCOPE_READ = "ops:read"
 SCOPE_LOGS = "ops:logs"
 SCOPE_METRICS = "ops:metrics"
-#: 관리자 역할이 하나라(BFF 비밀번호 로그인) 세션 하나가 셋 다 갖는다(§10.1 — 앱 역할 정책).
+#: 로그인한 계정은 권한과 관계없이 셋 다 갖는다. 관리자와 운영자를 가르는 것은 `AdminPrincipal.roles`다.
 _FULL_ADMIN_SCOPES = frozenset({SCOPE_READ, SCOPE_LOGS, SCOPE_METRICS})
 ADMIN_SCOPES = _FULL_ADMIN_SCOPES
 ADMIN_TOKEN_HEADER = "x-forest-admin-token"
@@ -75,7 +75,8 @@ DEFAULT_ACTOR = "forest-admin"
 MAX_ACTOR_CHARS = 200
 MIN_TICKET_KEY_BYTES = 32
 #: PR①이 내는 원장 topic(`ops_log`와 같은 transaction의 `log.tail`).
-TELEMETRY_TOPICS = ("log.tail", "action")
+#: 공용 `action` topic은 내지 않는다. 채널이 구독자의 역할을 보지 않아 운영자에게 다른 계정의 동작까지 간다. 쓰는 화면도 없다.
+TELEMETRY_TOPICS = ("log.tail",)
 #: 브리지가 켜졌을 때만 내는 topic.
 BRIDGE_TOPICS = ("dagster.run", "dagster.step", "dagster.run_log", "failure.signature")
 #: API 프로세스의 운영 콘솔 전용 pool. 기록 저장, 실시간 채널, 브리지, 운영 조회가 함께 쓴다. 관리자 한두 명이 보는

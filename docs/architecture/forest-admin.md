@@ -50,10 +50,13 @@
 공용 라이브러리 `kor-travel-common`의 운영 콘솔을 쓴다. 정본은 그 저장소의 `docs/architecture/ops-console.md`다. 이 저장소가 정한 것만 적는다.
 
 - API는 `/v1/ops/*`다. 화면에는 Dagster 작업·실행·일정, 실패, 데이터셋 신선도, 호출 기록, 로그, 자원이 있다.
-- 쓰는 동작은 `POST /v1/ops/actions` 하나다. 작업 실행, 일정과 센서 켜고 끄기가 있고 누가 했는지와 함께 기록으로 남는다. 관리자는 모든 계정의 기록을, 운영자는 자기 기록만 본다. 띄울 수 있는 작업은
+- 쓰는 동작은 `POST /v1/ops/actions` 하나다. 작업 실행, 일정과 센서 켜고 끄기가 있고 누가 했는지와 함께 기록으로 남는다. 관리자는 모든 계정의 기록을, 운영자는 자기 기록만 본다.
+  함께 보는 상태에 붙은 이름은 예외다. 실패를 확인한 사람과 메모, 수집 주기를 바꾼 사람과 사유는 모두에게 보인다. 띄울 수 있는 작업은
   `backend/app/core/ops_dagster.py`의 `LAUNCHABLE`에 있다.
 - 실시간 채널 `/v1/ops/live`는 브라우저가 gateway로 직접 붙는다. 화면 서버가 준 30초짜리 1회용 표와 허용한 출처(`KT_OPS_LIVE_ALLOWED_ORIGINS`)가
   있어야 열린다. 주소는 `FOREST_OPS_LIVE_URL`이다.
+- 실시간 채널은 받는 사람의 권한을 가리지 않는다. 그래서 동작 기록(`action`)은 내지 않는다. 계정을 멈춰도 이미 열려 있던 채널은
+  최대 15분 동안 로그를 더 받는다. 새 요청과 새 연결은 바로 막힌다.
 - Dagster의 변화는 백엔드의 브리지(`OPS_BRIDGE_ENABLED`)가 읽어 알린다.
 - 자원 화면은 백엔드, 코드 서버, gateway, 관리 웹, 공용 PostgreSQL, 공용 Dagster의 컨테이너를 보여 준다. 목록은 `backend/app/core/ops_resources.py`에 있다.
   지표는 `KT_OPS_PROMETHEUS_URL`에서 읽고, 비어 있으면 "확인 불가"로 보인다.
