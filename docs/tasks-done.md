@@ -2,6 +2,13 @@
 
 새것부터 적는다. 규칙은 [tasks-rule.md](tasks-rule.md)에 있다.
 
+## 2026-12-24 — 숲·산 이전
+
+- [x] **FOREST-SCHEDULES** — 수집 일정과 재실행 센서를 모두 켰다.
+- [x] **FOREST-MIGRATE-1** — 남은 자료를 받고 Map의 번호, 추천 명단, 관광사진을 이어받았다.
+- [x] **FOREST-MIGRATE-2** — 산사태 예보를 forest가 받는다. 일정을 켰다.
+- [x] **FOREST-MIGRATE-3** — PinVi가 검색, 상세, 지도, 추천, 저장된 여행을 forest에서 읽는다. Map에서 지우는 일은 FOREST-MIGRATE-4에 남았다.
+
 ## 2026-12-23 — 공용 기준에 맞춘 버전
 
 - [x] **FOREST-DAGSTER-HOST** — Dagster를 공용 호스트와 같은 1.13.35로 올렸다. 스키마 시험에서 버전 확인을 넘기던 부분을 지웠다.
