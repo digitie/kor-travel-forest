@@ -42,21 +42,26 @@ async function mount(view?: "audit" | "credentials") {
   return container;
 }
 
-test("로그인 기록·키 상태를 보이고 조회 역할은 키를 바꿀 수 없다", async () => {
-  const calls = stubApi(["viewer"]);
+test("관리자가 아니면 키 상태와 내 비밀번호만 보이고 로그인 기록은 요청하지 않는다", async () => {
+  const calls = stubApi(["operator"]);
   const container = await mount();
-  await waitFor(() => expect(container.querySelector('[data-slot="auth-event-row"]')).not.toBeNull());
-  expect(calls.some(call => call.url === "/api/auth/password")).toBe(false);
-  // 사유 코드는 한국어 문구로 보인다.
-  expect(container.textContent).toContain("아이디나 비밀번호가 틀림");
-  expect(container.textContent).not.toContain("invalid_credentials");
+  await waitFor(() => expect(calls.some(call => call.url === "/api/auth/password")).toBe(true));
+  expect(calls.some(call => call.url.startsWith("/api/admin/auth-events"))).toBe(false);
+  expect(container.textContent).toContain("내 비밀번호");
   await waitFor(() => expect(container.textContent).toContain("관리자만 변경할 수 있습니다."));
-  // 조회 역할에는 읽기 전용 상태 하나만 보인다(같은 목록을 두 번 그리지 않는다).
+  // 관리자가 아니면 읽기 전용 상태 하나만 보인다(같은 목록을 두 번 그리지 않는다).
   const forms = [...container.querySelectorAll('[data-slot="secret-settings-form"]')];
   expect(forms).toHaveLength(1);
   expect(forms[0].getAttribute("data-readonly")).toBe("true");
-  expect(container.querySelectorAll('input[type="password"]')).toHaveLength(0);
+  expect(forms[0].querySelectorAll('input[type="password"]')).toHaveLength(0);
   expect(container.textContent).toContain("환경 변수 DATA_GO_KR_SERVICE_KEY");
+});
+
+test("로그인 기록 전용 화면은 관리자가 아니면 이유를 알린다", async () => {
+  const calls = stubApi(["operator"]);
+  const container = await mount("audit");
+  await waitFor(() => expect(container.textContent).toContain("로그인 기록은 관리자만 볼 수 있습니다."));
+  expect(calls.some(call => call.url.startsWith("/api/admin/auth-events"))).toBe(false);
 });
 
 test("관리자는 입력한 키만 PATCH로 보낸다", async () => {
@@ -84,14 +89,14 @@ test("관리자는 입력한 키만 PATCH로 보낸다", async () => {
   expect([...container.querySelectorAll<HTMLInputElement>('input[type="password"]')].every(input => input.value === "")).toBe(true);
 });
 
-test("권한 조회가 403이면 역할 설정 안내와 다시 시도를 보인다", async () => {
+test("권한 조회가 403이면 이유와 다시 시도를 보인다", async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url.startsWith("/api/admin/me")) return new Response("{}", { status: 403 });
     if (url.startsWith("/api/admin/auth-events")) return Response.json(events);
     return Response.json({ writable: true, provider_keys: keys });
   }));
   const container = await mount();
-  await waitFor(() => expect(container.textContent).toContain("FOREST_ADMIN_SESSION_ROLES"));
+  await waitFor(() => expect(container.textContent).toContain("이 계정의 권한으로는 관리 권한을(를) 볼 수 없습니다."));
   expect([...container.querySelectorAll('[role="alert"]')].some(alert => alert.textContent?.includes("다시 시도"))).toBe(true);
 });
 
@@ -109,7 +114,7 @@ test.each([
   const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const container = await mount();
   await waitFor(() => expect(container.textContent).toContain("관리자만 변경할 수 있습니다."));
-  expect(container.querySelectorAll('input[type="password"]')).toHaveLength(0);
+  expect(container.querySelectorAll('[data-slot="secret-settings-form"] input[type="password"]')).toHaveLength(0);
   warn.mockRestore();
 });
 
@@ -122,7 +127,7 @@ test("2xx인데 JSON이 아닌 identity 응답도 관리자로 보지 않는다"
   const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const container = await mount();
   await waitFor(() => expect(container.textContent).toContain("관리자만 변경할 수 있습니다."));
-  expect(container.querySelectorAll('input[type="password"]')).toHaveLength(0);
+  expect(container.querySelectorAll('[data-slot="secret-settings-form"] input[type="password"]')).toHaveLength(0);
   warn.mockRestore();
 });
 
@@ -131,7 +136,7 @@ test("이전 기록 더 보기는 커서로 이어 붙이고 이미 본 행을 �
   const row = (id: string, at: string) => ({ id, at, type: "login", outcome: "success", username: "admin", reason: null, client: null });
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     urls.push(url);
-    if (url.startsWith("/api/admin/me")) return Response.json({ actor: "admin", roles: [{ key: "viewer", label: "조회자" }] });
+    if (url.startsWith("/api/admin/me")) return Response.json({ actor: "admin", roles: [{ key: "admin", label: "관리자" }] });
     if (url.includes("before_id=5")) return Response.json({ items: [row("4", "2026-12-16T01:00:00Z")], next_before_id: null });
     if (url.startsWith("/api/admin/auth-events")) return Response.json({ items: [row("5", "2026-12-17T01:00:00Z")], next_before_id: 5 });
     return Response.json({ writable: true, provider_keys: keys });
@@ -152,7 +157,7 @@ test("저장이 꺼져 있으면(암호화 키 없음) 관리자에게도 입력
   const forms = [...container.querySelectorAll('[data-slot="secret-settings-form"]')];
   expect(forms).toHaveLength(1);
   expect(forms[0].getAttribute("data-readonly")).toBe("true");
-  expect(container.querySelectorAll('input[type="password"]')).toHaveLength(0);
+  expect(forms[0].querySelectorAll('input[type="password"]')).toHaveLength(0);
 });
 
 test("관리자는 저장한 값을 지우고, 서버가 거절한 이유를 본다", async () => {
@@ -182,6 +187,7 @@ test("관리자는 저장한 값을 지우고, 서버가 거절한 이유를 본
   await waitFor(() => expect(document.body.textContent).toContain("다른 사람이 키를 바꾸는 중입니다."));
   expect(document.body.textContent).not.toContain("내부 문구");
   expect(container.textContent).toContain("기록 3건 생략");
+  expect(container.textContent).not.toContain("records_dropped");
 });
 
 test("저장값을 읽지 못한 키는 공용 상태(읽을 수 없음·사유)로 보인다", async () => {
@@ -202,7 +208,7 @@ test("세션 폐기 후 늦은 기록 응답이 설정과 이전 쪽을 복구�
   const pending = new Promise<Response>(resolve => { finish = resolve; });
   const read = vi.fn(() => pending);
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    if (url.endsWith("/me")) return Response.json({ actor: "viewer", roles: [{ key: "viewer" }] });
+    if (url.endsWith("/me")) return Response.json({ actor: "first", roles: [{ key: "admin" }] });
     if (url.includes("auth-events")) return read();
     return Response.json({ writable: false, provider_keys: keys });
   }));
@@ -274,9 +280,10 @@ test.each(["audit", "credentials"] as const)("전용 화면 %s은 다른 화면�
   const calls = stubApi(["admin"]);
   const container = await mount(view);
   const sections = () => [...container.querySelectorAll("[data-section]")].map(node => node.getAttribute("data-section"));
-  await waitFor(() => expect(sections()).toEqual(view === "audit" ? ["audit"] : ["providers", "credentials"]));
+  await waitFor(() => expect(sections()).toEqual(view === "audit" ? ["audit"] : ["providers"]));
   await waitFor(() => expect(container.querySelector(view === "audit" ? '[data-slot="auth-event-row"]' : '[data-slot="secret-settings-form"]')).not.toBeNull());
   const urls = calls.map(call => call.url);
   expect(urls.some(url => url.startsWith("/api/admin/auth-events"))).toBe(view === "audit");
   expect(urls.includes("/api/admin/settings")).toBe(view === "credentials");
+  expect(urls.includes("/api/auth/accounts")).toBe(view === "credentials");
 });

@@ -213,3 +213,20 @@ def test_foreign_owned_staging_root_is_rejected(storage, monkeypatch):
     monkeypatch.setattr(module.os, "getuid", lambda: storage[1].stat().st_uid + 1)
     with pytest.raises(ValueError, match="owner or mode"):
         module.validate_storage(*storage)
+
+
+def test_unreadable_deploy_lock_is_not_treated_as_absent(tmp_path, monkeypatch):
+    app, build = tmp_path / "app", tmp_path / "build"
+    lstat = Path.lstat
+
+    def denied(path):
+        if path == build / module.LOCK:
+            raise PermissionError(13, "denied", str(path))
+        return lstat(path)
+
+    app.mkdir()
+    build.mkdir()
+    monkeypatch.setattr(Path, "lstat", denied)
+    monkeypatch.setattr(module, "_others_can_write", lambda path: False)
+    with pytest.raises(PermissionError):
+        module.validate_manager_guards(app, build)

@@ -52,7 +52,7 @@ Map의 값과 같은지, `SERVICE_EXPORT_ALLOWED_CLIENTS_CSV`에 접속 주소�
 
 ## 로그인이 503이다
 
-비밀번호 저장소가 없거나 손상됐다. 자동으로 만들지 않는다. [관리자 비밀번호](../admin-password-rotation.md)의 준비와 복구 절차를 따른다.
+계정 저장소가 없거나 손상됐다. 자동으로 만들지 않는다. [관리자 계정과 비밀번호](../admin-password-rotation.md)의 준비와 복구 절차를 따른다.
 
 ## 로그인이 안 된다
 
@@ -62,7 +62,7 @@ Map의 값과 같은지, `SERVICE_EXPORT_ALLOWED_CLIENTS_CSV`에 접속 주소�
 
 ## 관리 화면이 403이다
 
-세션의 역할이 모자란다. `FOREST_ADMIN_SESSION_ROLES`에 모르는 값이 섞여도 403이다.
+로그인한 계정의 권한이 모자라거나, 임시 비밀번호를 아직 바꾸지 않았다. 권한은 관리자가 **비밀번호·키**에서 바꾼다.
 
 ## 지도가 비어 있다
 

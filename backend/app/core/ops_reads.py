@@ -49,8 +49,9 @@ SYSTEM = ReadTable(
 )
 AUDIT = ReadTable(
     "ops_action", "created_at", "action_id",
-    "action_id::text AS action_id, created_at AS at, action, target_kind, target_id, result, actor, "
-    "request_id, reason, reason_code", "concat_ws(' ', action, target_id, reason, reason_code)",
+    "action_id::text AS action_id, created_at AS at, action, target_kind, target_id, result, "
+    "coalesce(effect->>'actor_name', actor) AS actor, request_id, reason, reason_code",
+    "concat_ws(' ', action, target_id, reason, reason_code)",
 )
 FAILURES = ReadTable(
     "ops_failure_signature", "last_seen_at", "signature",

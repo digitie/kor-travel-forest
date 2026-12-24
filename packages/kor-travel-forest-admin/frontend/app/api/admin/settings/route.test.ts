@@ -36,12 +36,11 @@ describe("관리 설정 BFF", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("토큰·세션 사용자·세션 역할을 BFF가 직접 싣고 브라우저의 역할 헤더는 버린다", async () => {
-    vi.stubEnv("FOREST_ADMIN_SESSION_ROLES", "viewer");
+  it("토큰·로그인한 계정의 이름과 권한을 BFF가 직접 싣고 브라우저의 역할 헤더는 버린다", async () => {
     const fetchMock = vi.fn(async () => Response.json({ provider_keys: [] }));
     vi.stubGlobal("fetch", fetchMock);
     const response = await PATCH(await request("PATCH", "/api/admin/settings", {
-      body: { provider_keys: { kex_ex_api_key: "new-key-1234" } }, extra: { "x-forest-admin-roles": "admin" },
+      body: { provider_keys: { kex_ex_api_key: "new-key-1234" } }, extra: { "x-forest-admin-roles": "viewer", "x-forest-admin-actor": "someone" },
     }));
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store, private");
@@ -50,7 +49,7 @@ describe("관리 설정 BFF", () => {
     expect(init.method).toBe("PATCH");
     expect(init.headers["x-forest-admin-token"]).toBe(TOKEN);
     expect(init.headers["x-forest-admin-actor"]).toBe("admin");
-    expect(init.headers["x-forest-admin-roles"]).toBe("viewer");
+    expect(init.headers["x-forest-admin-roles"]).toBe("admin,operator");
     expect(JSON.parse(String(init.body))).toEqual({ provider_keys: { kex_ex_api_key: "new-key-1234" } });
   });
 

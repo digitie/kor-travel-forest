@@ -32,8 +32,10 @@ export OPS_BRIDGE_ENABLED=false OPS_DAGSTER_GRAPHQL_URL=http://127.0.0.1:12554/g
 export E2E_BASE_URL=http://127.0.0.1:12551 FOREST_UI_PUBLIC_ORIGIN=http://127.0.0.1:12551
 export FOREST_UI_PUBLIC_ORIGINS="$FOREST_UI_PUBLIC_ORIGIN" FOREST_API_INTERNAL_URL=http://127.0.0.1:12552
 export FOREST_ADMIN_WRITE_TOKEN="$(openssl rand -hex 32)"
-export FOREST_UI_USER=admin FOREST_UI_PASSWORD="$(openssl rand -hex 24)"
-export E2E_FOREST_UI_PASSWORD="$FOREST_UI_PASSWORD" FOREST_UI_SESSION_SECRET="$(openssl rand -hex 32)"
+export FOREST_UI_USER=admin E2E_FOREST_UI_PASSWORD="$(openssl rand -hex 24)"
+export FOREST_UI_SESSION_SECRET="$(openssl rand -hex 32)"
+login="$(cd "$admin_root" && node scripts/e2e-login.mjs)"
+export $login
 
 cd "$backend_root"
 uv sync --python 3.14 --locked --extra dev >"$test_dir/setup.log" 2>&1

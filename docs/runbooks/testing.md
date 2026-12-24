@@ -41,8 +41,8 @@ make admin-check            # 의존성, doctor, 단위 시험, 타입, 린트, 
 
 ```bash
 cd packages/kor-travel-forest-admin/frontend
-export FOREST_UI_PASSWORD=<시험용 비밀번호> FOREST_UI_SESSION_SECRET=<32자 이상 아무 값>
-export E2E_FOREST_UI_PASSWORD=$FOREST_UI_PASSWORD
+export E2E_FOREST_UI_PASSWORD=<시험용 비밀번호> FOREST_UI_SESSION_SECRET=<32자 이상 아무 값>
+export $(node scripts/e2e-login.mjs)     # 비밀번호 해시와 새 계정 저장소
 export E2E_BASE_URL=http://127.0.0.1:12405 FOREST_UI_PUBLIC_ORIGIN=http://127.0.0.1:12405
 export FOREST_API_INTERNAL_URL=http://127.0.0.1:9 FOREST_OPS_LIVE_URL=ws://127.0.0.1:12552/v1/ops/live
 NEXT_PUBLIC_VWORLD_API_KEY=<아무 값> npm run build

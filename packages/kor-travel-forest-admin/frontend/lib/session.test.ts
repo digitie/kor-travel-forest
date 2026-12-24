@@ -14,7 +14,7 @@ afterEach(() => {
 });
 
 describe("관리 UI 세션", () => {
-  it("서명된 현재 사용자 세션만 승인한다", async () => {
+  it("서명된 첫 계정의 세션만 승인한다", async () => {
     vi.stubEnv("FOREST_UI_USER", "operator");
     vi.stubEnv("FOREST_UI_SESSION_SECRET", "x".repeat(32));
     const value = await adminSession().issue("operator");

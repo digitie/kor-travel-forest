@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import secrets
 import shutil
@@ -56,7 +57,7 @@ def main() -> None:
         os.chmod(temporary, 0o600)
         os.replace(temporary, ENV_PATH)
     finally:
-        if os.path.exists(temporary):
+        with contextlib.suppress(FileNotFoundError):
             os.unlink(temporary)
     print("관리자 쓰기 토큰을 설정하고 이전 환경을 0600 백업했습니다. 값은 표시하지 않습니다.")
 

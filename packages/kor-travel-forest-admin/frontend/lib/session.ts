@@ -1,5 +1,5 @@
-// 서버 전용. 세션과 비밀번호 저장소. 서명, 만료, 계정 대조, 폐기는 `@kor-travel/ui/admin-session`이 한다.
-import { createPasswordRotation } from "@kor-travel/ui/admin-password-rotation";
+// 서버 전용. 세션과 계정 저장소. 서명, 만료, 폐기는 `@kor-travel/ui/admin-session`이 한다.
+import { createAdminAccounts } from "@kor-travel/ui/admin-accounts";
 import {
   type AdminSession,
   createAdminSession,
@@ -9,22 +9,16 @@ import {
 
 export const SESSION_COOKIE = "kor_travel_forest_admin_session";
 export const SESSION_AUDIENCE = "kor-travel-forest-admin-ui";
-/** 비밀번호 해시의 반복 횟수 상한. 로그인과 저장소의 첫 해시에 함께 쓴다. */
-export const PASSWORD_MAX_ITERATIONS = 2_000_000;
 
 export function adminUsername() {
   return process.env.FOREST_UI_USER?.trim() || "admin";
-}
-
-export function configuredPassword() {
-  return process.env.FOREST_UI_PASSWORD ?? "";
 }
 
 export function sessionSecret() {
   return process.env.FOREST_UI_SESSION_SECRET ?? "";
 }
 
-/** 운영과 비밀번호 저장소 사용 시 강한 비밀(32자 이상, 예시·반복 값 아님)이 필요하다. 개발은 비어 있지 않은 비밀이면 된다. */
+/** 운영과 계정 저장소 사용 시 강한 비밀(32자 이상, 예시·반복 값 아님)이 필요하다. 개발은 비어 있지 않은 비밀이면 된다. */
 function usableSecret(): string | undefined {
   const secret = sessionSecret().trim();
   if (!secret) return undefined;
@@ -32,13 +26,15 @@ function usableSecret(): string | undefined {
   return secret;
 }
 
-export function adminPasswordRotation() {
-  const value = configuredPassword();
-  const usable = value.startsWith("pbkdf2_sha256$") && Number(value.split("$")[1]) <= PASSWORD_MAX_ITERATIONS;
-  return createPasswordRotation({
+/**
+ * 관리자 계정. 첫 계정은 `FOREST_UI_USER`이고 나머지는 저장소에 있다. 저장소 파일은 부를 때마다 열고 닫으므로
+ * 요청마다 만들어도 된다. 저장소를 켜지 않으면 첫 계정 하나만 있다.
+ */
+export function adminAccounts() {
+  return createAdminAccounts({
     path: process.env.FOREST_UI_PASSWORD_DB,
-    actor: adminUsername(),
-    bootstrapHash: usable ? value : undefined,
+    username: adminUsername(),
+    bootstrapHash: process.env.FOREST_UI_PASSWORD?.trim(),
   });
 }
 
@@ -54,9 +50,9 @@ export function adminSession(): AdminSession {
     allowWeakSecret: true,
     ttlSeconds: 60 * 60 * 8,
     bindUserAgent: false,
-    expectedSubject: adminUsername,
-    // 비밀번호를 바꾸면 그 전에 로그인한 다른 기기를 끊는다.
-    validFrom: () => adminPasswordRotation().changedAt(),
+    // 비밀번호를 바꾸거나 계정을 멈추면 그 전에 받은 세션을 끝낸다.
+    validFrom: (username) => adminAccounts().session.validFrom(username),
+    passwordChangeRequired: (username) => adminAccounts().session.passwordChangeRequired(username),
     // 컨테이너가 하나다. 번들 층(route·페이지·proxy)이 globalThis의 같은 폐기 표를 공유한다.
     revocations: createMemoryRevocationStore({ key: SESSION_AUDIENCE }),
     https: { forceSecure: process.env.NODE_ENV === "production" },

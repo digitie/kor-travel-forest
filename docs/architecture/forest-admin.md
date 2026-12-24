@@ -32,11 +32,12 @@
 
 - 세션, 로그인, 로그아웃, 비밀번호 변경은 공용 `@kor-travel/ui/admin-auth`가 한다. 앱의 설정은 `lib/admin-auth.ts`와 `lib/session.ts`에 있다.
 - 세션은 서명한 HttpOnly 쿠키다. `FOREST_UI_SESSION_SECRET`은 32자 이상이어야 한다. 비밀번호를 바꾸면 그 전에 만든 세션은 모두 끊기고, 바꾼 기기만 새 쿠키를 받는다.
-- 비밀번호는 저장소 파일(`FOREST_UI_PASSWORD_DB`)에서 확인한다. 파일이 없거나 손상되면 로그인을 막는다. 준비, 변경, 복구는
-  [관리자 비밀번호](../admin-password-rotation.md)를 따른다.
+- 계정과 비밀번호는 저장소 파일(`FOREST_UI_PASSWORD_DB`)에 있다. 파일이 없거나 손상되면 로그인을 막는다. 계정, 준비, 변경, 복구는
+  [관리자 계정과 비밀번호](../admin-password-rotation.md)를 따른다.
 - 로그인과 쓰기 요청은 `FOREST_UI_PUBLIC_ORIGIN`과 같은 출처만 받는다.
 - 로그인 시도는 항상 제한한다. 앞단이 전달한 주소를 쓸지는 `FOREST_UI_TRUSTED_PROXY_HOPS`로 정하고, [앞단 설정을 확인한 뒤](../runbooks/deployment.md#로그인-제한을-주소별로-바꾸기) 바꾼다.
-- 역할은 `viewer`, `operator`, `admin`이다. 세션의 역할은 `FOREST_ADMIN_SESSION_ROLES`로 정하고 백엔드가 요청마다 다시 확인한다.
+- 로그인 시도는 계정마다 센다. 계정 관리에서 묻는 비밀번호도 함께 센다.
+- 화면 서버가 요청마다 로그인한 계정의 이름과 권한(`admin`, `operator`)을 저장소에서 읽어 백엔드로 보낸다. 백엔드는 경로와 동작마다 다시 확인한다.
 
 ## 지도
 
@@ -49,7 +50,7 @@
 공용 라이브러리 `kor-travel-common`의 운영 콘솔을 쓴다. 정본은 그 저장소의 `docs/architecture/ops-console.md`다. 이 저장소가 정한 것만 적는다.
 
 - API는 `/v1/ops/*`다. 화면에는 Dagster 작업·실행·일정, 실패, 데이터셋 신선도, 호출 기록, 로그, 자원이 있다.
-- 쓰는 동작은 `POST /v1/ops/actions` 하나다. 작업 실행, 일정과 센서 켜고 끄기가 있고 모두 기록으로 남는다. 띄울 수 있는 작업은
+- 쓰는 동작은 `POST /v1/ops/actions` 하나다. 작업 실행, 일정과 센서 켜고 끄기가 있고 누가 했는지와 함께 기록으로 남는다. 관리자는 모든 계정의 기록을, 운영자는 자기 기록만 본다. 띄울 수 있는 작업은
   `backend/app/core/ops_dagster.py`의 `LAUNCHABLE`에 있다.
 - 실시간 채널 `/v1/ops/live`는 브라우저가 gateway로 직접 붙는다. 화면 서버가 준 30초짜리 1회용 표와 허용한 출처(`KT_OPS_LIVE_ALLOWED_ORIGINS`)가
   있어야 열린다. 주소는 `FOREST_OPS_LIVE_URL`이다.

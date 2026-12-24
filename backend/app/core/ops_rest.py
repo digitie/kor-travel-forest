@@ -46,7 +46,7 @@ from kortravelcommon.sync_freshness import FreshnessInputs, freshness_state
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import ops_console, ops_live
+from app.core import admin_roles, ops_console, ops_live
 from app.core.ops_actions import (
     TARGETS, TIERS, Decision, OpsError, ForestActions, can_resend, failure_actions,
     instigator_disabled, run_actions, validate,
@@ -146,6 +146,12 @@ def problem(request: Request, error: OpsError) -> JSONResponse:
         request_id=request_id(), action_id=error.action_id,
     )
     return JSONResponse(body, status_code=error.status, headers=error.headers, media_type="application/problem+json")
+
+
+def audit_actor(caller: Principal) -> str | None:
+    """동작 기록을 볼 범위. 관리자는 모든 계정의 것(None), 나머지는 자기 것만."""
+    admin = isinstance(caller, ops_live.AdminPrincipal) and admin_roles.has_role(caller.roles, admin_roles.ADMIN)
+    return None if admin else caller.sub
 
 
 def request_id() -> str:
@@ -523,7 +529,8 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
         if not can_read_audit(caller.scopes) or not names:
             return []
         return await rest.reads.rows(
-            "SELECT action_id::text, action, target_kind, target_id, result, actor, created_at AS at "
+            "SELECT action_id::text, action, target_kind, target_id, result, "
+            "coalesce(effect->>'actor_name', actor) AS actor, created_at AS at "
             "FROM ops_console.ops_action WHERE actor = :actor AND action = ANY(CAST(:names AS text[])) "
             "ORDER BY created_at DESC LIMIT 10",
             {"actor": caller.sub, "names": names},
@@ -843,7 +850,7 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
 
     @router.get("/logs/console", response_model=OpsEnvelope[ConsoleLogs], responses=READ_ERRORS,
                 response_model_exclude_none=True, response_model_exclude_unset=True,
-                summary="저장 로그와 표본 요청·본인 감사 기록 조회")
+                summary="저장 로그와 표본 요청·동작 기록 조회(다른 계정의 동작은 관리자만)")
     async def console_logs(request: Request, caller: Principal = Depends(log_principal),
                            source: Source = "all",
                            minutes: Annotated[int, Query(json_schema_extra={"enum": list(PERIODS)})] = 60,
@@ -861,7 +868,7 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
         """
         _check_query(request, {"source", "minutes", "q", "min_level", "cursor", "page_size"})
         data, page, anchor, sources = await stored_logs(
-            rest.reads, app=rest.app, actor=caller.sub, source=source, minutes=minutes,
+            rest.reads, app=rest.app, actor=audit_actor(caller), source=source, minutes=minutes,
             page_size=page_size, q=q, min_level=min_level, cursor=cursor,
         )
         return envelope(request, data, page=page, generated_at=anchor, sources=sources)
@@ -902,13 +909,14 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
                 raise OpsError(422, "BAD_FILTER")
             predicates.append("level = ANY(CAST(:levels AS text[]))")
             params["levels"] = list(LEVELS[LEVELS.index(min_level):])
-        if source == "audit":
+        audited = audit_actor(caller) if source == "audit" else None
+        if audited is not None:
             predicates.append("actor = :actor")
-            params["actor"] = caller.sub
+            params["actor"] = audited
         rows, page = await rest.reads.page(
             table, page_size=page_size, cursor=cursor, predicates=tuple(predicates), params=params,
             filters={"view": "logs", "q": q, "level": min_level, "rid": request_id, "run": run_id,
-                     "actor": caller.sub if source == "audit" else None},
+                     "actor": audited},
         )
         items = []
         for row in rows:
@@ -930,7 +938,7 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
                        local_only: bool = False):
         if not is_valid_request_id(request_id):
             raise OpsError(422, "BAD_REQUEST_ID")
-        data, sources = await stored_timeline(rest.reads, app=rest.app, actor=caller.sub, request_id=request_id)
+        data, sources = await stored_timeline(rest.reads, app=rest.app, actor=audit_actor(caller), request_id=request_id)
         return envelope(request, data, sources=sources)
 
     return router

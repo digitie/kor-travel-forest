@@ -30,9 +30,10 @@ def validate_permissions(app: Path, build: Path) -> None:
         if _others_can_write(directory) and not sticky:
             raise ValueError("parent directory writable by group or others")
     lock = build / LOCK
-    if not os.path.lexists(lock):
+    try:
+        info = lock.lstat()
+    except FileNotFoundError:
         return
-    info = lock.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
         raise ValueError("unsafe deploy lock file")
     if _others_can_write(lock):

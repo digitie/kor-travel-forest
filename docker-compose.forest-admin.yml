@@ -59,8 +59,6 @@ services:
       FOREST_UI_PASSWORD_DB: /var/lib/kor-travel/forest-ui/auth/password.sqlite
       FOREST_UI_SESSION_SECRET: "${FOREST_UI_SESSION_SECRET:?set a 32+ character forest admin session secret}"
       FOREST_ADMIN_WRITE_TOKEN: "${FOREST_ADMIN_WRITE_TOKEN:-}"
-      # 관리 세션 역할(쉼표 구분: viewer·operator·admin, 위계 admin ⊇ operator ⊇ viewer). 기본 admin = 예전 단일 관리자.
-      FOREST_ADMIN_SESSION_ROLES: "${FOREST_ADMIN_SESSION_ROLES:-admin}"
       KT_OPS_LIVE_TICKET_SECRET: "${KT_OPS_LIVE_TICKET_SECRET:-}"
       KT_OPS_LIVE_ALLOWED_ORIGINS: "${KT_OPS_LIVE_ALLOWED_ORIGINS:-}"
       FOREST_OPS_LIVE_URL: "${FOREST_OPS_LIVE_URL:-}"

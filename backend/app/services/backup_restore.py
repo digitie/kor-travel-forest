@@ -4,6 +4,7 @@ import asyncio
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import time
@@ -28,6 +29,19 @@ class BackupFileInfo:
     created_at: datetime
 
 
+def file_info(path: Path) -> os.stat_result | None:
+    """항목의 정보. 없을 때만 None이다. `exists()`와 `is_file()`은 권한 오류도 "없음"으로 답해 쓰지 않는다."""
+    try:
+        return path.lstat()
+    except FileNotFoundError:
+        return None
+
+
+def is_regular(info: os.stat_result | None) -> bool:
+    """심볼릭 링크가 아닌 일반 파일인지."""
+    return info is not None and stat.S_ISREG(info.st_mode)
+
+
 def _backup_path(backup_dir: str, filename: str) -> Path:
     if not BACKUP_NAME_PATTERN.fullmatch(filename):
         raise ValueError("허용되지 않는 백업 파일명입니다.")
@@ -45,13 +59,11 @@ def _cleanup_staging_backups_sync(backup_dir: str) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     cutoff = time.time() - STAGING_BACKUP_MAX_AGE_SECONDS
     for path in directory.iterdir():
-        if path.is_symlink() or not path.name.startswith(STAGING_BACKUP_PREFIX) or path.suffix != ".dump":
+        if not path.name.startswith(STAGING_BACKUP_PREFIX) or path.suffix != ".dump":
             continue
-        try:
-            if path.stat().st_mtime < cutoff:
-                path.unlink(missing_ok=True)
-        except FileNotFoundError:
-            continue
+        info = file_info(path)
+        if info is not None and is_regular(info) and info.st_mtime < cutoff:
+            path.unlink(missing_ok=True)
 
 
 def _database_url_without_async_driver(database_url: str) -> str:
@@ -85,14 +97,16 @@ def _list_backups_sync(backup_dir: str) -> list[BackupFileInfo]:
     _cleanup_staging_backups_sync(backup_dir)
     items: list[BackupFileInfo] = []
     for path in directory.iterdir():
-        if path.is_symlink() or not path.is_file() or not BACKUP_NAME_PATTERN.fullmatch(path.name):
+        if not BACKUP_NAME_PATTERN.fullmatch(path.name):
             continue
-        stat = path.stat()
+        info = file_info(path)
+        if info is None or not is_regular(info):
+            continue
         items.append(
             BackupFileInfo(
                 filename=path.name,
-                size_bytes=stat.st_size,
-                created_at=datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc),
+                size_bytes=info.st_size,
+                created_at=datetime.fromtimestamp(info.st_mtime, tz=timezone.utc),
             )
         )
     return sorted(items, key=lambda item: item.created_at, reverse=True)
@@ -212,7 +226,7 @@ async def create_backup(
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         filename = f"kor-travel-forest-{timestamp}.dump"
         path = _backup_path(backup_dir, filename)
-        if path.exists():
+        if file_info(path) is not None:
             filename = f"kor-travel-forest-{timestamp}-{uuid4().hex[:12]}.dump"
             path = _backup_path(backup_dir, filename)
         safe_database_url, environment = _postgres_command_database(database_url)
@@ -263,8 +277,8 @@ async def create_backup(
             raise
         finally:
             temporary_path.unlink(missing_ok=True)
-        stat = path.stat()
-        return BackupFileInfo(filename=filename, size_bytes=stat.st_size, created_at=datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc))
+        info = path.stat()
+        return BackupFileInfo(filename=filename, size_bytes=info.st_size, created_at=datetime.fromtimestamp(info.st_mtime, tz=timezone.utc))
 
     return await asyncio.to_thread(run)
 
@@ -301,9 +315,10 @@ async def restore_backup(
     path = _backup_path(backup_dir, filename)
 
     def run() -> BackupFileInfo:
-        if path.is_symlink() or not path.is_file():
+        info = file_info(path)
+        if info is None or not is_regular(info):
             raise FileNotFoundError(filename)
-        if path.stat().st_size > MAX_BACKUP_BYTES:
+        if info.st_size > MAX_BACKUP_BYTES:
             raise ValueError("백업 파일 크기가 허용 한도를 초과했습니다.")
         if expected_revision is not None:
             _require_restore_revision(path, expected_revision, timeout_seconds)
@@ -324,8 +339,8 @@ async def restore_backup(
             timeout_seconds,
             environment,
         )
-        stat = path.stat()
-        return BackupFileInfo(filename=filename, size_bytes=stat.st_size, created_at=datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc))
+        info = path.stat()
+        return BackupFileInfo(filename=filename, size_bytes=info.st_size, created_at=datetime.fromtimestamp(info.st_mtime, tz=timezone.utc))
 
     return await asyncio.to_thread(run)
 
@@ -346,7 +361,7 @@ async def save_uploaded_backup(
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     filename = f"kor-travel-forest-{timestamp}-{safe_stem}.dump"
     path = _backup_path(backup_dir, filename)
-    if path.exists() or path.is_symlink():
+    if file_info(path) is not None:
         filename = f"kor-travel-forest-{timestamp}-{uuid4().hex[:12]}-{safe_stem}.dump"
         path = _backup_path(backup_dir, filename)
 

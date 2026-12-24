@@ -153,7 +153,7 @@ def _subject_key(settings: Settings) -> bytes:
 def subject_for(settings: Settings, actor: str) -> str:
     """주체 = 관리자 이름의 HMAC(불투명 id, 설계 §10). 원문 이름은 `actor`·ticket·요청 로그에 남지 않는다.
 
-    수집 주기를 바꾼 기록에만 화면에 보일 이름을 따로 남긴다(`AdminPrincipal.name`).
+    동작 기록에는 화면에 보일 계정 이름을 따로 남긴다(`AdminPrincipal.name`).
     """
     return "u_" + hmac.new(_subject_key(settings), actor.encode("utf-8"), hashlib.sha256).hexdigest()[:24]
 

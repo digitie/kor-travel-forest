@@ -90,7 +90,6 @@ jobs:
           echo "::add-mask::${password}"
           echo "::add-mask::${secret}"
           {
-            echo "FOREST_UI_PASSWORD=${password}"
             echo "E2E_FOREST_UI_PASSWORD=${password}"
             echo "FOREST_UI_SESSION_SECRET=${secret}"
           } >> "$GITHUB_ENV"
@@ -102,6 +101,7 @@ jobs:
       - run: |
           npm install --global npm@12.2.3
           npm ci --engine-strict
+          node scripts/e2e-login.mjs >> "$GITHUB_ENV"
       - name: Resolve Playwright version
         id: playwright
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -176,6 +176,10 @@ jobs:
             --build-arg NEXT_PUBLIC_VWORLD_API_KEY=forest-layout-local-fixture --tag "$IMAGE" .
       - name: Verify the image contents
         run: docker run --rm --network none --entrypoint node "$IMAGE" /app/verify-web-runtime.cjs forest-admin-web "$GITHUB_SHA"
+      - name: Verify login and accounts inside the image
+        run: |
+          docker run --rm --interactive --network none --entrypoint node "$IMAGE" --input-type=module - \
+            < packages/kor-travel-forest-admin/frontend/scripts/check-image-login.mjs
       - name: Start the image
         run: |
           docker run --detach --name forest-admin-web --publish 127.0.0.1:12405:12405 "$IMAGE"

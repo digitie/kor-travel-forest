@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
 import { SESSION_COOKIE, sessionSecret } from "@/lib/session";
-import { adminSessionUser } from "@/lib/auth";
+import { requestAdmin } from "@/lib/auth";
 import { isAllowedOrigin } from "@/lib/origin";
 import { opsAdminHeaders, opsAdminToken, opsApiOrigin } from "@/lib/ops-admin";
 
@@ -71,8 +71,8 @@ async function readBody(request: NextRequest): Promise<string | null> {
 
 async function authorize(request: NextRequest, context: Context, allowed: (name: string) => string[] | undefined) {
   const requestId = randomUUID();
-  const actor = await adminSessionUser(request);
-  if (!actor) return problem(401, "로그인이 필요합니다.", "SESSION_REQUIRED", requestId);
+  const admin = await requestAdmin(request);
+  if ("status" in admin) return problem(admin.status, admin.detail, admin.code, requestId);
   const { path } = await context.params;
   if (!path.length || path.some((part) => !segment.test(part) || part === "." || part === "..")) {
     return problem(404, "경로를 찾을 수 없습니다.", "NOT_FOUND", requestId);
@@ -90,7 +90,7 @@ async function authorize(request: NextRequest, context: Context, allowed: (name:
 
   const token = opsAdminToken();
   if (!token) return problem(503, "운영 콘솔 연결 설정이 필요합니다.", "OPS_UNAVAILABLE", requestId);
-  const headers = opsAdminHeaders(actor, token, requestId);
+  const headers = opsAdminHeaders(admin, token, requestId);
 
   return { path, name, query, headers, requestId };
 }

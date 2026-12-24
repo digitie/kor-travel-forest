@@ -42,14 +42,14 @@ def _headers(roles: str | None) -> dict[str, str]:
 
 @pytest.mark.parametrize("method, path, expected", [
     ("GET", "/v1/admin/settings", "viewer"),
-    ("GET", "/v1/admin/auth-events", "viewer"),
+    ("GET", "/v1/admin/auth-events", "admin"),
     ("GET", "/v1/admin/backups", "viewer"),
     ("GET", "/v1/admin/backups/", "viewer"),
     ("GET", "/v1/admin/backups/kor-travel-forest-20261217T000000Z.dump", "admin"),
     ("GET", "/v1/ops/runs", "viewer"),
     ("PATCH", "/v1/admin/settings", "admin"),
     ("POST", "/v1/admin/backups/restore", "admin"),
-    ("POST", "/v1/admin/backups", "operator"),
+    ("POST", "/v1/admin/backups", "admin"),
     ("POST", "/v1/ops/actions", "operator"),
     ("POST", "/v1/ops/actions/0190f0e0-0000-7000-8000-000000000000/recover", "operator"),
     ("POST", "/v1/admin/auth-events", None),
@@ -67,10 +67,7 @@ def test_parse_roles_and_hierarchy() -> None:
     for invalid in ("", " , ", "root", "viewer,root", "x" * 300):
         assert admin_roles.request_roles(invalid, required=False) is None, invalid
     assert admin_roles.request_roles(" Viewer , operator ", required=True) == frozenset({"viewer", "operator"})
-    # common 1.7.0 이름·동작: 세션 env는 없으면 admin, 헤더는 없으면 빈 집합, 빈 값은 역할 없음.
-    assert admin_roles.roles_env_name("FOREST_") == "FOREST_ADMIN_SESSION_ROLES"
-    assert admin_roles.parse_session_roles(None) == frozenset({"admin"})
-    assert admin_roles.parse_session_roles("") == frozenset()
+    # 헤더는 없으면 빈 집합, 빈 값은 역할 없음.
     assert admin_roles.parse_roles_header(None) == frozenset()
     with pytest.raises(ValueError):
         admin_roles.parse_roles_header("viewer,root", allowed=admin_roles.BASELINE_ROLES)
@@ -120,7 +117,7 @@ MATRIX = [
     # (method, path, 허용되는 최소 역할)
     ("GET", "/v1/admin/me", "viewer"),
     ("GET", "/v1/admin/settings", "viewer"),
-    ("GET", "/v1/admin/auth-events", "viewer"),
+    ("GET", "/v1/admin/auth-events", "admin"),
     ("GET", "/v1/admin/backups", "viewer"),
     ("GET", f"/v1/admin/backups/{BACKUP_FILE}", "admin"),
     ("PATCH", "/v1/admin/settings", "admin"),

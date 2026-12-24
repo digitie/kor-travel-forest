@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { hasAdminSession } from "@/lib/auth";
+import { deniedReply, requestAdmin } from "@/lib/auth";
 import { fetchNoStore, forestUpstreamUrl } from "@/lib/upstream";
 
 export async function GET(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
-  if (!(await hasAdminSession(request))) return NextResponse.json({ detail: "로그인이 필요합니다." }, { status: 401 });
+  const admin = await requestAdmin(request);
+  if ("status" in admin) return deniedReply(admin);
   const { path } = await context.params; const target = forestUpstreamUrl(path, request.nextUrl.searchParams);
   if (!target) return NextResponse.json({ detail: "허용되지 않은 forest API 경로입니다." }, { status: 404 });
   try {
