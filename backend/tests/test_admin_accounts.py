@@ -108,3 +108,33 @@ def test_actions_keep_the_name_of_each_account() -> None:
         assert first not in audit(operator, signatures[first])
         # 남의 동작은 관리자도 이어받지 못한다.
         assert client.get(f"/v1/ops/actions/{ids[second]}", headers=owner).status_code == 404
+
+
+@needs_pg
+def test_operator_cannot_widen_an_action_through_the_body() -> None:
+    """경로와 동작 이름이 허용돼도 본문으로 강제 옵션, 실행 설정, 태그, 작업자 이름을 넣을 수 없다."""
+    name = f"operator-{uuid4().hex[:8]}"
+    headers = account(name, "operator")
+    launch = {"action": "job.launch", "target": {"kind": "job", "id": "arboretum_collection_job"}, "reason": "본문 권한 시험"}
+    run = {"kind": "run", "id": str(uuid4())}
+    schedule = {"kind": "schedule", "id": "arboretum_collection_schedule"}
+    with TestClient(create_app(settings(PG_URL))) as client:
+        def send(body: dict) -> tuple[int, str]:
+            answer = client.post("/v1/ops/actions", headers={**headers, "Idempotency-Key": str(uuid4())}, json=body)
+            return answer.status_code, answer.json().get("code", "")
+
+        for params in ({"force": True}, {"run_config": {"ops": {}}}, {"tags": {"dagster/priority": "9"}},
+                       {"actor": "admin"}):
+            assert send({**launch, "params": params}) == (422, "BAD_PARAMS"), params
+            assert send({"action": "run.reexecute", "target": run, "params": params}) == (422, "BAD_PARAMS"), params
+        assert send({**launch, "dry_run": True}) == (422, "DRY_RUN_UNSUPPORTED")
+        for field, value in (("actor", "admin"), ("actor_name", "admin"), ("run_config", {}), ("tags", {}), ("force", True)):
+            assert send({**launch, field: value})[0] == 422, field
+        # 강제 종료와 수집 주기는 확인 문구나 사유를 맞게 보내도 관리자만 한다.
+        assert send({"action": "run.force_terminate", "target": run, "reason": "본문 권한 시험",
+                     "confirm_text": run["id"][:8]}) == (403, "FORBIDDEN")
+        for action, params in (("schedule.set_cron", {"cron": "0 3 1 * *"}), ("schedule.clear_cron", {})):
+            assert send({"action": action, "target": schedule, "reason": "본문 권한 시험", "params": params}) == (403, "FORBIDDEN")
+        restore = client.post("/v1/admin/backups/restore", headers=headers, files={"file": ("a.dump", b"PGDMP")})
+        assert restore.status_code == 403
+        assert name not in client.get("/v1/ops/logs/console", params={"source": "audit", "q": name}, headers=headers).text
