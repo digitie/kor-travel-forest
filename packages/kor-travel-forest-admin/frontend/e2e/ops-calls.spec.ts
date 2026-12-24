@@ -119,6 +119,14 @@ test.describe("넓은 터치 화면", () => {
     const controls = await explorer.locator("tbody tr:first-child td:last-child :is(a, button)").all();
     expect(controls).toHaveLength(2);
     for (const control of controls) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    // 상자가 아니라 글자의 세로 가운데를 견준다.
+    const [first, second] = await Promise.all(controls.map(control => control.evaluate(element => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const box = range.getBoundingClientRect();
+      return box.top + box.height / 2;
+    })));
+    expect(Math.abs(first - second)).toBeLessThanOrEqual(1);
     await fits(page);
   });
 });
