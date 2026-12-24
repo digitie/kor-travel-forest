@@ -25,10 +25,19 @@
   }
   & [data-slot="ops-ref"] { max-width: 100%; }
   & a { min-height: var(--control-h-sm); }
+  /* 넓은 화면에서 "JSON" 단추를 옆의 "상세" 링크와 맞춘다. 좁은 화면은 공용의 44px다. */
+  @media (min-width: 768px) {
+    & td:last-child button { min-height: var(--control-h-sm); }
+  }
   & td:last-child > span { flex-wrap: wrap; }
   /* 좁은 화면에서 "상세" 링크를 옆의 단추(공용 44px)와 맞춘다. */
   @media (max-width: 767px) {
     & td:last-child a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+  }
+  /* 터치 화면은 넓어도 44px다. */
+  @media (pointer: coarse) {
+    & td:last-child :is(a, button) { min-height: 2.75rem; }
+    & td:last-child a { display: inline-flex; align-items: center; }
   }
 }
 

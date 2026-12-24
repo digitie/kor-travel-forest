@@ -73,9 +73,16 @@ for (const width of [320, 390, 414, 768, 1100, 1440]) {
     await expect(detail).toHaveAttribute("href", "/ops?view=call&id=c_1");
     expect(reads.at(-1)?.searchParams.get("target")).toBe(target);
     await fits(page);
-    // 좁은 화면에서는 줄의 단추와 링크가 모두 손가락으로 누를 크기다.
-    if (width < 768) for (const control of await explorer.locator("tbody td:last-child :is(a, button)").all()) {
-      expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    // 줄의 단추와 링크는 높이가 같다. 좁은 화면에서는 마우스를 써도 손가락으로 누를 크기다.
+    const heights = async (selector: string) => Promise.all(
+      (await explorer.locator(selector).filter({ visible: true }).all()).map(async item => (await item.boundingBox())!.height));
+    const row = await heights("tbody tr:first-child td:last-child :is(a, button)");
+    expect(row).toHaveLength(2);
+    expect(Math.abs(row[0] - row[1])).toBeLessThanOrEqual(1);
+    if (width < 768) {
+      const small = await heights('[data-slot="button"][data-size="sm"]:not([data-variant="link"])');
+      expect(small.length).toBeGreaterThan(0);
+      expect(Math.min(...row, ...small)).toBeGreaterThanOrEqual(44);
     }
     await explorer.getByRole("button", { name: "호출 c_1 JSON 보기" }).click();
     const dialog = page.getByRole("dialog");
@@ -98,6 +105,31 @@ for (const width of [320, 390, 414, 768, 1100, 1440]) {
     await expectCallTimeline(page, request, href, "요청 추적 결과");
   });
 }
+
+test.describe("넓은 터치 화면", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 1024, height: 768 } });
+
+  test("호출 표의 단추와 링크가 44px 이상이다", async ({ page }) => {
+    await setup(page);
+    await page.goto("/ops?view=calls");
+    const explorer = page.getByRole("region", { name: "API 호출", exact: true });
+    await explorer.getByRole("button", { name: target }).click();
+    await expect(explorer.getByRole("link", { name: "호출 c_1 상세" })).toBeVisible();
+    expect(await page.evaluate(() => matchMedia("(pointer: coarse) and (min-width: 768px)").matches)).toBe(true);
+    const controls = await explorer.locator("tbody tr:first-child td:last-child :is(a, button)").all();
+    expect(controls).toHaveLength(2);
+    for (const control of controls) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    // 상자가 아니라 글자의 세로 가운데를 견준다.
+    const [first, second] = await Promise.all(controls.map(control => control.evaluate(element => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const box = range.getBoundingClientRect();
+      return box.top + box.height / 2;
+    })));
+    expect(Math.abs(first - second)).toBeLessThanOrEqual(1);
+    await fits(page);
+  });
+});
 
 test("호출 상세와 원천 응답 JSON에 주소와 미허용 열을 전달하지 않는다", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 850 });
