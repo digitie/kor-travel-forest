@@ -23,7 +23,7 @@ async function mock(page: Page, actor: string, roles: string[]) {
     const { pathname } = new URL(route.request().url());
     if (pathname === "/api/admin/me") return route.fulfill({ json: { actor, roles: roles.map(key => ({ key, label: LABELS[key] })) } });
     if (pathname === "/api/admin/settings") return route.fulfill({ json: { writable: true, provider_keys: [
-      { key: "data_go_kr_service_key", label: "공공데이터포털 공통 서비스 키", env_var: "DATA_GO_KR_SERVICE_KEY", source: "env",
+      { key: "data_go_kr_service_key", label: "공공데이터포털 공통 서비스 키", env_var: "TEST_PROVIDER_KEY", source: "env",
         status: { configured: true, hint: "0001" }, updated_at: null, updated_by: null },
     ] } });
     if (pathname === "/api/admin/auth-events") return route.fulfill({ json: { items: [

@@ -229,4 +229,4 @@ def test_unreadable_deploy_lock_is_not_treated_as_absent(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "lstat", denied)
     monkeypatch.setattr(module, "_others_can_write", lambda path: False)
     with pytest.raises(PermissionError):
-        module.validate_manager_guards(app, build)
+        module.validate_permissions(app, build)
