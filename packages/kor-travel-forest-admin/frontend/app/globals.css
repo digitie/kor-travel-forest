@@ -202,6 +202,7 @@
   --radius: var(--radius-control);
   --control-h: 2.25rem; /* 36px */
   --control-h-sm: 1.875rem; /* 30px */
+  --control-min-h: var(--control-h); /* 입력 칸의 가장 작은 높이. 터치 화면에서는 아래에서 44px */
   --rail: 22rem; /* right inspector rail */
 
   /* motion */
@@ -361,6 +362,7 @@
   --font-body: var(--font-pretendard, "Pretendard Variable"), Pretendard, "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
   --font-display: var(--font-body);
 }
+@media (pointer: coarse) { :root { --control-min-h: 2.75rem; } }
 @media (max-width: 62rem) { :root { --layout-gutter: 1rem; } }
 @media (max-width: 42rem) { :root { --layout-gutter: .75rem; } }
 

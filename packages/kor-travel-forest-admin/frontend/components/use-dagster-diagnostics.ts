@@ -18,7 +18,8 @@ export function useDagsterDiagnostics(reload: number, keepPrevious = false) {
       data => { if (!signal.aborted) setResult({ accessKey, reload, data }); },
       reason => {
         if (signal.aborted) return;
-        const error = reason instanceof Error ? reason.message : "상태 조회 실패";
+        const id = reason instanceof Error && "requestId" in reason && reason.requestId;
+        const error = "Dagster에서 실행 상태를 가져오지 못했습니다." + (id ? ` 요청 ID ${id}` : "");
         setResult(previous => ({ accessKey, reload, error, data: keepPrevious && previous?.accessKey === accessKey ? previous?.data : undefined }));
       },
     );

@@ -49,7 +49,7 @@ export function CollectionStatus() {
         {canDagster && <a className={cn(buttonVariants({ variant: "outline" }))} href={dagsterLocationUrl()} rel="noreferrer" target="_blank">Dagster 열기</a>}
       </FilterActions>
     </FilterBar>
-    {errors.map((error) => <p className="text-xs text-destructive" key={error} role="alert">{error} 이전 결과가 있으면 마지막 성공 조회 내용을 유지합니다.</p>)}
+    {errors.map((error) => <p className="text-xs text-destructive" key={error} role="alert">{error}<span className="block">이전 결과가 있으면 마지막 성공 조회 내용을 유지합니다.</span></p>)}
     <CollectionMetrics providers={providers} dagster={dagster} />
     {providers ? <p className="text-xs text-text-secondary">마지막 확인 {dateTime(providers.generated_at)} · 작업 성공과 전국 적재 완료는 다릅니다.</p> : null}
     <ProviderCollectionRows providers={providers} query={query} dagster={dagster} canDagster={canDagster} />

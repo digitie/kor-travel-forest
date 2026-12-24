@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 
 /** 로그인, 첫 비밀번호, 메뉴가 같은 이름과 색을 쓴다. */
-export const ADMIN_BRAND = "kor-travel-forest admin";
+export const ADMIN_BRAND = "숲·산";
 export const ADMIN_RAIL_SERVICE = "forest";
 
 /**

@@ -45,7 +45,7 @@ export async function readOps<T>(path: string, signal?: AbortSignal): Promise<En
     if (hidden && !signal?.aborted) discardAdminView();
     const id = response.headers.get("x-request-id") ?? problem?.request_id;
     const error = new Error(`조회 실패 (${problem?.code ?? response.status})${id ? ` · 요청 ID ${id}` : ""}`);
-    throw Object.assign(error, { status: hidden && response.status === 404 ? 403 : response.status });
+    throw Object.assign(error, { status: hidden && response.status === 404 ? 403 : response.status, requestId: id });
   }
   const envelope = await response.json();
   if (path === "capabilities") {

@@ -104,7 +104,7 @@
     input:is([type="search"], [type="text"], [type="date"], [type="datetime-local"], [type="time"], [type="number"])
   ):not(.kt-map-workspace *, [data-slot="ops-dashboard"] *, [data-size="sm"]) {
     height: var(--control-h);
-    min-height: var(--control-h);
+    min-height: var(--control-min-h);
     border: 1px solid var(--control-line);
     border-radius: var(--radius-control);
     background-color: var(--card);
@@ -129,7 +129,7 @@
 
   :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) [data-slot="select-trigger"]:not(.kt-map-workspace *) {
     height: var(--control-h);
-    min-height: var(--control-h);
+    min-height: var(--control-min-h);
     border-color: var(--control-line);
     border-radius: var(--radius-control);
     background-color: var(--card);
@@ -264,10 +264,7 @@
 
 /* 공용 map-controls.css의 필터 칸 select·검색 입력(30px)은 레이어 밖이라 여기서 덮는다.
    지도 작업면 밖 페이지 본문에서만 다른 컨트롤과 같은 36px·본문 글자 크기로 맞춘다. */
-.ktt-admin main .kt-map-filter-field:not(.kt-map-workspace *) :is(select, input[type="search"]) { height: var(--control-h); min-height: var(--control-h); font-size: var(--text-sm); }
-@media (pointer: coarse) {
-  .ktt-admin main .kt-map-filter-field:not(.kt-map-workspace *) :is(select, input[type="search"]) { min-height: 2.75rem; }
-}
+.ktt-admin main .kt-map-filter-field:not(.kt-map-workspace *) :is(select, input[type="search"]) { height: var(--control-h); min-height: var(--control-min-h); font-size: var(--text-sm); }
 
 /* ── 관리 화면 도메인 목록·탭(레이어 밖 globals 규칙 위에 `.ktt-admin`으로만 건다) ─────────── */
 

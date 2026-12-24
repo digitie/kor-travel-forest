@@ -114,7 +114,7 @@ function OverviewDetails({ data, meta, capabilities }: {
   return <div className="grid gap-3 text-sm [overflow-wrap:anywhere]">
     <div className="flex flex-wrap gap-4">
       {capabilities.includes("failures") && data.provided.includes("open_signatures") &&
-        <Link className="underline" href={opsHref("failures")}>미해결 원인(음소거 제외·수동 취소 포함) {data.open_signatures ?? "확인 불가"}</Link>}
+        <Link className="underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" href={opsHref("failures")}>미해결 원인(음소거 제외·수동 취소 포함) {data.open_signatures ?? "확인 불가"}</Link>}
       {pipeline && data.provided.includes("running_runs") && <span>활성 전체(대기 포함) {count(data.running_runs)}</span>}
       {pipeline && data.provided.includes("stalled_runs") && <span>정체 의심 {count(data.stalled_runs)}</span>}
     </div>
@@ -126,7 +126,7 @@ function OverviewDetails({ data, meta, capabilities }: {
           ? <OpsToneBadge entry={row.result == null ? { label: "처리 중", tone: "info" } : { label: "차단됨", tone: "warning" }} />
           : <OpsStatusBadge domain="action_result" value={row.result} />}
         {row.result === "blocked" ? <span>{opsActionLabel(row.action)}</span>
-          : <Link className="underline" href={opsHref("action", row.action_id)}>{opsActionLabel(row.action)}</Link>}
+          : <Link className="underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" href={opsHref("action", row.action_id)}>{opsActionLabel(row.action)}</Link>}
         <span>{row.target_id}</span><span>{row.actor}</span><KstTime value={row.at} relative />
       </li>)}</ul>
     </section>}
