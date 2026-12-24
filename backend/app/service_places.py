@@ -27,7 +27,7 @@ from app.schemas import (ExportListedPlace, ExportPlace, ExportPlaceBatch, Expor
 from app.service_exports import begin_snapshot, bounded, end_snapshot
 from app.services.containing_areas import ContainingAreas
 from app.services.place_extras import Extras, read_extras
-from app.services.same_forests import STANDARD, SameForestIndex, SameForests
+from app.services.same_forests import STANDARD, SameForestIndex, SameForests, borrowed
 from app.services.source_features import DATASETS
 from app.services.source_geometry import in_korea, to_geojson
 
@@ -83,9 +83,9 @@ def _place(row: Any, extras: Mapping[int, Extras], same: SameForests) -> dict[st
     if sites := same.repeated.get(row.id):
         used = {row.source: DATASETS[row.source].attribution}
         for name in ("phone_number", "homepage_url"):
-            if not place[name] and (site := next((site for site in sites if getattr(site, name)), None)):
-                place[name] = getattr(site, name)
-                used[site.source] = DATASETS[site.source].attribution
+            place[name], source = borrowed(row, sites, name)
+            if source:
+                used[source] = DATASETS[source].attribution
         place["attribution"] = ", ".join(used.values())
         place["attributes"] = {**row.attributes_json, "also_listed": [{
             "place_id": str(site.place_id), "dataset": site.source, "name": site.name, "address": site.address,

@@ -163,6 +163,41 @@ def test_lists_that_name_any_hidden_record_show_the_newest(chain, tmp_path):
     assert (row["place_id"], len(row["lists"])) == (str(number(STANDARD, "새것")), 2)
 
 
+def test_an_old_record_that_left_the_source_still_leads_to_the_newest(chain, tmp_path):
+    """원천이 옛 기록을 지워도 그 번호로 저장한 여행, 옛 번호의 명단, 옛 기록으로만 이어지던 위치도의 것이 대표를 떠나지 않는다."""
+    shown, old, site = number(STANDARD, "새것"), number(STANDARD, "옛것"), number(SITES, "위치도")
+    run(chain, lambda session: apply_file(session, write(tmp_path, old, twins=[])))
+
+    def leave(session):
+        return session.execute(update(SourceFeature).where(SourceFeature.source_entity_id == "옛것").values(retired_at=now_utc()))
+
+    assert len(chain.get(PATH, params=BBOX).json()["items"]) == 1
+    run(chain, leave)
+    for params in (BBOX, {**BBOX, "listed": True}):
+        row, = chain.get(PATH, params=params).json()["items"]
+        assert (row["place_id"], len(row["lists"]), row["map_place_ids"]) == (str(shown), 2, [str(old), str(site)])
+    item, = chain.get(f"{PATH}/lists/{LISTS['2025-2026']}").json()["items"]
+    assert item["place"]["place_id"] == str(shown)
+    place = chain.get(f"{PATH}/{old}").json()
+    assert place["retired_at"] and place["attributes"]["duplicate_of"]["place_id"] == str(shown)
+    found = chain.get("/v1/public/search", params={"q": "가온"}).json()["items"]
+    assert [row["id"] for row in found] == [str(shown)]
+
+
+def test_records_come_back_when_the_newest_leaves(chain):
+    run(chain, lambda session: session.execute(update(SourceFeature).where(SourceFeature.source_entity_id == "새것").values(retired_at=now_utc())))
+    row, = chain.get(PATH, params=BBOX).json()["items"]
+    assert (row["place_id"], row["map_place_ids"]) == (str(number(STANDARD, "옛것")), [str(number(SITES, "위치도"))])
+
+
+def test_values_of_a_record_that_left_the_source_are_not_borrowed(client):
+    seed(client, standard("새것", "가온산자연휴양림", 37.0, "2026-11-01"),
+         standard("옛것", "가온산자연휴양림(나루)", 37.001, "2026-06-30", phone_number="041-000-0002", retired_at=now_utc()))
+    shown = number(STANDARD, "새것")
+    assert client.get(f"{PATH}/{shown}").json()["phone_number"] is None
+    assert client.get(f"/v1/public/places/{shown}").json()["phone_number"] is None
+
+
 def test_values_from_the_same_dataset_do_not_add_a_source(client):
     seed(client, standard("새것", "가온산자연휴양림", 37.0, "2026-11-01", page=None, phone_number="041-000-0001"),
          standard("옛것", "가온산자연휴양림(나루)", 37.001, "2026-06-30", phone_number="041-000-0001"))
@@ -189,7 +224,7 @@ def test_places_that_only_look_alike_stay_apart(other):
 def test_one_pair_can_be_taken_out(monkeypatch):
     def row(key: str, day: str) -> SimpleNamespace:
         return SimpleNamespace(source=STANDARD, source_entity_id=key, place_id=number(STANDARD, key), name=f"{key[0]}산자연휴양림", latitude=37.0,
-                               longitude=127.0, phone_number="1", homepage_url=None, attributes_json={"reference_date": day, "area_as_published": 1.0})
+                               longitude=127.0, phone_number="1", homepage_url=None, retired_at=None, attributes_json={"reference_date": day, "area_as_published": 1.0})
 
     rows = [row("가1", "2026-01-01"), row("가2", "2026-02-01"), row("나1", "2026-01-01"), row("나2", "2026-02-01")]
     assert repeated_standard(rows) == {"가1": "가2", "나1": "나2"}
@@ -197,16 +232,34 @@ def test_one_pair_can_be_taken_out(monkeypatch):
     assert repeated_standard(rows) == {"나1": "나2"}
 
 
-def test_newly_matched_places_are_logged(client, caplog):
+def test_newly_matched_places_are_logged(client, caplog, monkeypatch):
+    monkeypatch.setattr(same_forests, "_logged", None)  # 막 뜬 프로세스
+
     def messages() -> list[str]:
         return [record.getMessage() for record in caplog.records if record.name == same_forests.__name__]
 
-    seed(client, standard("새것", "가온산자연휴양림", 37.0, "2026-11-01"))
+    def line(old: str, new: str) -> str:
+        return f"{number(STANDARD, old)}→{number(STANDARD, new)}"
+
+    seed(client, standard("새것", "가온산자연휴양림", 37.0, "2026-11-01"), standard("옛것", "가온산자연휴양림(나루)", 37.001, "2026-06-30"))
     with caplog.at_level(logging.WARNING, logger=same_forests.__name__):
         client.get(PATH, params=BBOX)
-        assert not messages()  # 처음 읽을 때는 견줄 앞의 것이 없다.
-        seed(client, standard("옛것", "가온산자연휴양림(나루)", 37.001, "2026-06-30"))
+        client.get("/v1/public/search", params={"q": "가온"})
+        message, = messages()  # 공개 지도가 같은 것을 읽어도 한 번이다.
+        assert "1곳" in message and line("옛것", "새것") in message and "가온" not in message
+        caplog.clear()
+        seed(client, standard("새 둘", "마루산자연휴양림", 36.5, "2026-11-01"), standard("옛 둘", "마루산자연휴양림(나루)", 36.501, "2026-06-30"))
         client.get(PATH, params=BBOX)
         client.get(PATH, params=BBOX)
     message, = messages()
-    assert "1곳" in message and f"{number(STANDARD, '옛것')}→{number(STANDARD, '새것')}" in message
+    assert "새로 합친 휴양림 1곳" in message and line("옛 둘", "새 둘") in message
+
+
+def test_both_answers_fill_from_the_same_record(client):
+    # 위치도의 항목이 먼저 저장됐어도 표준데이터의 옛 기록 값이 앞선다.
+    seed(client, feature(SITES, "위치도", "가온산자연휴양림", 37.001, 127.0, phone_number="041-000-0009", attributes_json=RESORT))
+    seed(client, standard("옛것", "가온산자연휴양림(나루)", 37.001, "2026-06-30", phone_number="041-000-0002"),
+         standard("새것", "가온산자연휴양림", 37.0, "2026-11-01"))
+    shown = number(STANDARD, "새것")
+    assert client.get(f"{PATH}/{shown}").json()["phone_number"] == "041-000-0002"
+    assert client.get(f"/v1/public/places/{shown}").json()["phone_number"] == "041-000-0002"

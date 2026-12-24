@@ -37,6 +37,7 @@ SAME_FORESTS = {
     "태백고원자연휴양림::42190104": "태백고원자연휴양림::강원특별자치도",
 }
 #: 표준데이터 안의 규칙에는 맞지만 따로 두기로 한 두 곳의 장소 번호. 한 쌍을 빼려면 여기에 적는다.
+#: 두 곳을 직접 견줄 때만 듣는다. 둘 모두와 맞는 셋째 기록이 있으면 그것과의 짝도 적는다.
 KEEP_APART: frozenset[frozenset[str]] = frozenset()
 _GENERIC = re.compile(r"[\s()]|국립|도립|군립|시립|자연|치유의숲|휴양림")
 
@@ -83,7 +84,7 @@ def repeated_standard(rows: Iterable[Any]) -> dict[str, str]:
             and isinstance(row.attributes_json, dict) and row.attributes_json.get("area_as_published") and name(row)]
     found: dict[str, str] = {}
     for row in rows:
-        same = [other for other in rows if age(other) > age(row)
+        same = [other for other in rows if age(other) > age(row) and not other.retired_at
                 and other.attributes_json["area_as_published"] == row.attributes_json["area_as_published"]
                 and any(value and value == getattr(other, key) for key in ("homepage_url", "phone_number") if (value := getattr(row, key)))
                 and (name(row) in name(other) or name(other) in name(row))
@@ -95,9 +96,11 @@ def repeated_standard(rows: Iterable[Any]) -> dict[str, str]:
 
 
 def hidden_forests(rows: Iterable[Any]) -> dict[tuple[str, str], str]:
-    """목록에서 빼는 기록(자료, 식별자) → 대신 보일 표준데이터의 식별자. 대표가 다시 다른 기록에 합쳐지면 끝까지 따라간다."""
+    """목록에서 빼는 기록(자료, 식별자) → 대신 보일, 은퇴하지 않은 표준데이터의 식별자. 대표가 다시 다른 기록에 합쳐지면 끝까지 따라간다."""
     rows = list(rows)
     older = repeated_standard(rows)
+    # 은퇴한 기록은 새 기록으로 이어지는 것만 쓴다. 이어질 곳이 없으면 위치도의 것을 다시 보여야 한다.
+    rows = [row for row in rows if row.source != STANDARD or not row.retired_at or row.source_entity_id in older]
 
     def last(key: str) -> str:
         while key in older:  # 언제나 더 새로운 기록으로 가므로 돌지 않는다.
@@ -144,9 +147,10 @@ class SameForestIndex:
         self._lock = asyncio.Lock()
 
     async def get(self, session: AsyncSession) -> SameForests:
-        active = (SourceFeature.source.in_((STANDARD, SITES)), SourceFeature.retired_at.is_(None))
+        wanted = SourceFeature.source.in_((STANDARD, SITES))
         signature = tuple((await session.execute(select(
-            func.count(), func.max(SourceFeature.changed_at), func.sum(SourceFeature.id)).where(*active))).one())
+            func.count(), func.count(SourceFeature.retired_at), func.max(SourceFeature.changed_at),
+            func.sum(SourceFeature.id)).where(wanted))).one())
         held = self._held
         if held is None or held[0] != signature:
             async with self._lock:
@@ -155,31 +159,48 @@ class SameForestIndex:
                     rows = (await session.execute(select(
                         SourceFeature.id, PlaceId.place_id, SourceFeature.source, SourceFeature.source_entity_id, SourceFeature.name,
                         SourceFeature.latitude, SourceFeature.longitude, SourceFeature.address, SourceFeature.phone_number,
-                        SourceFeature.homepage_url, SourceFeature.attributes_json,
+                        SourceFeature.homepage_url, SourceFeature.attributes_json, SourceFeature.retired_at,
                     ).join(PlaceId, PlaceId.source_feature_id == SourceFeature.id).where(
-                        PlaceId.is_primary.is_(True), *active).order_by(SourceFeature.id))).all()
-                    paired = _paired(rows)
-                    _report(self._held[1] if self._held else None, paired)
-                    held = self._held = signature, paired
+                        PlaceId.is_primary.is_(True), wanted).order_by(SourceFeature.id))).all()
+                    held = self._held = signature, match_forests(rows)
         return held[1]
 
 
-def _report(before: SameForests | None, now: SameForests) -> None:
-    """수집 뒤에 새로 합쳐진 곳을 기록에 남긴다. 규칙이 엉뚱한 곳을 합쳤는지 사람이 볼 수 있게 한다."""
-    standard = sum(row.source == STANDARD for rows in now.repeated.values() for row in rows)
-    logger.info("같은 휴양림 %d곳을 대표로 합쳤습니다(표준데이터 안의 것 %d곳).", len(now.shown), standard)
-    if before is None or not (added := now.shown.keys() - before.shown.keys()):
-        return
-    pairs = [f"{row.place_id}→{shown.place_id}" for shown in {other.id: other for other in now.shown.values()}.values()
-             for row in now.repeated[shown.id] if row.id in added]
-    logger.warning("같은 휴양림으로 새로 합친 곳이 %d곳 있습니다. 맞는지 확인하세요: %s", len(added), ", ".join(sorted(pairs)))
-
-
-def _paired(rows: Sequence[Any]) -> SameForests:
+def match_forests(rows: Iterable[Any]) -> SameForests:
+    """같은 휴양림을 짝짓는다. PinVi용 조회와 공개 지도가 함께 쓴다. 옛 기록이 원천에서 빠져도 이어지도록 은퇴한 행도 받는다."""
+    rows = [row for row in rows if row.source in (STANDARD, SITES)]
     by_key = {(row.source, row.source_entity_id): row for row in rows}
     shown, repeated = {}, defaultdict(list)
     for key, standard in hidden_forests(rows).items():
         row, other = by_key[key], by_key[STANDARD, standard]
         shown[row.id] = other
         repeated[other.id].append(row)
+    _log_pairs([(row, shown[row.id]) for others in repeated.values() for row in others])
     return SameForests(shown, dict(repeated))
+
+
+#: 이 프로세스가 이미 로그에 남긴 짝. 두 곳에서 읽고 자료가 바뀔 때마다 다시 짝지어도 한 번만 적는다.
+_logged: set[tuple[str, str]] | None = None
+
+
+def _log_pairs(pairs: Sequence[tuple[Any, Any]]) -> None:
+    """합친 곳을 로그에 남긴다. 규칙이 엉뚱한 곳을 합쳤는지 사람이 볼 수 있게 한다. 이름은 적지 않는다.
+
+    처음에는 표준데이터 안에서 합친 곳을 모두 적는다. 수집 뒤에 프로세스가 다시 떠도 남는다. 그 뒤에는 새로 합친 곳만 적는다.
+    """
+    global _logged
+    numbers = {(str(row.place_id), str(shown.place_id)): row.source for row, shown in pairs}
+    if _logged is None:
+        what, new = "표준데이터 안에서 합친 휴양림", [pair for pair, source in numbers.items() if source == STANDARD]
+    else:
+        what, new = "새로 합친 휴양림", [pair for pair in numbers if pair not in _logged]
+    _logged = (_logged or set()) | numbers.keys()
+    if new:
+        logger.warning("%s %d곳. 같은 곳이 맞는지 확인하세요: %s", what, len(new), ", ".join(sorted("→".join(pair) for pair in new)))
+
+
+def borrowed(row: Any, others: Sequence[Any], name: str, clean: Callable[[Any], Any] = lambda value: value) -> tuple[Any, str | None]:
+    """대표의 값과 그 값을 빌려 온 자료. 대표에 있으면 그 값과 None이다. 원천에서 빠진 기록의 값은 빌리지 않는다."""
+    if value := clean(getattr(row, name)):
+        return value, None
+    return next(((value, other.source) for other in others if not other.retired_at and (value := clean(getattr(other, name)))), (None, None))

@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.models import ForestCollectionState, PlaceId, SourceFeature
 from app.service_exports import begin_snapshot
 from app.services.mountain_courses import COURSE_DATES, COURSE_SUBSETS, TOP_100_SUBSET
-from app.services.same_forests import STANDARD, hidden_forests
+from app.services.same_forests import SITES, STANDARD, match_forests
 from app.services.source_feature_identity import haversine_meters
 from app.services.source_features import DATASETS
 
@@ -78,7 +78,7 @@ class Place:
     row: Any = None
     #: 소문자로 바꾼 검색 대상. 이름, 주소, 지역.
     text: str = ""
-    #: 이 휴양림을 가리키는 위치도의 행. 목록에는 이 장소만 나온다.
+    #: 이 휴양림에 합친 행. 목록에는 이 장소만 나온다.
     repeated: tuple[Any, ...] = ()
 
 
@@ -130,17 +130,14 @@ def kilometers(meters: float) -> str:
 
 def without_repeated_forests(places: Sequence[Place]) -> list[Place]:
     """같은 휴양림은 대표만 남긴다(`same_forests.py`). 숨긴 기록의 이름과 주소로도 찾게 한다."""
-    hidden = hidden_forests(place.row for place in places)
-    repeated: dict[str, list[Place]] = defaultdict(list)
-    for place in places:
-        if shown := hidden.get((place.row.source, place.row.source_entity_id)):
-            repeated[shown].append(place)
+    same = match_forests(place.row for place in places)
+    texts = {place.row.id: place.text for place in places}
     kept = []
     for place in places:
-        if (place.row.source, place.row.source_entity_id) in hidden:
+        if place.row.retired_at or place.row.id in same.shown:
             continue
-        if place.row.source == STANDARD and (others := repeated.get(place.row.source_entity_id)):
-            place = replace(place, repeated=tuple(other.row for other in others), text=" ".join((place.text, *(other.text for other in others))))
+        if others := same.repeated.get(place.row.id):
+            place = replace(place, repeated=tuple(others), text=" ".join((place.text, *(texts[other.id] for other in others))))
         kept.append(place)
     return kept
 
@@ -359,7 +356,9 @@ class PublicCatalog:
                 SourceFeature.phone_number, SourceFeature.homepage_url, SourceFeature.operating_status,
                 SourceFeature.attributes_json, SourceFeature.retired_at,
             ).join(PlaceId, PlaceId.source_feature_id == SourceFeature.id).where(
-                PlaceId.is_primary.is_(True), SourceFeature.retired_at.is_(None), SourceFeature.latitude.is_not(None),
+                PlaceId.is_primary.is_(True), SourceFeature.latitude.is_not(None),
+                # 은퇴한 휴양림은 보이지 않는다. 옛 기록을 대표에 잇는 데만 쓴다.
+                SourceFeature.retired_at.is_(None) | SourceFeature.source.in_((STANDARD, SITES)),
                 SourceFeature.source.in_(PLACE_DATASETS) | (
                     (SourceFeature.source == COURSES) & SourceFeature.subset.in_(TRAIL_SUBSETS)),
             ).order_by(SourceFeature.id))).all()

@@ -144,7 +144,8 @@ def test_courses_left_out_of_the_map_do_not_open_by_number(client):
 
 def test_confirmed_pairs_are_shown_once():
     def place(source, key, latitude, **attributes):
-        row = feature(source, key, key.split("::")[0], latitude, 127.0, attributes_json=attributes)
+        row = feature(source, key, key.split("::")[0], latitude, 127.0, id=int(latitude * 1000), attributes_json=attributes)
+        row.place_id = key
         return public_catalog.Place(key, "forest", "", "", row.name, 127.0, latitude, "", row=row)
     for site, standard in same_forests.SAME_FORESTS.items():
         pair = [place(SITES, site, 36.0, category="휴양림"), place(FORESTS, standard, 36.015)]
