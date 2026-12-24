@@ -68,10 +68,11 @@ def _merged(rows: Sequence[Extras]) -> Extras:
 
 
 async def _extras(session: AsyncSession, ids: Collection[int], same: SameForests) -> dict[int, Extras]:
-    """대표에는 위치도의 항목에 덧붙인 것까지 준다."""
-    sites = {number: [row.id for row in same.repeated.get(number, ())] for number in ids}
-    found = await read_extras(session, {*ids, *(site for rows in sites.values() for site in rows)})
-    return {number: _merged([found[key] for key in (number, *sites[number]) if key in found]) for number in ids}
+    """대표에는 위치도의 항목에 덧붙인 것과 그 번호까지 준다. 소비자가 가진 자료가 위치도의 번호를 가리켜도 한 곳으로 합쳐진다."""
+    sites = {number: same.repeated.get(number, ()) for number in ids}
+    found = await read_extras(session, {*ids, *(row.id for rows in sites.values() for row in rows)})
+    return {number: _merged([*(found[key] for key in (number, *(row.id for row in sites[number])) if key in found),
+                             Extras(map_place_ids=[row.place_id for row in sites[number]])]) for number in ids}
 
 
 def _place(row: Any, extras: Mapping[int, Extras], same: SameForests) -> dict[str, Any]:
@@ -178,13 +179,14 @@ def build_service_place_router(
         sources = _datasets(dataset)
         await begin_snapshot(session)
         same = await forests.get(session)
+        starts, contains, anywhere = same.matching(word)
         rows = (await session.execute(_once(sources, same).where(
-            or_(SourceFeature.id.in_(same.named(word)), *(column.icontains(word, autoescape=True) for column in (
+            or_(SourceFeature.id.in_(anywhere), *(column.icontains(word, autoescape=True) for column in (
                 SourceFeature.name, SourceFeature.address, SourceFeature.attributes_json["mountain_name"].as_string()))),
         ).order_by(
             # 이름의 가나다순은 DB의 정렬 규칙에 따라 달라져 쓰지 않는다.
-            SourceFeature.name.istartswith(word, autoescape=True).desc(),
-            SourceFeature.name.icontains(word, autoescape=True).desc(), func.length(SourceFeature.name), SourceFeature.id,
+            or_(SourceFeature.name.istartswith(word, autoescape=True), SourceFeature.id.in_(starts)).desc(),
+            or_(SourceFeature.name.icontains(word, autoescape=True), SourceFeature.id.in_(contains)).desc(), func.length(SourceFeature.name), SourceFeature.id,
         ).limit(limit + 1))).all()
         return await _list(session, rows, limit, same)
 

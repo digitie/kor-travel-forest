@@ -291,7 +291,9 @@ def search(catalog: Catalog, word: str, kinds: Iterable[Kind], limit: int) -> li
 
     def rank(place: Place) -> tuple[Any, ...]:
         name = place.name.lower()
-        return not name.startswith(word), word not in name, KINDS.index(place.kind), len(name), name
+        names = [name, *(row.name.lower() for row in place.repeated)]
+        return (not any(each.startswith(word) for each in names), not any(word in each for each in names),
+                KINDS.index(place.kind), len(name), name)
 
     return sorted((place for place in catalog.places if place.kind in wanted and word in place.text), key=rank)[:limit]
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -79,11 +79,15 @@ class SameForests:
     #: 대표의 항목 번호 → 위치도의 행들.
     repeated: dict[int, list[Any]] = field(default_factory=dict)
 
-    def named(self, word: str) -> list[int]:
-        """위치도의 이름이나 주소에 검색어가 든 대표. 옛 이름으로도 찾게 한다."""
+    def matching(self, word: str) -> tuple[list[int], list[int], list[int]]:
+        """위치도의 값으로 찾은 대표: 이름이 검색어로 시작하는 것, 이름에 든 것, 이름이나 주소에 든 것. 옛 이름으로도 찾게 한다."""
         word = word.lower()
-        return [number for number, rows in self.repeated.items()
-                if any(word in f"{row.name}\n{row.address or ''}".lower() for row in rows)]
+
+        def having(test: Callable[[Any], bool]) -> list[int]:
+            return [number for number, rows in self.repeated.items() if any(map(test, rows))]
+
+        return (having(lambda row: row.name.lower().startswith(word)), having(lambda row: word in row.name.lower()),
+                having(lambda row: word in row.name.lower() or word in (row.address or "").lower()))
 
 
 class SameForestIndex:

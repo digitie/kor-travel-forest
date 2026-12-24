@@ -48,6 +48,25 @@ def test_lists_and_search_show_one_place(forests):
     assert len(names(forests.get(PATH, params={**BBOX, "dataset": SITES}))) == 3
 
 
+def test_the_shown_place_names_the_number_it_replaces(forests):
+    """소비자의 명단이나 지도 자료가 위치도의 번호를 가리켜도 대표와 한 곳으로 합칠 수 있어야 한다."""
+    hidden, shown = number(SITES, "흑석산옛이름"), number(STANDARD, "흑석산")
+    answers = [forests.get(PATH, params=BBOX).json()["items"], forests.get(f"{PATH}/search", params={"q": "흑석산"}).json()["items"],
+               [forests.get(f"{PATH}/{shown}").json()], [forests.get(f"{PATH}/batch", params={"id": str(shown)}).json()["items"][0]["place"]]]
+    for places in answers:
+        place, = (row for row in places if row["place_id"] == str(shown))
+        assert place["map_place_ids"] == [str(hidden)]
+    assert forests.get(f"{PATH}/{hidden}").json()["map_place_ids"] == []
+
+
+def test_a_place_found_by_its_other_name_is_not_pushed_back(forests):
+    # 주소에만 검색어가 든 짧은 이름보다 앞에 나온다. 하나만 받아도 빠지지 않는다.
+    seed(forests, feature(SITES, "짧은", "숲", 36.5, 127.5, address="가학산길 1", attributes_json={"category": "수목원"}))
+    first = forests.get(f"{PATH}/search", params={"q": "가학산", "limit": 1}).json()["items"]
+    assert [row["name"] for row in first] == ["흑석산자연휴양림"]
+    assert forests.get("/v1/public/search", params={"q": "가학산"}).json()["items"][0]["name"] == "흑석산자연휴양림"
+
+
 def test_the_shown_place_carries_the_other_record(forests):
     shown = forests.get(f"{PATH}/{number(STANDARD, '흑석산')}").json()
     assert (shown["phone_number"], shown["homepage_url"], shown["address"]) == (
@@ -73,7 +92,7 @@ def test_lists_and_photos_of_the_hidden_record_move_to_the_shown_place(forests, 
     run(forests, lambda session: apply_file(session, write(tmp_path, hidden, twins=[UUID(int=7)])))
     rows = forests.get(PATH, params={**BBOX, "listed": True}).json()["items"]
     assert [row["place_id"] for row in rows] == [str(shown)]
-    assert (len(rows[0]["lists"]), len(rows[0]["photos"]), rows[0]["map_place_ids"]) == (2, 1, [str(UUID(int=7))])
+    assert (len(rows[0]["lists"]), len(rows[0]["photos"]), rows[0]["map_place_ids"]) == (2, 1, [str(UUID(int=7)), str(hidden)])
     item, = forests.get(f"{PATH}/lists/{LISTS['2025-2026']}").json()["items"]
     assert (item["name"], item["place"]["place_id"], len(item["place"]["lists"])) == ("명단의 이름", str(shown), 2)
 

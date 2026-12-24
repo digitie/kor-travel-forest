@@ -600,7 +600,7 @@
           },
           "map_place_ids": {
             "default": [],
-            "description": "같은 곳을 가리키는 kor-travel-map의 다른 자료. 확인한 것만 있다",
+            "description": "같은 곳을 가리키는 다른 번호. kor-travel-map의 다른 자료 가운데 확인한 것과, 이 장소가 대신하는 수목원 자료의 번호다",
             "items": {
               "format": "uuid",
               "type": "string"
@@ -875,7 +875,7 @@
           },
           "map_place_ids": {
             "default": [],
-            "description": "같은 곳을 가리키는 kor-travel-map의 다른 자료. 확인한 것만 있다",
+            "description": "같은 곳을 가리키는 다른 번호. kor-travel-map의 다른 자료 가운데 확인한 것과, 이 장소가 대신하는 수목원 자료의 번호다",
             "items": {
               "format": "uuid",
               "type": "string"
