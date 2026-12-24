@@ -93,7 +93,7 @@ export const PAGE_HEADINGS = {
   "/forests/lists": { title: "추천 명단", description: "한국관광 100선, 수목원·정원 스탬프투어처럼 다른 기관이 고른 명단에 든 숲·산 장소를 확인합니다." },
   "/ops": { title: "운영 콘솔", description: "파이프라인, 수집 신선도, API 호출과 로그를 확인합니다." },
   "/settings/audit": { title: "로그인·관리자 감사", description: "관리 화면 로그인·로그아웃 결과를 확인합니다." },
-  "/settings/credentials": { title: "비밀번호·키", description: "관리자 비밀번호와 제공기관 키를 관리합니다." },
+  "/settings/credentials": { title: "비밀번호·키", description: "관리자 계정, 비밀번호, 제공기관 키를 관리합니다." },
   "/settings": { title: "설정", description: "관리 화면 로그인 기록과 제공기관 키 상태를 확인하고, 관리자는 제공기관 키를 바꿉니다." },
   "/api-test": { title: "API 점검", description: "이 화면은 저장 데이터 조회 경로만 테스트합니다. 수집·백업 API는 여기에 노출하지 않습니다." },
 } as const satisfies Record<
