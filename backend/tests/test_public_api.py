@@ -17,7 +17,7 @@ from app import public_api
 from app.core.time_utils import now_utc
 from app.main import create_app
 from app.models import ForestCollectionState, SourceFeature
-from app.services import public_catalog
+from app.services import public_catalog, same_forests
 from app.services.elevation import elevation_profile
 from app.services.place_ids import MapPlace, assign_place_ids, forest_place_id, import_map_places
 from app.services.source_geometry import encode_lines
@@ -146,7 +146,7 @@ def test_confirmed_pairs_are_shown_once():
     def place(source, key, latitude, **attributes):
         row = feature(source, key, key.split("::")[0], latitude, 127.0, attributes_json=attributes)
         return public_catalog.Place(key, "forest", "", "", row.name, 127.0, latitude, "", row=row)
-    for site, standard in public_catalog.SAME_FORESTS.items():
+    for site, standard in same_forests.SAME_FORESTS.items():
         pair = [place(SITES, site, 36.0, category="휴양림"), place(FORESTS, standard, 36.015)]
         assert [item.id for item in public_catalog.without_repeated_forests(pair)] == [standard]
         assert public_catalog.without_repeated_forests(pair[:1]) == pair[:1]  # 표준데이터에서 빠지면 위치도의 것을 보여 준다.

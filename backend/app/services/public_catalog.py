@@ -4,7 +4,7 @@
 줄지 않는다. 1분에 한 번 마지막 성공 시각을 보고 달라졌으면 다시 읽는다. 다시 읽지 못하면 갖고 있던 목록을 계속 쓴다.
 
 - 산길은 산이나 둘레길 이름 하나로 묶는다. 원천의 코스 이름이 번호뿐이라 낱개로는 고를 수 없다.
-- 휴양림은 두 자료에 함께 있다. 이름과 위치가 맞으면 표준데이터만 보여 준다.
+- 휴양림은 두 자료에 함께 있다. 이름과 위치가 맞으면 표준데이터만 보여 준다(`same_forests.py`).
 - 읽을 수 없는 행은 건너뛰고 수를 로그에 남긴다. 행 하나 때문에 지도 전체가 멈추지 않는다.
 """
 
@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.models import ForestCollectionState, PlaceId, SourceFeature
 from app.service_exports import begin_snapshot
 from app.services.mountain_courses import COURSE_DATES, COURSE_SUBSETS, TOP_100_SUBSET
+from app.services.same_forests import SITES, STANDARD, repeated_forests
 from app.services.source_feature_identity import haversine_meters
 from app.services.source_features import DATASETS
 
@@ -55,16 +56,6 @@ RESTROOM_MIN_ZOOM = 11.0
 TRAIL_MIN_ZOOM = 9.0
 #: 지도를 가장 크게 확대한 단계. 웹의 MAX_ZOOM과 같다.
 MAX_ZOOM = 18.0
-SAME_FOREST_METERS, SAME_SPOT_METERS = 1000.0, 50.0
-#: 이름이나 위치가 달라 위의 기준으로는 가려지지 않는 같은 휴양림. 위치도의 식별자 → 표준데이터의 식별자.
-#: 두 자료의 주소와 전화번호를 하나씩 견줘 정했다. 비슷해 보인다고 더하지 않는다.
-SAME_FORESTS = {
-    "가학산자연휴양림::46820380": "흑석산자연휴양림::전남광주통합특별시",
-    "남이자연휴양림::44710360": "금산산림문화타운::충청남도",
-    "무주자연휴양림::45730320": "반딧불 자연휴양림::전북특별자치도",
-    "주작산자연휴양림::46810350": "주작산자연휴양림::전남광주통합특별시",
-    "태백고원자연휴양림::42190104": "태백고원자연휴양림::강원특별자치도",
-}
 #: 목록을 읽는 시간의 상한. 목록이 아직 없으면 요청이 이만큼 기다린다.
 CHECK_SECONDS, RETRY_SECONDS, LOAD_SECONDS = 60.0, 10.0, 10.0
 #: 장소 번호만 바뀌면(Map 번호 이어받기) 성공 시각이 그대로다. 그때도 늦지 않게 다시 읽는다.
@@ -87,6 +78,8 @@ class Place:
     row: Any = None
     #: 소문자로 바꾼 검색 대상. 이름, 주소, 지역.
     text: str = ""
+    #: 이 휴양림을 가리키는 위치도의 행. 목록에는 이 장소만 나온다.
+    repeated: tuple[Any, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -135,30 +128,21 @@ def kilometers(meters: float) -> str:
     return f"{meters / 1000:.1f}km"
 
 
-_GENERIC = re.compile(r"[\s()]|국립|도립|군립|시립|자연|치유의숲|휴양림")
-
-
-def _core(name: str) -> str:
-    return _GENERIC.sub("", name)
-
-
 def without_repeated_forests(places: Sequence[Place]) -> list[Place]:
-    """위치도에만 있는 휴양림은 남기고, 표준데이터에도 있는 휴양림은 표준데이터 것만 남긴다."""
-    standard = [place for place in places if place.row.source == "krforest_recreation_forests"]
-    listed = {place.row.source_entity_id for place in standard}
-
-    def repeated(place: Place) -> bool:
-        if SAME_FORESTS.get(place.row.source_entity_id) in listed:
-            return True
-        core = _core(place.name)
-        for other in standard:
-            apart, known = distance(place, other), _core(other.name)
-            if apart <= SAME_SPOT_METERS or (apart <= SAME_FOREST_METERS and core and known and (core in known or known in core)):
-                return True
-        return False
-
-    return [place for place in places if not (
-        place.row.source == "krforest_arboretums" and place.row.attributes_json.get("category") == "휴양림" and repeated(place))]
+    """위치도에만 있는 휴양림은 남기고, 표준데이터에도 있는 휴양림은 표준데이터 것만 남긴다. 위치도의 이름과 주소로도 찾게 한다."""
+    pairs = repeated_forests(place.row for place in places)
+    repeated: dict[str, list[Place]] = defaultdict(list)
+    for place in places:
+        if place.row.source == SITES and (shown := pairs.get(place.row.source_entity_id)):
+            repeated[shown].append(place)
+    kept = []
+    for place in places:
+        if place.row.source == SITES and place.row.source_entity_id in pairs:
+            continue
+        if place.row.source == STANDARD and (others := repeated.get(place.row.source_entity_id)):
+            place = replace(place, repeated=tuple(other.row for other in others), text=" ".join((place.text, *(other.text for other in others))))
+        kept.append(place)
+    return kept
 
 
 def _place(row: Any) -> Place:
@@ -307,7 +291,9 @@ def search(catalog: Catalog, word: str, kinds: Iterable[Kind], limit: int) -> li
 
     def rank(place: Place) -> tuple[Any, ...]:
         name = place.name.lower()
-        return not name.startswith(word), word not in name, KINDS.index(place.kind), len(name), name
+        names = [name, *(row.name.lower() for row in place.repeated)]
+        return (not any(each.startswith(word) for each in names), not any(word in each for each in names),
+                KINDS.index(place.kind), len(name), name)
 
     return sorted((place for place in catalog.places if place.kind in wanted and word in place.text), key=rank)[:limit]
 
