@@ -3279,6 +3279,21 @@
             ],
             "title": "Daily Share"
           },
+          "day_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "crowded",
+                  "not_today"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day Reason"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"

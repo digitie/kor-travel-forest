@@ -24,7 +24,7 @@
     overflow-wrap: anywhere;
   }
   & [data-slot="ops-ref"] { max-width: 100%; }
-  & :is(a, button) { min-height: var(--control-h-sm); }
+  & a { min-height: var(--control-h-sm); }
   & td:last-child > span { flex-wrap: wrap; }
 }
 
