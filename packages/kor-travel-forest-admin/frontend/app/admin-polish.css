@@ -179,17 +179,7 @@
   }
 
 
-  /* ── 숫자 요약(StatStrip): 줄바꿈해도 구분선·들여쓰기가 맞게 ─────────────────
-     모든 항목에 왼쪽 hairline을 두고 줄 맨 앞 항목의 선만 1px 잘라 숨긴다. */
-  .ktt-admin main [data-slot="stat-strip"]:not(.rounded-panel) {
-    margin-left: -1rem;
-    clip-path: inset(-0.5rem -0.5rem -0.5rem 1px);
-    row-gap: 1.25rem;
-  }
-  .ktt-admin main [data-slot="stat-strip"]:not(.rounded-panel) > * {
-    padding-left: 1rem;
-    border-left: 1px solid var(--border);
-  }
+  /* ── 숫자 요약(StatStrip): 글자 크기와 간격 ─────────────── */
   .ktt-admin main [data-slot="stat-strip"] > * {
     gap: 0.375rem;
   }
