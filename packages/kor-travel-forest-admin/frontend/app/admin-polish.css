@@ -245,7 +245,7 @@
     color: var(--destructive);
   }
   /* 본문에서 글자만 빨갛던 조회 실패 문구도 같은 오류 상자로 보인다(지도 작업면의 겹침 안내는 제외). */
-  :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) :is(p, div)[role="alert"].text-destructive:not(.kt-map-workspace *) {
+  :is(.ktt-admin main, body:has(.ktt-admin) :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"])) :is(p, div)[role="alert"].text-destructive:not([data-slot="alert"], .kt-map-workspace *) {
     margin: 0;
     padding: 0.625rem 0.875rem;
     border: 1px solid color-mix(in oklch, var(--destructive) 35%, transparent);
