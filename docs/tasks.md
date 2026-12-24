@@ -24,6 +24,7 @@
 - [ ] **FOREST-MAP-TWIN-FEES / P3 / PinVi** — 저장된 여행에서 Map 쪽 번호로 연 상세에도 forest의 이용료와 숙박 정보를 붙일지 정한다.
 - [ ] **FOREST-COMMON-UX-PALETTE / P3 / Common·Forest** — `consumer_adoption.py`에 색 파일을 지정하는 옵션을 더한다. common #308과 #310이 병합된 뒤에 한다. 그 뒤
   `common-adoption.yml`이 `ux_lint.py`를 직접 부르는 단계를 지운다.
+- [ ] **FOREST-COMMON-115 / P1 / Forest** — 공용 UI 1.13.0과 Python 1.15.0을 채택한다. 공개 지도의 배치를 공용 틀로 바꾸고, 장소 상세를 아래로 밀어 닫게 한다.
 - [ ] **FOREST-COMMON-MAP-PARTS / P3 / Common·Forest** — 공개 지도의 부품 가운데 [후보](design/2026-12-22-forest-public-map.md#공용으로-올릴-후보)를 common에 올릴지 정한다.
 
 ## 저장소 정리
