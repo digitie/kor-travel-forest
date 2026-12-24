@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { loginPassword } from "./login-password";
 import { requireLoopbackOrigin } from "./mobile-navigation-fixture";
@@ -33,6 +33,16 @@ async function mock(page: Page, actor: string, roles: string[]) {
   });
 }
 
+/** 비밀번호 확인은 서버가 한 번에 하나씩 한다. 다른 worker의 로그인과 겹쳐 "1초 뒤"라고 답하면 다시 보낸다. */
+async function submitPassword(input: Locator, password: string, button: Locator, done: () => Promise<boolean>) {
+  await expect(async () => {
+    if (await done()) return;
+    await input.fill(password, { timeout: 1_000 });
+    await button.click({ timeout: 1_000 });
+    await expect.poll(done, { timeout: 4_000 }).toBe(true);
+  }).toPass({ timeout: 20_000 });
+}
+
 for (const [width, height] of [[1440, 1000], [390, 844]] as const) {
   test(`계정을 더하고 임시 비밀번호로 로그인해 새 비밀번호를 정한다 (${width}px)`, async ({ page, browser, baseURL }) => {
     const origin = requireLoopbackOrigin(baseURL);
@@ -50,9 +60,9 @@ for (const [width, height] of [[1440, 1000], [390, 844]] as const) {
     await create.getByLabel("아이디").fill(username);
     await expect(create.getByRole("checkbox", { name: "운영자" })).toBeChecked();
     await shoot(page, "2-create");
-    await create.getByLabel("내 비밀번호").fill(loginPassword!);
-    await create.getByRole("button", { name: "계정 추가" }).click();
     const issued = page.getByRole("dialog", { name: `${username}의 임시 비밀번호` });
+    await submitPassword(create.getByLabel("내 비밀번호"), loginPassword!, create.getByRole("button", { name: "계정 추가" }),
+      () => issued.isVisible());
     const temporary = await issued.getByLabel("임시 비밀번호", { exact: true }).inputValue();
     // 다른 창에 다녀와 권한을 다시 읽어도 임시 비밀번호가 남아 있어야 한다.
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
@@ -69,9 +79,9 @@ for (const [width, height] of [[1440, 1000], [390, 844]] as const) {
       const next = randomBytes(12).toString("hex");
       await second.goto("/login?next=/collections");
       await second.locator("[data-slot=login-username]").fill(username);
-      await second.locator("[data-slot=login-password]").fill(temporary);
-      await second.getByRole("button", { name: "로그인", exact: true }).click();
-      await expect(second.getByRole("heading", { name: "새 비밀번호를 정하세요" })).toBeVisible();
+      await submitPassword(second.locator("[data-slot=login-password]"), temporary,
+        second.getByRole("button", { name: "로그인", exact: true }),
+        () => second.getByRole("heading", { name: "새 비밀번호를 정하세요" }).isVisible());
       await expect(second.getByLabel("임시 비밀번호", { exact: true })).toBeVisible();
       await shoot(second, "4-first-password");
       await second.goto("/collections");
@@ -98,9 +108,8 @@ for (const [width, height] of [[1440, 1000], [390, 844]] as const) {
       await page.getByRole("dialog", { name: username }).getByRole("button", { name: "사용 중지" }).click();
       const confirm = page.getByRole("dialog", { name: `${username} 계정을 사용 중지할까요?` });
       await shoot(page, "6-disable");
-      await confirm.getByLabel("내 비밀번호").fill(loginPassword!);
-      await confirm.getByRole("button", { name: "사용 중지" }).click();
-      await expect(confirm).toHaveCount(0);
+      await submitPassword(confirm.getByLabel("내 비밀번호"), loginPassword!, confirm.getByRole("button", { name: "사용 중지" }),
+        async () => !(await confirm.isVisible()));
       await second.goto("/collections");
       await expect(second).toHaveURL(/\/login/);
     } finally {
