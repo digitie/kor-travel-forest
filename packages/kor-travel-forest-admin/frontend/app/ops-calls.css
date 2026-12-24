@@ -26,6 +26,10 @@
   & [data-slot="ops-ref"] { max-width: 100%; }
   & a { min-height: var(--control-h-sm); }
   & td:last-child > span { flex-wrap: wrap; }
+  /* 좁은 화면에서 "상세" 링크를 옆의 단추(공용 44px)와 맞춘다. */
+  @media (max-width: 767px) {
+    & td:last-child a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+  }
 }
 
 @container ops-calls (max-width: 879px) {
