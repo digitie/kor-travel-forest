@@ -265,8 +265,11 @@
   }
 }
 
-@media (max-width: 47.99rem) and (pointer: fine) {
-  .ktt-admin main [data-slot="button"][data-size="sm"]:not([data-variant="link"]) { min-height: 2rem; }
+/* 공용이 44px로 정한 단추(max-md:min-h-11)를 이기지 않게 utilities보다 앞선 레이어에 둔다. */
+@layer components {
+  @media (max-width: 47.99rem) and (pointer: fine) {
+    .ktt-admin main [data-slot="button"][data-size="sm"]:not([data-variant="link"]) { min-height: 2rem; }
+  }
 }
 
 /* 공용 map-controls.css의 필터 칸 select·검색 입력(30px)은 레이어 밖이라 여기서 덮는다.
