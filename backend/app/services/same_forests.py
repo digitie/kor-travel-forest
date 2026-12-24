@@ -84,7 +84,8 @@ def repeated_standard(rows: Iterable[Any]) -> dict[str, str]:
             and isinstance(row.attributes_json, dict) and row.attributes_json.get("area_as_published") and name(row)]
     found: dict[str, str] = {}
     for row in rows:
-        same = [other for other in rows if age(other) > age(row) and not other.retired_at
+        # 원천에서 빠진 기록은 기준일을 보지 않고 남아 있는 기록에 잇는다. 빠진 기록은 대표가 되지 않는다.
+        same = [other for other in rows if not other.retired_at and (row.retired_at or age(other) > age(row))
                 and other.attributes_json["area_as_published"] == row.attributes_json["area_as_published"]
                 and any(value and value == getattr(other, key) for key in ("homepage_url", "phone_number") if (value := getattr(row, key)))
                 and (name(row) in name(other) or name(other) in name(row))
@@ -103,7 +104,7 @@ def hidden_forests(rows: Iterable[Any]) -> dict[tuple[str, str], str]:
     rows = [row for row in rows if row.source != STANDARD or not row.retired_at or row.source_entity_id in older]
 
     def last(key: str) -> str:
-        while key in older:  # 언제나 더 새로운 기록으로 가므로 돌지 않는다.
+        while key in older:  # 은퇴한 것에서 남은 것으로, 그다음에는 더 새로운 것으로만 가므로 돌지 않는다.
             key = older[key]
         return key
 

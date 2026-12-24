@@ -176,6 +176,7 @@ def test_an_old_record_that_left_the_source_still_leads_to_the_newest(chain, tmp
     for params in (BBOX, {**BBOX, "listed": True}):
         row, = chain.get(PATH, params=params).json()["items"]
         assert (row["place_id"], len(row["lists"]), row["map_place_ids"]) == (str(shown), 2, [str(old), str(site)])
+        assert [bool(other["retired_at"]) for other in row["attributes"]["also_listed"]] == [True, False]
     item, = chain.get(f"{PATH}/lists/{LISTS['2025-2026']}").json()["items"]
     assert item["place"]["place_id"] == str(shown)
     place = chain.get(f"{PATH}/{old}").json()
@@ -187,7 +188,17 @@ def test_an_old_record_that_left_the_source_still_leads_to_the_newest(chain, tmp
 def test_records_come_back_when_the_newest_leaves(chain):
     run(chain, lambda session: session.execute(update(SourceFeature).where(SourceFeature.source_entity_id == "새것").values(retired_at=now_utc())))
     row, = chain.get(PATH, params=BBOX).json()["items"]
-    assert (row["place_id"], row["map_place_ids"]) == (str(number(STANDARD, "옛것")), [str(number(SITES, "위치도"))])
+    assert (row["place_id"], row["map_place_ids"]) == (
+        str(number(STANDARD, "옛것")), [str(number(STANDARD, "새것")), str(number(SITES, "위치도"))])
+
+
+@pytest.mark.parametrize("left, stays", (("가", "나"), ("나", "가")))
+def test_a_renamed_record_with_the_same_date_leads_to_the_one_that_stays(client, left, stays):
+    """이름만 바뀌어 다시 등록되면 기준일이 같다. 식별자 순서와 상관없이 원천에 남은 쪽으로 잇는다."""
+    seed(client, standard(left, "가온산자연휴양림(나루)", 37.001, "2026-11-01", retired_at=now_utc()),
+         standard(stays, "가온산자연휴양림", 37.0, "2026-11-01"))
+    row, = client.get(PATH, params=BBOX).json()["items"]
+    assert (row["place_id"], row["map_place_ids"]) == (str(number(STANDARD, stays)), [str(number(STANDARD, left))])
 
 
 def test_values_of_a_record_that_left_the_source_are_not_borrowed(client):

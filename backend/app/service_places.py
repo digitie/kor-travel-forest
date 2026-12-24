@@ -90,7 +90,8 @@ def _place(row: Any, extras: Mapping[int, Extras], same: SameForests) -> dict[st
         place["attributes"] = {**row.attributes_json, "also_listed": [{
             "place_id": str(site.place_id), "dataset": site.source, "name": site.name, "address": site.address,
             "phone_number": site.phone_number, "homepage_url": site.homepage_url, "attribution": DATASETS[site.source].attribution,
-            "reference_date": site.attributes_json.get("reference_date") or DATASETS[site.source].reference_date} for site in sites]}
+            "reference_date": site.attributes_json.get("reference_date") or DATASETS[site.source].reference_date,
+            "retired_at": serialize_utc(site.retired_at) if site.retired_at else None} for site in sites]}
     return place
 
 
