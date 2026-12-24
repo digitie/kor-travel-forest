@@ -23,7 +23,7 @@ from sqlalchemy import text
 
 from app.core import ops_console
 from app.core.config import Settings
-from app.core.ops_actions import OpsError, ForestActions, run_disabled, validate
+from app.core.ops_actions import TIERS, OpsError, ForestActions, run_disabled, validate
 from app.core.ops_dagster import DOCUMENTS, REPOSITORY, SUBMISSION_TAG, OpsDagster
 from app.main import create_app
 
@@ -135,6 +135,20 @@ class FakeDagster:
         raise AssertionError(operation)
 
 
+async def insert_unfinished(action_id: str, lease_seconds: int) -> None:
+    engine = ops_console.ops_engine(PG_URL, application_name="forest-ops-action-test")
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text(
+                "INSERT INTO ops_console.ops_action (actor, action_id, action, tier, target_kind, target_id, params, "
+                "dry_run, request_fingerprint, state, lease_until, attempt_token) VALUES ('stopped-admin', "
+                "CAST(:id AS uuid), 'failure.ack', :tier, 'signature', 'sig', '{}', false, 'unused', 'in_progress', "
+                "now() + make_interval(secs => :lease), gen_random_uuid())"),
+                {"id": action_id, "tier": TIERS["failure.ack"], "lease": lease_seconds})
+    finally:
+        await engine.dispose()
+
+
 @needs_pg
 def test_action_status_resolves_existing_launch_without_resubmitting(monkeypatch: pytest.MonkeyPatch) -> None:
     fake = FakeDagster()
@@ -175,6 +189,14 @@ def test_action_status_resolves_existing_launch_without_resubmitting(monkeypatch
                   for role in ("admin", "operator")}
         assert action in [row["action_id"] for row in recent["admin"]["recent_actions"]]
         assert (recent["operator"]["recent_actions"], recent["operator"]["recent_actions_scope"]) == ([], "own")
+        # 결과를 적지 못하고 끊긴 동작. 처리할 시간이 지나기 전에는 처리 중이고, 지나면 결과를 모르는 것이다.
+        for lease, result, code in ((60, None, "IDEMPOTENCY_IN_PROGRESS"), (-1, "unknown", None)):
+            lost = str(uuid4())
+            asyncio.run(insert_unfinished(lost, lease))
+            state = client.get(f"{prefix}/{lost}", headers=other).json()["data"]
+            assert (state["result"], state["reason_code"]) == ("unknown", code)
+            overview = client.get("/v1/ops/overview", headers=other).json()["data"]
+            assert [row["result"] for row in overview["recent_actions"] if row["action_id"] == lost] == [result]
 
     async def read_audit():
         engine = ops_console.ops_engine(PG_URL, application_name="forest-ops-action-test")

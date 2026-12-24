@@ -74,7 +74,7 @@ export function Logs({ id, liveUrl, liveEnabled }: { id: string; liveUrl: string
       url: liveUrl, onDenied: discardAdminView, getTicket: getOpsTicket, poll: pollOps, fetchPage: fetchForestSystemLogs,
       requestHref: request, runHref,
     } : undefined}
-    actions={<Link className="underline" href={requestHref(id)}>요청 추적</Link>}
+    actions={<Link className="underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" href={requestHref(id)}>요청 추적</Link>}
     scopeNote="관리자는 모든 계정의 감사 기록을, 운영자는 자기 기록만 봅니다."
     requestNote="요청 기록은 저장된 표본으로, 전체 요청 수와 다를 수 있습니다."
     searchLimitNote="검색 후보 1만 건을 확인했습니다. 기간을 줄이거나 원천이나 최소 수준을 선택해 주세요." />;

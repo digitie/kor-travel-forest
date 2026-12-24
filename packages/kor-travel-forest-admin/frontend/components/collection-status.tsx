@@ -123,7 +123,7 @@ function ProviderCollectionRows({ providers, query, dagster, canDagster }: Pick<
             { label: "다음 실행 예약", value: canDagster && item.mode === "scheduled" ? "하단 Dagster 스케줄 확인" : item.mode === "scheduled" ? "확인 불가" : "정기 수집 없음" },
             { label: "설정 주기", value: intervalLabel(item.interval_seconds) },
           ]} />
-          <p className="text-xs text-text-secondary">{item.job_name && canDagster ? <Link className="text-brand underline-offset-4 hover:underline" href={jobRunHref(item.job_name, dagster)}>{JOB_LABELS[item.job_name] ?? item.job_name} · 실행 확인</Link> : item.job_name || "연결된 정기 수집 작업 없음"} · {item.enabled ? "수집/조회 설정 활성" : "설정 비활성 또는 미연결"}</p>
+          <p className="text-xs text-text-secondary">{item.job_name && canDagster ? <Link className="text-brand underline-offset-4 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" href={jobRunHref(item.job_name, dagster)}>{JOB_LABELS[item.job_name] ?? item.job_name} · 실행 확인</Link> : item.job_name || "연결된 정기 수집 작업 없음"} · {item.enabled ? "수집/조회 설정 활성" : "설정 비활성 또는 미연결"}</p>
           {item.error_code ? <p className={fieldCompletenessDegraded(item) ? "text-xs text-warning" : "text-xs text-destructive"}>{providerErrorMessage(item)}</p> : null}
         </div>
       </details>)}

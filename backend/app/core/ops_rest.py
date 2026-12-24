@@ -71,6 +71,8 @@ from app.core.ops_collection_diagnostics import event_diagnostics
 from app.services.source_features import DATASETS
 
 CAPABILITIES = ("overview", "dagster", "failures", "datasets", "resources", "calls", "logs")
+# 결과를 적지 못하고 처리할 시간이 지난 동작은 처리 중이 아니라 결과를 모르는 것이다.
+SHOWN_RESULT_SQL = "coalesce(result, CASE WHEN lease_until < now() THEN 'unknown' END) AS result"
 RunStatuses = Literal["QUEUED", "NOT_STARTED", "STARTING", "STARTED", "CANCELING", "SUCCESS", "FAILURE", "CANCELED", "MANAGED"]
 PageSize = Annotated[int, Query(ge=1, le=200)]
 Cursor = Annotated[str | None, Query(max_length=4096)]
@@ -433,7 +435,7 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
         if not access.all_actors or not can_read_audit(caller.scopes) or not names:
             return None
         rows = await rest.reads.rows(
-            "SELECT action, target_kind, target_id, result, effect, reason_code, "
+            f"SELECT action, target_kind, target_id, {SHOWN_RESULT_SQL}, effect, reason_code, "
             "coalesce(effect->>'actor_name', actor) AS actor_name FROM ops_console.ops_action "
             "WHERE action_id = CAST(:action_id AS uuid) AND actor <> :self "
             "AND action = ANY(CAST(:names AS text[])) LIMIT 2",
@@ -557,7 +559,7 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
         if not can_read_audit(caller.scopes) or not names:
             return []
         return await rest.reads.rows(
-            "SELECT action_id::text, action, target_kind, target_id, result, "
+            f"SELECT action_id::text, action, target_kind, target_id, {SHOWN_RESULT_SQL}, "
             "coalesce(effect->>'actor_name', actor) AS actor, created_at AS at "
             f"FROM ops_console.ops_action WHERE {ACTION_VISIBLE_SQL} AND action = ANY(CAST(:names AS text[])) "
             "ORDER BY created_at DESC LIMIT 10",
