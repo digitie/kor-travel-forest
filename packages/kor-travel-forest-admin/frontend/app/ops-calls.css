@@ -34,6 +34,10 @@
   @media (max-width: 767px) {
     & td:last-child a { display: inline-flex; align-items: center; min-height: 2.75rem; }
   }
+  /* 터치 화면은 넓어도 44px다. */
+  @media (pointer: coarse) {
+    & td:last-child :is(a, button) { min-height: 2.75rem; }
+  }
 }
 
 @container ops-calls (max-width: 879px) {
