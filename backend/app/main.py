@@ -258,6 +258,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_credentials=False,
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["Content-Type"],
+        expose_headers=["X-Request-ID"],
     )
 
     # 2026-10-02 사고(ADR-012): /v1/admin/backups*가 인증 없이 공개됐다.

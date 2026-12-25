@@ -21,6 +21,12 @@ def test_every_error_carries_the_request_id(client, path, headers, status):
     assert all(set(row) == {"field", "message"} and row["field"] for row in body["errors"])
 
 
+def test_browsers_can_read_the_request_id(client):
+    response = client.get("/version", headers={"origin": "http://localhost:3000"})
+    assert response.headers["access-control-expose-headers"] == "X-Request-ID"
+    assert response.headers["x-request-id"]
+
+
 def test_unhandled_error_carries_the_request_id(test_settings):
     app = create_app(test_settings)
 
