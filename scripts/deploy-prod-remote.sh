@@ -3,9 +3,13 @@ set -euo pipefail
 
 # Manager registry가 forest 소유 호스트임을 확인한 뒤 실행하는 deploy 단계다. 공용 DB 대상은 아래 DSN 검사가 고정한다. 로컬 Git checkout은
 # 필요하지 않으며,
-# deploy-prod.sh가 staging한 candidate artifact 또는 cutover 직후의 staged artifact를 쓴다.
+# deploy-prod.sh가 옮겨 둔 소스와 미리 만든 이미지로만 배포한다. 운영 서버에서 이미지를 만들지 않는다.
 if [[ "$#" != 2 || "$1" != "--host" || -z "$2" ]]; then
   echo "Usage: $0 --host <IPv4 address>" >&2
+  exit 2
+fi
+if [[ "${DEPLOY_MODE:-}" != "deploy-prebuilt" ]]; then
+  echo "Refusing production deployment: DEPLOY_MODE must be deploy-prebuilt." >&2
   exit 2
 fi
 REMOTE_HOST="$2"
@@ -36,8 +40,8 @@ fi
 python3 "${SCRIPT_DIR}/validate-deploy-host.py" --host "${REMOTE_HOST}" --env-file "${REMOTE_APP_DIR}/${REMOTE_ENV_FILE}"
 python3 "${SCRIPT_DIR}/prepare-deploy-storage.py" --app-dir "${REMOTE_APP_DIR}" --check-only
 
-# deploy-prod.sh의 자식이면 FD 9의 열린 파일 설명과 lock을 상속한다.
-# 수동 실행이면 여기서 동일 lock을 새로 잡는다. 경로가 다른 FD는 재사용하지 않는다.
+# 부른 쪽이 이미 이 lock을 FD 9로 잡고 있으면 그대로 쓰고, 아니면 여기서 잡는다.
+# 경로가 다른 FD는 재사용하지 않는다.
 release_lock_path="/home/digitie/apps/.kor-travel-forest-build/.kor-travel-forest-deploy.lock"
 [[ ! -L "${release_lock_path}" ]] || { echo "Refusing deployment: symlink lock." >&2; exit 2; }
 if [[ "$(readlink -f "/proc/$$/fd/9" 2>/dev/null || true)" != "$(realpath -m -- "${release_lock_path}")" ]]; then
@@ -55,16 +59,12 @@ fi
 bash ./scripts/verify-release-stage.sh "${REMOTE_APP_DIR}" "${CANDIDATE_SHA}"
 
 # 외부 controller의 strict 선택과 고정 receipt는 운영 env가 덮어쓰지 못한다.
-requested_deploy_mode="${DEPLOY_MODE:-deploy}"
 prebuilt_handoff_file="${PREBUILT_HANDOFF_FILE:-}"
 prebuilt_handoff_sha256="${PREBUILT_HANDOFF_SHA256:-}"
-readonly requested_deploy_mode prebuilt_handoff_file prebuilt_handoff_sha256
+readonly prebuilt_handoff_file prebuilt_handoff_sha256
 set -a
 source "${REMOTE_ENV_FILE}"
 set +a
-if [[ "${requested_deploy_mode}" == "deploy-prebuilt" ]]; then
-  DEPLOY_MODE=deploy-prebuilt
-fi
 
 require_exact() {
   local name="$1"
@@ -106,42 +106,15 @@ fi
 export KOR_TRAVEL_DAGSTER_SHARED_INSTANCE_CONFIG="${manager_instance_path}"
 
 RUNTIME_ENV_FILE="$(mktemp "${REMOTE_APP_DIR}/.env.prod.runtime.XXXXXX")"
-ROLLBACK_RUNTIME_ENV_FILE=""
-PREVIOUS_CODE_SERVER_IMAGE=""
-PREVIOUS_CODE_SERVER_TAG=""
-DEPLOYMENT_REPLACEMENT_STARTED=false
-DEPLOYMENT_VERIFIED=false
-# 자동 code-server rollback 자격. 교체 전 DB가 이미 후보의 Alembic head였고(스키마 불변), 실패가 compose up·
-# code-server health·location 적재 단계에서 났을 때만 참이다. migration이 적용된 뒤 code-server만 옛 이미지로
-# 되돌리면 새 스키마 위에서 옛 수집기가 새 API와 함께 도는 혼합 release가 되므로 그때는 forward-fix로 고친다.
-CODE_SERVER_ROLLBACK_ELIGIBLE=false
-CODE_SERVER_ROLLBACK_BLOCKER=""
 PREBUILT_COMPOSE_FILE=""
 cleanup_remote() {
   local exit_status=$?
   set +e
-  # strict controller만 child의 실제 종료·새 probe·drain0 뒤 복구를 결정한다.
-  if [[ "${DEPLOY_MODE:-deploy}" != "deploy-prebuilt" ]]; then
-  if [[ "${DEPLOYMENT_REPLACEMENT_STARTED}" == true && "${DEPLOYMENT_VERIFIED}" != true ]]; then
-    if [[ "${CODE_SERVER_ROLLBACK_ELIGIBLE}" != true ]]; then
-      echo "==================================================================" >&2
-      echo "배포 검증 실패 — 자동 rollback 없음: ${CODE_SERVER_ROLLBACK_BLOCKER:-자동 rollback 자격이 없다}." >&2
-      echo "옛 code-server만 되돌리면 새 스키마·새 API와 섞인다. 원인을 고친 release로 다시 배포(forward-fix)한다." >&2
-      echo "==================================================================" >&2
-    elif rollback_dagster_code_server; then
-      echo "배포 검증 실패: 이전 Dagster code-server release로 복구했다." >&2
-    else
-      echo "배포 검증과 Dagster code-server 복구가 모두 실패했다. Manager에서 ${dagster_location:-kor-travel-forest} location을 확인해야 한다." >&2
-    fi
-  fi
-  fi
+  # 실패해도 여기서 되돌리지 않는다. 복구는 이 스크립트를 부른 쪽이 정한다.
   if [[ -n "${PREBUILT_COMPOSE_FILE:-}" ]]; then
     rm -f -- "${PREBUILT_COMPOSE_FILE}"
   fi
   rm -f -- "${RUNTIME_ENV_FILE}"
-  if [[ -n "${ROLLBACK_RUNTIME_ENV_FILE}" ]]; then
-    rm -f -- "${ROLLBACK_RUNTIME_ENV_FILE}"
-  fi
   exit "${exit_status}"
 }
 trap cleanup_remote EXIT
@@ -150,9 +123,8 @@ printf 'RELEASE_SHA=%s\n' "${CANDIDATE_SHA}" >> "${RUNTIME_ENV_FILE}"
 printf 'KOR_TRAVEL_DAGSTER_SHARED_INSTANCE_CONFIG=%s\n' \
   "${KOR_TRAVEL_DAGSTER_SHARED_INSTANCE_CONFIG}" >> "${RUNTIME_ENV_FILE}"
 chmod 600 "${RUNTIME_ENV_FILE}"
-# 백엔드 계열 이미지는 release마다 자기 태그를 받는다. `up --build`가 backend를 이 이름으로 빌드하고
-# migrate·Dagster 서비스도 같은 이미지로 뜬다. env 파일에 두면 다음 release가 같은 태그를 덮어써
-# 이전 release 이미지가 dangling이 되므로 셸 env로만 준다(셸 env가 --env-file보다 우선한다).
+# 백엔드 계열 이미지는 release마다 자기 태그를 받는다. migrate·Dagster 서비스도 같은 이미지로 뜬다. env 파일에 두면
+# 다음 release가 옛 태그를 읽으므로 셸 env로만 준다(셸 env가 --env-file보다 우선한다).
 export BACKEND_RUNTIME_IMAGE="kor-travel-forest-backend:rel-${CANDIDATE_SHA:0:12}"
 # 위 `set -a; source`는 env 파일의 `RELEASE_SHA=` 줄도 셸 env로 export한다. 셸 env가 --env-file보다
 # 우선하므로 runtime env에서 그 줄을 지운 것만으로는 옛 SHA가 이긴다. 셸 env도 candidate로 덮는다.
@@ -178,16 +150,6 @@ if [[ ! "${KOR_TRAVEL_DAGSTER_SHARED_APP_PASSWORD:-}" =~ ^[A-Za-z0-9._~-]+$ ]]; 
   echo "Refusing production deployment: KOR_TRAVEL_DAGSTER_SHARED_APP_PASSWORD must be the Manager shared Dagster password (URI-unreserved characters)." >&2
   exit 2
 fi
-# DEPLOY_MODE=prepare-shared-dagster-cutover: 이미지만 빌드하고, Manager의 전환 스크립트
-# (`dagster-shared-cutover.sh forest forward`)가 `EXTERNAL_ENV_FILE`로 쓸 env 파일을 남긴 뒤 끝난다.
-# 컨테이너는 바꾸지 않는다 — code-server를 공용 instance로 옮기는 일은 옛 daemon을 먼저 멈추는 전환
-# 스크립트만 한다(이중 발화 방지).
-DEPLOY_MODE="${DEPLOY_MODE:-deploy}"
-if [[ "${DEPLOY_MODE}" != "deploy" && "${DEPLOY_MODE}" != "prepare-shared-dagster-cutover" && "${DEPLOY_MODE}" != "deploy-prebuilt" ]]; then
-  echo "Refusing production deployment: DEPLOY_MODE must be deploy, prepare-shared-dagster-cutover or deploy-prebuilt." >&2
-  exit 2
-fi
-CUTOVER_ENV_FILE="${REMOTE_APP_DIR}/.env.prod.shared-dagster-cutover"
 # staged release의 추적 파일을 그대로 쓴다. 호스트에 따로 설치한 사본은 없다.
 FOREST_OVERRIDE_FILE="${REMOTE_APP_DIR}/forest.override.yml"
 
@@ -225,34 +187,20 @@ dagster_runs_on_host() {
   [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$2" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
   [[ "${1%.*}" == "${2%.*}" ]] && ((10#${1##*.} <= 10#${2##*.}))
 }
-# 이 release의 Alembic head가 운영 DB의 현재 revision인가 — 전환은 migrate를 돌리지 않는다.
-database_at_release_head() {
-  compose run --rm --no-deps -T migrate alembic current 2>/dev/null | grep -q '(head)'
-}
-
 # The manager workspace and registry pin this location to 12406. Validate the tracked overlay and its
 # rendered effect before any image build or container replacement.
 # Manager current release 표식(ADR-60): 실행 중 이미지가 current와 다르면 어떤 파일·컨테이너도 바꾸기 전에 멈춘다.
-# prepare 모드는 컨테이너를 바꾸지 않으므로 표식을 보지 않는다.
 source "${SCRIPT_DIR}/manager-release-pointer.sh"
-if [[ "${DEPLOY_MODE}" != "prepare-shared-dagster-cutover" ]]; then
-  require_release_pointer_in_sync || exit 2
-fi
-# Check the staged model before building. The prepare mode hands off to
-# the old shared-plane cutover, so it is also limited to a mountless code server.
+require_release_pointer_in_sync || exit 2
+# Check the staged model before replacing anything.
 if [[ ! -f "${FOREST_OVERRIDE_FILE}" || -L "${FOREST_OVERRIDE_FILE}" ]]; then
   echo "Refusing production deployment: staged release is missing a regular forest.override.yml." >&2
   exit 2
 fi
 verify_legacy_compose compose || exit 2
-# 이미지를 만드는 동안에는 기존 수집기를 계속 운영한다.
-if [[ "${DEPLOY_MODE}" == "deploy-prebuilt" ]]; then
-  PREBUILT_COMPOSE_FILE="$(mktemp "${REMOTE_APP_DIR}/.prebuilt-compose.XXXXXX.json")"
-  strict_prebuilt_gate --overlay > "${PREBUILT_COMPOSE_FILE}"
-  verify_legacy_compose compose || exit 2
-else
-compose build
-fi
+PREBUILT_COMPOSE_FILE="$(mktemp "${REMOTE_APP_DIR}/.prebuilt-compose.XXXXXX.json")"
+strict_prebuilt_gate --overlay > "${PREBUILT_COMPOSE_FILE}"
+verify_legacy_compose compose || exit 2
 
 # code-server의 dagster는 공용 plane 호스트와 같은 minor이고 호스트보다 높지 않아야 한다. 높으면 공용 webserver가 unhealthy가 되어
 # 다른 테넌트까지 내려간다(버전 상한). 호스트를 먼저 올리므로 앱은 한동안 더 낮은 patch로 돈다(Manager docs/dagster-host-upgrade.md).
@@ -264,41 +212,11 @@ if ! dagster_runs_on_host "${image_version}" "${host_version}"; then
   exit 2
 fi
 
-if [[ "${DEPLOY_MODE}" == "prepare-shared-dagster-cutover" ]]; then
-  # Manager 전환은 code-server만 다시 만들고 Alembic migrate를 돌리지 않는다. 이 release에 운영 DB가 아직 받지 않은
-  # migration이 있으면 새 code-server가 옛 schema 위에서 돈다 — 펜스 전, 여기서 멈춘다. 그런 migration은 먼저 일반
-  # 배포(합류 전 release)로 반영한다.
-  database_at_release_head || {
-    echo "Refusing prepare: the production database is not at this release's Alembic head. Deploy the pending migrations first (normal deploy of a pre-join release), then prepare again." >&2
-    exit 2
-  }
-  verify_manager_instance_config || exit 2
-  cutover_env_tmp="$(mktemp "${CUTOVER_ENV_FILE}.XXXXXX")"
-  cat "${RUNTIME_ENV_FILE}" > "${cutover_env_tmp}"
-  printf 'BACKEND_RUNTIME_IMAGE=%s\n' "${BACKEND_RUNTIME_IMAGE}" >> "${cutover_env_tmp}"
-  chmod 600 "${cutover_env_tmp}"
-  mv -f -- "${cutover_env_tmp}" "${CUTOVER_ENV_FILE}"
-  echo "Built ${BACKEND_RUNTIME_IMAGE}; wrote ${CUTOVER_ENV_FILE} (0600). No containers were changed."
-  echo "Next (root, right after installing the Manager release): systemd-run --unit=dagster-cutover-forest --collect -E EXTERNAL_ENV_FILE=${CUTOVER_ENV_FILE} /opt/kor-travel-docker-manager/scripts/dagster-shared-cutover.sh forest forward <manager-sha>"
-  exit 0
-fi
-
-# ── 일반 배포(공용 plane 합류 뒤) ───────────────────────────────────────────────
 dagster_code_server="${COMPOSE_PROJECT_NAME}-dagster-code-server-1"
 dagster_location="kor-travel-forest"
-# 공용 webserver의 loopback(인증 없음, host network). 이 프로젝트의 run만 본다 — 공용 instance에는 다른
-# 테넌트의 run이 함께 있다. `dagster/code_location`은 Dagster가 launch된 모든 run에 다는 tag다.
+# 공용 webserver의 loopback(인증 없음, host network).
 dagster_graphql_url="http://127.0.0.1:11002/graphql"
-dagster_runs_query="{\"query\":\"{runsOrError(filter:{statuses:[STARTED,STARTING,CANCELING],tags:[{key:\\\"dagster/code_location\\\",value:\\\"${dagster_location}\\\"}]}){__typename ... on Runs{results{runId jobName status}}}}\"}"
 dagster_workspace_query='{"query":"{workspaceOrError{__typename ... on Workspace{locationEntries{name locationOrLoadError{__typename}}}}}"}'
-in_flight_runs() {
-  curl -fsS --max-time 20 -H 'Content-Type: application/json' -d "${dagster_runs_query}" "${dagster_graphql_url}" |
-    python3 -c 'import json,sys; value=json.load(sys.stdin)["data"]["runsOrError"]; assert value["__typename"] == "Runs", value; [print(row["runId"], row["jobName"], row["status"]) for row in value["results"]]'
-}
-in_flight_workers() {
-  docker top "${dagster_code_server}" -eo pid,ppid,args |
-    python3 -c 'import sys; [print(line.strip()) for line in sys.stdin.readlines()[1:] if "multiprocessing.spawn" in line or "/storage/" in line]'
-}
 # 공용 webserver가 이 location을 무엇으로 싣고 있는가 — RepositoryLocation·PythonError 등, 없으면 absent.
 location_state() {
   curl -fsS --max-time 20 -H 'Content-Type: application/json' -d "${dagster_workspace_query}" "${dagster_graphql_url}" |
@@ -342,142 +260,31 @@ wait_location_loaded() {
     sleep 5
   done
 }
-capture_previous_code_server_image() {
-  PREVIOUS_CODE_SERVER_IMAGE="$(docker inspect -f '{{.Config.Image}}' "${dagster_code_server}" 2>/dev/null)" || {
-    echo "Refusing production deployment: cannot capture the current Dagster code-server image for rollback." >&2
-    return 2
-  }
-  if [[ "${PREVIOUS_CODE_SERVER_IMAGE}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-    # strict가 실제 ID로 띄운 컨테이너도 다음 일반 배포에서 복구할 수 있어야 한다.
-    # label만 믿지 않고 실제 image ID·전체 release env·그 release의 로컬 tag를 모두 대조한다.
-    local release previous_id="${PREVIOUS_CODE_SERVER_IMAGE}"
-    release="$(docker inspect "${dagster_code_server}" | python3 -c '
-import json,re,sys
-v=json.load(sys.stdin)[0]; c=v["Config"]; labels=c["Labels"]
-r=labels.get("io.kor-travel-forest.prebuilt-release", "")
-values=[s.split("=",1)[1] for s in c["Env"] if s.startswith("RELEASE_SHA=")]
-assert re.fullmatch("[0-9a-f]{40}",r) and values == [r]
-assert v["Image"] == c["Image"] == sys.argv[1]
-assert labels.get("com.docker.compose.project") == "kor-travel-forest"
-assert labels.get("com.docker.compose.service") == "dagster-code-server"
-print(r)' "${previous_id}")" || return 2
-    PREVIOUS_CODE_SERVER_IMAGE="kor-travel-forest-backend:rel-${release:0:12}"
-    if [[ "$(docker image inspect -f '{{.Id}}' "${PREVIOUS_CODE_SERVER_IMAGE}")" != "${previous_id}" ]]; then
-      echo "Refusing production deployment: strict release tag no longer matches the actual previous image." >&2
-      return 2
-    fi
-  fi
-  if [[ "${PREVIOUS_CODE_SERVER_IMAGE}" =~ ^kor-travel-forest-backend:rel-([0-9a-f]{12})$ ]]; then
-    PREVIOUS_CODE_SERVER_TAG="${BASH_REMATCH[1]}"
-  else
-    echo "Refusing production deployment: current Dagster code-server does not use a rollback-safe immutable release image tag." >&2
-    return 2
-  fi
-  docker image inspect "${PREVIOUS_CODE_SERVER_IMAGE}" >/dev/null || {
-    echo "Refusing production deployment: previous Dagster code-server image is no longer available for rollback." >&2
-    return 2
-  }
-}
-rollback_compose() {
-  env -u RELEASE_SHA -u BACKEND_RUNTIME_IMAGE docker compose \
-    --project-name "${COMPOSE_PROJECT_NAME}" \
-    --env-file "${ROLLBACK_RUNTIME_ENV_FILE}" \
-    -f docker-compose.yml -f docker-compose.shared.yml -f "${FOREST_OVERRIDE_FILE}" "$@"
-}
-
-rollback_dagster_code_server() {
-  verify_manager_instance_config || return 2
-  if [[ ! "${PREVIOUS_CODE_SERVER_TAG}" =~ ^[0-9a-f]{12}$ ]] \
-    || [[ "${PREVIOUS_CODE_SERVER_IMAGE}" != "kor-travel-forest-backend:rel-${PREVIOUS_CODE_SERVER_TAG}" ]]; then
-    echo "Cannot roll back Dagster code-server: previous immutable image tag was not captured." >&2
-    return 2
-  fi
-  if [[ -z "${ROLLBACK_RUNTIME_ENV_FILE}" ]]; then
-    ROLLBACK_RUNTIME_ENV_FILE="$(mktemp "${REMOTE_APP_DIR}/.env.prod.runtime.rollback.XXXXXX")" || return 1
-    awk '!/^(RELEASE_SHA|BACKEND_RUNTIME_IMAGE|KOR_TRAVEL_DAGSTER_SHARED_INSTANCE_CONFIG)=/' "${REMOTE_ENV_FILE}" > "${ROLLBACK_RUNTIME_ENV_FILE}" || return 1
-    printf 'BACKEND_RUNTIME_IMAGE=%s\n' \
-      "${PREVIOUS_CODE_SERVER_IMAGE}" >> "${ROLLBACK_RUNTIME_ENV_FILE}" || return 1
-    printf 'KOR_TRAVEL_DAGSTER_SHARED_INSTANCE_CONFIG=%s\n' \
-      "${KOR_TRAVEL_DAGSTER_SHARED_INSTANCE_CONFIG}" >> "${ROLLBACK_RUNTIME_ENV_FILE}" || return 1
-    chmod 600 "${ROLLBACK_RUNTIME_ENV_FILE}" || return 1
-  fi
-  verify_legacy_compose rollback_compose || return 2
-  echo "Dagster code-server 배포 실패 — ${PREVIOUS_CODE_SERVER_IMAGE}로 복구를 시도한다." >&2
-  if ! rollback_compose up -d --no-deps --no-build dagster-code-server; then
-    echo "이전 Dagster code-server 컨테이너 복구 명령이 실패했다." >&2
-    return 1
-  fi
-  wait_code_server_health && wait_location_loaded
-}
-
-# 공용 plane에 합류하기 전에는 이 배포가 code-server를 옮기면 안 된다 — 옛 daemon이 아직 schedule을 쏘는데
-# code-server만 공용 instance로 가고, Manager 전환 스크립트의 펜스·검증을 건너뛴다. 합류 여부는 실제 상태로 본다.
+# 공용 Dagster가 이 location을 싣고 있고 옛 daemon·webserver가 없을 때만 바꾼다. 실제 상태로 본다.
 plane_state="$(location_state)" || { echo "Refusing production deployment: cannot ask the shared Dagster webserver (${dagster_graphql_url}) for its workspace." >&2; exit 1; }
 if [[ "${plane_state}" == "absent" ]]; then
-  echo "Refusing production deployment: the shared Dagster plane does not list ${dagster_location} yet. Run DEPLOY_MODE=prepare-shared-dagster-cutover and the Manager cutover first." >&2
+  echo "Refusing production deployment: the shared Dagster plane does not list ${dagster_location}." >&2
   exit 2
 fi
 for legacy in dagster-daemon dagster-webserver; do
   if [[ "$(docker inspect -f '{{.State.Running}}' "${COMPOSE_PROJECT_NAME}-${legacy}-1" 2>/dev/null || true)" == true ]]; then
-    echo "Refusing production deployment: the old ${legacy} still runs next to the shared plane (double fire). Finish the Manager cutover first." >&2
+    echo "Refusing production deployment: the old ${legacy} still runs next to the shared plane (double fire)." >&2
     exit 2
   fi
 done
 
-# 교체 전에 운영 DB가 이미 이 release의 Alembic head인지 기록한다(drain 동안 스키마를 바꾸는 쪽은 없다).
-# 아니면 아래 `compose up`의 migrate가 스키마를 바꾸므로, 그 뒤의 어떤 실패에도 code-server를 자동으로 되돌리지 않는다.
-SCHEMA_AT_RELEASE_HEAD_BEFORE_REPLACEMENT=false
-if database_at_release_head; then
-  SCHEMA_AT_RELEASE_HEAD_BEFORE_REPLACEMENT=true
-fi
-
-# 공용 daemon은 다른 테넌트도 돌리므로 멈추지 않는다. 대신 이 location의 진행 중 run이 0이 될 때까지
-# 기다린 직후 교체한다. 그 사이 schedule이 새 run을 띄우면 교체가 그 run을 끊는다 —
-# 공용 instance의 run monitoring이 실패로 닫고 다음 실행이 다시 수집한다. 큐에만 있던 run은 code-server가
-# 돌아오면 공용 run queue가 다시 꺼낸다(`run_queue.max_user_code_failure_retries`).
 # BEGIN replacement gate
-if [[ "${DEPLOY_MODE}" == "deploy-prebuilt" ]]; then
-  verify_manager_instance_config || exit 2
-  # 모든 준비 뒤 최신 state·run5·worker·STOPPED를 재검산한다. busy는 대기 없이 실패한다.
-  # 이 probe와 Compose launch 사이에는 원자적 fence가 없다.
-  verify_legacy_compose compose || exit 2
-  strict_prebuilt_gate
-  DEPLOYMENT_REPLACEMENT_STARTED=true
-  compose up -d --no-build --pull never --no-deps backend dagster-code-server
-else
-drain_deadline=$((SECONDS + 1800))
-while :; do
-  if runs="$(in_flight_runs)" && [[ -z "${runs}" ]]; then
-    if workers="$(in_flight_workers)" && [[ -z "${workers}" ]]; then
-      echo "Dagster(${dagster_location}) 실행 중인 작업 0건 — 서비스를 교체한다."
-      break
-    fi
-  fi
-  if ((SECONDS >= drain_deadline)); then
-    printf 'Dagster 실행 종료 대기 30분 초과. 배포를 중단한다. 남은 실행:\n%s\n%s\n' "${runs:-조회 실패}" "${workers:-}" >&2
-    exit 1
-  fi
-  sleep 15
-done
-if [[ "${SCHEMA_AT_RELEASE_HEAD_BEFORE_REPLACEMENT}" == true ]]; then
-  CODE_SERVER_ROLLBACK_ELIGIBLE=true
-else
-  CODE_SERVER_ROLLBACK_BLOCKER="이 release의 migration이 운영 스키마를 바꿨다"
-fi
-verify_legacy_compose compose || exit 2
-capture_previous_code_server_image
 verify_manager_instance_config || exit 2
-DEPLOYMENT_REPLACEMENT_STARTED=true
-compose up -d --no-build
-fi
+# 모든 준비 뒤 최신 state·run5·worker·STOPPED를 재검산한다. busy는 대기 없이 실패한다.
+# 이 probe와 Compose launch 사이에는 원자적 fence가 없다.
+verify_legacy_compose compose || exit 2
+strict_prebuilt_gate
+compose up -d --no-build --pull never --no-deps backend dagster-code-server
 # END replacement gate
 compose ps
 # Compose가 컨테이너를 만들었다는 것과 공용 plane이 이 location을 다시 싣는 것은 다르다.
 wait_code_server_health
 wait_location_loaded
-# code-server와 location은 검증을 통과했다. 이후 backend 실패는 code-server rollback으로 고칠 수 없다.
-CODE_SERVER_ROLLBACK_ELIGIBLE=false
-CODE_SERVER_ROLLBACK_BLOCKER="code-server·location 검증 뒤 backend 검증이 실패했다"
 health_payload=""
 for attempt in $(seq 1 30); do
   if health_payload="$(curl -fsS "http://127.0.0.1:${PUBLIC_API_PORT:-12402}/health" 2>/dev/null)"; then
@@ -493,7 +300,6 @@ if ! grep -Fq "\"release_sha\":\"${CANDIDATE_SHA}\"" <<<"${health_payload}"; the
   echo "deployed health release_sha does not match candidate ${CANDIDATE_SHA}: ${health_payload}" >&2
   exit 1
 fi
-DEPLOYMENT_VERIFIED=true
 # health 뒤에만 실제 실행 이미지를 Manager current로 발행한다. migrate는 one-shot이라 resolved 이미지 ID를 명시한다.
 migrate_image_id=""
 if migrate_image_ref="$(compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["migrate"]["image"])')"; then

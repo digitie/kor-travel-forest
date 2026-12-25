@@ -2,9 +2,7 @@
 
 - H1: code-server의 dagster는 공용 plane 호스트와 같은 minor이고 호스트보다 높지 않아야 한다. 높으면 공용 webserver가
   unhealthy가 되어 전 테넌트가 내려간다(버전 상한). 그래서 Dagster 계열을 정확히 고정하고(`pyproject.toml`·`uv.lock`), 배포 스크립트가
-  빌드 직후 이미지의 버전을 공용 webserver의 버전과 대조한다.
-- M2: Manager 전환은 code-server만 다시 만들고 Alembic migrate를 돌리지 않는다 — prepare가 운영 DB가 이 release의
-  head인지 본다.
+  이미지의 버전을 공용 webserver의 버전과 대조한다.
 - M3: 운영 UI 배포는 `FOREST_DAGSTER_INTERNAL_URL`이 비었거나 공용 webserver(11002)일 때만 한다.
 """
 
@@ -107,40 +105,12 @@ def test_deploy_refuses_when_a_version_cannot_be_read(broken: str) -> None:
     assert "Refusing production deployment: cannot " in result.stderr
 
 
-def test_the_version_guard_runs_after_the_build_and_before_any_container_change() -> None:
+def test_the_version_guard_runs_before_any_container_change() -> None:
     text = _REMOTE.read_text(encoding="utf-8")
-    build = text.index("\ncompose build\n")
-    guard = text.index('image_version="$(image_dagster_version)"')
-    prepare = text.index('if [[ "${DEPLOY_MODE}" == "prepare-shared-dagster-cutover" ]]; then')
-    up = text.index("\ncompose up -d --no-build\n")
-    assert build < guard < prepare < up
+    assert text.index('image_version="$(image_dagster_version)"') < text.index("\ncompose up -d --no-build ")
     image = _function(text, "image_dagster_version")
     assert "--network none" in image and 'm.version("dagster")' in image
     assert '{"query":"{ version }"}' in _function(text, "shared_dagster_version")
-
-
-# ── M2 ──────────────────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize(
-    ("current", "at_head"),
-    [("0002_next (head)\n", True), ("0001_initial\n", False), ("", False)],
-)
-def test_prepare_requires_the_database_at_the_release_head(current: str, at_head: bool) -> None:
-    text = _REMOTE.read_text(encoding="utf-8")
-    script = (
-        f"compose() {{ printf '%s' {current!r}; }}\n" + _function(text, "database_at_release_head")
-        + "database_at_release_head\n"
-    )
-    result = subprocess.run(["bash", "-c", "set -o pipefail\n" + script], capture_output=True, text=True, check=False)
-    assert (result.returncode == 0) is at_head, result.stderr
-    assert "compose run --rm --no-deps -T migrate alembic current" in text
-
-
-def test_prepare_checks_the_head_before_it_writes_the_cutover_env() -> None:
-    text = _REMOTE.read_text(encoding="utf-8")
-    block = text[text.index('if [[ "${DEPLOY_MODE}" == "prepare-shared-dagster-cutover" ]]; then') :]
-    assert block.index("database_at_release_head ||") < block.index('cutover_env_tmp="$(mktemp')
 
 
 # ── M3 ──────────────────────────────────────────────────────────────────

@@ -244,12 +244,13 @@ def test_old_or_incomplete_receipt_never_falls_back(guard, tmp_path, change):
         guard.verify(value, _SHA, runtime.command, runtime.graphql)
 
 
-def test_official_build_branch_skips_build_for_strict_handoff(tmp_path):
+def test_official_preparation_only_verifies_the_strict_handoff(tmp_path):
     text = _REMOTE.read_text()
-    start = text.index('if [[ "${DEPLOY_MODE}" == "deploy-prebuilt" ]]; then', text.index('\nverify_legacy_compose compose || exit 2\n'))
-    branch = text[start:text.index('\nfi\n', start) + 4]
+    start = text.index('PREBUILT_COMPOSE_FILE="$(mktemp')
+    tail = '\nverify_legacy_compose compose || exit 2\n'
+    branch = text[start:text.index(tail, start) + len(tail)]
     log = tmp_path / "build-calls"
-    script = ('set -euo pipefail\nDEPLOY_MODE=deploy-prebuilt\nREMOTE_APP_DIR="$APP"\n'
+    script = ('set -euo pipefail\nREMOTE_APP_DIR="$APP"\n'
               + 'strict_prebuilt_gate() { echo gate >> "$CALLS"; echo "{}"; }\n'
               + 'compose() { echo "$*" >> "$CALLS"; }\n'
               + 'verify_legacy_compose() { "$@" config --format json; }\n' + branch)
@@ -259,45 +260,17 @@ def test_official_build_branch_skips_build_for_strict_handoff(tmp_path):
     assert log.read_text().splitlines() == ["gate", "config --format json"]
 
 
-@pytest.mark.parametrize("change", [None, "env", "label", "image", "tag", "project"])
-def test_default_rollback_capture_accepts_only_a_verified_strict_predecessor(tmp_path, change):
-    text = _REMOTE.read_text()
-    start = text.index("capture_previous_code_server_image() {\n")
-    body = text[start:text.index("\n}\n", start) + 3]
-    data = {"Image": _ID, "Config": {"Image": _ID, "Env": ["RELEASE_SHA=" + _SHA], "Labels": {
-        "io.kor-travel-forest.prebuilt-release": _SHA, "com.docker.compose.project": "kor-travel-forest",
-        "com.docker.compose.service": "dagster-code-server"}}}
-    tag_id = _ID
-    if change == "env": data["Config"]["Env"] = ["RELEASE_SHA=" + "a" * 40]
-    if change == "label": data["Config"]["Labels"]["io.kor-travel-forest.prebuilt-release"] = "short"
-    if change == "image": data["Image"] = "sha256:" + "f" * 64
-    if change == "tag": tag_id = "sha256:" + "f" * 64
-    if change == "project": data["Config"]["Labels"]["com.docker.compose.project"] = "foreign"
-    script = ('set -euo pipefail\ndagster_code_server=kor-travel-forest-dagster-code-server-1\n'
-              + 'docker() { if [[ "$*" == "inspect -f {{.Config.Image}} "* ]]; then echo "$ID"; '
-              + 'elif [[ "$*" == "image inspect -f "* ]]; then echo "$TAG_ID"; '
-              + 'elif [[ "$1" == inspect ]]; then echo "$INSPECT"; else return 0; fi; }\n'
-              + body + '\ncapture_previous_code_server_image\nprintf "%s" "$PREVIOUS_CODE_SERVER_IMAGE"\n')
-    result = subprocess.run(["bash", "-c", script], env={**os.environ, "ID": _ID, "TAG_ID": tag_id,
-                            "INSPECT": json.dumps([data])}, capture_output=True, text=True)
-    assert (result.returncode == 0) is (change is None), result.stderr
-    if change is None:
-        assert result.stdout == "kor-travel-forest-backend:rel-" + _SHA[:12]
-
-
-def test_official_strict_branch_has_no_build_wait_fallback_or_child_rollback(tmp_path):
+def test_official_strict_branch_has_no_build_wait_or_fallback(tmp_path):
     text = _REMOTE.read_text()
     assert '"deploy-prebuilt"' in text
     branch = text[text.index('# BEGIN replacement gate'):text.index('# END replacement gate')]
     for busy, mounted in [(False, False), (True, False), (False, True)]:
         log = tmp_path / f"strict-{busy}-{mounted}"
-        script = ('set -euo pipefail\nDEPLOY_MODE=deploy-prebuilt\n'
+        script = ('set -euo pipefail\n'
             + 'strict_prebuilt_gate() { echo probe >> "$CALLS"; ' + ('return 2; ' if busy else '') + '}\n'
             + 'compose() { printf "%s\\n" "$*" >> "$CALLS"; }\n'
-            + 'capture_previous_code_server_image() { echo capture >> "$CALLS"; }\n'
             + 'verify_manager_instance_config() { return 0; }\n'
             + 'verify_legacy_compose() { echo mount-check >> "$CALLS"; ' + ('return 2; ' if mounted else '') + '}\n'
-            + 'in_flight_runs() { echo unexpected >> "$CALLS"; return 2; }\n'
             + 'sleep() { echo unexpected-sleep >> "$CALLS"; exit 77; }\n'
             + branch)
         result = subprocess.run(["bash", "-c", script], env={**os.environ, "CALLS": str(log)}, capture_output=True, text=True)

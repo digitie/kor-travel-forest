@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# 배포할 소스를 운영 서버로 옮긴다. 컨테이너와 이미지는 바꾸지 않는다(docs/runbooks/deployment.md "이후 배포").
 set -euo pipefail
 
 if [[ "$#" != 2 || "$1" != "--host" || -z "$2" ]]; then
@@ -12,14 +13,7 @@ REMOTE_USER="${REMOTE_USER:-digitie}"
 REMOTE_APP_DIR="${REMOTE_APP_DIR:-/home/digitie/apps/kor-travel-forest}"
 REMOTE_ENV_FILE="${REMOTE_ENV_FILE:-.env.prod}"
 COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-kor-travel-forest}"
-DEPLOY_STAGE_ONLY="${DEPLOY_STAGE_ONLY:-false}"
-DEPLOY_MODE="${DEPLOY_MODE:-deploy}"
 CANDIDATE_SHA="$(git rev-parse HEAD)"
-ALLOW_RELEASE_POINTER_DRIFT="${ALLOW_RELEASE_POINTER_DRIFT:-}"
-if [[ -n "${ALLOW_RELEASE_POINTER_DRIFT}" && "${ALLOW_RELEASE_POINTER_DRIFT}" != "forward-fix" ]]; then
-  echo "Refusing deployment: ALLOW_RELEASE_POINTER_DRIFT must be empty or forward-fix." >&2
-  exit 2
-fi
 
 # The shared Dagster workspace expects the forest location on gRPC 12406.
 # Keep the overlay tracked so git archive cannot silently omit it like a local runtime file.
@@ -45,12 +39,8 @@ if [[ "${COMPOSE_PROJECT_NAME}" != "kor-travel-forest" ]]; then
   echo "Refusing deployment: this script may update only the kor-travel-forest Compose project." >&2
   exit 2
 fi
-if [[ "${DEPLOY_MODE}" != "deploy" && "${DEPLOY_MODE}" != "prepare-shared-dagster-cutover" ]]; then
-  echo "Refusing deployment: DEPLOY_MODE must be deploy or prepare-shared-dagster-cutover." >&2
-  exit 2
-fi
-if [[ "${DEPLOY_STAGE_ONLY}" != "true" && "${DEPLOY_STAGE_ONLY}" != "false" ]]; then
-  echo "Refusing deployment: DEPLOY_STAGE_ONLY must be true or false." >&2
+if [[ -n "${DEPLOY_MODE:-}" || "${DEPLOY_STAGE_ONLY:-true}" != "true" ]]; then
+  echo "Refusing: this script only stages the source; it never builds images or replaces containers." >&2
   exit 2
 fi
 
@@ -82,7 +72,7 @@ fi
 ssh "${REMOTE_USER}@${REMOTE_HOST}" "mkdir -p '${REMOTE_APP_DIR}'"
 scp "${ARCHIVE_PATH}" "${REMOTE_USER}@${REMOTE_HOST}:${REMOTE_ARCHIVE}"
 ssh "${REMOTE_USER}@${REMOTE_HOST}" \
-  "REMOTE_HOST='${REMOTE_HOST}' REMOTE_APP_DIR='${REMOTE_APP_DIR}' REMOTE_ARCHIVE='${REMOTE_ARCHIVE}' REMOTE_ENV_FILE='${REMOTE_ENV_FILE}' COMPOSE_PROJECT_NAME='${COMPOSE_PROJECT_NAME}' CANDIDATE_SHA='${CANDIDATE_SHA}' REMOTE_STAGE='${REMOTE_STAGE}' DEPLOY_STAGE_ONLY='${DEPLOY_STAGE_ONLY}' DEPLOY_MODE='${DEPLOY_MODE}' ALLOW_RELEASE_POINTER_DRIFT='${ALLOW_RELEASE_POINTER_DRIFT}' bash -s" <<'REMOTE_SCRIPT'
+  "REMOTE_HOST='${REMOTE_HOST}' REMOTE_APP_DIR='${REMOTE_APP_DIR}' REMOTE_ARCHIVE='${REMOTE_ARCHIVE}' REMOTE_ENV_FILE='${REMOTE_ENV_FILE}' COMPOSE_PROJECT_NAME='${COMPOSE_PROJECT_NAME}' CANDIDATE_SHA='${CANDIDATE_SHA}' REMOTE_STAGE='${REMOTE_STAGE}' bash -s" <<'REMOTE_SCRIPT'
 set -euo pipefail
 if ! command -v rsync >/dev/null 2>&1; then
   echo "Refusing deployment: rsync is required to remove stale candidate files safely." >&2
@@ -93,7 +83,6 @@ if [[ ! -f "${REMOTE_APP_DIR}/${REMOTE_ENV_FILE}" || ! -r "${REMOTE_APP_DIR}/${R
   exit 2
 fi
 # 관리자 배포·Dagster 긴급 교체와 같은 checkout의 동시 변경을 막는다.
-# FD 9는 아래 remote 배포 자식에도 상속되어 빌드가 끝날 때까지 잠금을 유지한다.
 RELEASE_LOCK_PATH="/home/digitie/apps/.kor-travel-forest-build/.kor-travel-forest-deploy.lock"
 [[ ! -L "${RELEASE_LOCK_PATH}" ]] || { echo "Refusing deployment: symlink lock." >&2; exit 2; }
 # 새로 만들 때도 소유자만 쓸 수 있게 한다. 이미 있는 파일의 권한은 바뀌지 않는다.
@@ -114,11 +103,6 @@ tar -xzf "${REMOTE_ARCHIVE}" -C "${REMOTE_SOURCE}"
 if [[ ! -f "${REMOTE_SOURCE}/forest.override.yml" || -L "${REMOTE_SOURCE}/forest.override.yml" ]]; then
   echo "Refusing deployment: received release archive is missing a regular forest.override.yml." >&2
   exit 2
-fi
-# Manager current release 표식(ADR-60): 컨테이너를 바꾸는 배포는 공유 checkout을 덮기 전에 drift를 확인한다.
-if [[ "${DEPLOY_STAGE_ONLY}" != "true" && "${DEPLOY_MODE}" == "deploy" ]]; then
-  source "${REMOTE_SOURCE}/scripts/manager-release-pointer.sh"
-  require_release_pointer_in_sync || exit 2
 fi
 # 이 receipt는 현재 배포된 SHA와 달리, 공유 checkout의 복사가 끝났다는 증거다.
 # 복사 중 끊기면 이전 receipt로 혼합 소스를 배포하지 못하도록 먼저 무효화한다.
@@ -143,14 +127,5 @@ stage_marker_tmp="$(mktemp "${STAGE_MARKER}.XXXXXX")"
 printf '%s\n' "${CANDIDATE_SHA}" > "${stage_marker_tmp}"
 chmod 600 "${stage_marker_tmp}"
 mv -f -- "${stage_marker_tmp}" "${STAGE_MARKER}"
-if [[ "${DEPLOY_STAGE_ONLY}" == "true" ]]; then
-  echo "Candidate ${CANDIDATE_SHA} staged on ${REMOTE_HOST}; no containers were changed."
-  exit 0
-fi
-REMOTE_APP_DIR="${REMOTE_APP_DIR}" REMOTE_ENV_FILE="${REMOTE_ENV_FILE}" \
-  COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME}" CANDIDATE_SHA="${CANDIDATE_SHA}" \
-  DEPLOY_MODE="${DEPLOY_MODE}" \
-  ./scripts/deploy-prod-remote.sh --host "${REMOTE_HOST}"
+echo "Candidate ${CANDIDATE_SHA} staged on ${REMOTE_HOST}; no containers were changed."
 REMOTE_SCRIPT
-
-echo "Deployment completed; existing compose projects were not stopped."

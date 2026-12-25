@@ -90,7 +90,7 @@ def test_production_never_serves_the_api_documents() -> None:
     assert backend["environment"]["ENABLE_API_DOCS"] == "false"
 
 
-def test_production_deployment_stages_and_renders_the_override_before_build() -> None:
+def test_production_deployment_stages_and_renders_the_override_before_replacement() -> None:
     stage = (SCRIPTS / "deploy-prod.sh").read_text(encoding="utf-8")
     remote = (SCRIPTS / "deploy-prod-remote.sh").read_text(encoding="utf-8")
     release_guard = (SCRIPTS / "verify-release-stage.sh").read_text(encoding="utf-8")
@@ -104,8 +104,7 @@ def test_production_deployment_stages_and_renders_the_override_before_build() ->
     assert 'FOREST_OVERRIDE_FILE="${REMOTE_APP_DIR}/forest.override.yml"' in remote
     assert "/opt/kor-travel-odroid" not in remote
     preflight = remote.index("\nverify_legacy_compose compose || exit 2\n")
-    assert preflight < remote.index("\ncompose build\n")
-    assert preflight < remote.index('strict_prebuilt_gate --overlay >') < remote.index('\nif [[ "${DEPLOY_MODE}" == "prepare-shared-dagster-cutover" ]]; then')
+    assert preflight < remote.index('strict_prebuilt_gate --overlay >') < remote.index("\ncompose up -d --no-build ")
 
 
 def test_rendered_compose_guard_accepts_only_port_12406_for_command_and_healthcheck() -> None:

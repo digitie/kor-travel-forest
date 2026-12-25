@@ -1,5 +1,8 @@
 # 사전 빌드 배포 자식의 즉시 거절 계약
 
+> 2026-12-25: 운영 서버에서 빌드하던 `deploy`와 전환용 `prepare-shared-dagster-cutover`를 지웠다. `deploy-prod.sh`는 소스만 옮기고
+> `deploy-prod-remote.sh`는 `deploy-prebuilt`만 받는다. 아래의 그 두 모드에 관한 말은 만들 때의 기록이다.
+
 ## 문제와 범위
 
 외부 controller가 일정을 중지하고 빈 실행을 확인해 state를 복사해도, 기존 공식
