@@ -13,6 +13,17 @@ from app.db.session import create_engine_and_session_factory
 from app.main import create_app
 
 
+ADMIN_TOKEN = "a" * 40
+ADMIN_HEADERS = {"x-forest-admin-token": ADMIN_TOKEN}
+
+
+def plain_problem(response) -> dict:
+    """모든 오류에 붙는 요청 번호와 빈 `errors`를 확인하고 나머지 칸만 준다."""
+    body = response.json()
+    assert body.pop("request_id") == response.headers["x-request-id"] and body.pop("errors") == []
+    return body
+
+
 @pytest.fixture
 def test_settings(tmp_path: Path) -> Settings:
     force_temp_sqlite = os.getenv("KOR_TRAVEL_FOREST_TEST_SQLITE_TEMP") == "1"
@@ -41,6 +52,7 @@ def test_settings(tmp_path: Path) -> Settings:
     return Settings(
         database_url=database_url,
         enable_scheduler=False,
+        forest_admin_write_token=ADMIN_TOKEN,
         data_go_kr_service_key=None,
         cors_origins_csv="http://localhost:3000",
         # 운영 콘솔 관측 기록은 tests/test_ops_console.py가 직접 켠다(다른 시험이 root logger·httpx 훅을 공유하지 않게).

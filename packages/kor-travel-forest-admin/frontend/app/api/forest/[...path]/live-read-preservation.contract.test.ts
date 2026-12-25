@@ -7,6 +7,7 @@ async function authenticated(path: string) {
  vi.stubEnv("FOREST_UI_USER", "fixture-admin");
  vi.stubEnv("FOREST_UI_PASSWORD", "fixture-only-password");
  vi.stubEnv("FOREST_UI_SESSION_SECRET", "fixture-session-secret-32-characters-long");
+ vi.stubEnv("FOREST_ADMIN_WRITE_TOKEN", "t".repeat(40));
  const session = await adminSession().issue("fixture-admin");
  return new NextRequest(`http://forest.test/api/forest/${path}`, { headers: { cookie: `kor_travel_forest_admin_session=${session}` } });
 }

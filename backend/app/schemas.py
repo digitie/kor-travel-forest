@@ -47,6 +47,24 @@ class HealthResponse(BaseModel):
     release_sha: str
 
 
+class ReadyComponent(BaseModel):
+    name: str
+    status: Literal["ok", "timeout", "unavailable"]
+    latency_ms: float
+
+
+class ReadyResponse(BaseModel):
+    status: Literal["ok", "degraded"]
+    ready: bool
+    components: list[ReadyComponent]
+
+
+class VersionResponse(BaseModel):
+    service: str
+    version: str
+    commit: str
+
+
 class BackupFile(BaseModel):
     filename: str
     size_bytes: int

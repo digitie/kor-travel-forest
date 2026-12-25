@@ -2,6 +2,7 @@
 import asyncio
 
 import httpx
+from conftest import plain_problem
 import pytest
 from sqlalchemy import event, text
 from sqlalchemy.exc import OperationalError
@@ -78,7 +79,7 @@ def test_health_database_error_is_not_healthy(tmp_path):
             response = await client.get("/health")
         assert response.status_code == 500
         assert response.headers["content-type"].startswith("application/problem+json")
-        assert response.json() == {"type": "about:blank", "title": "Internal Server Error", "status": 500, "detail": "서버 내부 오류가 발생했습니다.", "instance": "/health"}
+        assert plain_problem(response) == {"type": "about:blank", "title": "Internal Server Error", "status": 500, "detail": "서버 내부 오류가 발생했습니다.", "instance": "/health"}
         assert "database unavailable" not in response.text
     asyncio.run(scenario())
 

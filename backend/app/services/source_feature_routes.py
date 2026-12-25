@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy import func, or_, select
@@ -20,8 +20,9 @@ from app.services.source_geometry import to_geojson
 MAX_ITEMS = 2000
 
 
-def build_source_feature_router(get_db: Callable[..., AsyncIterator[AsyncSession]]) -> APIRouter:
-    router = APIRouter()
+def build_source_feature_router(get_db: Callable[..., AsyncIterator[AsyncSession]],
+                                require_admin_token: Callable[..., Any]) -> APIRouter:
+    router = APIRouter(dependencies=[Depends(require_admin_token)])
 
     @router.get("/forest/source-features/{dataset}", response_model=SourceFeatureList,
                 responses={404: {"description": "등록하지 않은 데이터셋"}})

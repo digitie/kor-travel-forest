@@ -17,6 +17,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import httpx
+from conftest import ADMIN_HEADERS
 import pytest
 import shapefile
 import shapely
@@ -413,7 +414,7 @@ def test_an_unreadable_row_does_not_stop_the_export_but_a_dead_source_does(monke
             return client.get(f"/v1/service/exports/source-features/{LANDSLIDE}", headers={SERVICE_TOKEN_HEADER: TOKEN})
 
         def admin():
-            return client.get(f"/v1/forest/source-features/{LANDSLIDE}").json()
+            return client.get(f"/v1/forest/source-features/{LANDSLIDE}", headers=ADMIN_HEADERS).json()
 
         def shown(response):
             assert response.status_code == 200, response.text

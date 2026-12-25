@@ -9,10 +9,12 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
+from kortravelcommon.ops.request_id import current_request_id
 from kortravelcommon.web import db_errors as _db_errors
 from kortravelcommon.web.db_errors import transient_cause
 from kortravelcommon.web.problems import ProblemException, problem_body
@@ -116,6 +118,19 @@ def source_retry_after_seconds(state: Any, expected_run: timedelta, *, now: date
     return default
 
 
+def forest_problem(*, status: int, detail: Any, instance: str, code: str | None = None,
+                   errors: Iterable[Mapping[str, Any]] = ()) -> dict[str, Any]:
+    """모든 오류 본문에 요청 번호(`X-Request-ID`와 같은 값)와 칸별 오류를 더한다.
+
+    `errors`는 `safe_validation_errors()`의 결과다. `code`는 정한 것만 싣는다. PinVi가 `code` 없는 5xx만 장애로 세므로
+    기본값을 넣으면 안 된다.
+    """
+    return problem_body(status=status, detail=detail, instance=instance, code=code, extra={
+        "request_id": current_request_id() or "-",
+        "errors": [{"field": ".".join(map(str, error["loc"])), "message": error["msg"]} for error in errors],
+    })
+
+
 class DatabaseConnectError(ConnectionError):
     """API 엔진의 DB 접속 단계 실패(거부·주소·네트워크). 원래 예외는 `__cause__`에 남는다.
 
@@ -144,6 +159,6 @@ def is_transient_db_error(exc: BaseException) -> bool:
 __all__ = [
     "RETRY_AFTER_SECONDS", "SERVICE_EXPORT_PATH_PREFIX", "TRANSIENT_DB_DETAIL",
     "CodedHTTPException", "DatabaseConnectError", "DatabaseConnectTimeout", "ProblemCode",
-    "database_sqlstate", "is_transient_db_error", "problem_body", "source_retry_after_seconds", "transient_cause",
+    "database_sqlstate", "forest_problem", "is_transient_db_error", "problem_body", "source_retry_after_seconds", "transient_cause",
     "unavailable",
 ]

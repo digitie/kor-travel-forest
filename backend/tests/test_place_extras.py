@@ -6,6 +6,7 @@ import json
 from collections import Counter
 from uuid import UUID, uuid4, uuid5
 
+from conftest import ADMIN_HEADERS
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, update
@@ -170,9 +171,9 @@ def test_lists_filled_before_their_numbers_existed_are_not_ready(client, place, 
 
 
 def test_admin_reads_the_lists(client, place, tmp_path):
-    assert client.get("/v1/forest/place-lists").json() == {"lists": []}
+    assert client.get("/v1/forest/place-lists", headers=ADMIN_HEADERS).json() == {"lists": []}
     run(client, lambda session: apply_file(session, write(tmp_path, place)))
-    lists = client.get("/v1/forest/place-lists").json()["lists"]
+    lists = client.get("/v1/forest/place-lists", headers=ADMIN_HEADERS).json()["lists"]
     assert [row["title"] for row in lists] == ["2023-2024 한국관광 100선", "2025-2026 한국관광 100선"]
     assert lists[0]["items"] == [{"place_id": str(place), "name": "명단의 이름", "place_name": "국립수목원", "dataset_title": "국립공원 화장실",
                                   "address": "경기도 포천시", "retired": False}]

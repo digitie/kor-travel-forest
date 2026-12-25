@@ -15,6 +15,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import httpx
+from conftest import ADMIN_HEADERS
 import pytest
 from fastapi.testclient import TestClient
 from kortravelcommon.feature.ids import make_feature_id
@@ -294,10 +295,10 @@ def test_export_and_admin_geometry(test_settings):
             assert make_payload_hash(encode_lines(lines).hex().upper()) == item["raw"]["geometry_hash"]
 
         path = "/v1/forest/source-features/krmount_courses"
-        listed = client.get(path, params={"subset": "15098177"}).json()
+        listed = client.get(path, headers=ADMIN_HEADERS, params={"subset": "15098177"}).json()
         assert listed["total"] == 4 and listed["subsets"]["15098177"] == "100대 명산"
         assert "geometry" not in listed["items"][0]
-        assert client.get(path, params={"q": "가리산/"}).json()["total"] == 2
+        assert client.get(path, headers=ADMIN_HEADERS, params={"q": "가리산/"}).json()["total"] == 2
         feature = listed["items"][0]["id"]
-        assert client.get(f"{path}/{feature}/geometry").json()["type"] == "LineString"
-        assert client.get(f"/v1/forest/source-features/krmount_points/{feature}/geometry").status_code == 404
+        assert client.get(f"{path}/{feature}/geometry", headers=ADMIN_HEADERS).json()["type"] == "LineString"
+        assert client.get(f"/v1/forest/source-features/krmount_points/{feature}/geometry", headers=ADMIN_HEADERS).status_code == 404

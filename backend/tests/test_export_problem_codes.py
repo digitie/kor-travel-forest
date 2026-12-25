@@ -16,6 +16,7 @@ from datetime import timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
+from conftest import plain_problem
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -208,11 +209,11 @@ def test_transient_db_errors_are_503_only_on_export_routes(raising_client, kind)
             assert private not in response.text
     # 공개·관리 경로는 일시 DB 오류도 예전과 같은 500 본문이다.
     assert public.status_code == 500 and "retry-after" not in public.headers
-    assert public.json() == {"type": "about:blank", "title": "Internal Server Error", "status": 500,
+    assert plain_problem(public) == {"type": "about:blank", "title": "Internal Server Error", "status": 500,
                              "detail": "서버 내부 오류가 발생했습니다.", "instance": "/v1/forest/__synthetic-error"}
     if kind in _TRANSIENT:
         assert export.status_code == 503
-        assert export.json() == {
+        assert plain_problem(export) == {
             "type": "about:blank", "title": "Service Unavailable", "status": 503,
             "detail": problems.TRANSIENT_DB_DETAIL, "instance": "/v1/service/exports/__synthetic-error",
             "code": "TRANSIENT_DB",
@@ -284,10 +285,10 @@ def test_export_outage_is_logged_as_error_once_per_window(raising_client, caplog
 
 
 def test_plain_http_exception_body_is_unchanged(raising_client) -> None:
-    # code 없는 오류는 예전과 바이트 단위로 같은 키 집합이다(가산 확장).
+    # 정하지 않은 code를 지어 넣지 않는다.
     response = raising_client.get(EXPORT_PATH)  # 토큰 없음 → 404로 경로를 숨긴다
     assert response.status_code == 404
-    assert set(response.json()) == {"type", "title", "status", "detail", "instance"}
+    assert set(plain_problem(response)) == {"type", "title", "status", "detail", "instance"}
     assert "retry-after" not in response.headers
 
 
