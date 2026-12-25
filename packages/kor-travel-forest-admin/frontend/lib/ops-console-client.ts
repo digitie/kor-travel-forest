@@ -2,7 +2,7 @@ import {
   createOpsActionAdapter, isOpsAccessDenied, opsCapabilitiesKey, type OpsCapabilities,
   type OpsActionHandlers, type OpsActionOutcome, type OpsActionRunResponse, type OpsLivePollData, type OpsMeta, type OpsPage,
 } from "@kor-travel/ui/ops";
-import { withRequestId } from "@kor-travel/ui/request-id";
+import { readRequestId, withRequestId } from "@kor-travel/ui/request-id";
 import { discardAdminView } from "./admin-logout";
 import type { ForestOverview } from "./ops-console-model";
 
@@ -66,7 +66,7 @@ async function actionRequest(path: string, init: RequestInit) {
     const problem = response.status === 404 ? await response.clone().json().catch(() => null) : null;
     if (denied(response, path, problem) && !init.signal?.aborted) discardAdminView();
   }
-  if (response.status >= 500) throw new Error("동작 결과 확인 불가");
+  if (response.status >= 500) throw Object.assign(new Error("동작 결과 확인 불가"), { requestId: readRequestId(null, response.headers) });
   return response;
 }
 
@@ -104,7 +104,7 @@ export async function readActionDetail(id: string, signal: AbortSignal): Promise
       return { data: { result: problem.code === "IDEMPOTENCY_IN_PROGRESS" ? "processing" : "blocked" } };
     }
     if (response.status === 404 && problem?.code === "ACTION_NOT_FOUND") return { data: { result: "missing" } };
-    throw new Error("동작 조회 실패 (" + response.status + ")");
+    throw new Error(withRequestId("동작 조회 실패 (" + response.status + ")", readRequestId(problem, response.headers)));
   }
   const { data } = await response.json() as Envelope<ActionState>;
   if (data.result == null || data.reason_code === "IDEMPOTENCY_IN_PROGRESS") {

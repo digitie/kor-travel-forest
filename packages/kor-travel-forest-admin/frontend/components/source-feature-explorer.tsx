@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { NativeSelectOption } from "@/components/ui/native-select-option";
 import { Skeleton } from "@/components/ui/skeleton";
-import { dateTime, ForestRequestError, forestGet } from "@/lib/forest-request";
+import { dateTime, ForestRequestError, forestGet, requestIdFrom } from "@/lib/forest-request";
 import {
   SOURCE_FEATURE_VIEWS, filterSourceFeatures, safeHomepage, sourceFeatureCaption, sourceFeatureDetails, sourceFeaturePath,
   type SourceFeature, type SourceFeatureDataset, type SourceFeatureList, type SourceFilter, type SourceGeometry,
@@ -39,18 +39,18 @@ function useSourceFeatures(path: string) {
 
 /** 고른 코스의 선이나 경계. 다른 항목으로 바꾸면 이전 도형을 쓰지 않는다. */
 function useRoute(dataset: SourceFeatureDataset, id: number | null) {
-  const [route, setRoute] = useState<{ id: number; geometry: SourceGeometry | null } | null>(null);
+  const [route, setRoute] = useState<{ id: number; geometry: SourceGeometry | null; requestId?: string | null } | null>(null);
   const wanted = SOURCE_FEATURE_VIEWS[dataset].route ? id : null;
   useEffect(() => {
     if (wanted === null) return;
     const controller = new AbortController();
     forestGet<SourceGeometry>(`forest/source-features/${dataset}/${wanted}/geometry`, controller.signal)
       .then((geometry) => { if (!controller.signal.aborted) setRoute({ id: wanted, geometry }); })
-      .catch(() => { if (!controller.signal.aborted) setRoute({ id: wanted, geometry: null }); });
+      .catch((cause: unknown) => { if (!controller.signal.aborted) setRoute({ id: wanted, geometry: null, requestId: requestIdFrom(cause) }); });
     return () => controller.abort();
   }, [dataset, wanted]);
   const current = route !== null && route.id === wanted ? route : null;
-  return { geometry: current?.geometry ?? null, failed: current !== null && current.geometry === null };
+  return { geometry: current?.geometry ?? null, failed: current !== null && current.geometry === null, requestId: current?.requestId };
 }
 
 /** 숲·산 원천 자료 하나의 지도와 목록. */
@@ -106,7 +106,7 @@ function Results({ dataset, data, items }: { dataset: SourceFeatureDataset; data
   const { noun, unit, serverFilter } = SOURCE_FEATURE_VIEWS[dataset];
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selected = items.find((item) => item.id === selectedId) ?? null;
-  const { geometry, failed } = useRoute(dataset, selected?.id ?? null);
+  const { geometry, failed, requestId } = useRoute(dataset, selected?.id ?? null);
   const unplaced = items.filter((item) => item.longitude == null || item.latitude == null).length;
   if ((data.last_applied_at ?? data.last_success_at) === null && !data.items.length) return <EmptyState title="수집 대기"
     description="아직 저장한 자료가 없습니다. 운영 콘솔에서 수집을 실행하세요." />;
@@ -114,7 +114,7 @@ function Results({ dataset, data, items }: { dataset: SourceFeatureDataset; data
     <p className="quiet" role="status">{countLabel(data, items, unit, Boolean(serverFilter))}
       {unplaced ? ` · 좌표가 없어 지도에 없는 곳 ${unplaced}곳` : ""} · 수집 {dateTime(data.last_applied_at ?? data.last_success_at)}
       {data.reference_date ? ` · ${data.reference_date.slice(0, 4)}년 자료` : ""}</p>
-    {failed ? <Alert><AlertDescription>선을 불러오지 못했습니다. 위치만 표시합니다.</AlertDescription></Alert> : null}
+    {failed ? <Alert><AlertDescription>선을 불러오지 못했습니다. 위치만 표시합니다.{requestId ? <RequestIdNote id={requestId} /> : null}</AlertDescription></Alert> : null}
     <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
       <SourceFeatureMap dataset={dataset} items={items} selected={selected} geometry={geometry} onSelect={(feature) => setSelectedId(feature.id)} />
       <div className="flex min-w-0 flex-col gap-3 lg:h-[70dvh]">

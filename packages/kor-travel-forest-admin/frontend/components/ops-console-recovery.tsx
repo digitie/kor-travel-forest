@@ -1,5 +1,8 @@
 "use client";
 
+import { withRequestId } from "@kor-travel/ui/request-id";
+import { ErrorText } from "@kor-travel/ui/request-id-note";
+import { requestIdFrom } from "@/lib/forest-request";
 import { useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { OpsJsonButton, OpsScreenFallback, type OpsActionOutcome } from "@kor-travel/ui/ops";
@@ -52,8 +55,8 @@ export function ActionRecovery({ id }: { id: string }) {
       }
       setMessage(`${labels[result.result]}${result.reason_code ? ` · ${result.reason_code}` : ""}`);
       state.onRetry();
-    } catch {
-      setMessage("복구 결과를 확인하지 못했습니다. 상태를 다시 조회하세요.");
+    } catch (error) {
+      setMessage(withRequestId("복구 결과를 확인하지 못했습니다. 상태를 다시 조회하세요.", requestIdFrom(error)));
     } finally {
       setBusy(false);
     }
@@ -79,6 +82,6 @@ export function ActionRecovery({ id }: { id: string }) {
       <Button type="submit" loading={busy} disabled={state.loading}>{busy ? "복구 요청 중" : "복구 요청"}</Button>
     </form>}
     {retry}
-    {message && <p role="status">{message}</p>}
+    {message && <p role="status"><ErrorText>{message}</ErrorText></p>}
   </section>;
 }

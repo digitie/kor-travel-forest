@@ -2,16 +2,17 @@
 
 import { useAdminRoles } from "@kor-travel/ui/admin-roles-notice";
 import { useOpsQuery } from "@kor-travel/ui/ops";
+import { readRequestId } from "@kor-travel/ui/request-id";
 import { useMemo, useState } from "react";
 
 /** `GET /api/admin/me` 실패(401·403·5xx). 본문은 담지 않는다. */
 export class AdminIdentityHttpError extends Error {
-  constructor(readonly status: number) { super(String(status)); }
+  constructor(readonly status: number, readonly requestId?: string | null) { super(String(status)); }
 }
 
 async function readIdentity(signal: AbortSignal): Promise<unknown> {
   const response = await fetch("/api/admin/me", { cache: "no-store", signal });
-  if (!response.ok) throw new AdminIdentityHttpError(response.status);
+  if (!response.ok) throw new AdminIdentityHttpError(response.status, readRequestId(null, response.headers));
   try {
     return await response.json();
   } catch (error) {

@@ -7,6 +7,8 @@ export function dateTime(value: string | null | undefined) {
 export class ForestRequestError extends Error {
   constructor(message: string, public status: number, public retryAfter: number, public code?: string, public requestId?: string) { super(withRequestId(message, requestId)); }
 }
+/** 조회 오류에 든 요청 번호. */
+export const requestIdFrom = (error: unknown) => error instanceof Error && "requestId" in error && typeof error.requestId === "string" ? error.requestId : null;
 export async function forestGet<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`/api/forest/${path}`, { cache: "no-store", signal });
   if (!response.ok) {

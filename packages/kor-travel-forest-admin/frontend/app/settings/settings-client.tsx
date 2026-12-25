@@ -5,9 +5,12 @@ import {
   AuthEventSection, SettingsBoundary, useSettingsQuery, SecretSettingsForm, providerKeyField, AdminPasswordSection, SettingsWorkspace, SettingsSection, type AuthEventRow, type ProviderKeyItem,
 } from "@kor-travel/ui/settings";
 import { AdminAccountsSection, type AdminRoleOption } from "@kor-travel/ui/settings-accounts";
+import { readRequestId, withRequestId } from "@kor-travel/ui/request-id";
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { requestIdFrom } from "@/lib/forest-request";
 
 type AuthEventPage = { items: AuthEventRow[]; next_before_id: number | null };
 /** `GET·PATCH /v1/admin/settings` 응답. `writable=false`면 암호화 키가 없어 새 값을 저장할 수 없다. */
@@ -29,13 +32,13 @@ const ACCOUNT_ROLES: readonly AdminRoleOption[] = [
 ];
 
 class HttpError extends Error {
-  constructor(readonly status: number, readonly code?: string) { super(String(status)); }
+  constructor(readonly status: number, readonly code?: string, readonly requestId?: string | null) { super(String(status)); }
 }
 
 async function readJson<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
-    throw new HttpError(response.status, typeof body?.code === "string" ? body.code : undefined);
+    throw new HttpError(response.status, typeof body?.code === "string" ? body.code : undefined, readRequestId(body, response.headers));
   }
   return (await response.json()) as T;
 }
@@ -47,15 +50,15 @@ async function readJsonFrom<T>(url: string, signal?: AbortSignal): Promise<T> {
 /** 권한이 모자란 것(403)은 일반 실패와 구분해 알린다. */
 function failureMessage(error: unknown, what: string) {
   const status = error instanceof Error ? (error as { status?: unknown }).status : undefined;
-  return status === 403
+  return withRequestId(status === 403
     ? `이 계정의 권한으로는 ${what}을(를) 볼 수 없습니다.`
-    : `${what}을(를) 불러오지 못했습니다.`;
+    : `${what}을(를) 불러오지 못했습니다.`, requestIdFrom(error));
 }
 
 function FailureNotice({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <div role="alert" className="grid justify-items-start gap-2 text-sm">
-      <p className="m-0">{message}</p>
+      <p className="m-0"><ErrorText>{message}</ErrorText></p>
       <Button type="button" variant="outline" size="sm" onClick={onRetry}>다시 시도</Button>
     </div>
   );
@@ -64,7 +67,7 @@ function FailureNotice({ message, onRetry }: { message: string; onRetry: () => v
 /** 이전 쪽을 커서(`before_id`)로 이어 붙인다. 첫 쪽 조회가 새로 오면(다시 시도) 이어 붙인 행을 버린다. */
 function useOlderEvents(first: AuthEventPage | undefined) {
   const [more, setMore] = useState<{ base: AuthEventPage; rows: AuthEventRow[]; next: number | null } | null>(null);
-  const [state, setState] = useState<"idle" | "loading" | "error">("idle");
+  const [state, setState] = useState<"idle" | "loading" | { error: string }>("idle");
   const extra = more && more.base === first ? more : null;
   const next = extra ? extra.next : first?.next_before_id ?? null;
 
@@ -75,21 +78,21 @@ function useOlderEvents(first: AuthEventPage | undefined) {
       const page = await readJsonFrom<AuthEventPage>(`/api/admin/auth-events?limit=${PAGE}&before_id=${next}`);
       setMore({ base: first, rows: [...(extra?.rows ?? []), ...page.items], next: page.next_before_id });
       setState("idle");
-    } catch {
-      setState("error");
+    } catch (error) {
+      setState({ error: withRequestId("이전 기록을 불러오지 못했습니다. 다시 시도하세요.", requestIdFrom(error)) });
     }
   }
   return { rows: extra?.rows ?? [], next, state, loadMore };
 }
 
-function LoadMoreEvents({ state, onLoad }: { state: "idle" | "loading" | "error"; onLoad: () => void }) {
+function LoadMoreEvents({ state, onLoad }: { state: "idle" | "loading" | { error: string }; onLoad: () => void }) {
   const loading = state === "loading";
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
       <Button type="button" variant="outline" size="sm" loading={loading} onClick={onLoad}>
         {loading ? "이전 기록 불러오는 중" : "이전 기록 더 보기"}
       </Button>
-      {state === "error" ? <p role="alert" className="m-0 text-sm">이전 기록을 불러오지 못했습니다. 다시 시도하세요.</p> : null}
+      {typeof state === "object" ? <p role="alert" className="m-0 text-sm"><ErrorText>{state.error}</ErrorText></p> : null}
     </div>
   );
 }
@@ -106,7 +109,7 @@ function AuthEventsSection({ sessionKey }: { sessionKey: string }) {
   const older = useOlderEvents(first.data?.page);
   if (first.failed) {
     return <SettingsBoundary sessionKey={sessionKey} state="error"
-      errorMessage={failureMessage(first.error, "로그인 기록")} onRetry={first.retry} />;
+      errorFallback={<FailureNotice message={failureMessage(first.error, "로그인 기록")} onRetry={first.retry} />} />;
   }
   return (
     <AuthEventSection sessionKey={sessionKey} rowsSessionKey={first.data?.sessionKey ?? null}
@@ -115,6 +118,13 @@ function AuthEventsSection({ sessionKey }: { sessionKey: string }) {
       {first.data && older.next !== null ? <LoadMoreEvents state={older.state} onLoad={() => void older.loadMore()} /> : null}
     </AuthEventSection>
   );
+}
+
+/** 모르는 코드이고 요청 번호도 없으면 공용 기본 문구를 쓴다. */
+function saveFailure(error: unknown) {
+  const known = error instanceof HttpError && error.code ? SAVE_ERROR[error.code] : undefined;
+  const requestId = requestIdFrom(error);
+  return known || requestId ? withRequestId(known ?? "바꾸지 못했습니다. 다시 시도해 주세요.", requestId) : null;
 }
 
 /** 제공기관 키 상태(읽기 전용)와 변경(관리자). */
@@ -146,7 +156,7 @@ function ProviderKeySections({ access }: { access: ReturnType<typeof useSettings
     return (
       <SettingsSection title="제공기관 API 키">
         <SettingsBoundary sessionKey={sessionKey} state={keysQuery.failed ? "error" : "loading"}
-          errorMessage={failureMessage(keysQuery.error, "제공기관 키 상태")} onRetry={keysQuery.retry} />
+          errorFallback={<FailureNotice message={failureMessage(keysQuery.error, "제공기관 키 상태")} onRetry={keysQuery.retry} />} />
       </SettingsSection>
     );
   }
@@ -159,7 +169,7 @@ function ProviderKeySections({ access }: { access: ReturnType<typeof useSettings
       fields={keys.map(providerKeyField)} canEdit={editable}
       readOnlyNotice={writable ? undefined : WRITES_CLOSED_NOTICE} onSave={patch}
       onClear={isAdmin ? key => patch({ [key]: null }) : undefined}
-      errorMessage={error => (error instanceof HttpError && error.code ? SAVE_ERROR[error.code] : null)} />
+      errorMessage={saveFailure} />
   );
 }
 

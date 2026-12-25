@@ -91,13 +91,25 @@ test("관리자는 입력한 키만 PATCH로 보낸다", async () => {
 
 test("권한 조회가 403이면 이유와 다시 시도를 보인다", async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    if (url.startsWith("/api/admin/me")) return new Response("{}", { status: 403 });
+    if (url.startsWith("/api/admin/me")) return new Response("{}", { status: 403, headers: { "x-request-id": "req-me-1" } });
     if (url.startsWith("/api/admin/auth-events")) return Response.json(events);
     return Response.json({ writable: true, provider_keys: keys });
   }));
   const container = await mount();
   await waitFor(() => expect(container.textContent).toContain("이 계정의 권한으로는 관리 권한을(를) 볼 수 없습니다."));
   expect([...container.querySelectorAll('[role="alert"]')].some(alert => alert.textContent?.includes("다시 시도"))).toBe(true);
+  expect(container.textContent).toContain("req-me-1");
+});
+
+test("키 상태를 읽지 못하면 요청 번호와 다시 시도를 보인다", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.startsWith("/api/admin/me")) return Response.json({ actor: "admin", roles: [{ key: "admin", label: "admin" }] });
+    if (url.startsWith("/api/admin/auth-events")) return Response.json(events);
+    return Response.json({ request_id: "req-keys-1" }, { status: 502 });
+  }));
+  const container = await mount();
+  await waitFor(() => expect(container.textContent).toContain("req-keys-1"));
+  expect(container.textContent).toContain("제공기관 키 상태을(를) 불러오지 못했습니다.");
 });
 
 test.each([
