@@ -54,6 +54,12 @@
   .toast-viewport { position: fixed; z-index: 80; left: 50%; bottom: 24px; translate: -50% 0; width: max-content; max-width: calc(100vw - 32px); margin: 0; padding: 0; list-style: none; }
   .toast { padding: 12px 16px; border-radius: 10px; background: var(--kt-text-primary); color: var(--on-map); font-size: .875rem; }
 
+  .tap { margin-top: 8px; }
+  /* 손가락으로 누르는 화면에서는 누르는 자리를 44px로 넓힌다. */
+  @media (pointer: coarse) {
+    .tap, .sorts label, .kt-map-shell-foot button { min-height: 44px; }
+    .tap { padding-inline: 16px; }
+  }
   @media (max-width: 22.4rem) {
     .course { grid-template-columns: minmax(0, 1fr) 104px; }
     .numbers dd { font-size: 1.0625rem; }

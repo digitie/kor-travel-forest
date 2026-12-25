@@ -258,6 +258,44 @@ test("위치 권한이 없으면 까닭을 알린다", async ({ page }) => {
   await expect(page.locator(".toast")).toContainText("내 위치를 알 수 없습니다.");
 });
 
+test("내 위치를 찾는 동안 기다린다고 알린다", async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.geolocation.getCurrentPosition = (_found, failed) => { Object.assign(window, { giveUp: () => failed?.({ code: 2 } as GeolocationPositionError) }); };
+  });
+  await mock(page);
+  await open(page);
+  const locate = page.getByRole("button", { name: "내 위치로" }), waiting = page.getByText("내 위치를 찾는 중입니다.");
+  await expect(locate).toHaveAttribute("aria-busy", "false");
+  await locate.click();
+  await expect(locate).toHaveAttribute("aria-busy", "true");
+  await expect(waiting).toBeAttached();
+  await locate.click(); // 다시 눌러도 새로 기다릴 뿐 멈추지 않는다.
+  await expect(locate).toHaveAttribute("aria-busy", "true");
+  // 정확한 위치를 못 찾으면 대략의 위치를 한 번 더 묻는다. 답할 때까지 되풀이한다.
+  await expect(async () => {
+    await page.evaluate(() => (window as unknown as { giveUp: () => void }).giveUp());
+    await expect(locate).toHaveAttribute("aria-busy", "false", { timeout: 300 });
+  }).toPass();
+  await expect(waiting).toHaveCount(0);
+  await expect(page.locator(".toast")).toContainText("내 위치를 알 수 없습니다.");
+});
+
+test.describe("손가락으로 누르는 화면", () => {
+  test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
+  test("작은 단추도 44px로 누른다", async ({ page }) => {
+    const tall = async (target: ReturnType<Page["locator"]>) => expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await mock(page);
+    await open(page);
+    await page.getByRole("button", { name: "목록 크게 보기" }).click();
+    await tall(page.getByRole("button", { name: "자료 출처 모두 보기" }));
+    await open(page, "?trail=북한산");
+    for (const label of await sheet(page).locator(".sorts label").all()) await tall(label);
+    await page.route(/\/map\?/, route => route.fulfill({ status: 503, json: {} }));
+    await open(page);
+    await tall(page.getByRole("button", { name: "다시 시도" }));
+  });
+});
+
 test("배포하는 이미지에서 산길 선이 그려진다", async ({ page }) => {
   await mock(page);
   const worker = page.waitForResponse(/maplibre-gl-worker\.mjs$/);

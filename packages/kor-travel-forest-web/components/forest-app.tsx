@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { LocateFixedIcon } from "lucide-react";
+import { LoaderCircleIcon, LocateFixedIcon } from "lucide-react";
 import { Toast } from "@kor-travel/toast";
 import { useBackDismiss } from "@kor-travel/ui/back-dismiss";
 import { DetailSheet, DetailSheetHandle } from "@kor-travel/ui/detail-sheet";
@@ -75,7 +75,7 @@ function HomeHead({ map, data, kinds, seen }: Pick<HomeProps, "map" | "data" | "
     <p className="kt-map-quiet" role="status">{summaryOf(kinds, map, data)}</p>
     {data?.truncated ? <p className="kt-map-quiet">확대하면 목록이 나옵니다.</p> : null}
     {restroomHidden ? <p className="kt-map-quiet">화장실은 더 확대하면 나옵니다.</p> : null}
-    {map.error ? <button type="button" className="kt-map-tag" onClick={map.retry}>다시 시도</button> : null}
+    {map.error ? <button type="button" className="kt-map-tag tap" onClick={map.retry}>다시 시도</button> : null}
   </>;
 }
 
@@ -180,13 +180,17 @@ function useDetail(view: View | undefined) {
 
 function useMyLocation(view: View | undefined, say: (text: string) => void, onMove: (center: [number, number], minZoom: number) => void) {
   const [me, setMe] = useState<[number, number] | null>(null);
+  const [locating, setLocating] = useState(false);
   const asking = useRef<AbortController>(undefined);
   // 기다리는 동안 다른 곳을 열거나 닫으면 그만둔다. 늦은 답이 보던 곳을 옮기지 않게 한다.
   useEffect(() => () => asking.current?.abort(), [view]);
   const locate = async () => {
     asking.current?.abort();
     const { signal } = asking.current = new AbortController();
+    setLocating(true);
     const found = await requestUserPosition({ signal });
+    // 새로 부탁했으면 기다리는 표시는 그쪽의 것이다.
+    if (asking.current?.signal === signal) setLocating(false);
     if (found.ok) {
       const point: [number, number] = [found.position.coords.longitude, found.position.coords.latitude];
       setMe(point);
@@ -194,7 +198,7 @@ function useMyLocation(view: View | undefined, say: (text: string) => void, onMo
     } else if (found.reason === "unsupported" || found.reason === "insecure") say("이 브라우저에서는 내 위치를 쓸 수 없습니다.");
     else if (found.reason !== "cancelled") say("내 위치를 알 수 없습니다. 브라우저의 위치 권한을 확인해 주세요.");
   };
-  return { me, locate };
+  return { me, locating, locate };
 }
 
 /** 지도 위에 겹쳐 연 것과 그것을 여닫는 일. */
@@ -243,7 +247,7 @@ export function ForestApp() {
   const searching = query.length > 0;
   const say = useCallback((text: string) => setNotice(last => ({ id: last.id + 1, text })), []);
   const { view, views, sort, setSort, asked, move, start, push, pop, close, onSelect, onCourse, toCourse } = useViews();
-  const { me, locate } = useMyLocation(view, say, move);
+  const { me, locating, locate } = useMyLocation(view, say, move);
   const { map, data, rows } = useMapList(seen, kinds, me);
   const { place, trail, course } = useDetail(view);
   const found = useApi<SearchResult>(query.length > 1 ? `search?q=${encodeURIComponent(query)}` : null, true);
@@ -280,7 +284,10 @@ export function ForestApp() {
     </>}>
       <ForestMap data={data} zoom={seen?.zoom ?? 6} trail={trail.data} course={course} chosen={placeOf(place.data)} me={me}
         listInset={sheet} coverInset={cover} camera={camera} onMove={move} onSeen={setSeen} onSelect={onSelect} onCourse={onCourse}>
-        <button type="button" className="kt-map-shell-locate" aria-label="내 위치로" onClick={locate}><LocateFixedIcon aria-hidden="true" /></button>
+        <button type="button" className="kt-map-shell-locate" aria-label="내 위치로" aria-busy={locating} onClick={locate}>
+          {locating ? <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <LocateFixedIcon aria-hidden="true" />}
+        </button>
+        <span className="sr-only" role="status">{locating ? "내 위치를 찾는 중입니다." : ""}</span>
       </ForestMap>
     </MapShell>
     <Notice notice={notice} onClose={() => setNotice(last => ({ ...last, text: "" }))} />
