@@ -68,6 +68,7 @@ vi.mock("maplibre-gl", () => {
 });
 
 import { VWorldMapView } from "vworld-map-web";
+import { MARKER_PALETTE } from "@kor-travel/ui/map-markers";
 import { MapOverlapPicker } from "@kor-travel/ui/map-presentation";
 import { mapErrorFallback } from "@/lib/map-error-fallback";
 import { CameraRequest, ClusterBubble, MapMarkerButton, MarkerBadge, OverlapPopup, type CameraTarget } from "./map-overlays";
@@ -230,5 +231,7 @@ describe("공용 지도 마커 규격", () => {
       ["33px", "33px", "19.5px"], ["33px", "33px", "19.5px"],
     ]);
     expect(badges[1].style.outlineOffset).toBe("2px");
+    const sample = document.createElement("i");
+    expect(badges.map(({ style }) => style.background)).toEqual((["P-04", "P-08"] as const).map(code => { sample.style.background = MARKER_PALETTE[code].hex; return sample.style.background; }));
   });
 });
