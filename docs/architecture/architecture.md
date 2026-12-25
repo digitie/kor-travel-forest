@@ -28,7 +28,7 @@ dagster-code-server 12406 ──▶ PostgreSQL(kor_travel_forest) ◀── back
 | 경로 | 읽는 쪽 | 인증 |
 |---|---|---|
 | `/health` | gateway 점검, 배포 확인. 프로세스가 살아 있는지와 도는 커밋 | 없음 |
-| `/readyz` | 백엔드 컨테이너 점검, 배포 확인. DB를 읽을 수 있는지 |
+| `/readyz` | 백엔드 컨테이너 점검, 배포 확인. DB를 읽을 수 있는지 | 없음 |
 | `/version` | 운영 도구. 도는 버전과 커밋 | 없음 |
 | `/v1/forest/providers` | 누구나. 데이터셋의 수집 상태와 출처 | 없음 |
 | `/v1/service/exports/source-features/{dataset}` | Map | 서비스 토큰과 접속 주소([계약](service-exports.md)) |

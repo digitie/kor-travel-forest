@@ -283,6 +283,20 @@ test("내 위치를 찾는 동안 기다린다고 알린다", async ({ page }) =
   await expect(page.locator(".toast")).toContainText("내 위치를 알 수 없습니다.");
 });
 
+test("검색이 실패하면 요청 번호를 보이고 다시 찾는다", async ({ page }) => {
+  await mock(page);
+  await open(page);
+  const headers = { "access-control-allow-origin": "*", "access-control-expose-headers": "X-Request-ID", "x-request-id": "req-search-1" };
+  await page.route(/\/search\?/, route => route.fulfill({ status: 502, headers, json: {} }));
+  await page.getByRole("searchbox").fill("가평");
+  const results = page.getByRole("region", { name: "검색 결과" });
+  await expect(results.getByText("req-search-1")).toBeVisible();
+  await page.unroute(/\/search\?/);
+  await results.getByRole("button", { name: "다시 시도" }).click();
+  await expect(results.getByRole("status")).toHaveText("1곳");
+  await expect(results.getByText("req-search-1")).toHaveCount(0);
+});
+
 test.describe("손가락으로 누르는 화면", () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
   test("작은 단추도 44px로 누른다", async ({ page }) => {
@@ -458,7 +472,10 @@ test("화면이 깨지면 다시 시도하는 안내를 보인다", async ({ pag
     if (broken && (await response.text()).includes("_maplibreMap")) return route.abort();
     return route.fulfill({ response });
   });
+  let opened = 0;
+  page.on("domcontentloaded", () => { opened += 1; });
   await page.goto("/");
+  await expect.poll(() => opened).toBe(2);
   await expect(page.getByRole("heading", { name: "페이지를 다시 불러오지 못했습니다" })).toBeVisible();
   await expect(page.getByText(/at .*\.js/)).toHaveCount(0);
   broken = false;

@@ -34,6 +34,14 @@ describe("GET /api/forest/[...path]", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect((await GET(session, { params: Promise.resolve({ path: ["forest", "providers"] }) })).status).toBe(200);
   });
+  it("연결하지 못하면 백엔드에 보낸 요청 번호를 답에 싣고, redirect는 따라가지 않는다", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("fetch failed")); vi.stubGlobal("fetch", fetchMock);
+    const response = await GET(await protectedRequest("forest/providers"), { params: Promise.resolve({ path: ["forest", "providers"] }) });
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    const sent = new Headers(init.headers).get("x-request-id");
+    expect(init.redirect).toBe("error"); expect(response.status).toBe(502); expect(sent).toMatch(/^[0-9a-f-]{36}$/);
+    expect(response.headers.get("x-request-id")).toBe(sent); expect((await response.json()).request_id).toBe(sent);
+  });
   it("브라우저가 취소한 조회는 upstream fetch도 끊고, 상한 timer는 그대로 둔다", async () => {
     let upstreamSignal: AbortSignal | undefined;
     const fetchMock = vi.fn((_target: URL, init: RequestInit) => {

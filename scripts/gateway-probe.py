@@ -516,6 +516,12 @@ def main() -> int:
             gateways.append(public)
             public.start()
             probe_public(public)
+            stub.shutdown()
+            stub.server_close()
+            stub = None
+            status, headers, body = request(PUBLIC_API_PORT, "/v1/public/sources", [("X-Forwarded-For", "203.0.113.4"), ("Origin", PUBLIC_ORIGIN)])
+            check_problem("public: 백엔드에 닿지 못한 502", headers, body, 502, "BAD_GATEWAY", "/v1/public")
+            check("public: 502에도 CORS", status == 502 and headers.get("access-control-allow-origin") == [PUBLIC_ORIGIN], headers)
     except SetupFailure as error:
         print(f"SETUP FAIL {error}", flush=True)
         return 1

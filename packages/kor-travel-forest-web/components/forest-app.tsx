@@ -100,6 +100,14 @@ function resultText({ data, error, loading }: Loaded<SearchResult>, query: strin
   return `${data.items.length}곳${data.truncated ? "까지 보여 줍니다. 이름을 더 적어 보세요." : ""}`;
 }
 
+function SearchFailure({ found }: { found: Loaded<SearchResult> }) {
+  const reported = requestIdOf(found.error);
+  return <div className="search-failure">
+    {reported ? <RequestIdNote id={reported} /> : null}
+    <button type="button" className="kt-map-tag tap" onClick={found.retry}>다시 시도</button>
+  </div>;
+}
+
 type DetailsProps = {
   place: Loaded<PlaceDetail>; trail: Loaded<Trail>; course: Course | null; sources: Loaded<{ items: SourceState[] }>; sort: Sort;
   deep: boolean; onBack: () => void; onClose: () => void; onSort: (sort: Sort) => void; onCourse: (id: string) => void; onPlace: (place: Place) => void; onShare: (title: string) => void;
@@ -276,6 +284,7 @@ export function ForestApp() {
       <MapShellBody>
         <HomeList {...{ map, data, kinds, seen, me, rows, expanded, onFrameChange }} hidden={Boolean(view) || searching} onExpand={setExpanded} onSelect={onSelect} onSources={() => push({ type: "sources" })} />
         <MapSearchResults open={searching} hidden={Boolean(view)} label="검색 결과" status={resultText(found, query)}>
+          {found.error && query.length > 1 ? <SearchFailure found={found} /> : null}
           <MapRows>{found.data?.items.map(item => <PlaceRow key={item.id} place={item} onSelect={target => start(viewOf(target), 10.5)} />)}</MapRows>
         </MapSearchResults>
         <DetailPanel view={view} wide={wide} onClose={pop}>

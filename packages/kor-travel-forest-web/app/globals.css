@@ -10,6 +10,19 @@
 @import "@kor-travel/ui/map-shell.css";
 @source "../node_modules/@kor-travel/ui/dist";
 
+/* 공용 오류 안내(app-error-panel)가 쓰는 짧은 이름. 값은 공용 토큰 그대로다. */
+@theme inline {
+  --color-surface-page: var(--kt-surface-page);
+  --color-surface-subtle: var(--kt-surface-subtle);
+  --color-surface-muted: var(--kt-surface-muted);
+  --color-text-primary: var(--kt-text-primary);
+  --color-text-secondary: var(--kt-text-secondary);
+  --color-focus: var(--kt-focus);
+  --text-2xs: var(--text-kt-2xs);
+  --radius-control: var(--kt-radius-control);
+  --spacing-control-sm: var(--kt-control-h-sm);
+}
+
 @layer components {
   html, body { height: 100%; }
   body { margin: 0; overflow: hidden; background: var(--kt-surface-page); color: var(--kt-text-primary); font-family: var(--kt-font-sans); font-size: 1rem; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
@@ -54,6 +67,7 @@
   .toast-viewport { position: fixed; z-index: 80; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); translate: -50% 0; width: max-content; max-width: calc(100vw - 32px); margin: 0; padding: 0; list-style: none; }
   .toast { padding: 12px 16px; border-radius: 10px; background: var(--kt-text-primary); color: var(--on-map); font-size: .875rem; }
 
+  .search-failure { padding: 0 18px 12px; }
   .tap { margin-top: 8px; }
   /* 손가락으로 누르는 화면에서는 누르는 자리를 44px로 넓힌다. */
   @media (pointer: coarse) {

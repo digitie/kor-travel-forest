@@ -62,7 +62,7 @@ SOURCE_RUN_OVERRUN_RETRY_SECONDS = 300
 #: 진행 중 판정에서 실패 기록(`updated_at`)과 시작 기록(`last_started_at`)의 시계 차이 허용(같은 claim의 두 now_utc()).
 _START_RECORD_TOLERANCE = timedelta(seconds=5)
 
-#: 사유를 따로 정하지 않은 오류의 `code`. 여러 앱이 같은 값을 쓴다. 없는 경로와 인증 실패의 404가 같은 값이라 서로 구별되지 않는다.
+#: 사유를 따로 정하지 않은 오류의 `code`. 여러 앱이 같은 값을 쓴다. 없는 경로와 인증 실패의 404도 같은 값이다.
 DEFAULT_CODES = {
     401: "UNAUTHORIZED", 403: "FORBIDDEN", 404: "ROUTE_NOT_FOUND", 405: "METHOD_NOT_ALLOWED", 409: "CONFLICT",
     422: "VALIDATION_ERROR", 429: "RATE_LIMITED", 500: "INTERNAL_ERROR", 502: "BAD_GATEWAY", 503: "SERVICE_UNAVAILABLE",
