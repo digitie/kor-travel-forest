@@ -6,6 +6,7 @@ import {
   KstTime, OpsDashboard, OpsScreenFallback, OpsStatusBadge, OpsToneBadge, opsActionLabel, rollupSources,
   type OpsDashboardProps, type OpsMeta,
 } from "@kor-travel/ui/ops";
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 
 import type { ConsoleDiagnostics } from "@/lib/dagster";
 import { failurePagePath, opsHref } from "@/lib/ops-console-client";
@@ -33,7 +34,7 @@ function useOverviewResources(capabilities: readonly string[]) {
     return () => window.clearInterval(timer);
   }, [loading]);
 
-  const errors = resources.flatMap((resource, index) => resource.error ? [["개요", "Dagster 진단", "실패 원인", "데이터셋"][index]] : []);
+  const errors = resources.flatMap((resource, index) => resource.error ? [{ name: ["개요", "Dagster 진단", "실패 원인", "데이터셋"][index], message: resource.error }] : []);
   return { overview, pipeline, failures, datasets, loading, refresh, errors };
 }
 
@@ -91,14 +92,14 @@ export function Overview({ capabilities }: { capabilities: readonly string[] }) 
   const { overview, pipeline, failures, datasets, errors, loading, refresh } = state;
   const meta = overview.meta ?? pipeline.meta ?? failures.meta ?? datasets.meta;
   if (!meta) return <OpsScreenFallback slot="forest-overview" loading={loading}
-    error={loading ? null : "운영 개요를 확인할 수 없습니다."} onRetry={refresh} />;
+    title="운영 개요를 확인할 수 없습니다." error={loading ? null : errors[0]?.message ?? "응답에 시각과 원천 정보가 없습니다."} onRetry={refresh} />;
 
   return <>
     <OpsDashboard {...dashboardMeta(meta, state)} {...dashboardData(state, capabilities, search)}
       live="polling" search={capabilities.includes("dagster") ? { label: "활성 실행에서 job · run ID 검색", submit: setSearch } : undefined} />
     {overview.data && <OverviewDetails data={overview.data} meta={overview.meta} capabilities={capabilities} />}
     <div className="flex flex-wrap items-center justify-end gap-2 text-xs text-text-secondary">
-      {errors.length > 0 && <p role="status">{errors.join(" · ")} 조회 실패</p>}
+      {errors.length > 0 && <div role="status">{errors.map(({ name, message }) => <p key={name}>{name} · <ErrorText>{message}</ErrorText></p>)}</div>}
       <span>화면을 보는 동안 30초마다 조회</span>
       <Button variant="outline" size="sm" loading={loading} onClick={refresh}>개요 새로고침</Button>
     </div>

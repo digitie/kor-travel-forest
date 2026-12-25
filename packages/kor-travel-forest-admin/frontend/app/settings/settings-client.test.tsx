@@ -89,6 +89,21 @@ test("관리자는 입력한 키만 PATCH로 보낸다", async () => {
   expect([...container.querySelectorAll<HTMLInputElement>('input[type="password"]')].every(input => input.value === "")).toBe(true);
 });
 
+test.each([
+  [{ request_id: "req-save-1" }, "바꾸지 못했습니다. 다시 시도해 주세요. (요청 번호 req-save-1)"],
+  [{}, "저장하지 못했습니다. 다시 시도해 주세요."],
+])("키 저장이 실패하면 요청 번호가 있을 때만 함께 보인다", async (body, message) => {
+  stubApi(["admin"]);
+  const respond = fetch;
+  vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => init?.method === "PATCH" ? Promise.resolve(Response.json(body, { status: 502 })) : respond(url, init)));
+  const container = await mount();
+  await waitFor(() => expect(container.querySelectorAll('input[type="password"]').length).toBe(2));
+  await act(async () => { fireEvent.change(container.querySelectorAll('input[type="password"]')[1], { target: { value: "new-second-key-5678" } }); });
+  const form = container.querySelector('[data-slot="secret-settings-form"]')!;
+  await act(async () => { fireEvent.click([...form.querySelectorAll("button")].find(button => button.textContent?.includes("저장"))!); });
+  await waitFor(() => expect(form.textContent).toContain(message));
+});
+
 test("권한 조회가 403이면 이유와 다시 시도를 보인다", async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url.startsWith("/api/admin/me")) return new Response("{}", { status: 403, headers: { "x-request-id": "req-me-1" } });

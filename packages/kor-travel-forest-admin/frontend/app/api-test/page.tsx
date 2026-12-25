@@ -7,11 +7,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { isValidRequestId, RequestExplorer } from "@kor-travel/ui/ops";
+import { withRequestId } from "@kor-travel/ui/request-id";
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 
 import { PAGE_HEADINGS } from "@/components/admin-nav";
 import { PageHeader } from "@/components/admin-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { requestIdFrom } from "@/lib/forest-request";
 import { opsHref } from "@/lib/ops-console-client";
 import { SOURCE_FEATURE_DATASETS } from "@/lib/source-features";
 
@@ -26,7 +29,10 @@ export default function ApiTestPage() {
     <>
       <PageHeader {...PAGE_HEADINGS["/api-test"]} />
       <SettingsBoundary sessionKey={access.sessionKey} state={access.state}
-        errorFallback={<Button type="button" variant="outline" onClick={() => void access.retry()}>권한 확인 다시 시도</Button>}>
+        errorFallback={<div role="alert" className="grid justify-items-start gap-2 text-sm">
+          <p className="m-0"><ErrorText>{withRequestId("관리 권한을 확인하지 못했습니다.", requestIdFrom(access.identity.query.error))}</ErrorText></p>
+          <Button type="button" variant="outline" onClick={() => void access.retry()}>권한 확인 다시 시도</Button>
+        </div>}>
         <ApiRequests access={access} />
       </SettingsBoundary>
     </>

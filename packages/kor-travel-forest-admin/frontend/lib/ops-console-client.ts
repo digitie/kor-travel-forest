@@ -73,7 +73,7 @@ async function actionRequest(path: string, init: RequestInit) {
 const actions = createOpsActionAdapter({
   failureTargetKind: "signature",
   request: actionRequest,
-  createError: (status, code) => Object.assign(new Error("동작 결과 확인 불가"), { status, code }),
+  createError: (status, code, requestId) => Object.assign(new Error("동작 결과 확인 불가"), { status, code, requestId }),
 });
 
 function actionFailure(error: unknown): OpsActionRunResponse {

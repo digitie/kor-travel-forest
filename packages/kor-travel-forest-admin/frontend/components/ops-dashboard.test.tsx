@@ -65,11 +65,12 @@ test("미해결 원인과 24시간 표본을 구분하고 실패 메시지 원�
 test("Dagster 장애에도 독립 조회의 실제 0건과 자료 지연은 유지한다", async () => {
   setup(response({ provided: ["stale_datasets", "stalled_runs"], stale_datasets: 1, stalled_runs: null }, {
     sources: [{ name: "dagster", status: "unavailable", checked_at: at }],
-  }), Response.json({ code: "UPSTREAM" }, { status: 503 }),
+  }), Response.json({ code: "UPSTREAM", request_id: "req-diagnostics-1" }, { status: 503 }),
   response({ items: [] }, { page: { page_size: 25, next_cursor: null } }),
   response({ items: [{ label: "숲길 코스", dataset_key: "krmount_courses", state: "stale", actual: { last_success_at: at } }] }));
   render(<Overview capabilities={["overview", "dagster", "datasets", "failures"]} />);
-  await screen.findByText(/Dagster 진단 조회 실패/);
+  await screen.findByText("req-diagnostics-1");
+  expect(screen.getByText(/^Dagster 진단/).textContent).toContain("조회 실패 (UPSTREAM)");
   expect(screen.getByText(/숲길 코스 · 자료 지연/).textContent).toContain("마지막 수집 성공");
   expect(screen.getByText("정체 의심 확인 불가")).toBeTruthy();
   expect(screen.getByRole("link", { name: /24시간 실패/ }).textContent).toContain("0수동 취소 제외");
@@ -92,9 +93,18 @@ test("개요 조회 장애 시 독립적인 데이터셋 공지를 유지하고 
     { label: "자연휴양림", state: "failing", actual: { last_success_at: null } },
   ] }));
   render(<Overview capabilities={["overview", "datasets"]} />);
-  await screen.findByText("개요 조회 실패");
+  expect((await screen.findByText(/^개요 ·/)).textContent).toContain("조회 실패 (503)");
   expect(screen.getByRole("link", { name: /신선도 위반/ }).textContent).toContain("확인 불가");
   expect(screen.getByText(/자연휴양림 · 수집 실패/)).toBeTruthy();
+});
+
+test("모든 조회가 실패하면 요청 번호와 다시 시도를 보인다", async () => {
+  setup(Response.json({ request_id: "req-overview-1" }, { status: 503 }));
+  render(<Overview capabilities={["overview"]} />);
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("운영 개요를 확인할 수 없습니다.");
+  expect(alert.textContent).toContain("req-overview-1");
+  expect(within(alert).getByRole("button", { name: "다시 시도" })).toBeTruthy();
 });
 
 test("24시간 실패에 시간 초과 자동 취소를 포함하고 수동 취소만 제외한다", async () => {
