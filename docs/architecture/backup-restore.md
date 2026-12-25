@@ -1,6 +1,6 @@
 # 백업과 복원
 
-모든 경로는 관리자 토큰(`x-forest-admin-token`, 32자 이상)이 있어야 열린다. 없거나 틀리면 404다([ADR-012](../adr/012-admin-token-for-backup-and-admin-routes.md)).
+모든 경로는 관리자 토큰(`X-Kor-Travel-Forest-Admin-Proxy-Secret`, 32자 이상)이 있어야 열린다. 없거나 틀리면 404다([ADR-012](../adr/012-admin-token-for-backup-and-admin-routes.md)).
 gateway는 이 경로를 열지 않고 관리 화면에도 백업 메뉴가 없다.
 
 | 경로 | 하는 일 |

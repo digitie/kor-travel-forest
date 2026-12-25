@@ -4,6 +4,7 @@
 // SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
 // Derived-From: kor-travel-map@974e2d025 home-client.tsx 운영 요약·실행·상태 배치
 import { OpsStatusBadge } from "@kor-travel/ui/ops";
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import type { ColumnDef } from "@kor-travel/ui/virtual-table";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import Link from "next/link";
@@ -141,7 +142,7 @@ function OperationsSummary({ errors, activeProviders, providers, attention, acti
       {Object.keys(errors).length ? <Alert variant="destructive">
         <AlertTitle>운영 요약 확인 필요</AlertTitle>
         <AlertDescription>
-          {Object.entries(errors).map(([name, message]) => <p key={name}>{name} · {message}</p>)}
+          {Object.entries(errors).map(([name, message]) => <p key={name}>{name} · <ErrorText>{message}</ErrorText></p>)}
           <p>확인하지 못한 값은 —로 표시됩니다.</p>
         </AlertDescription>
         <AlertActions>
@@ -177,7 +178,7 @@ const pendingCaption = (name: string, loading: boolean) => `${name} ${loading ? 
 function pipelineCaption(counts: SummaryProps["activeRuns"], dagster: SummaryProps["dagster"], schedules: SummaryProps["runningSchedules"], loading: boolean) {
   if (!dagster) return pendingCaption("파이프라인 상태", loading);
   const queued = counts.queued == null ? "확인 불가" : counts.queued + "건";
-  return `대기열 ${queued} · 스케줄 ${schedules ?? 0} / ${dagster.schedules.length}개 사용`;
+  return `대기열 ${queued} · 스케줄 ${schedules ?? "확인 불가"} / ${dagster.schedules.length}개 사용`;
 }
 
 function OperationsMetrics({ activeProviders, providers, attention, activeRuns, dagster, runningSchedules, failedRuns, recentRuns, loading }: Pick<SummaryProps, "activeProviders" | "providers" | "attention" | "activeRuns" | "dagster" | "runningSchedules" | "failedRuns" | "recentRuns" | "loading">) {

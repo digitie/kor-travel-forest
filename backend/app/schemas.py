@@ -42,9 +42,25 @@ class ProviderStatusResponse(BaseModel):
 
 class HealthResponse(BaseModel):
     status: str
-    database: str
-    seeded: bool = Field(description="수집에 한 번이라도 성공한 원천이 있는가")
     release_sha: str
+
+
+class ReadyComponent(BaseModel):
+    name: str
+    status: Literal["ok", "timeout", "unavailable"]
+    latency_ms: float
+
+
+class ReadyResponse(BaseModel):
+    status: Literal["ok", "degraded"]
+    ready: bool
+    components: list[ReadyComponent]
+
+
+class VersionResponse(BaseModel):
+    service: str
+    version: str
+    commit: str
 
 
 class BackupFile(BaseModel):
@@ -325,5 +341,5 @@ class AdminRoleLabel(BaseModel):
 class AdminIdentity(BaseModel):
     """관리 화면 rail 하단 AdminIdentity 표시용. 역할은 위계 순서(viewer → operator → admin)다."""
 
-    actor: str = Field(description="관리 BFF가 실은 세션 사용자(`x-forest-admin-actor`). 없으면 forest-admin.")
+    actor: str = Field(description="관리 BFF가 실은 세션 사용자(`X-Kor-Travel-Forest-Actor`). 없으면 forest-admin.")
     roles: list[AdminRoleLabel]

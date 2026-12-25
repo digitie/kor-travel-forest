@@ -5,7 +5,7 @@ import { adminSession } from "@/lib/session";
 import { GET } from "./route";
 
 const saved = { password: process.env.FOREST_UI_PASSWORD, secret: process.env.FOREST_UI_SESSION_SECRET };
-async function protectedRequest(path: string) { process.env.FOREST_UI_PASSWORD = "password"; process.env.FOREST_UI_SESSION_SECRET = "s".repeat(32); const cookie = await adminSession().issue("admin"); return new NextRequest(`http://forest.test/api/forest/${path}`, { headers: { cookie: `kor_travel_forest_admin_session=${cookie}` } }); }
+async function protectedRequest(path: string) { process.env.FOREST_UI_PASSWORD = "password"; process.env.FOREST_UI_SESSION_SECRET = "s".repeat(32); vi.stubEnv("FOREST_ADMIN_WRITE_TOKEN", "t".repeat(40)); const cookie = await adminSession().issue("admin"); return new NextRequest(`http://forest.test/api/forest/${path}`, { headers: { cookie: `kor_travel_forest_admin_session=${cookie}` } }); }
 
 afterEach(() => { process.env.FOREST_UI_PASSWORD = saved.password; process.env.FOREST_UI_SESSION_SECRET = saved.secret; vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
@@ -19,6 +19,28 @@ describe("GET /api/forest/[...path]", () => {
     const request = await protectedRequest("forest/source-features/krmount_points?q=a&q=b");
     const response = await GET(request, { params: Promise.resolve({ path: ["forest", "source-features", "krmount_points"] }) });
     expect(response.status).toBe(429); expect(response.headers.get("retry-after")).toBe("30"); expect(String(fetchMock.mock.calls[0][0])).toContain("/v1/forest/source-features/krmount_points?q=a&q=b");
+  });
+  it("로그인한 계정의 권한과 토큰을 서버가 직접 싣는다", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => new Response("{}")); vi.stubGlobal("fetch", fetchMock);
+    const path = ["forest", "source-features", "krmount_points"];
+    const session = await protectedRequest(path.join("/"));
+    session.headers.set("x-forest-admin-token", "browser"); session.headers.set("x-forest-admin-roles", "viewer");
+    await GET(session, { params: Promise.resolve({ path }) });
+    const sent = new Headers((fetchMock.mock.calls[0][1] as RequestInit).headers);
+    expect(sent.get("x-forest-admin-token")).toBe("t".repeat(40));
+    expect(sent.get("x-forest-admin-roles")).toContain("admin");
+    vi.stubEnv("FOREST_ADMIN_WRITE_TOKEN", "");
+    expect((await GET(session, { params: Promise.resolve({ path }) })).status).toBe(503);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((await GET(session, { params: Promise.resolve({ path: ["forest", "providers"] }) })).status).toBe(200);
+  });
+  it("연결하지 못하면 백엔드에 보낸 요청 번호를 답에 싣고, redirect는 따라가지 않는다", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("fetch failed")); vi.stubGlobal("fetch", fetchMock);
+    const response = await GET(await protectedRequest("forest/providers"), { params: Promise.resolve({ path: ["forest", "providers"] }) });
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    const sent = new Headers(init.headers).get("x-request-id");
+    expect(init.redirect).toBe("error"); expect(response.status).toBe(502); expect(sent).toMatch(/^[0-9a-f-]{36}$/);
+    expect(response.headers.get("x-request-id")).toBe(sent); expect((await response.json()).request_id).toBe(sent);
   });
   it("브라우저가 취소한 조회는 upstream fetch도 끊고, 상한 timer는 그대로 둔다", async () => {
     let upstreamSignal: AbortSignal | undefined;

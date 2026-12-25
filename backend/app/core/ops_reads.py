@@ -33,6 +33,8 @@ REQUEST_ROUTE = (
     "THEN split_part(split_part(route, '?', 1), '#', 1) ELSE '<unmatched>' END"
 )
 CALL_TARGET = "CASE WHEN target ~ '^[a-zA-Z0-9._:-]{1,200}$' THEN target ELSE 'unknown' END"
+# 결과를 적지 못하고 처리할 시간이 지난 동작은 처리 중이 아니라 결과를 모르는 것이다.
+SHOWN_RESULT_SQL = "coalesce(result, CASE WHEN lease_until < now() THEN 'unknown' END)"
 INBOUND = ReadTable(
     "ops_request_log", "at", "request_log_id",
     f"request_log_id, request_id, at, method, {REQUEST_ROUTE} AS route, status, duration_ms, error_code",
@@ -49,7 +51,7 @@ SYSTEM = ReadTable(
 )
 AUDIT = ReadTable(
     "ops_action", "created_at", "action_id",
-    "action_id::text AS action_id, created_at AS at, action, target_kind, target_id, result, "
+    f"action_id::text AS action_id, created_at AS at, action, target_kind, target_id, {SHOWN_RESULT_SQL} AS result, "
     "coalesce(effect->>'actor_name', actor) AS actor, request_id, reason, reason_code",
     "concat_ws(' ', action, target_id, reason, reason_code)",
 )

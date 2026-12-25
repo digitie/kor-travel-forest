@@ -108,12 +108,11 @@ def test_admin_reuses_the_current_migrate_id(tmp_path: Path) -> None:
 
 def test_backend_deploy_verifies_before_any_change_and_publishes_only_after_health() -> None:
     remote = (_SCRIPTS / "deploy-prod-remote.sh").read_text(encoding="utf-8")
-    check = remote.index("  require_release_pointer_in_sync || exit 2")
+    check = remote.index("\nrequire_release_pointer_in_sync || exit 2")
     assert check < remote.index("\nverify_legacy_compose compose || exit 2\n")
-    assert check < remote.index("\ncompose build\n")
-    assert check < remote.index("DEPLOYMENT_REPLACEMENT_STARTED=true")
+    up = remote.index("\ncompose up -d --no-build ")
     publish = remote.index('publish_release_pointer "${migrate_image_id}"')
-    assert remote.index("\nDEPLOYMENT_VERIFIED=true\n") < publish
+    assert check < up < remote.index('grep -Fq "\\"release_sha\\"') < publish
     assert remote.rindex("backend did not become ready") < publish
 
 
@@ -156,16 +155,7 @@ def test_missing_passwordless_sudo_is_not_reported_as_drift(tmp_path: Path) -> N
     assert calls == []
 
 
-def test_backend_deploy_checks_the_pointer_before_overwriting_the_shared_checkout() -> None:
-    backend = (_SCRIPTS / "deploy-prod.sh").read_text(encoding="utf-8")
-    check = backend.index("  require_release_pointer_in_sync || exit 2")
-    assert check < backend.index('rm -f -- "${STAGE_MARKER}"')
-    assert check < backend.index("rsync -a --delete")
-    assert 'source "${REMOTE_SOURCE}/scripts/manager-release-pointer.sh"' in backend
-
-
-@pytest.mark.parametrize("name", ["deploy-prod.sh", "deploy-forest-admin-prod.sh"])
-def test_drift_override_is_validated_and_forwarded(name: str) -> None:
-    text = (_SCRIPTS / name).read_text(encoding="utf-8")
+def test_drift_override_is_validated_and_forwarded() -> None:
+    text = (_SCRIPTS / "deploy-forest-admin-prod.sh").read_text(encoding="utf-8")
     assert 'ALLOW_RELEASE_POINTER_DRIFT}" != "forward-fix"' in text
     assert "ALLOW_RELEASE_POINTER_DRIFT='${ALLOW_RELEASE_POINTER_DRIFT}' bash -s" in text

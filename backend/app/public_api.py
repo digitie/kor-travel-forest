@@ -26,6 +26,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.conditional import accepts_gzip
+from app.core.geo_query import Bounds, bounds_query
 from app.core.time_utils import serialize_utc
 from app.service_exports import begin_snapshot, end_snapshot
 from app.services import public_catalog as catalogs
@@ -215,13 +216,10 @@ def _homepage(value: str | None) -> str | None:
         return None
 
 
-def _bounds(value: str) -> tuple[float, float, float, float]:
-    try:
-        west, south, east, north = (float(part) for part in value.split(","))
-    except ValueError:
-        raise HTTPException(422, "bbox는 `서,남,동,북` 네 숫자입니다.") from None
+def _bounds(bounds: Annotated[Bounds, Depends(bounds_query)]) -> Bounds:
+    west, south, east, north = bounds
     if not (west < east and south < north):  # NaN도 여기서 걸린다.
-        raise HTTPException(422, "bbox는 서<동, 남<북이어야 합니다.")
+        raise HTTPException(422, "범위는 서<동, 남<북이어야 합니다.")
     return max(west, KOREA[0]), max(south, KOREA[1]), min(east, KOREA[2]), min(north, KOREA[3])
 
 
@@ -395,13 +393,12 @@ def build_public_router(
     @router.get("/map", response_model=PublicMap)
     async def public_map(
         request: Request,
-        bbox: Annotated[str, Query(max_length=100, description="`서,남,동,북`(WGS84). 지도에서 보이는 범위")],
+        bounds: Annotated[Bounds, Depends(_bounds)],
         zoom: Annotated[float, Query(ge=4, le=20, description="타일 512px 기준 확대 단계")],
         kinds: Kinds = None,
         catalog: Catalog = Depends(current),
     ) -> Response:
         """화면 안의 장소와 묶음. 목록에 쓰는 수와 지도에 그리는 수가 언제나 같다."""
-        bounds = _bounds(bbox)
         return _respond(request, await to_thread.run_sync(
             lambda: _packed(render_map(catalog, bounds, kinds or DEFAULT_KINDS, zoom))))
 

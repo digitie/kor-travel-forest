@@ -27,14 +27,16 @@ dagster-code-server 12406 ──▶ PostgreSQL(kor_travel_forest) ◀── back
 
 | 경로 | 읽는 쪽 | 인증 |
 |---|---|---|
-| `/health` | 컨테이너 점검, 배포 확인 | 없음 |
+| `/health` | gateway 점검, 배포 확인. 프로세스가 살아 있는지와 도는 커밋 | 없음 |
+| `/readyz` | 백엔드 컨테이너 점검, 배포 확인. DB를 읽을 수 있는지 | 없음 |
+| `/version` | 운영 도구. 도는 버전과 커밋 | 없음 |
 | `/v1/forest/providers` | 누구나. 데이터셋의 수집 상태와 출처 | 없음 |
 | `/v1/service/exports/source-features/{dataset}` | Map | 서비스 토큰과 접속 주소([계약](service-exports.md)) |
 | `/v1/forest/source-features/{dataset}` | 관리 화면의 목록·지도 | 관리자 토큰 |
 | `/v1/admin/*` | 관리 화면의 설정, 백업, 로그인 기록 | 관리자 토큰과 역할 |
 | `/v1/ops/*` | 운영 콘솔 | 관리자 토큰과 역할, 실시간 채널은 1회용 표 |
 
-gateway는 이 가운데 `/health`, `/v1/forest/providers`, 내보내기, 실시간 채널 `/v1/ops/live`만 연다. 나머지는 404다. 관리 화면은 gateway를
+gateway는 이 가운데 `/health`, `/readyz`, `/v1/forest/providers`, 내보내기, 실시간 채널 `/v1/ops/live`만 연다. 나머지는 404다. 관리 화면은 gateway를
 거치지 않고 백엔드를 직접 부른다. API 계약의 정본은 [openapi.json](../openapi.json)이다.
 
 ## 코드 위치

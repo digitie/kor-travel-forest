@@ -5,9 +5,9 @@
 정본: kor-travel-common `docs/architecture/ops-console.md` §4.1(경로)·§4.2(envelope)·§5(WS)·§10.1(scope), ADR-022.
 프리미티브는 common `kortravelcommon.ops.live`(`LiveHub`·`build_live_router`)가 갖고, 여기는 forest 몫만 둔다.
 
-- **인증(REST·polling)**: 관리 BFF가 이미 쓰는 `x-forest-admin-token`. `/v1/ops`는 `app.main`의 관리자 경로 미들웨어
+- **인증(REST·polling)**: 관리 BFF가 이미 쓰는 `X-Kor-Travel-Forest-Admin-Proxy-Secret`. `/v1/ops`는 `app.main`의 관리자 경로 미들웨어
   (`ADMIN_PATH_PREFIXES`)에도 들어 있어 토큰 없는 요청은 다른 관리자 경로처럼 404다. 라우트 의존성이 같은 판정을 한 번
-  더 한다(정본). 주체는 BFF가 싣는 `x-forest-admin-actor`(세션 사용자 이름의 해시)의 **HMAC**(`u_…`)이고 원문 이름은 남기지
+  더 한다(정본). 주체는 BFF가 싣는 `X-Kor-Travel-Forest-Actor`(세션 사용자 이름의 해시)의 **HMAC**(`u_…`)이고 원문 이름은 남기지
   않는다(§10 — ticket payload는 base64라 proxy 로그에 보일 수 있다). 관리자 역할이 하나라 scope는 `ops:read`·`ops:logs`·
   `ops:metrics` 셋 다.
 - **WS `/v1/ops/live`**: 브라우저가 API origin에 직접 붙는다(설계 Q1 — 공개 gateway 12401의 `location = /v1/ops/live`만
@@ -51,6 +51,7 @@ from kortravelcommon.ops.request_id import current_request_id
 from kortravelcommon.origins import normalize_origin as normalize_configured_origin
 
 from app.core import admin_roles, ops_console
+from app.core.admin_headers import ACTOR_HEADER, ACTOR_NAME_HEADER, ROLES_HEADER, SECRET_HEADER
 from app.core.ops_actions import ADMIN_ACTIONS
 
 if TYPE_CHECKING:
@@ -66,10 +67,6 @@ SCOPE_METRICS = "ops:metrics"
 #: 로그인한 계정은 권한과 관계없이 셋 다 갖는다. 관리자와 운영자를 가르는 것은 `AdminPrincipal.roles`다.
 _FULL_ADMIN_SCOPES = frozenset({SCOPE_READ, SCOPE_LOGS, SCOPE_METRICS})
 ADMIN_SCOPES = _FULL_ADMIN_SCOPES
-ADMIN_TOKEN_HEADER = "x-forest-admin-token"
-ACTOR_HEADER = "x-forest-admin-actor"
-#: 바꾼 기록에 보일 계정 이름(URL 인코딩). 주체 헤더는 해시라 이름을 알 수 없다. 권한 판단에는 쓰지 않는다.
-ACTOR_NAME_HEADER = "x-forest-admin-actor-name"
 #: 주체 헤더가 없을 때(BFF가 아직 싣지 않는 경로)의 이름 — HMAC을 거치므로 원문으로 남지 않는다.
 DEFAULT_ACTOR = "forest-admin"
 MAX_ACTOR_CHARS = 200
@@ -298,13 +295,13 @@ def principal_dependency(runtime: OpsRuntime, *, not_found_detail: str) -> Calla
         if not runtime.live and request.url.path.startswith(f"{OPS_PREFIX}/live"):
             raise HTTPException(status_code=404, detail=not_found_detail)
         if not ops_console.admin_token_matches(settings.forest_admin_write_token,
-                                               request.headers.get(ADMIN_TOKEN_HEADER)):
+                                               request.headers.get(SECRET_HEADER)):
             raise HTTPException(status_code=404, detail=not_found_detail)
         sub = subject_for(settings, actor_from(request))
         request.state.actor = sub
         actor_var.set(sub)
         # 형식이 틀린 역할 헤더는 미들웨어가 먼저 403으로 닫는다. 여기서는 동작 없음(빈 역할)으로 둔다.
-        roles = admin_roles.request_roles(request.headers.get(admin_roles.ROLES_HEADER),
+        roles = admin_roles.request_roles(request.headers.get(ROLES_HEADER),
                                         required=settings.forest_admin_roles_required)
         return AdminPrincipal(sub=sub, scopes=ADMIN_SCOPES, roles=roles or frozenset(), name=actor_name_from(request))
 

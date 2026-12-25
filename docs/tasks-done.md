@@ -4,6 +4,8 @@
 
 ## 2026-12-25 — 공용 버전
 
+- [x] **FOREST-DEPLOY-MODES** — 운영 서버에서 이미지를 만들던 배포 모드를 지웠다. `deploy-prod.sh`는 소스만 옮긴다.
+- [x] **FOREST-COMMON-UX-PALETTE** — 두 화면의 규칙 검사를 `consumer_adoption.py` 한 번으로 합쳤다.
 - [x] **FOREST-COMMON-115** — 공용 UI 1.13.1과 Python 1.15.0을 쓴다. 공개 지도의 배치는 공용 틀이고, 장소 상세를 아래로 밀어 닫는다.
 
 ## 2026-12-25 — 같은 휴양림

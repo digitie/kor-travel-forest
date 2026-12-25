@@ -6,9 +6,8 @@
 경로·동작별 최소 역할만 정한다(라우트 등급은 앱이 주입한다 — AC-12).
 
 - 역할: 로그인한 계정의 권한. 관리 화면의 계정 저장소에 있고 관리 BFF가 요청마다 읽는다.
-- 전달: 관리 BFF가 `x-forest-admin-roles`(쉼표 구분)로 싣는다. OpenAPI M8.1 형식 그대로다 — AppId `Forest-Admin`의
-  `roles_header_name("Forest-Admin")` = `X-Forest-Admin-Roles`, 행위자 `actor_header_name("Forest-Admin")` =
-  `X-Forest-Admin-Actor`(HTTP 헤더 이름은 대소문자를 가리지 않는다). 토큰이 맞은 요청에서만 읽는다(AC-14).
+- 전달: 관리 BFF가 `X-Kor-Travel-Forest-Roles`(쉼표 구분)로 싣는다. 이름과 옛 이름은 `app/core/admin_headers.py`에 있다. 토큰이 맞은
+  요청에서만 읽는다(AC-14).
 - 운영(`FOREST_ADMIN_ROLES_REQUIRED=true`)에서는 헤더 누락·빈 값·형식 오류가 403이다(AC-15). 개발·시험에서는 누락만
   예전 단일 관리자(`admin`)로 본다.
 """
@@ -24,19 +23,16 @@ from kortravelcommon.admin_roles import (  # noqa: F401 — 공용 API를 이 �
     OPERATOR,
     ROLE_LABELS,
     VIEWER,
-    actor_header_name,
     expand_roles,
     has_role,
     parse_roles,
     parse_roles_header,
     role_labels,
-    roles_header_name,
 )
 
 # --- Forest 경로별 최소 역할 --------------------------------------------------------------------------
 
 Role = Literal["viewer", "operator", "admin"]
-ROLES_HEADER = roles_header_name("Forest-Admin").lower()  # x-forest-admin-roles
 #: 개발·시험에서 헤더가 없을 때의 역할(예전 단일 관리자).
 LEGACY_ROLES: frozenset[str] = frozenset({ADMIN})
 _MAX_HEADER_CHARS = 200

@@ -63,7 +63,7 @@ def test_access_log_hides_keys_coordinates_and_search_text(tmp_path) -> None:
     record = logging.LogRecord(
         "uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d',
         ("127.0.0.1:1", "GET", "/v1/service/exports/places/containing?latitude=37.123456&longitude=127.654321"
-         "&bbox=127.1111,37.2222,127.3333,37.4444&q=%EB%B6%81%ED%95%9C%EC%82%B0&serviceKey=RAW%2BKEY%2Fabc%3D%3D&limit=20", "1.1", 200), None)
+         "&bbox=127.1111,37.2222,127.3333,37.4444&min_lon=127.1111&min_lat=37.2222&max_lon=127.3333&max_lat=37.4444&lat=37.123456&lon=127.654321&q=%EB%B6%81%ED%95%9C%EC%82%B0&serviceKey=RAW%2BKEY%2Fabc%3D%3D&limit=20", "1.1", 200), None)
     assert logging.getLogger("uvicorn.access").filter(record)
     line = record.getMessage()
     assert _secret_free(line)

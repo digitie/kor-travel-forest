@@ -88,7 +88,7 @@ test("찾을 수 없는 동작은 화면을 폐기하지 않는다", async () =>
 });
 
 test.each([
-  [401, "ACTION_NOT_FOUND"], [403, "ACTION_NOT_FOUND"], [404, "OPS_UNAVAILABLE"], [404, undefined],
+  [401, "ACTION_NOT_FOUND"], [403, "ACTION_NOT_FOUND"], [404, "OPS_UNAVAILABLE"], [404, "ROUTE_NOT_FOUND"], [404, undefined],
 ])("동작 제출·결과·상세·복구에서 권한 거부 %i(%s)는 화면을 폐기한다", async (status, code) => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ code }, { status })));
   await submitOpsAction({ actionId: "a", action: "failure.ack", target: { kind: "failure_signature", id: "sig" } });

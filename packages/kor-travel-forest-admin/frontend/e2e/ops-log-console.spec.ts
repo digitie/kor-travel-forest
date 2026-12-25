@@ -159,7 +159,7 @@ test("검색·기간·수준·원천을 바꾸면 커서가 초기화되고 부�
   await expect(consoleView.getByText(id, { exact: true }).first()).toBeVisible();
 });
 
-test("모바일에서 요청 ID 검색 시 잘림과 HTTP 결측을 알린다", async ({ page }) => {
+test("모바일에서 요청 번호 검색 시 잘림과 HTTP 결측을 알린다", async ({ page }) => {
   const calls = await fixtures(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route("**/api/ops/timeline/" + id, route => route.fulfill({ json: {
@@ -179,11 +179,11 @@ test("모바일에서 요청 ID 검색 시 잘림과 HTTP 결측을 알린다", 
   await expect(page.getByRole("textbox", { name: "로그 검색" })).toHaveValue(id);
 });
 
-test("직접 링크의 요청 ID를 검증하고 확정된 HTTP 요약만 표시한다", async ({ page }) => {
+test("직접 링크의 요청 번호를 검증하고 확정된 HTTP 요약만 표시한다", async ({ page }) => {
   const calls = await fixtures(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/ops?view=logs&id=invalid");
-  await expect(page.getByText("요청 ID 형식을 확인해 주세요.")).toBeVisible();
+  await expect(page.getByText("요청 번호 형식을 확인해 주세요.")).toBeVisible();
   expect(calls).toEqual([]);
   await page.route("**/api/ops/timeline/" + id, route => route.fulfill({ json: {
     data: { request_id: id, items: [{ app: "forest", at, kind: "request", ref: id, summary: "조회 완료" }],

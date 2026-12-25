@@ -19,7 +19,7 @@ export async function fetchNoStore(target: URL, init: RequestInit = {}) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
   const signal = init.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal;
-  try { return await fetch(target, { ...init, cache: "no-store", signal }); }
+  try { return await fetch(target, { ...init, cache: "no-store", redirect: "error", signal }); }
   finally { clearTimeout(timeout); }
 }
 

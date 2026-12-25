@@ -6,6 +6,7 @@ import json
 from collections import Counter
 from uuid import UUID, uuid4, uuid5
 
+from conftest import ADMIN_HEADERS
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, update
@@ -152,11 +153,11 @@ def test_one_list_comes_in_its_own_order_with_retired_places(client, place, tmp_
         (3, "첫째", "다른 수목원", True), (40, "둘째", "국립수목원", False)]
     assert answer["items"][1]["item_id"] == str(uuid5(LISTS["2025-2026"], str(place)))
     assert answer["items"][0]["place"] == {key: value for key, value in client.get(f"{PATH}/{other}").json().items() if key not in ("aliases", "geometry")}
-    # 토큰이 틀렸거나 조회가 꺼진 404에는 `code`가 없다. 소비자는 이것으로 둘을 가른다.
+    # 토큰이 틀렸거나 조회가 꺼진 404의 `code`는 없는 경로와 같다. 소비자는 이것으로 둘을 가른다.
     unknown = client.get(f"{PATH}/lists/{uuid4()}")
     assert (unknown.status_code, unknown.json()["code"]) == (404, "PLACE_LIST_NOT_FOUND")
     refused = client.get(path, headers={next(iter(HEADERS)): "wrong"})
-    assert refused.status_code == 404 and "code" not in refused.json()
+    assert refused.status_code == 404 and refused.json()["code"] == "ROUTE_NOT_FOUND"
 
 
 def test_lists_filled_before_their_numbers_existed_are_not_ready(client, place, tmp_path):
@@ -170,9 +171,9 @@ def test_lists_filled_before_their_numbers_existed_are_not_ready(client, place, 
 
 
 def test_admin_reads_the_lists(client, place, tmp_path):
-    assert client.get("/v1/forest/place-lists").json() == {"lists": []}
+    assert client.get("/v1/forest/place-lists", headers=ADMIN_HEADERS).json() == {"lists": []}
     run(client, lambda session: apply_file(session, write(tmp_path, place)))
-    lists = client.get("/v1/forest/place-lists").json()["lists"]
+    lists = client.get("/v1/forest/place-lists", headers=ADMIN_HEADERS).json()["lists"]
     assert [row["title"] for row in lists] == ["2023-2024 한국관광 100선", "2025-2026 한국관광 100선"]
     assert lists[0]["items"] == [{"place_id": str(place), "name": "명단의 이름", "place_name": "국립수목원", "dataset_title": "국립공원 화장실",
                                   "address": "경기도 포천시", "retired": False}]

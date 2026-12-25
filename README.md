@@ -50,9 +50,9 @@ python3 scripts/gateway-probe.py
 
 ## API
 
-`/health`를 제외한 모든 경로는 `/v1` 아래에 있고 오류는 RFC 7807 `application/problem+json`이다
+`/health`, `/readyz`, `/version`을 제외한 모든 경로는 `/v1` 아래에 있고 오류는 RFC 7807 `application/problem+json`이다
 ([ADR-005](docs/adr/005-versioned-rest-api-contract.md)). 전체 계약은 [`docs/openapi.json`](docs/openapi.json)이다.
-백업·복원과 관리 API는 `x-forest-admin-token`이 있어야 열린다
+백업·복원과 관리 API는 `X-Kor-Travel-Forest-Admin-Proxy-Secret`이 있어야 열린다
 ([ADR-012](docs/adr/012-admin-token-for-backup-and-admin-routes.md)).
 
 ## 배포

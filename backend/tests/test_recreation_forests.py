@@ -13,6 +13,7 @@ from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
+from conftest import ADMIN_HEADERS
 import pytest
 from dagster import DefaultScheduleStatus
 from datagokr.exceptions import TransportError
@@ -271,22 +272,22 @@ def test_retired_rows_leave_the_export_and_the_list(client, test_settings):
     export = client.get("/v1/service/exports/source-features/krforest_recreation_forests", headers=HEADERS).json()
     assert "춘천숲자연휴양림" not in {item["name"] for item in export["items"]}
     path = "/v1/forest/source-features/krforest_recreation_forests"
-    assert client.get(path, params={"q": "춘천숲"}).json()["total"] == 0
-    retired = client.get(path, params={"q": "춘천숲", "include_retired": True}).json()
+    assert client.get(path, headers=ADMIN_HEADERS, params={"q": "춘천숲"}).json()["total"] == 0
+    retired = client.get(path, headers=ADMIN_HEADERS, params={"q": "춘천숲", "include_retired": True}).json()
     assert retired["total"] == 1 and retired["items"][0]["retired_at"]
 
 
 def test_admin_list_filters(client, test_settings):
     path = "/v1/forest/source-features/krforest_recreation_forests"
-    empty = client.get(path).json()
+    empty = client.get(path, headers=ADMIN_HEADERS).json()
     assert (empty["total"], empty["items"], empty["last_success_at"]) == (0, [], None)
     _with_session(client, lambda session: service(test_settings, ROWS).collect(session))
-    body = client.get(path, params={"limit": 10}).json()
+    body = client.get(path, headers=ADMIN_HEADERS, params={"limit": 10}).json()
     assert body["total"] == 51 and len(body["items"]) == 10 and "강원특별자치도" in body["regions"]
-    jeju = client.get(path, params={"region": "제주특별자치도"}).json()
+    jeju = client.get(path, headers=ADMIN_HEADERS, params={"region": "제주특별자치도"}).json()
     assert jeju["total"] == len(jeju["items"]) > 0 and {row["region_name"] for row in jeju["items"]} == {"제주특별자치도"}
-    assert client.get(path, params={"q": "%"}).json()["total"] == 0
-    assert client.get("/v1/forest/source-features/unknown").status_code == 404
+    assert client.get(path, headers=ADMIN_HEADERS, params={"q": "%"}).json()["total"] == 0
+    assert client.get("/v1/forest/source-features/unknown", headers=ADMIN_HEADERS).status_code == 404
     providers = {row["source"]: row for row in client.get("/v1/forest/providers").json()["items"]}
     assert providers[RECREATION_FORESTS.key]["status"] == "success"
     assert providers[RECREATION_FORESTS.key]["job_name"] == "recreation_forest_collection_job"

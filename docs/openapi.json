@@ -92,7 +92,7 @@
         "description": "관리 화면 rail 하단 AdminIdentity 표시용. 역할은 위계 순서(viewer → operator → admin)다.",
         "properties": {
           "actor": {
-            "description": "관리 BFF가 실은 세션 사용자(`x-forest-admin-actor`). 없으면 forest-admin.",
+            "description": "관리 BFF가 실은 세션 사용자(`X-Kor-Travel-Forest-Actor`). 없으면 forest-admin.",
             "title": "Actor",
             "type": "string"
           },
@@ -1543,33 +1543,11 @@
         "title": "ForestPlaceLists",
         "type": "object"
       },
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
-            },
-            "title": "Detail",
-            "type": "array"
-          }
-        },
-        "title": "HTTPValidationError",
-        "type": "object"
-      },
       "HealthResponse": {
         "properties": {
-          "database": {
-            "title": "Database",
-            "type": "string"
-          },
           "release_sha": {
             "title": "Release Sha",
             "type": "string"
-          },
-          "seeded": {
-            "description": "수집에 한 번이라도 성공한 원천이 있는가",
-            "title": "Seeded",
-            "type": "boolean"
           },
           "status": {
             "title": "Status",
@@ -1578,8 +1556,6 @@
         },
         "required": [
           "status",
-          "database",
-          "seeded",
           "release_sha"
         ],
         "title": "HealthResponse",
@@ -2727,6 +2703,11 @@
               }
             ]
           },
+          "overlap_pending": {
+            "default": false,
+            "title": "Overlap Pending",
+            "type": "boolean"
+          },
           "problem": {
             "anyOf": [
               {
@@ -2752,6 +2733,11 @@
               }
             ],
             "title": "Recent Together"
+          },
+          "recent_together_pending": {
+            "default": false,
+            "title": "Recent Together Pending",
+            "type": "boolean"
           },
           "recommended": {
             "$ref": "#/components/schemas/OpsRecommendedCron"
@@ -2918,6 +2904,21 @@
             ],
             "title": "Before"
           },
+          "overlap": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pending",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overlap"
+          },
           "reason": {
             "anyOf": [
               {
@@ -3024,6 +3025,11 @@
               }
             ],
             "title": "Recommended Crowded Runs"
+          },
+          "recommended_pending": {
+            "default": false,
+            "title": "Recommended Pending",
+            "type": "boolean"
           },
           "usual": {
             "items": {
@@ -3408,6 +3414,16 @@
               }
             ],
             "title": "Day Reason"
+          },
+          "overlap": {
+            "default": "done",
+            "enum": [
+              "done",
+              "pending",
+              "failed"
+            ],
+            "title": "Overlap",
+            "type": "string"
           },
           "revision": {
             "title": "Revision",
@@ -7548,7 +7564,7 @@
       "ProblemDetails": {
         "properties": {
           "code": {
-            "description": "가산 확장: 기계 판독 사유(UPPER_SNAKE, ADR-005·ADR-013 개정 2026-11-24). 없거나 모르는 값이면 예전과 같은 뜻으로 다룬다. /v1/service/exports/* 503은 EXPORT_SOURCE_NOT_CURRENT·EXPORT_NO_HISTORY·EXPORT_BUSY·EXPORT_PREPARE_TIMEOUT·TRANSIENT_DB이며 Retry-After(초) 헤더를 함께 준다.",
+            "description": "기계 판독 사유(UPPER_SNAKE). 모르는 값이면 상태 코드만으로 다룬다. 사유를 따로 정하지 않은 오류는 상태마다 같은 값(`UNAUTHORIZED`, `FORBIDDEN`, `ROUTE_NOT_FOUND`, `METHOD_NOT_ALLOWED`, `CONFLICT`, `VALIDATION_ERROR`, `RATE_LIMITED`, `INTERNAL_ERROR`, `BAD_GATEWAY`, `SERVICE_UNAVAILABLE`, `GATEWAY_TIMEOUT`, `HTTP_ERROR`)이다. /v1/service/exports/* 503은 EXPORT_SOURCE_NOT_CURRENT·EXPORT_NO_HISTORY·EXPORT_BUSY·EXPORT_PREPARE_TIMEOUT·TRANSIENT_DB이며 Retry-After(초) 헤더를 함께 준다.",
             "pattern": "^[A-Z][A-Z0-9_]*$",
             "type": "string"
           },
@@ -7568,7 +7584,30 @@
               }
             ]
           },
+          "errors": {
+            "description": "칸별 검증 오류. 없으면 빈 목록이다.",
+            "items": {
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field",
+                "message"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "instance": {
+            "type": "string"
+          },
+          "request_id": {
+            "description": "응답 헤더 `X-Request-ID`와 같은 값",
             "type": "string"
           },
           "status": {
@@ -7587,7 +7626,10 @@
           "title",
           "status",
           "detail",
-          "instance"
+          "instance",
+          "code",
+          "request_id",
+          "errors"
         ],
         "type": "object"
       },
@@ -8686,6 +8728,64 @@
         "title": "PublicTrail",
         "type": "object"
       },
+      "ReadyComponent": {
+        "properties": {
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "timeout",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "status",
+          "latency_ms"
+        ],
+        "title": "ReadyComponent",
+        "type": "object"
+      },
+      "ReadyResponse": {
+        "properties": {
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/ReadyComponent"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "degraded"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "ready",
+          "components"
+        ],
+        "title": "ReadyResponse",
+        "type": "object"
+      },
       "RecoveryInput": {
         "properties": {
           "confirm_text": {
@@ -9043,45 +9143,42 @@
         "title": "TimelineHttp",
         "type": "object"
       },
-      "ValidationError": {
+      "VersionResponse": {
         "properties": {
-          "ctx": {
-            "title": "Context",
-            "type": "object"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "loc": {
-            "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                }
-              ]
-            },
-            "title": "Location",
-            "type": "array"
-          },
-          "msg": {
-            "title": "Message",
+          "commit": {
+            "title": "Commit",
             "type": "string"
           },
-          "type": {
-            "title": "Error Type",
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
             "type": "string"
           }
         },
         "required": [
-          "loc",
-          "msg",
-          "type"
+          "service",
+          "version",
+          "commit"
         ],
-        "title": "ValidationError",
+        "title": "VersionResponse",
         "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "ForestAdminToken": {
+        "description": "관리 화면의 서버가 싣는다. 역할은 `X-Kor-Travel-Forest-Roles`로 함께 보낸다. 옛 이름 `X-Forest-Admin-…`도 받는다.",
+        "in": "header",
+        "name": "X-Kor-Travel-Forest-Admin-Proxy-Secret",
+        "type": "apiKey"
+      },
+      "ForestServiceToken": {
+        "description": "내부 서비스가 싣는다. 허용한 주소에서만 된다.",
+        "in": "header",
+        "name": "X-Kor-Travel-Forest-Service-Token",
+        "type": "apiKey"
       }
     }
   },
@@ -9093,6 +9190,7 @@
   "paths": {
     "/health": {
       "get": {
+        "description": "프로세스가 살아 있는지. DB는 `/readyz`가 본다.",
         "operationId": "health_health_get",
         "responses": {
           "200": {
@@ -9116,7 +9214,48 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [],
         "summary": "Health"
+      }
+    },
+    "/readyz": {
+      "get": {
+        "description": "요청을 받을 수 있는지 DB를 한 번 읽어 본다.",
+        "operationId": "readyz_readyz_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyResponse"
+                }
+              }
+            },
+            "description": "DB를 읽을 수 없음"
+          }
+        },
+        "security": [],
+        "summary": "Readyz"
       }
     },
     "/v1/admin/api-checks/{check_id}": {
@@ -9176,6 +9315,11 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Run Admin Check"
       }
     },
@@ -9267,6 +9411,11 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "List Admin Auth Events"
       },
       "post": {
@@ -9323,6 +9472,11 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Create Admin Auth Event"
       }
     },
@@ -9371,6 +9525,11 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Admin Backups"
       },
       "post": {
@@ -9427,6 +9586,11 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Admin Create Backup"
       }
     },
@@ -9525,6 +9689,11 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Admin Restore Backup"
       }
     },
@@ -9602,6 +9771,11 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Admin Download Backup"
       }
     },
@@ -9651,6 +9825,11 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Get Admin Identity"
       }
     },
@@ -9699,6 +9878,11 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Get Admin Settings"
       },
       "patch": {
@@ -9775,6 +9959,11 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Update Admin Settings"
       }
     },
@@ -9793,6 +9982,26 @@
             },
             "description": "Successful Response"
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -9804,6 +10013,11 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Place Lists"
       }
     },
@@ -9832,6 +10046,7 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [],
         "summary": "Forest Providers"
       }
     },
@@ -9946,6 +10161,16 @@
             },
             "description": "Successful Response"
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
           "404": {
             "content": {
               "application/problem+json": {
@@ -9977,6 +10202,11 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Source Features"
       }
     },
@@ -10017,6 +10247,16 @@
             },
             "description": "Successful Response"
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          },
           "404": {
             "content": {
               "application/problem+json": {
@@ -10048,6 +10288,11 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Source Feature Geometry"
       }
     },
@@ -10171,6 +10416,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Submit",
         "tags": [
           "ops"
@@ -10280,6 +10530,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Action Status",
         "tags": [
           "ops"
@@ -10399,6 +10654,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Recover",
         "tags": [
           "ops"
@@ -10525,6 +10785,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Inbound",
         "tags": [
           "ops"
@@ -10617,6 +10882,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Outbound",
         "tags": [
           "ops"
@@ -10743,6 +11013,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "List Outbound",
         "tags": [
           "ops"
@@ -10832,6 +11107,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Call Detail",
         "tags": [
           "ops"
@@ -10873,6 +11153,11 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "운영 콘솔 제공 화면·topic·동작",
         "tags": [
           "ops"
@@ -10931,6 +11216,11 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "수집 목록",
         "tags": [
           "ops"
@@ -10989,6 +11279,11 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "지금 도는 수집",
         "tags": [
           "ops"
@@ -11047,6 +11342,11 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "하루 시간표",
         "tags": [
           "ops"
@@ -11105,6 +11405,11 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "수집 상세",
         "tags": [
           "ops"
@@ -11163,6 +11468,11 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "주기를 바꾸기 전 확인",
         "tags": [
           "ops"
@@ -11241,6 +11551,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Catalog",
         "tags": [
           "ops"
@@ -11319,6 +11634,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Dagster Diagnostics",
         "tags": [
           "ops"
@@ -11408,6 +11728,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Job",
         "tags": [
           "ops"
@@ -11446,6 +11771,7 @@
                     "NOT_STARTED",
                     "STARTING",
                     "STARTED",
+                    "SUSPENDED",
                     "CANCELING",
                     "SUCCESS",
                     "FAILURE",
@@ -11611,6 +11937,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Runs",
         "tags": [
           "ops"
@@ -11700,6 +12031,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Run Detail",
         "tags": [
           "ops"
@@ -11868,6 +12204,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Events",
         "tags": [
           "ops"
@@ -11957,6 +12298,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Run Stall",
         "tags": [
           "ops"
@@ -12035,6 +12381,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Schedules",
         "tags": [
           "ops"
@@ -12113,6 +12464,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Datasets",
         "tags": [
           "ops"
@@ -12254,6 +12610,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Failures",
         "tags": [
           "ops"
@@ -12343,6 +12704,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Failure",
         "tags": [
           "ops"
@@ -12432,6 +12798,11 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Ops Live Events",
         "tags": [
           "ops"
@@ -12631,6 +13002,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Logs",
         "tags": [
           "ops"
@@ -12813,6 +13189,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "저장 로그와 표본 요청·동작 기록 조회(다른 계정의 동작은 관리자만)",
         "tags": [
           "ops"
@@ -12891,6 +13272,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Overview",
         "tags": [
           "ops"
@@ -12969,6 +13355,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "Resources",
         "tags": [
           "ops"
@@ -13068,6 +13459,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "ForestAdminToken": []
+          }
+        ],
         "summary": "요청 ID별 저장 타임라인 조회",
         "tags": [
           "ops"
@@ -13079,18 +13475,6 @@
         "description": "화면 안의 장소와 묶음. 목록에 쓰는 수와 지도에 그리는 수가 언제나 같다.",
         "operationId": "public_map_v1_public_map_get",
         "parameters": [
-          {
-            "description": "`서,남,동,북`(WGS84). 지도에서 보이는 범위",
-            "in": "query",
-            "name": "bbox",
-            "required": true,
-            "schema": {
-              "description": "`서,남,동,북`(WGS84). 지도에서 보이는 범위",
-              "maxLength": 100,
-              "title": "Bbox",
-              "type": "string"
-            }
-          },
           {
             "description": "타일 512px 기준 확대 단계",
             "in": "query",
@@ -13132,6 +13516,93 @@
               "description": "종류. 여러 번 쓴다. 없으면 화장실을 뺀 전체다",
               "title": "Kinds"
             }
+          },
+          {
+            "description": "범위의 서쪽 경도(WGS84). 네 값을 함께 보낸다",
+            "in": "query",
+            "name": "min_lon",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "범위의 서쪽 경도(WGS84). 네 값을 함께 보낸다",
+              "title": "Min Lon"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_lat",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Lat"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_lon",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Lon"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_lat",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Lat"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "옛 이름. `서,남,동,북`(WGS84)을 한 문자열로 적는다. 네 값과 함께 쓰지 않는다",
+            "in": "query",
+            "name": "bbox",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "deprecated": true,
+              "description": "옛 이름. `서,남,동,북`(WGS84)을 한 문자열로 적는다. 네 값과 함께 쓰지 않는다",
+              "title": "Bbox"
+            }
           }
         ],
         "responses": {
@@ -13144,6 +13615,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
           },
           "422": {
             "content": {
@@ -13186,6 +13667,7 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [],
         "summary": "Public Map",
         "tags": [
           "public"
@@ -13270,6 +13752,7 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [],
         "summary": "Public Place",
         "tags": [
           "public"
@@ -13374,6 +13857,7 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [],
         "summary": "Public Search",
         "tags": [
           "public"
@@ -13426,6 +13910,7 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [],
         "summary": "Public Sources",
         "tags": [
           "public"
@@ -13509,6 +13994,7 @@
             "description": "애플리케이션 오류"
           }
         },
+        "security": [],
         "summary": "Public Trail",
         "tags": [
           "public"
@@ -13520,18 +14006,6 @@
         "description": "화면 안의 장소. 많으면 앞에서부터 자르고 `truncated`가 참이다. 소비자는 더 확대하도록 안내한다.",
         "operationId": "places_in_bounds_v1_service_exports_places_get",
         "parameters": [
-          {
-            "description": "`서,남,동,북`(WGS84)",
-            "in": "query",
-            "name": "bbox",
-            "required": true,
-            "schema": {
-              "description": "`서,남,동,북`(WGS84)",
-              "maxLength": 100,
-              "title": "Bbox",
-              "type": "string"
-            }
-          },
           {
             "description": "데이터셋 이름. 여러 번 쓸 수 있고, 없으면 전체다",
             "in": "query",
@@ -13577,6 +14051,93 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "description": "범위의 서쪽 경도(WGS84). 네 값을 함께 보낸다",
+            "in": "query",
+            "name": "min_lon",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "범위의 서쪽 경도(WGS84). 네 값을 함께 보낸다",
+              "title": "Min Lon"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_lat",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Lat"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_lon",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Lon"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_lat",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Lat"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "옛 이름. `서,남,동,북`(WGS84)을 한 문자열로 적는다. 네 값과 함께 쓰지 않는다",
+            "in": "query",
+            "name": "bbox",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "deprecated": true,
+              "description": "옛 이름. `서,남,동,북`(WGS84)을 한 문자열로 적는다. 네 값과 함께 쓰지 않는다",
+              "title": "Bbox"
+            }
           }
         ],
         "responses": {
@@ -13589,6 +14150,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
           },
           "404": {
             "content": {
@@ -13628,7 +14199,7 @@
                 }
               }
             },
-            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. 선택 확장 code와 Retry-After를 본다",
+            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. `code`와 Retry-After를 본다",
             "headers": {
               "Retry-After": {
                 "description": "다시 요청하기 전 기다릴 초. 본문 code가 있을 때 함께 준다.",
@@ -13640,6 +14211,11 @@
             }
           }
         },
+        "security": [
+          {
+            "ForestServiceToken": []
+          }
+        ],
         "summary": "Places In Bounds",
         "tags": [
           "service-places"
@@ -13718,7 +14294,7 @@
                 }
               }
             },
-            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. 선택 확장 code와 Retry-After를 본다",
+            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. `code`와 Retry-After를 본다",
             "headers": {
               "Retry-After": {
                 "description": "다시 요청하기 전 기다릴 초. 본문 code가 있을 때 함께 준다.",
@@ -13730,6 +14306,11 @@
             }
           }
         },
+        "security": [
+          {
+            "ForestServiceToken": []
+          }
+        ],
         "summary": "Places By Id",
         "tags": [
           "service-places"
@@ -13743,24 +14324,82 @@
         "parameters": [
           {
             "in": "query",
-            "name": "latitude",
-            "required": true,
+            "name": "lat",
+            "required": false,
             "schema": {
-              "maximum": 39.5,
-              "minimum": 32,
-              "title": "Latitude",
-              "type": "number"
+              "anyOf": [
+                {
+                  "maximum": 39.5,
+                  "minimum": 32,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lat"
             }
           },
           {
             "in": "query",
-            "name": "longitude",
-            "required": true,
+            "name": "lon",
+            "required": false,
             "schema": {
-              "maximum": 133,
-              "minimum": 123,
-              "title": "Longitude",
-              "type": "number"
+              "anyOf": [
+                {
+                  "maximum": 133,
+                  "minimum": 123,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lon"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "옛 이름. `lat`을 쓴다",
+            "in": "query",
+            "name": "latitude",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 39.5,
+                  "minimum": 32,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "deprecated": true,
+              "description": "옛 이름. `lat`을 쓴다",
+              "title": "Latitude"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "옛 이름. `lon`을 쓴다",
+            "in": "query",
+            "name": "longitude",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 133,
+                  "minimum": 123,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "deprecated": true,
+              "description": "옛 이름. `lon`을 쓴다",
+              "title": "Longitude"
             }
           }
         ],
@@ -13774,6 +14413,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
           },
           "404": {
             "content": {
@@ -13813,7 +14462,7 @@
                 }
               }
             },
-            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. 선택 확장 code와 Retry-After를 본다",
+            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. `code`와 Retry-After를 본다",
             "headers": {
               "Retry-After": {
                 "description": "다시 요청하기 전 기다릴 초. 본문 code가 있을 때 함께 준다.",
@@ -13825,6 +14474,11 @@
             }
           }
         },
+        "security": [
+          {
+            "ForestServiceToken": []
+          }
+        ],
         "summary": "Areas Containing",
         "tags": [
           "service-places"
@@ -13896,7 +14550,7 @@
                 }
               }
             },
-            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. 선택 확장 code와 Retry-After를 본다",
+            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. `code`와 Retry-After를 본다",
             "headers": {
               "Retry-After": {
                 "description": "다시 요청하기 전 기다릴 초. 본문 code가 있을 때 함께 준다.",
@@ -13908,6 +14562,11 @@
             }
           }
         },
+        "security": [
+          {
+            "ForestServiceToken": []
+          }
+        ],
         "summary": "Listed Places",
         "tags": [
           "service-places"
@@ -14014,7 +14673,7 @@
                 }
               }
             },
-            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. 선택 확장 code와 Retry-After를 본다",
+            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. `code`와 Retry-After를 본다",
             "headers": {
               "Retry-After": {
                 "description": "다시 요청하기 전 기다릴 초. 본문 code가 있을 때 함께 준다.",
@@ -14026,6 +14685,11 @@
             }
           }
         },
+        "security": [
+          {
+            "ForestServiceToken": []
+          }
+        ],
         "summary": "Search Places",
         "tags": [
           "service-places"
@@ -14109,7 +14773,7 @@
                 }
               }
             },
-            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. 선택 확장 code와 Retry-After를 본다",
+            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. `code`와 Retry-After를 본다",
             "headers": {
               "Retry-After": {
                 "description": "다시 요청하기 전 기다릴 초. 본문 code가 있을 때 함께 준다.",
@@ -14121,6 +14785,11 @@
             }
           }
         },
+        "security": [
+          {
+            "ForestServiceToken": []
+          }
+        ],
         "summary": "Place Detail",
         "tags": [
           "service-places"
@@ -14220,7 +14889,7 @@
                 }
               }
             },
-            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. 선택 확장 code와 Retry-After를 본다",
+            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. `code`와 Retry-After를 본다",
             "headers": {
               "Retry-After": {
                 "description": "다시 요청하기 전 기다릴 초. 본문 code가 있을 때 함께 준다.",
@@ -14232,10 +14901,44 @@
             }
           }
         },
+        "security": [
+          {
+            "ForestServiceToken": []
+          }
+        ],
         "summary": "Export Source Features",
         "tags": [
           "service-exports"
         ]
+      }
+    },
+    "/version": {
+      "get": {
+        "operationId": "version_version_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
+          }
+        },
+        "security": [],
+        "summary": "Version"
       }
     }
   }

@@ -14,6 +14,8 @@ from __future__ import annotations
 import logging
 
 from kortravelcommon.web.transient_db import OutageLog, TransientDbMiddleware
+from kortravelcommon.web.problems import PROBLEM_MEDIA_TYPE
+from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp
 
 from app.core.problems import (
@@ -21,6 +23,7 @@ from app.core.problems import (
     SERVICE_EXPORT_PATH_PREFIX,
     TRANSIENT_DB_DETAIL,
     ProblemCode,
+    forest_problem,
     is_transient_db_error,
 )
 
@@ -33,6 +36,13 @@ OUTAGE_LOG_WINDOW_SECONDS = 60.0
 outage_log = OutageLog(window_seconds=OUTAGE_LOG_WINDOW_SECONDS, log=logger)
 
 
+def _render(path: str, _exc: BaseException) -> Response:
+    return JSONResponse(
+        forest_problem(status=503, detail=TRANSIENT_DB_DETAIL, instance=path, code=ProblemCode.TRANSIENT_DB),
+        status_code=503, media_type=PROBLEM_MEDIA_TYPE,
+        headers={"Retry-After": str(RETRY_AFTER_SECONDS[ProblemCode.TRANSIENT_DB])})
+
+
 class ExportTransientDbMiddleware(TransientDbMiddleware):
     """export 경로에서만 응답 시작 전 일시 DB 오류를 503 `TRANSIENT_DB`로 바꾼다. 가장 안쪽 미들웨어로 둔다."""
 
@@ -41,8 +51,6 @@ class ExportTransientDbMiddleware(TransientDbMiddleware):
             app,
             path_prefixes=(SERVICE_EXPORT_PATH_PREFIX,),
             classify=is_transient_db_error,
-            code=ProblemCode.TRANSIENT_DB,
-            retry_after=RETRY_AFTER_SECONDS[ProblemCode.TRANSIENT_DB],
-            detail=TRANSIENT_DB_DETAIL,
+            render=_render,
             outage_log=outage_log,
         )

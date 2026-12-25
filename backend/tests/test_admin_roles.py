@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core import admin_roles, ops_live
+from app.core.admin_headers import ROLES_HEADER
 from app.core.config import Settings
 from app.core.ops_actions import ADMIN_ACTIONS
 from app.main import create_app
@@ -33,7 +34,7 @@ def _client(tmp_path: Path, *, required: bool) -> TestClient:
 def _headers(roles: str | None) -> dict[str, str]:
     headers = {"x-forest-admin-token": TOKEN, "x-forest-admin-actor": "ops-admin"}
     if roles is not None:
-        headers[admin_roles.ROLES_HEADER] = roles
+        headers[ROLES_HEADER] = roles
     return headers
 
 
@@ -153,7 +154,7 @@ def test_missing_or_invalid_roles_fail_closed_in_production(
         assert response.status_code == 403, (roles, method, path)
     # 토큰이 틀리면 역할과 무관하게 경로를 숨긴다(404).
     response = required_client.request(method, path, headers={"x-forest-admin-token": "z" * 40,
-                                                               admin_roles.ROLES_HEADER: "admin"})
+                                                               ROLES_HEADER: "admin"})
     assert response.status_code == 404
 
 

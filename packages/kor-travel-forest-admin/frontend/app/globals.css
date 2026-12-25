@@ -315,7 +315,7 @@
      반대로 Skeleton은 콘텐츠 자리표시(장식)라 컴포넌트에서 `motion-reduce:animate-none`으로
      완전히 끈다 — 로딩 여부는 감싸는 영역의 `aria-busy`가 알린다. */
   [data-slot="button-spinner"] svg,
-  [data-sonner-toast] [data-icon] svg.animate-spin {
+  .animate-spin {
     animation-duration: 1.6s !important;
     animation-iteration-count: infinite !important;
   }
@@ -363,12 +363,14 @@
   --font-display: var(--font-body);
 }
 @media (pointer: coarse) { :root { --control-min-h: 2.75rem; } }
-@media (max-width: 62rem) { :root { --layout-gutter: 1rem; } }
-@media (max-width: 42rem) { :root { --layout-gutter: .75rem; } }
+@media (max-width: 63.99rem) { :root { --layout-gutter: 1rem; } }
+@media (max-width: 47.99rem) { :root { --layout-gutter: .75rem; } }
 
 /* ───────── 숲·산 화면 규칙 ───────── */
 @layer legacy {
 .forest-map-marker { display: flex; align-items: center; justify-content: center; width: max-content; height: max-content; cursor: pointer; user-select: none; border-radius: 9999px; }
+.map-place-badge { box-sizing: border-box; display: flex; align-items: center; justify-content: center; border: 2px solid var(--card); border-radius: 9999px;
+  box-shadow: var(--shadow-map); font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif; line-height: 1; user-select: none; }
 .map-cluster { display: block; cursor: pointer; border-radius: 9999px; }
 .forest-map-marker:focus-visible,
 .map-cluster:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }

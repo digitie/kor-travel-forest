@@ -1,0 +1,8 @@
+# 공용 정책 검사의 설정. 지금은 배포한 migration 검사(ci.yml의 `changes`)만 읽는다.
+schema = "kor-travel-common.policy.v1"
+repo = "kor-travel-forest"
+
+[[deployed]]
+versions = "backend/alembic/versions"
+list = "backend/alembic/deployed.sha256"
+max-pending = 1

@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 
+from conftest import plain_problem
 from app.core.config import Settings
 from app.main import create_app
 
@@ -33,10 +34,7 @@ def build_client(tmp_path: Path, *, raise_server_exceptions: bool = True, **over
 def test_health(client) -> None:
     response = client.get("/health")
     assert response.status_code == 200
-    payload = response.json()
-    assert payload["status"] == "ok"
-    assert payload["seeded"] is False
-    assert payload["release_sha"] == "unknown"
+    assert response.json() == {"status": "ok", "release_sha": "unknown"}
 
 
 def test_security_headers(client) -> None:
@@ -57,7 +55,7 @@ def test_api_docs_can_be_disabled(tmp_path: Path) -> None:
 def test_openapi_declares_rfc7807_validation_errors(tmp_path: Path) -> None:
     with build_client(tmp_path, enable_api_docs=True) as client:
         schema = client.get("/openapi.json").json()
-        response = client.get(f"{LIST_PATH}krforest_recreation_forests", params={"limit": 0})
+        response = client.get(f"{LIST_PATH}krforest_recreation_forests", params={"limit": 0}, headers=ADMIN_HEADERS)
 
     validation_response = schema["paths"][LIST_PATH + "{dataset}"]["get"]["responses"]["422"]
     assert validation_response["content"]["application/problem+json"]["schema"] == {
@@ -85,12 +83,13 @@ def test_unhandled_exception_returns_sanitized_problem_json(tmp_path: Path) -> N
 
     assert response.status_code == 500
     assert response.headers["content-type"].startswith("application/problem+json")
-    assert response.json() == {
+    assert plain_problem(response) == {
         "type": "about:blank",
         "title": "Internal Server Error",
         "status": 500,
         "detail": "서버 내부 오류가 발생했습니다.",
         "instance": "/v1/test-unhandled-error",
+        "code": "INTERNAL_ERROR",
     }
     for private_value in ("synthetic-secret", "synthetic-query-secret", "exception-body", "SELECT"):
         assert private_value not in response.text
@@ -110,12 +109,13 @@ def test_forest_database_error_returns_sanitized_problem_json(tmp_path: Path) ->
 
     assert response.status_code == 500
     assert response.headers["content-type"].startswith("application/problem+json")
-    assert response.json() == {
+    assert plain_problem(response) == {
         "type": "about:blank",
         "title": "Internal Server Error",
         "status": 500,
         "detail": "서버 내부 오류가 발생했습니다.",
         "instance": "/v1/forest/providers",
+        "code": "INTERNAL_ERROR",
     }
     for private_value in (
         "SELECT", "private_column", "source_features", "synthetic-db-secret",

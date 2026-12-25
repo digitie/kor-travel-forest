@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.core.admin_headers import SECRET_HEADER
 from app.core.ops_console import admin_token_matches, trust_request_id
 
 
@@ -15,7 +16,7 @@ from app.core.ops_console import admin_token_matches, trust_request_id
 ])
 def test_admin_and_request_id_use_the_same_utf8_byte_limit(token: str, accepted: bool) -> None:
     trusted = trust_request_id(SimpleNamespace(forest_admin_write_token=token))
-    header = b"X-Forest-Admin-Token"
+    header = SECRET_HEADER.encode()
     assert admin_token_matches(token, token) is accepted
     assert trusted({"headers": [(header, token.encode("latin-1"))]}) is accepted
     assert not admin_token_matches(token, None)

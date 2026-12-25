@@ -6,7 +6,7 @@
 // 지도 엔진·VWorld 타일 protocol·타일 대체 이미지·초기화 실패 대체는 라이브러리가 맡는다
 // (`VWorldMapView`의 `unsupportedTileFallback`·`fallback`). 여기에는 라이브러리 API로 표현하지 못하는
 // 이 저장소 고유의 겉모양과 접근성만 둔다.
-// - 마커 겉모양: Map 공용 `@kor-travel-map/map-marker-react`(vendored)의 maki 배지와 Common 규격의 묶음 원.
+// - 마커 겉모양: 색과 크기는 Common 규격이고 그림글자는 Map과 같은 표(`lib/vendor/map-marker-react`)를 쓴다.
 //   라이브러리 `Marker`의 children으로 그린다.
 // - `aria-pressed`·포인터 통과: 라이브러리 `Marker`에 prop이 없어 마커 요소에 직접 단다.
 // - 카메라 요청: 라이브러리 `cameraTarget`은 값으로 비교해 같은 장소를 다시 눌러도 움직이지 않는다.
@@ -20,9 +20,9 @@ import {
   Marker, Popup, useMap,
 } from "vworld-map-web";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { createMarkerElement } from "@/lib/vendor/map-marker-react";
+import { resolveMarkerLabel } from "@/lib/vendor/map-marker-react/maki";
 import { MapClusterBubble } from "@kor-travel/ui/map-presentation";
-import { MAP_MARKERS } from "@kor-travel/ui/map-markers";
+import { MAP_MARKERS, MARKER_PALETTE, type MarkerColorCode } from "@kor-travel/ui/map-markers";
 
 
 /** Map `SELECTED_OUTLINE` — 선택 강조는 불투명 focus 토큰 outline이다. */
@@ -82,24 +82,13 @@ export function MapMarkerButton({ lngLat, ariaLabel, interactionId, className, t
   </Marker>;
 }
 
-/** Map 공용 마커 배지. `createMarkerElement`가 만든 요소를 그대로 붙인다. */
-export function MarkerBadge({ markerIcon, markerColor, selected = false }: { markerIcon: string; markerColor: string | null; selected?: boolean }) {
-  const hostRef = useRef<HTMLSpanElement | null>(null);
-  useLayoutEffect(() => {
-    const host = hostRef.current;
-    if (host === null) return;
-    const element = createMarkerElement({ markerIcon, markerColor, size: MAP_MARKERS.placeSize });
-    // 원본 팩토리의 글리프는 텍스트이므로 지름과 별도로 크기를 맞춘다.
-    element.style.fontSize = `${MAP_MARKERS.placeIconSize}px`;
-    // 접근 이름은 바깥 마커 버튼이 갖는다. 배지는 장식이다.
-    element.removeAttribute("role");
-    element.setAttribute("aria-hidden", "true");
-    element.dataset.markerIcon = markerIcon;
-    if (selected) { element.style.outline = SELECTED_OUTLINE; element.style.outlineOffset = "2px"; }
-    host.replaceChildren(element);
-    return () => element.remove();
-  }, [markerIcon, markerColor, selected]);
-  return <span ref={hostRef} className="contents" />;
+/** 장소 표식의 둥근 배지. 접근 이름은 바깥 마커 버튼이 갖고 배지는 장식이다. */
+export function MarkerBadge({ markerIcon, markerColor, selected = false }: { markerIcon: string; markerColor: MarkerColorCode; selected?: boolean }) {
+  const { hex, labelColor } = MARKER_PALETTE[markerColor];
+  const size = MAP_MARKERS.placeSize;
+  return <span aria-hidden="true" data-marker-icon={markerIcon} className="map-place-badge"
+    style={{ width: size, height: size, fontSize: MAP_MARKERS.placeIconSize, background: hex, color: labelColor,
+      ...selected && { outline: SELECTED_OUTLINE, outlineOffset: 2 } }}>{resolveMarkerLabel(markerIcon)}</span>;
 }
 
 /** 묶음은 원 안에서만 축약하고, 접근 이름과 실제 건수는 생략하지 않는다. */

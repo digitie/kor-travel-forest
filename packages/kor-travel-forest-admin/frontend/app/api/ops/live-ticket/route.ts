@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
       return reply(403, "ORIGIN_DENIED");
     }
     const identity = opsAdminHeaders(admin, token);
-    if (!admit(identity.get("x-forest-admin-actor")!)) return NextResponse.json({ code: "RATE_LIMITED" }, {
+    if (!admit(identity.get("x-kor-travel-forest-actor")!)) return NextResponse.json({ code: "RATE_LIMITED" }, {
       status: 429, headers: { ...headers, "retry-after": "60" },
     });
     const response = await fetch(new URL("/v1/ops/live/session", upstream), {

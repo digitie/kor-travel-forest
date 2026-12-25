@@ -1,12 +1,14 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { deniedReply, requestAdmin } from "./auth";
-import { ADMIN_ROLES_HEADER, opsAdminToken } from "./ops-admin";
+import { adminHeaders, opsAdminToken } from "./ops-admin";
 import { boundedText, fetchNoStore } from "./upstream";
 
 const NO_STORE = { "cache-control": "no-store, private" };
 
-export const adminReply = (detail: string, status: number) => NextResponse.json({ detail }, { status, headers: NO_STORE });
+export const adminReply = (detail: string, status: number, requestId?: string) =>
+  NextResponse.json({ detail, ...requestId && { request_id: requestId } }, { status, headers: { ...NO_STORE, ...requestId && { "x-request-id": requestId } } });
 
 /**
  * 관리 API(`/v1/admin/*`) 중계. 세션 확인 → 관리자 토큰·로그인한 계정의 이름과 권한을 BFF가 직접 싣는다.
@@ -16,7 +18,8 @@ export async function proxyAdminApi(request: NextRequest, path: string, init: { 
   const admin = await requestAdmin(request);
   if ("status" in admin) return deniedReply(admin);
   const token = opsAdminToken();
-  if (!token) return adminReply("관리 API가 설정되지 않았습니다.", 503);
+  const requestId = randomUUID();
+  if (!token) return adminReply("관리 API가 설정되지 않았습니다.", 503, requestId);
   const base = process.env.FOREST_API_INTERNAL_URL ?? "http://127.0.0.1:12402";
   const target = new URL(path, base);
   request.nextUrl.searchParams.forEach((value, key) => target.searchParams.append(key, value));
@@ -25,20 +28,19 @@ export async function proxyAdminApi(request: NextRequest, path: string, init: { 
       method: init.method ?? "GET",
       headers: {
         accept: "application/json, application/problem+json",
-        "x-forest-admin-token": token,
+        "x-request-id": requestId,
         // 한글 등 Latin-1 밖 이름도 HTTP 헤더에 실을 수 있게 퍼센트 인코딩한다(API가 표시용으로 되돌린다).
-        "x-forest-admin-actor": encodeURIComponent(admin.actor),
-        [ADMIN_ROLES_HEADER]: admin.roles,
+        ...adminHeaders({ token, actor: encodeURIComponent(admin.actor), roles: admin.roles }),
         ...(init.body !== undefined ? { "content-type": "application/json" } : {}),
       },
       ...(init.body !== undefined ? { body: init.body } : {}),
     });
     return new NextResponse(response.body, {
       status: response.status,
-      headers: { ...NO_STORE, "content-type": response.headers.get("content-type") ?? "application/json" },
+      headers: { ...NO_STORE, "content-type": response.headers.get("content-type") ?? "application/json", "x-request-id": response.headers.get("x-request-id") ?? requestId },
     });
   } catch {
-    return adminReply("관리 API에 연결하지 못했습니다.", 502);
+    return adminReply("관리 API에 연결하지 못했습니다.", 502, requestId);
   }
 }
 

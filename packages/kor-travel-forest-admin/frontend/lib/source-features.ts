@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
+import type { MarkerColorCode } from "@kor-travel/ui/map-markers";
+
 import { dateTime } from "@/lib/forest-request";
 
 /** 숲·산 원천 자료의 관리 조회 계약(`/v1/forest/source-features/{dataset}`)과 화면 표시 규칙. */
@@ -15,8 +17,8 @@ export const SOURCE_FEATURE_LIMIT = 2000;
 
 type DatasetView = {
   noun: string; unit: "곳" | "개"; searchLabel: string;
-  /** Map의 같은 데이터셋 마커와 같은 그림과 색(`providers/krforest.py`, `providers/travel_content.py`). */
-  marker: { markerIcon: string; markerColor: string };
+  /** 그림은 Map과 같은 이름이고, 색은 공용 색표(`MARKER_PALETTE`)의 번호다. */
+  marker: { markerIcon: string; markerColor: MarkerColorCode };
   /** 자료가 많아 검색과 거르기를 서버가 한다. 처음 고르는 자료 번호나 시도다. */
   serverFilter?: { by: "subset" | "region"; first: string };
   /** 항목을 고르면 선이나 경계를 불러온다. */
@@ -37,7 +39,7 @@ export const SOURCE_FEATURE_VIEWS: Record<SourceFeatureDataset, DatasetView> = {
   knps_protected_areas: { noun: "국립공원·보호지역 경계", unit: "곳", searchLabel: "이름 검색", marker: { markerIcon: "park", markerColor: "P-06" }, route: true },
   krforest_mountain_trails: { noun: "등산로", unit: "개", searchLabel: "산·노선 이름 검색", marker: { markerIcon: "mountain", markerColor: "P-05" }, serverFilter: { by: "region", first: "서울특별시" }, route: true },
   krforest_dulle_trails: { noun: "지리산 둘레길", unit: "개", searchLabel: "이름 검색", marker: { markerIcon: "mountain", markerColor: "P-05" }, route: true },
-  krforest_landslide_forecast_issues: { noun: "산사태 예보", unit: "개", searchLabel: "시군구 이름 검색", marker: { markerIcon: "danger", markerColor: "P-12" } },
+  krforest_landslide_forecast_issues: { noun: "산사태 예보", unit: "개", searchLabel: "시군구 이름 검색", marker: { markerIcon: "warning", markerColor: "P-15" } },
 };
 
 export type SourceFeature = {

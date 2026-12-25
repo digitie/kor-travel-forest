@@ -16,9 +16,9 @@ jobs:
   common-policy:
     permissions:
       contents: read
-    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@4a4c003ce2429293adf480b5cd91934ddc19978c
+    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@b021bf742e74e126792864dd6e6c938caea79df2
     with:
-      common-ref: 4a4c003ce2429293adf480b5cd91934ddc19978c
+      common-ref: b021bf742e74e126792864dd6e6c938caea79df2
       frontends: >-
         [{"package":"packages/kor-travel-forest-admin/frontend/package.json","lock":"packages/kor-travel-forest-admin/frontend/package-lock.json","workspace":"","profile":"web"},
         {"package":"packages/kor-travel-forest-web/package.json","lock":"packages/kor-travel-forest-web/package-lock.json","workspace":"","profile":"web"}]
@@ -41,9 +41,16 @@ jobs:
           # pull_request의 HEAD는 base tip(HEAD^1)과 PR을 합친 merge commit이다. 그 차이가 PR의 실제 변경이다.
           fetch-depth: 2
           persist-credentials: false
-      # 첫 부모가 base다(PR은 합친 commit, push는 병합 전 main). 목록은 배포한 뒤 `record`가 채운다.
+      - uses: actions/checkout@v4
+        with:
+          repository: digitie/kor-travel-common
+          ref: b021bf742e74e126792864dd6e6c938caea79df2
+          path: .common
+          sparse-checkout: tools
+          persist-credentials: false
+      # 첫 부모가 base다(PR은 합친 commit, push는 병합 전 main). 볼 폴더와 목록은 kor-travel-common.policy.toml에 있다.
       - name: Deployed migrations are unchanged
-        run: python3 scripts/ci/deployed_migrations.py check --base HEAD^1
+        run: python3 -B .common/tools/deployed_migrations.py check --base HEAD^1
       - id: classify
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -111,7 +118,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: digitie/kor-travel-common
-          ref: 4a4c003ce2429293adf480b5cd91934ddc19978c
+          ref: b021bf742e74e126792864dd6e6c938caea79df2
           fetch-depth: 0
           path: .common-python-policy
           persist-credentials: false
@@ -150,7 +157,7 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/scripts/ci
           RECORD_DIR: ${{ runner.temp }}/backend-ci-record
           BACKEND_CI_RECORD_DIR: ${{ runner.temp }}/backend-ci-record
-        run: uv run pytest -q --durations=25 -p pytest_ci_record $(cat "$RECORD_DIR/files.txt")
+        run: uv run pytest -q -rs --durations=25 -p pytest_ci_record $(cat "$RECORD_DIR/files.txt")
       - if: always()
         uses: actions/upload-artifact@v4
         with:

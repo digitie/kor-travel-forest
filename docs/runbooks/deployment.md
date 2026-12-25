@@ -173,7 +173,7 @@ sudo install -d -m 750 -o 10001 -g 10001 /home/digitie/apps/kor-travel-forest/ba
 **1. 소스를 옮긴다.** 컨테이너는 바꾸지 않는다.
 
 ```bash
-DEPLOY_STAGE_ONLY=true ./scripts/deploy-prod.sh --host <n150 IPv4>
+./scripts/deploy-prod.sh --host <n150 IPv4>
 ```
 
 **2. 백엔드와 코드 서버는 Manager 명령으로 바꾼다.** 먼저 `--dry-run`으로 보고 `--confirm`으로 적용한다. 바로 앞에 아래
@@ -196,8 +196,23 @@ core run --rm --no-deps migrate
 
 새 스키마에서도 옛 코드가 잠시 도는 상태가 된다. 열을 지우거나 이름을 바꾸는 변경은 두 번의 배포로 나눈다.
 
-`scripts/deploy-prod.sh`에는 `DEPLOY_MODE=deploy`도 있지만 forest에서는 쓸 수 없다. 코드 서버에 상태 볼륨이 붙어 있으면 이 모드는 컨테이너를 바꾸기 전에
-멈추고 위 명령을 안내한다. forest는 처음부터 상태 볼륨을 붙인다.
+`scripts/deploy-prod.sh`는 소스만 옮긴다. 운영 서버에서 이미지를 만들거나 컨테이너를 바꾸지 않는다.
+
+**관리 화면과 백엔드의 API 계약이 함께 바뀌는 배포**는 부르는 쪽을 먼저 바꾼다. 3을 먼저 하고, 관리 화면이 정상인 것을 본 뒤 2를 한다. 되돌릴 때는
+백엔드를 먼저, 관리 화면을 나중에 되돌린다. 공개 지도는 백엔드보다 나중에 바꾸고 먼저 되돌린다. 오류의 `code`가 바뀌는 배포라면 그 값을 읽는
+PinVi를 forest보다 먼저 배포한다. 공용 Python이 함께 올라가면 관리 화면만 바뀐 동안 수집 일정의 미리 보기가 422일 수 있다. 백엔드까지 바꾼 뒤에
+일정을 고친다. 시작하기 바로 전에 두 컨테이너의 관리자 토큰이 같은지 본다. 같다는 답만 나오고 값은 나오지 않는다.
+
+```bash
+python3 - <<'PY'
+import json, subprocess
+def token(name):
+    env = json.loads(subprocess.check_output(["docker", "inspect", "-f", "{{json .Config.Env}}", name]))
+    return dict(item.split("=", 1) for item in env).get("FOREST_ADMIN_WRITE_TOKEN", "")
+api, web = token("kor-travel-forest-backend-1"), token("kor-travel-forest-forest-admin-web-1")
+print("같음" if api and api == web else "다름 — 배포를 멈춘다")
+PY
+```
 
 **3. 관리 화면과 gateway를 바꾼다.** 불러온 이미지의 ID를 넘긴다.
 
@@ -222,23 +237,27 @@ ID가 없으면 멈춘다. 운영 서버에서 빌드하는 `DEPLOY_MODE=deploy`
 ### 코드 서버를 바꿀 때
 
 수집이 도는 중에 코드 서버를 바꾸면 그 수집이 끊긴다. [공용 DB와 Dagster](../architecture/shared-db-dagster.md)의 규칙대로 일정을 멈추고 실행이
-끝나기를 기다린 뒤 바꾼다. 도구는 `scripts/dagster-forest-quiesce.py`이고 운영 서버에서 실행한다.
+끝나기를 기다린 뒤 바꾼다. 도구는 공용 사본 `scripts/_common/dagster_quiesce.py`이고 운영 서버에서 실행한다.
+같은 폴더의 `dagster_deploy_runs.py`와 함께 **앱 폴더 밖에 복사해 두고 멈출 때부터 되살릴 때까지 거기서 부른다.** 앱 폴더의 소스를 옛 커밋으로 되돌리면 앱 폴더의 도구가
+사라지거나 다른 판으로 바뀌어 `restore`를 할 수 없다. 옵션과 종료 코드는 common의 [사용법](https://github.com/digitie/kor-travel-common/blob/cea9266ef3ee3d2f337d7e5f4f4a567e30aa8471/docs/runbooks/dagster-quiesce.md)에 있다.
 
 ```bash
-q() { python3 scripts/dagster-forest-quiesce.py "$@"; }
+q() { python3 <앱 폴더 밖의 절대 경로>/dagster_quiesce.py --location kor-travel-forest --code-server kor-travel-forest-dagster-code-server-1 "$@"; }
 q status
-q snapshot --out <파일> --expect-stopped <정지해 둔 일정 이름>      # 지금 상태를 적어 둔다
-q pause --snapshot <파일>
-q drain --snapshot <파일>          # 도는 실행이 끝날 때까지 기다린다
+q pause   --state <절대 경로> --expect-stopped <정지해 둔 일정 이름>   # 상태를 적고 멈춘 뒤 도는 실행이 끝날 때까지 기다린다
+q check   --state <절대 경로>                                          # 바꾸기 직전
 # 배포
-q restore --snapshot <파일>        # 적어 둔 상태로 되돌린다
+q restore --state <절대 경로>                                          # 적어 둔 상태로 되돌린다
 ```
 
 - 새 버전의 일정과 센서 목록이 운영과 같아야 한다. 이름은 `backend/tests/test_dagster_definitions.py`가 고정한다. 데이터셋을 더하거나 뺀 배포, 그리고
   `FOREST_DAGSTER_NATIVE_RECOVERY_REPOSITORY_ORIGIN_ID`를 처음 넣거나 지우는 배포는 목록이 바뀌어 Manager의 확인에서 거절된다. [일정과 센서가 늘어나는 배포](#일정과-센서가-늘어나는-배포)의 순서를 따른다.
 - `--expect-stopped`는 정지한 것이 맞다고 확인한 일정이나 센서마다 하나씩 붙인다. 붙이지 않은 정지 항목이 있으면 멈춘다.
-- 종료 코드 2는 상태가 예상과 다르다는 뜻이고 3은 시간 안에 끝나지 않았다는 뜻이다. 어느 쪽이든 실행을 강제로 끝내지 않고 원인을 본다.
-- 오래 걸리는 일정만 먼저 멈추는 `pause-long`, `drain-long`이 있지만, 산사태 예보(한 시간이나 네 시간마다) 말고는 모두 한 달에 한 번이라 쓸 일이 없다.
+- 상태 파일은 앱 폴더 밖, 재부팅해도 남는 곳에 배포마다 다른 이름으로 둔다. 실행 상태 기록의 `instigators`에는 이 파일의 `instigators`를 그대로 넣는다.
+- `check`의 1은 아직 도는 것이나 켜진 것이 있다는 뜻이다. 바꾸지 않는다. 2는 시작하지 못했다는 뜻이고, 앞에서 `pause`가 성공했으면 모두 꺼진 채다. `pause`의 3과 5는 멈추지 못해 모두 되살렸다는 뜻이고, 4는 꺼진 것이 남았다는 뜻이다. 어느 쪽이든 실행을 강제로 끝내지 않고
+  원인을 본다. 4가 나오면 적힌 이름을 보고 `restore`를 다시 한다. 도구가 끄지 않았는데 꺼진 이름은
+  `--turn-on`이나 `--leave-off`에 적는다. `restore`의 6은 이름이나 상태가 예상과 다르다는 뜻이니 적힌 이름을 본다.
+- 오래 걸리는 일정만 먼저 멈추는 `pause --long-first`가 있지만, 산사태 예보(한 시간이나 네 시간마다) 말고는 모두 한 달에 한 번이라 쓸 일이 없다.
 
 ### 일정과 센서가 늘어나는 배포
 
@@ -265,13 +284,13 @@ Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 �
 3. 새 이미지를 만든다. DB 백업은 따로 뜨지 않는다([운영 백업](../architecture/backup-restore.md#운영-백업)).
    백엔드의 환경 값(지표 토큰 등)도 함께 바꿀 때는 앱 폴더를 새 커밋으로 바꾸기 전에 `.env.prod`를 고치고 지금 이미지로 백엔드를 한 번 다시 만든다.
    `apply-core-candidate`는 도는 백엔드의 환경을 옮기므로 파일만 고치면 반영되지 않는다.
-4. 위의 `snapshot`, `pause`, `drain`으로 일정과 센서를 멈추고 도는 실행이 끝나기를 기다린다.
+4. 위의 `pause`로 일정과 센서를 멈추고 도는 실행이 끝나기를 기다린다.
 5. 새 이미지로 `migrate`를 한 번 돌린다. 도는 백엔드는 계속 동작하지만 다시 시작하면 뜨지 않는다. 이전 이미지는
    스키마 판이 자기 것과 같을 때만 기동하기 때문이다. 그래서 6을 바로 이어서 한다. 5와 6 사이에는
    공용 Dagster 수렴(`converge`)이나 다른 컨테이너 변경을 끼우지 않는다.
 6. `apply-core-candidate`를 `--dry-run`, `--confirm` 순서로 실행한다. 실행 상태 기록의 `schema_revisions`는 `0002_place_ids`다.
 7. 공용 Dagster에서 forest의 일정 15개와 센서 17개가 보이는지 확인하고 `restore`로 전에 있던 것을 되돌린다. 새 일정은 정지, 새 재시도 센서는 켜짐이어야 한다.
-   이름이 늘었으므로 `restore`는 되돌리기를 마치고도 종료 코드 2로 끝난다. `status`로 전에 있던 것의 상태를 직접 확인한다.
+   늘어난 이름은 `restore`에 `--expect-added`로 하나씩 적는다. 모두 적으면 0으로 끝난다. 6이면 적힌 이름을 본다.
    새 백엔드 컨테이너에서 [장소 번호](#장소-번호)를 채운다. 이전 이미지에는 이 명령이 없으므로 교체한 뒤에 한다.
 8. 배포한 날 `0002_place_ids`를 배포 기록에 적는다.
 9. 관리 화면을 배포한다.
@@ -286,7 +305,7 @@ Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 �
 
 일정과 센서의 이름이 그대로이므로 `apply-core-candidate`로 바꾼다. 스키마를 바꾸는 배포라 순서가 정해져 있다.
 
-1. `snapshot`, `pause`, `drain`으로 일정과 센서를 멈추고 도는 실행이 끝나기를 기다린다.
+1. `pause`로 일정과 센서를 멈추고 도는 실행이 끝나기를 기다린다.
 2. 새 이미지로 `migrate`를 한 번 돌린다. 떠 있는 옛 백엔드는 계속 동작하지만 다시 시작하면 뜨지 않는다. 3을 바로 이어서 한다.
 3. `apply-core-candidate`를 `--dry-run`, `--confirm` 순서로 실행한다. 실행 상태 기록의 `schema_revisions`는 `0003_place_extras`다.
 4. 멈춘 것을 `restore`로 되돌리고 관리 화면과 공개 지도를 바꾼다.
@@ -323,7 +342,7 @@ Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 �
 
 ## 배포 뒤 확인
 
-1. `/health`가 200이고 `release_sha`가 배포한 커밋인가. 첫 배포에서는 `seeded`가 `false`다.
+1. `/readyz`가 200인가. `/health`의 `release_sha`가 배포한 커밋인가.
 2. 관리 화면에 로그인되고 데이터셋 목록이 보이는가. 비밀번호 저장소를 읽지 못하면 로그인뿐 아니라 관리 화면 전체가 503 안내 화면이 된다.
 3. 공용 Dagster 화면에서 `kor-travel-forest`가 정상으로 실렸는가.
 4. 토큰 없는 내보내기 요청이 거절되는가. 바깥 주소로 확인한다.
@@ -378,6 +397,16 @@ docker save <이미지 이름> | zstd -3 > forest-public.tar.zst     # 옮기고
 ## 되돌리기
 
 자동으로 되돌리지 않는다. 스키마가 이미 올라갔으면 옛 코드가 새 스키마에서 돌지 않을 수 있다.
+
+**백엔드를 되돌리기 전에 앱 폴더의 소스를 그 이미지를 만든 커밋으로 먼저 옮긴다.** Manager 명령은 상태 점검을 이미지가 아니라 앱 폴더의 compose 파일에서 읽는다. 새 파일은
+`/readyz`를 보는데 옛 백엔드에는 이 경로가 없어서, 이미지만 바꾸면 백엔드가 `unhealthy`로 남고 다음 교체도 거절된다. 옛 커밋의 스크립트는 기본값이 실제 배포일 수 있으니
+`DEPLOY_STAGE_ONLY=true`를 꼭 붙인다.
+
+```bash
+DEPLOY_STAGE_ONLY=true ./scripts/deploy-prod.sh --host <n150 IPv4>     # 되돌릴 커밋을 체크아웃한 곳에서
+```
+
+멈춘 일정은 앱 폴더 밖에 둔 [도구](#코드-서버를-바꿀-때)로 되살린다.
 
 - 코드 서버와 백엔드: 이번 배포가 스키마를 바꾸지 않았으면 직전 이미지로 같은 명령을 다시 실행한다. 바꿨으면 고친 버전을 앞으로 올리거나, 새 이미지로 스키마를 먼저 내린
   뒤 직전 이미지로 바꾼다([0003의 순서](#0003_place_extras-배포와-되돌리기)).
@@ -458,7 +487,7 @@ python -m app.dagster.compute_log_retention --apply
 docker network create kor-travel-forest-net          # 없을 때만
 docker compose -f docker-compose.db.yml up -d
 docker compose up -d --build backend
-curl -fsS http://127.0.0.1:12402/health
+curl -fsS http://127.0.0.1:12402/readyz
 ```
 
 DB까지 함께 버리는 실험은 `docker compose -f docker-compose.live.yml up -d --build`를 쓴다. 백엔드가 8010번에 뜬다. 끝나면 `down -v`로 지운다. 운영 서버에서는
@@ -486,11 +515,12 @@ python -m kortravelcommon.service_tokens FOREST_SERVICE_EXPORT_TOKEN
 ## 스키마
 
 - 배포한 파일은 고치지 않고 새 파일을 더한다. `0004_place_list_ids`까지 2026-12-24에 배포했으므로 다음은 `0005`다.
-- CI가 이를 막는다. 기준은 `backend/alembic/deployed.sha256`이다. **스키마를 올린 배포가 끝나면** 배포한 커밋을 적어 PR로 올린다.
+- CI가 공용 검사로 이를 막는다. 볼 폴더와 목록은 `kor-travel-common.policy.toml`의 `[[deployed]]`에, 배포한 파일의 해시는
+  `backend/alembic/deployed.sha256`에 있다. 갈라진 뒤에 main에 적힌 것은 main을 합쳐야 걸리므로 병합하기 전에 main을 합친다. **스키마를 올린 배포가 끝나면** 배포한 커밋을 적어 PR로 올린다.
   그때부터 그 파일은 고칠 수 없다.
 
   ```bash
-  python3 scripts/ci/deployed_migrations.py record <배포한 커밋>
+  python3 -B ../kor-travel-common/tools/deployed_migrations.py --root . record <배포한 커밋>
   ```
 - 아직 배포하지 않은 변경은 새 파일 하나에 모은다. 배포 기록이 없는 파일이 둘이면 CI가 실패한다. 기록을 잊은 것도 이때 드러난다.
 - 컨테이너는 스스로 스키마를 올리지 않는다. 운영에서는 `migrate`만 올린다.

@@ -4,13 +4,13 @@ import { createAuthAuditRecorder, createHttpAuthAuditSink } from "@kor-travel/ui
 import { createAdminLoginLimit } from "@kor-travel/ui/admin-login-limit";
 import { trustedProxyHopsSetting } from "@kor-travel/ui/admin-request";
 
-import { opsAdminToken } from "./ops-admin";
+import { adminHeaders, opsAdminToken } from "./ops-admin";
 import { originOptions } from "./origin";
 import { adminAccounts, adminSession, SESSION_AUDIENCE } from "./session";
 
 const send = createHttpAuthAuditSink({
   url: () => new URL("/v1/admin/auth-events", process.env.FOREST_API_INTERNAL_URL ?? "http://127.0.0.1:12402"),
-  headers: () => ({ "x-forest-admin-token": opsAdminToken() ?? "" }),
+  headers: () => adminHeaders({ token: opsAdminToken() ?? "" }),
   format: "record",
   idempotencyKey: false,
 });

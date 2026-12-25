@@ -146,14 +146,12 @@ def test_actual_binding_rejects_override_and_changed_show(tmp_path, override, ch
     assert "/wrong.yaml" not in result.stderr and "b" * 64 not in result.stderr
 
 
-def test_revalidation_precedes_mutation_and_rollback_and_keeps_prepare_readonly():
+def test_revalidation_precedes_replacement():
     text = (ROOT / "scripts/deploy-prod-remote.sh").read_text()
     source = text.index('source "${REMOTE_ENV_FILE}"')
     bind = text.index('MANAGER_INSTANCE_CONFIG_JSON="$(manager_instance_config)"')
-    assert source < bind < text.index("\ncompose build\n")
-    assert "capture_previous_code_server_image\nverify_manager_instance_config || exit 2\nDEPLOYMENT_REPLACEMENT_STARTED=true" in text
-    assert "rollback_dagster_code_server() {\n  verify_manager_instance_config || return 2" in text
-    assert 'verify_manager_instance_config || exit 2\n  cutover_env_tmp=' in text
+    again = text.index("# BEGIN replacement gate\nverify_manager_instance_config || exit 2\n")
+    assert source < bind < again < text.index("\ncompose up -d --no-build ")
     assert "dagster-instance-config prepare" not in text
 
 

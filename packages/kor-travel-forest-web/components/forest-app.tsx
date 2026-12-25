@@ -2,18 +2,19 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { LocateFixedIcon } from "lucide-react";
+import { LoaderCircleIcon, LocateFixedIcon } from "lucide-react";
 import { Toast } from "@kor-travel/toast";
 import { useBackDismiss } from "@kor-travel/ui/back-dismiss";
 import { DetailSheet, DetailSheetHandle } from "@kor-travel/ui/detail-sheet";
 import { MapStatusOverlay } from "@kor-travel/ui/map-engine";
 import { MAP_SHELL_WIDE, MapDot, MapListSheet, MapRows, MapSearchResults, MapShell, MapShellBody, MapShellChip, MapShellChips, MapShellSearch, MapShellTop, useMapSheet } from "@kor-travel/ui/map-shell";
+import { RequestIdNote } from "@kor-travel/ui/request-id-note";
 import { shareText } from "@kor-travel/ui/share-text";
 import { useSheetSwipe } from "@kor-travel/ui/sheet-swipe";
 import { useMediaQuery } from "@kor-travel/ui/use-media-query";
 import { requestUserPosition } from "@kor-travel/ui/user-position";
 
-import { ApiError, useApi, type Course, type Kind, type Loaded, type MapData, type Place, type PlaceDetail, type SearchResult, type SourceState, type Trail } from "@/lib/api";
+import { ApiError, requestIdOf, useApi, type Course, type Kind, type Loaded, type MapData, type Place, type PlaceDetail, type SearchResult, type SourceState, type Trail } from "@/lib/api";
 import { boundsOf, byDistance, countText, courseTitle, DEFAULT_KINDS, KINDS, kindColor, RESTROOM_MIN_ZOOM, type Sort } from "@/lib/format";
 import { queryOf, viewKey, viewsFromQuery, type View } from "@/lib/views";
 import { CourseDetails, Pending, PlaceDetails, SourceDetails, TrailDetails } from "./details";
@@ -69,13 +70,15 @@ type HomeProps = {
 };
 
 function HomeHead({ map, data, kinds, seen }: Pick<HomeProps, "map" | "data" | "kinds" | "seen">) {
+  const reported = requestIdOf(map.error);
   const restroomHidden = kinds.includes("restroom") && seen !== null && seen.zoom < RESTROOM_MIN_ZOOM;
   return <>
     <h2>이 화면</h2>
     <p className="kt-map-quiet" role="status">{summaryOf(kinds, map, data)}</p>
     {data?.truncated ? <p className="kt-map-quiet">확대하면 목록이 나옵니다.</p> : null}
     {restroomHidden ? <p className="kt-map-quiet">화장실은 더 확대하면 나옵니다.</p> : null}
-    {map.error ? <button type="button" className="kt-map-tag" onClick={map.retry}>다시 시도</button> : null}
+    {reported ? <RequestIdNote id={reported} /> : null}
+    {map.error ? <button type="button" className="kt-map-tag tap" onClick={map.retry}>다시 시도</button> : null}
   </>;
 }
 
@@ -95,6 +98,14 @@ function resultText({ data, error, loading }: Loaded<SearchResult>, query: strin
   if (!data || loading) return "찾는 중입니다.";
   if (!data.items.length) return `'${query}'에 맞는 곳이 없습니다.`;
   return `${data.items.length}곳${data.truncated ? "까지 보여 줍니다. 이름을 더 적어 보세요." : ""}`;
+}
+
+function SearchFailure({ found }: { found: Loaded<SearchResult> }) {
+  const reported = requestIdOf(found.error);
+  return <div className="search-failure">
+    {reported ? <RequestIdNote id={reported} /> : null}
+    <button type="button" className="kt-map-tag tap" onClick={found.retry}>다시 시도</button>
+  </div>;
 }
 
 type DetailsProps = {
@@ -159,7 +170,7 @@ function cameraOf({ turn, minZoom, center }: Ask, view: View | undefined, place:
 
 function useMapList(seen: Seen | null, kinds: readonly Kind[], me: [number, number] | null) {
   const mapPath = seen && kinds.length
-    ? `map?bbox=${seen.bbox}&zoom=${seen.zoom.toFixed(1)}${kinds.map(kind => `&kinds=${kind}`).join("")}` : null;
+    ? `map?${seen.bounds}&zoom=${seen.zoom.toFixed(1)}${kinds.map(kind => `&kinds=${kind}`).join("")}` : null;
   const map = useApi<MapData>(mapPath, true);
   const data = kinds.length ? map.data : null;
   const rows = useMemo(() => {
@@ -180,13 +191,17 @@ function useDetail(view: View | undefined) {
 
 function useMyLocation(view: View | undefined, say: (text: string) => void, onMove: (center: [number, number], minZoom: number) => void) {
   const [me, setMe] = useState<[number, number] | null>(null);
+  const [locating, setLocating] = useState(false);
   const asking = useRef<AbortController>(undefined);
   // 기다리는 동안 다른 곳을 열거나 닫으면 그만둔다. 늦은 답이 보던 곳을 옮기지 않게 한다.
   useEffect(() => () => asking.current?.abort(), [view]);
   const locate = async () => {
     asking.current?.abort();
     const { signal } = asking.current = new AbortController();
+    setLocating(true);
     const found = await requestUserPosition({ signal });
+    // 새로 부탁했으면 기다리는 표시는 그쪽의 것이다.
+    if (asking.current?.signal === signal) setLocating(false);
     if (found.ok) {
       const point: [number, number] = [found.position.coords.longitude, found.position.coords.latitude];
       setMe(point);
@@ -194,7 +209,7 @@ function useMyLocation(view: View | undefined, say: (text: string) => void, onMo
     } else if (found.reason === "unsupported" || found.reason === "insecure") say("이 브라우저에서는 내 위치를 쓸 수 없습니다.");
     else if (found.reason !== "cancelled") say("내 위치를 알 수 없습니다. 브라우저의 위치 권한을 확인해 주세요.");
   };
-  return { me, locate };
+  return { me, locating, locate };
 }
 
 /** 지도 위에 겹쳐 연 것과 그것을 여닫는 일. */
@@ -243,7 +258,7 @@ export function ForestApp() {
   const searching = query.length > 0;
   const say = useCallback((text: string) => setNotice(last => ({ id: last.id + 1, text })), []);
   const { view, views, sort, setSort, asked, move, start, push, pop, close, onSelect, onCourse, toCourse } = useViews();
-  const { me, locate } = useMyLocation(view, say, move);
+  const { me, locating, locate } = useMyLocation(view, say, move);
   const { map, data, rows } = useMapList(seen, kinds, me);
   const { place, trail, course } = useDetail(view);
   const found = useApi<SearchResult>(query.length > 1 ? `search?q=${encodeURIComponent(query)}` : null, true);
@@ -269,6 +284,7 @@ export function ForestApp() {
       <MapShellBody>
         <HomeList {...{ map, data, kinds, seen, me, rows, expanded, onFrameChange }} hidden={Boolean(view) || searching} onExpand={setExpanded} onSelect={onSelect} onSources={() => push({ type: "sources" })} />
         <MapSearchResults open={searching} hidden={Boolean(view)} label="검색 결과" status={resultText(found, query)}>
+          {found.error && query.length > 1 ? <SearchFailure found={found} /> : null}
           <MapRows>{found.data?.items.map(item => <PlaceRow key={item.id} place={item} onSelect={target => start(viewOf(target), 10.5)} />)}</MapRows>
         </MapSearchResults>
         <DetailPanel view={view} wide={wide} onClose={pop}>
@@ -280,7 +296,10 @@ export function ForestApp() {
     </>}>
       <ForestMap data={data} zoom={seen?.zoom ?? 6} trail={trail.data} course={course} chosen={placeOf(place.data)} me={me}
         listInset={sheet} coverInset={cover} camera={camera} onMove={move} onSeen={setSeen} onSelect={onSelect} onCourse={onCourse}>
-        <button type="button" className="kt-map-shell-locate" aria-label="내 위치로" onClick={locate}><LocateFixedIcon aria-hidden="true" /></button>
+        <button type="button" className="kt-map-shell-locate" aria-label="내 위치로" aria-busy={locating} onClick={locate}>
+          {locating ? <span data-slot="button-spinner" className="contents"><LoaderCircleIcon className="animate-spin" aria-hidden="true" /></span> : <LocateFixedIcon aria-hidden="true" />}
+        </button>
+        <span className="sr-only" role="status">{locating ? "내 위치를 찾는 중입니다." : ""}</span>
       </ForestMap>
     </MapShell>
     <Notice notice={notice} onClose={() => setNotice(last => ({ ...last, text: "" }))} />

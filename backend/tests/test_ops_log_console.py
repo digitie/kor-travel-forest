@@ -28,14 +28,14 @@ needs_pg = pytest.mark.skipif(
 LOGS = "/v1/ops/logs/console"
 TIMELINE = "/v1/ops/timeline/"
 CALLS = "/v1/ops/calls"
-ADMIN = {"X-Forest-Admin-Token": "v" * 40, "X-Forest-Admin-Actor": "operator",
-         "X-Forest-Admin-Roles": "operator"}
+ADMIN = {"X-Kor-Travel-Forest-Admin-Proxy-Secret": "v" * 40, "X-Kor-Travel-Forest-Actor": "operator",
+         "X-Kor-Travel-Forest-Roles": "operator"}
 
 
 def config(url: str) -> Settings:
     return Settings(_env_file=None, database_url=url, enable_scheduler=False,
                     ops_telemetry_enabled=True, ops_purge_interval_seconds=0,
-                    forest_admin_write_token=ADMIN["X-Forest-Admin-Token"])
+                    forest_admin_write_token=ADMIN["X-Kor-Travel-Forest-Admin-Proxy-Secret"])
 
 
 @pytest.fixture
@@ -190,7 +190,7 @@ async def test_stored_logs_paging_search_and_actor_boundary(api):
         result = await client.get(LOGS, params={**base, "cursor": first_cursor, **other})
         assert result.status_code == 422 and result.json()["code"] == "CURSOR_TAMPERED"
     assert (await client.get(LOGS, params={**base, "cursor": first_cursor},
-                             headers={"X-Forest-Admin-Actor": "different"})).status_code == 422
+                             headers={"X-Kor-Travel-Forest-Actor": "different"})).status_code == 422
 
     async def search(**filters):
         response = await client.get(LOGS, params={"q": rid, **filters})
@@ -401,7 +401,7 @@ async def test_call_filters_and_revoked_access_before_database_reads(api, monkey
         assert denied.status_code == 404 and denied.json()["code"] == "OPS_UNAVAILABLE"
     for path in (CALLS + "/outbound", CALLS + "/inbound", CALLS + "/c_example", LOGS,
                  "/v1/ops/logs?source=request", TIMELINE + str(uuid4())):
-        revoked = await client.get(path, headers={"X-Forest-Admin-Token": "revoked"})
+        revoked = await client.get(path, headers={"X-Kor-Travel-Forest-Admin-Proxy-Secret": "revoked"})
         assert revoked.status_code == 404 and "code" not in revoked.json()
 
 
@@ -466,7 +466,7 @@ async def test_call_explorer_projection_sources_and_scoped_cursors(api, monkeypa
     assert second["data"]["items"][0]["call_id"] != item["call_id"]
     for change in ({"target": "other"}, {"page_size": 2}):
         assert (await client.get(path, params={**params, **change})).status_code == 422
-    assert (await client.get(path, params=params, headers={"X-Forest-Admin-Actor": "other"})).status_code == 422
+    assert (await client.get(path, params=params, headers={"X-Kor-Travel-Forest-Actor": "other"})).status_code == 422
     monkeypatch.setattr(ops_live, "ADMIN_SCOPES", frozenset({"ops:read"}))
     assert (await client.get(path, params=params)).status_code == 403
     denied = await client.get(CALLS + "/inbound", params={"request_id": rid})

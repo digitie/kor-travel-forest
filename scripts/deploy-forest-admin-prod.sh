@@ -61,7 +61,9 @@ fi
 unset dagster_url
 write_token="$(grep -E '^FOREST_ADMIN_WRITE_TOKEN=' "${REMOTE_APP_DIR}/${REMOTE_ENV_FILE}" | tail -n 1 | cut -d= -f2-)"
 [[ ${#write_token} -ge 32 ]] || { echo "FOREST_ADMIN_WRITE_TOKEN은 32자 이상이어야 합니다." >&2; exit 2; }
-admin_check="$(curl --fail --silent --show-error --max-time 5 -H @- http://127.0.0.1:12402/v1/admin/me <<<"X-Forest-Admin-Token: ${write_token}
+admin_check="$(curl --fail --silent --show-error --max-time 5 -H @- http://127.0.0.1:12402/v1/admin/me <<<"X-Kor-Travel-Forest-Admin-Proxy-Secret: ${write_token}
+X-Kor-Travel-Forest-Roles: viewer
+X-Forest-Admin-Token: ${write_token}
 X-Forest-Admin-Roles: viewer")" || {
   echo "관리자 토큰이 맞는 backend를 먼저 배포해야 합니다." >&2; exit 2;
 }

@@ -2,18 +2,31 @@ import { createHash, randomUUID } from "node:crypto";
 
 import type { AdminActor } from "./auth";
 
-/** 로그인한 계정의 권한을 싣는 헤더. 판정은 API(`backend/app/core/admin_roles.py`)가 한다. */
-export const ADMIN_ROLES_HEADER = "x-forest-admin-roles";
+/** 관리 API에 싣는 헤더의 새 이름과 옛 이름. 옛 API로 되돌려도 움직이게 같은 값을 두 이름으로 보낸다(`backend/app/core/admin_headers.py`). */
+const NAMES = {
+  token: ["x-kor-travel-forest-admin-proxy-secret", "x-forest-admin-token"],
+  actor: ["x-kor-travel-forest-actor", "x-forest-admin-actor"],
+  // 바꾼 기록에 보일 이름. 권한과 소유 확인은 `actor`로만 한다.
+  actorName: ["x-kor-travel-forest-actor-name", "x-forest-admin-actor-name"],
+  // 로그인한 계정의 권한. 판정은 API(`backend/app/core/admin_roles.py`)가 한다.
+  roles: ["x-kor-travel-forest-roles", "x-forest-admin-roles"],
+} as const;
+
+export function adminHeaders(values: Partial<Record<keyof typeof NAMES, string>>): Record<string, string> {
+  return Object.fromEntries((Object.keys(NAMES) as (keyof typeof NAMES)[]).flatMap(key => {
+    const value = values[key];
+    return value === undefined ? [] : NAMES[key].map(name => [name, value]);
+  }));
+}
 
 export function opsAdminHeaders({ actor, roles }: AdminActor, token: string, requestId = randomUUID()) {
   return new Headers({
     accept: "application/json, application/problem+json",
     "x-request-id": requestId,
-    "x-forest-admin-token": token,
-    "x-forest-admin-actor": createHash("sha256").update("forest/ops/admin\0").update(actor).digest("hex"),
-    // 바꾼 기록에 보일 이름. 권한과 소유 확인은 위의 해시로만 한다.
-    "x-forest-admin-actor-name": encodeURIComponent(actor),
-    [ADMIN_ROLES_HEADER]: roles,
+    ...adminHeaders({
+      token, roles, actorName: encodeURIComponent(actor),
+      actor: createHash("sha256").update("forest/ops/admin\0").update(actor).digest("hex"),
+    }),
   });
 }
 

@@ -34,7 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.ops_console import LEDGER, scrub
 from app.core.ops_dagster import (
-    ACTIVE, LAUNCHABLE, UNFINISHED, SOURCE_RUN_TAG, SUBMISSION_TAG, TERMINAL, OpsDagster, instigator_state,
+    LAUNCHABLE, UNFINISHED, SOURCE_RUN_TAG, SUBMISSION_TAG, TERMINAL, OpsDagster, instigator_state,
     instigator_status, reexecution_possible, tags_for, uuid_text, valid_name,
 )
 
@@ -299,7 +299,7 @@ class ForestActions:
                         for j in repo.get("jobs", []))
         if not permitted:
             return self.run_decision(prior, "accepted") if prior else Decision("blocked", "JOB_LAUNCH_UNAVAILABLE")
-        rows, _ = await self.dagster.runs(limit=2, pipelineName=job, statuses=sorted(ACTIVE))
+        rows, _ = await self.dagster.runs(limit=2, pipelineName=job, statuses=sorted(UNFINISHED))
         if any(r.get("jobName") == job and (prior is None or r["runId"] != prior["runId"]) for r in rows):
             return self.run_decision(prior, "accepted") if prior else Decision("blocked", "JOB_ALREADY_ACTIVE")
         key = dagster_submission_key(self.dagster.location, actor, action_id)

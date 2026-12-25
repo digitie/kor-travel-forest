@@ -5,6 +5,7 @@ import importlib.util
 import json
 import re
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -136,7 +137,9 @@ def test_backend_classifier_decides_and_guards_deployed_migrations():
     job = load("ci.yml")["jobs"]["changes"]
     assert job["outputs"] == {"backend": "${{ steps.classify.outputs.backend }}"}
     guard, classify = commands(job)
-    assert guard == "python3 scripts/ci/deployed_migrations.py check --base HEAD^1"
+    assert guard == "python3 -B .common/tools/deployed_migrations.py check --base HEAD^1"
+    assert tomllib.loads((ROOT / "kor-travel-common.policy.toml").read_text(encoding="utf-8"))["deployed"] == [
+        {"versions": "backend/alembic/versions", "list": "backend/alembic/deployed.sha256", "max-pending": 1}]
     assert "python3 scripts/ci/backend_ci.py changes --base HEAD^1 --head HEAD" in classify and "backend=false" not in classify
     assert set(conditions(job).values()) == {None}
 
@@ -147,7 +150,7 @@ def test_backend_shards_run_every_test():
     steps = conditions(job)
     assert steps["uv sync --extra dev --locked"] is None
     assert steps["uv run alembic -c alembic.ini upgrade head"] is None
-    assert steps['uv run pytest -q --durations=25 -p pytest_ci_record $(cat "$RECORD_DIR/files.txt")'] is None
+    assert steps['uv run pytest -q -rs --durations=25 -p pytest_ci_record $(cat "$RECORD_DIR/files.txt")'] is None
     for once in ("uv run alembic -c alembic.ini check", "uv run python ../scripts/export_openapi.py --check"):
         assert steps[once] == "matrix.shard == 1"
     (plan,) = [run for run in steps if "backend_ci.py plan" in run]

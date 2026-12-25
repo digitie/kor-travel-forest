@@ -17,9 +17,9 @@ it("몰려서 거절되면 서버가 말한 시간 뒤 한 번만 다시 묻는�
 });
 
 it("없는 장소는 다시 묻지 않는다", async () => {
-  const fetch = vi.fn().mockImplementation(async () => answer(404));
+  const fetch = vi.fn().mockImplementation(async () => answer(404, { "X-Request-ID": "asked" }));
   vi.stubGlobal("fetch", fetch);
-  await expect(read("places/1", new AbortController().signal)).rejects.toEqual(new ApiError(404));
+  await expect(read("places/1", new AbortController().signal)).rejects.toEqual(new ApiError(404, "asked"));
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 

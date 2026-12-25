@@ -33,11 +33,11 @@ test("상세를 접거나 실행을 바꾸면 이전 조회를 취소하고 늦�
 });
 
 test("상세 조회 실패는 재시도할 수 있고 조회 상한은 숨기지 않는다", async () => {
-  failure.mockRejectedValueOnce(new Error("upstream"));
+  failure.mockRejectedValueOnce(Object.assign(new Error("upstream"), { requestId: "req-run-1" }));
   failure.mockResolvedValueOnce({ message: "확인된 부분 원인", complete: false });
   render(<CollectionRunFailure runId="run-a" />);
   fireEvent.click(screen.getByRole("button", { name: "실패 원인·진단 보기" }));
-  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect((await screen.findByRole("alert")).textContent).toContain("req-run-1");
   fireEvent.click(screen.getByRole("button", { name: "상세 다시 조회" }));
   expect(await screen.findByText("확인된 부분 원인")).toBeTruthy();
   expect(screen.getByText(/조회 상한에 도달/)).toBeTruthy();

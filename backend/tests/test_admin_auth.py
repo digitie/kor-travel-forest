@@ -38,6 +38,12 @@ PROTECTED_REQUESTS = [
     # DB 세션을 여는 경로도 미들웨어가 먼저 404로 닫는다.
     ("GET", "/v1/admin/settings"),
     ("GET", "/v1/ADMIN/settings/"),
+    ("GET", "/v1/forest/source-features/krmount_points"),
+    ("GET", "/v1/forest/source-features/unknown"),
+    ("GET", "/v1/FOREST/source-features/krmount_points"),
+    ("GET", "/v1/forest/source-features/krmount_courses/1/geometry"),
+    ("GET", "/v1/forest/place-lists"),
+    ("GET", "/v1/forest/place-lists/"),
 ]
 
 
@@ -111,6 +117,17 @@ def test_admin_routes_closed_when_token_unset_or_weak(tmp_path: Path, configured
 
     assert set(statuses.values()) == {404}, statuses
     create.assert_not_called()
+
+
+@pytest.mark.parametrize("path", ["/v1/forest/source-features/krmount_points", "/v1/forest/place-lists"])
+def test_stored_lists_need_the_viewer_role(tmp_path: Path, path: str) -> None:
+    settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'roles.sqlite3'}", enable_scheduler=False,
+                        forest_admin_write_token=TOKEN, forest_admin_roles_required=True)
+    headers = {"x-forest-admin-token": TOKEN}
+    with TestClient(create_app(settings)) as client:
+        assert client.get(path, headers=headers).status_code == 403
+        assert client.get(path, headers={**headers, "x-forest-admin-roles": "?"}).status_code == 403
+        assert client.get(path, headers={**headers, "x-forest-admin-roles": "viewer"}).status_code == 200
 
 
 def test_admin_backups_work_with_valid_token(tmp_path: Path) -> None:

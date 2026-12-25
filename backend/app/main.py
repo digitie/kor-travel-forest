@@ -8,29 +8,31 @@ from contextlib import aclosing, asynccontextmanager
 from contextlib import suppress
 from http import HTTPStatus
 
-from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import FileResponse, JSONResponse
-from kortravelcommon.health import ProbeFailure, bounded_probe
+from kortravelcommon.health import ProbeFailure, bounded_probe, readiness_status_code
 from kortravelcommon.ops.redaction import Redactor
 from kortravelcommon.validation import safe_validation_errors
 from kortravelcommon.web.access_log import install_access_log_redaction
 from kortravelcommon.web.security_headers import apply_security_headers
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from sqlalchemy import exists, select
+from sqlalchemy import literal, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core import admin_roles, ops_console, ops_live, ops_rest
 from app.admin_settings_routes import build_admin_settings_router
+from app.core.admin_headers import ROLES_HEADER, SECRET_HEADER
 from app.core.config import Settings, get_settings
 from app.core.log_redaction import install_request_log_redaction
 from app.core.read_timing import ReadTimingMiddleware
 from app.core.export_guard import ExportTransientDbMiddleware
-from app.core.problems import SERVICE_EXPORT_PATH_PREFIX, problem_body
+from app.core.problems import DEFAULT_CODES, OTHER_CODE, SERVICE_EXPORT_PATH_PREFIX, forest_problem
 from kortravelcommon.service_tokens import ServiceTokenUsage, require_usable_service_keys
-from kortravelcommon.web.problems import ProblemException
+from kortravelcommon.web.problems import PROBLEM_MEDIA_TYPE, ProblemException
 from app.services.provider_keys import DATA_GO_KR, api_keys
 from app.db.ops_console_restore import reset_restored_ledger
 from app.db.session import ALEMBIC_HEAD, create_engine_and_session_factory, init_database
@@ -38,13 +40,15 @@ from app.public_api import build_public_router
 from app.service_exports import build_service_export_router, service_access, service_keys
 from app.service_places import build_service_place_router
 from app.services.source_feature_routes import build_source_feature_router
-from app.models import ForestCollectionState
 from app.schemas import (
     BackupFile,
     BackupListResponse,
     BackupRestoreResponse,
     HealthResponse,
     ProviderStatusResponse,
+    ReadyComponent,
+    ReadyResponse,
+    VersionResponse,
 )
 from app.services.startup_warmup import run_startup_warmup
 from app.services.provider_status import provider_status
@@ -114,7 +118,20 @@ def _install_exception_log_redaction(secrets_to_hide: tuple[str, ...]) -> None:
 # 관리자 토큰 미들웨어가 닫는 경로 접두어.
 # /v1/ops/*는 공용 운영 콘솔(`app/core/ops_live.py`) — HTTP는 관리 BFF 전용이다. WS `/v1/ops/live`는 HTTP 미들웨어를
 # 지나지 않고 `Origin` 허용 목록 + ticket으로 닫힌다(공개 gateway도 그 한 경로만 연다).
-ADMIN_PATH_PREFIXES = ("/v1/admin", ops_live.OPS_PREFIX)
+# 저장 자료의 목록은 관리 화면이 읽는다.
+STORED_DATA_PREFIXES = ("/v1/forest/source-features", "/v1/forest/place-lists")
+ADMIN_PATH_PREFIXES = ("/v1/admin", ops_live.OPS_PREFIX, *STORED_DATA_PREFIXES)
+#: OpenAPI에 적는 인증. 실제 확인은 관리자 미들웨어와 `service_access`가 한다.
+SECURITY_SCHEMES = {
+    "ForestAdminToken": {
+        "type": "apiKey", "in": "header", "name": "X-Kor-Travel-Forest-Admin-Proxy-Secret",
+        "description": "관리 화면의 서버가 싣는다. 역할은 `X-Kor-Travel-Forest-Roles`로 함께 보낸다. 옛 이름 `X-Forest-Admin-…`도 받는다.",
+    },
+    "ForestServiceToken": {
+        "type": "apiKey", "in": "header", "name": "X-Kor-Travel-Forest-Service-Token",
+        "description": "내부 서비스가 싣는다. 허용한 주소에서만 된다.",
+    },
+}
 ADMIN_NOT_FOUND_DETAIL = "사용할 수 없는 관리자 경로입니다."
 ADMIN_FORBIDDEN_DETAIL = "이 작업을 할 수 있는 관리 역할이 없습니다."
 
@@ -132,7 +149,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     _install_exception_log_redaction(provider_keys.secret_values())
     # uvicorn은 접근 로그에 주소를 query까지 쓴다. 키와 함께 이용자의 위치일 수 있는 좌표와 검색어도 가린다.
     install_access_log_redaction(
-        Redactor(extra_query_params=("latitude", "longitude", "bbox", "q")), loggers=("uvicorn.access",))
+        Redactor(extra_query_params=tuple(ops_console.LOCATION_QUERY_PARAMS)), loggers=("uvicorn.access",))
     # 운영 콘솔 실시간 채널·Dagster 브리지(PR②). 설정이 없으면 live는 꺼진 채 경로만 있다(OpenAPI 고정).
     ops_runtime = ops_live.OpsRuntime(resolved_settings, fallback_engine=engine)
     ops_api = ops_rest.OpsRest(ops_runtime)
@@ -182,13 +199,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url="/openapi.json" if resolved_settings.enable_api_docs else None,
     )
 
-    @app.exception_handler(HTTPException)
-    async def problem_json_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+    # Starlette의 것에 달아야 없는 경로(404)와 메서드(405)도 같은 모양이 된다.
+    @app.exception_handler(StarletteHTTPException)
+    async def problem_json_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         # RFC 7807 (ADR-005): every error response uses the same shape,
         # regardless of which route raised it. `detail` is kept so existing
         # clients reading `payload.detail` still work.
-        # `code`는 CodedHTTPException에만 있는 가산 확장이다(ADR-013 개정 2026-11-24). 없으면 본문이 예전과 같다.
-        # 공용 `ProblemException`(앱 `CodedHTTPException`·`secret_key_missing_problem()` 등)의 `code`를 싣는다.
+        # 사유를 정한 오류(공용 `ProblemException`)는 그 `code`를, 나머지는 상태마다 정한 공통 `code`를 싣는다.
         code = exc.code if isinstance(exc, ProblemException) else None
         if code is not None:
             # 503 사유가 응답 detail에만 있고 로그에는 status만 남던 문제.
@@ -196,10 +213,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                            exc.status_code, code, request.url.path, exc.detail)
         return JSONResponse(
             status_code=exc.status_code,
-            content=problem_body(status=exc.status_code, title=HTTPStatus(exc.status_code).phrase,
-                                 detail=exc.detail, instance=request.url.path, code=code),
+            content=forest_problem(status=exc.status_code, detail=exc.detail, instance=request.url.path, code=code),
             headers=exc.headers,
-            media_type="application/problem+json",
+            media_type=PROBLEM_MEDIA_TYPE,
         )
 
     @app.exception_handler(RequestValidationError)
@@ -209,17 +225,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # FastAPI raises RequestValidationError separately from HTTPException
         # for bad query/body params, so it needs its own RFC 7807 handler
         # to keep the "every error response uses the same shape" contract.
-        status_code = HTTPStatus.UNPROCESSABLE_ENTITY
+        errors = safe_validation_errors(exc.errors(), request=request)
         return JSONResponse(
-            status_code=status_code,
-            content={
-                "type": "about:blank",
-                "title": status_code.phrase,
-                "status": int(status_code),
-                "detail": safe_validation_errors(exc.errors(), request=request),
-                "instance": request.url.path,
-            },
-            media_type="application/problem+json",
+            status_code=422,
+            content=forest_problem(status=422, detail=errors, instance=request.url.path, errors=errors),
+            media_type=PROBLEM_MEDIA_TYPE,
         )
 
     @app.exception_handler(Exception)
@@ -232,14 +242,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             logger.error("처리되지 않은 요청 오류 (%s)", type(exc).__qualname__)
         return JSONResponse(
             status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
-            content={
-                "type": "about:blank",
-                "title": HTTPStatus.INTERNAL_SERVER_ERROR.phrase,
-                "status": int(HTTPStatus.INTERNAL_SERVER_ERROR),
-                "detail": "서버 내부 오류가 발생했습니다.",
-                "instance": request.url.path,
-            },
-            media_type="application/problem+json",
+            content=forest_problem(status=500, detail="서버 내부 오류가 발생했습니다.", instance=request.url.path),
+            media_type=PROBLEM_MEDIA_TYPE,
         )
 
     # 가장 먼저 등록해 가장 안쪽(라우팅 바로 바깥)에 둔다. export 경로에서만 응답 시작 전 일시 DB 오류를
@@ -253,6 +257,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_credentials=False,
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["Content-Type"],
+        expose_headers=["ETag", "Retry-After", "X-Request-ID"],
     )
 
     # 2026-10-02 사고(ADR-012): /v1/admin/backups*가 인증 없이 공개됐다.
@@ -261,14 +266,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # 판정으로 닫는다. scope path는 라우팅이 쓰는 것과 같은 디코드된 경로다.
     def admin_token_valid(request: Request) -> bool:
         return ops_console.admin_token_matches(
-            resolved_settings.forest_admin_write_token, request.headers.get("x-forest-admin-token")
+            resolved_settings.forest_admin_write_token, request.headers.get(SECRET_HEADER)
         )
 
     def admin_role_allowed(request: Request) -> bool:
         """토큰이 맞은 관리자 요청의 역할 판정(`app/core/admin_roles.py`). 판정한 역할은 `request.state.admin_roles`에 둔다."""
         path = request.scope.get("path", "")
         required = admin_roles.required_role(request.method, path)
-        roles = admin_roles.request_roles(request.headers.get(admin_roles.ROLES_HEADER),
+        roles = admin_roles.request_roles(request.headers.get(ROLES_HEADER),
                                         required=resolved_settings.forest_admin_roles_required)
         request.state.admin_roles = roles or frozenset()
         return required is None or (roles is not None and admin_roles.has_role(roles, required))
@@ -284,28 +289,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if not admin_token_valid(request):
                 return JSONResponse(
                     status_code=404,
-                    content={
-                        "type": "about:blank",
-                        "title": HTTPStatus.NOT_FOUND.phrase,
-                        "status": 404,
-                        "detail": ADMIN_NOT_FOUND_DETAIL,
-                        "instance": path,
-                    },
-                    media_type="application/problem+json",
+                    content=forest_problem(status=404, detail=ADMIN_NOT_FOUND_DETAIL, instance=path),
+                    media_type=PROBLEM_MEDIA_TYPE,
                 )
             # 역할 부족·역할 헤더 형식 오류(운영에서는 누락 포함)는 403이다 — 토큰이 맞은 BFF에는 경로가 이미 보인다.
             if not admin_role_allowed(request):
                 return JSONResponse(
                     status_code=403,
-                    content={
-                        "type": "about:blank",
-                        "title": HTTPStatus.FORBIDDEN.phrase,
-                        "status": 403,
-                        "detail": ADMIN_FORBIDDEN_DETAIL,
-                        "instance": path,
-                        "code": "ADMIN_ROLE_REQUIRED",
-                    },
-                    media_type="application/problem+json",
+                    content=forest_problem(status=403, detail=ADMIN_FORBIDDEN_DETAIL, instance=path,
+                                           code="ADMIN_ROLE_REQUIRED"),
+                    media_type=PROBLEM_MEDIA_TYPE,
                 )
         return await call_next(request)
 
@@ -344,7 +337,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         components = schema.setdefault("components", {}).setdefault("schemas", {})
         components["ProblemDetails"] = {
             "type": "object",
-            "required": ["type", "title", "status", "detail", "instance"],
+            "required": ["type", "title", "status", "detail", "instance", "code", "request_id", "errors"],
             "properties": {
                 "type": {"type": "string", "format": "uri-reference"},
                 "title": {"type": "string"},
@@ -358,19 +351,31 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     ],
                 },
                 "instance": {"type": "string"},
+                "request_id": {"type": "string", "description": "응답 헤더 `X-Request-ID`와 같은 값"},
+                "errors": {
+                    "type": "array",
+                    "description": "칸별 검증 오류. 없으면 빈 목록이다.",
+                    "items": {
+                        "type": "object",
+                        "required": ["field", "message"],
+                        "properties": {"field": {"type": "string"}, "message": {"type": "string"}},
+                    },
+                },
                 "code": {
                     "type": "string",
                     "pattern": "^[A-Z][A-Z0-9_]*$",
                     "description": (
-                        "가산 확장: 기계 판독 사유(UPPER_SNAKE, ADR-005·ADR-013 개정 2026-11-24). 없거나 모르는 값이면 "
-                        "예전과 같은 뜻으로 다룬다. /v1/service/exports/* 503은 EXPORT_SOURCE_NOT_CURRENT·"
+                        "기계 판독 사유(UPPER_SNAKE). 모르는 값이면 상태 코드만으로 다룬다. 사유를 따로 정하지 않은 오류는 상태마다 "
+                        "같은 값(`" + "`, `".join([*DEFAULT_CODES.values(), OTHER_CODE]) + "`)이다. /v1/service/exports/* 503은 EXPORT_SOURCE_NOT_CURRENT·"
                         "EXPORT_NO_HISTORY·EXPORT_BUSY·EXPORT_PREPARE_TIMEOUT·"
                         "TRANSIENT_DB이며 Retry-After(초) 헤더를 함께 준다."
                     ),
                 },
             },
         }
+        schema["components"]["securitySchemes"] = SECURITY_SCHEMES
         documented_errors = {
+            ("/v1/forest/place-lists", "get"): (404,),
             ("/v1/admin/backups", "get"): (404,),
             ("/v1/admin/backups", "post"): (404, 503),
             ("/v1/admin/backups/{filename}", "get"): (400, 404),
@@ -386,10 +391,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ("/v1/service/exports/source-features/{dataset}", "get"): (404, 503),
             **{(f"/v1/public/{path}", "get"): (429, 503) for path in (
                 "map", "search", "sources", "places/{place_id}", "trails/{trail_id}")},
-            ("/v1/service/exports/places", "get"): (404, 503),
+            ("/v1/public/map", "get"): (400, 429, 503),
+            ("/v1/service/exports/places", "get"): (400, 404, 503),
             ("/v1/service/exports/places/search", "get"): (404, 503),
             ("/v1/service/exports/places/batch", "get"): (404, 503),
-            ("/v1/service/exports/places/containing", "get"): (404, 503),
+            ("/v1/service/exports/places/containing", "get"): (400, 404, 503),
             ("/v1/service/exports/places/{place_id}", "get"): (404, 503),
         }
         for path, path_item in schema.get("paths", {}).items():
@@ -398,7 +404,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     continue
                 codes = [code for code in operation["responses"] if str(code).startswith(("4", "5"))]
                 codes.extend(str(code) for code in documented_errors.get((path, method), ()))
-                if (path.startswith("/v1/admin/")
+                operation["security"] = (
+                    [{"ForestAdminToken": []}] if path.startswith(ADMIN_PATH_PREFIXES)
+                    else [{"ForestServiceToken": []}] if path.startswith(SERVICE_EXPORT_PATH_PREFIX) else [])
+                if (path.startswith(("/v1/admin/", *STORED_DATA_PREFIXES))
                         and admin_roles.required_role(method, path) is not None):
                     codes.append("403")  # 관리 역할 부족(`app/core/admin_roles.py`)
                 codes.append("500")
@@ -417,10 +426,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                             ]}
                             codes.remove("404")
                 for code in codes:
+                    if path == "/readyz" and code == "503":
+                        continue  # 준비 상태 본문을 그대로 준다.
                     export_unavailable = code == "503" and path.startswith(SERVICE_EXPORT_PATH_PREFIX)
                     operation["responses"][code] = {
                         "description": "요청 검증 오류" if code == "422" else (
-                            "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. 선택 확장 code와 Retry-After를 본다"
+                            "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. `code`와 Retry-After를 본다"
                             if export_unavailable else "애플리케이션 오류"),
                         "content": {
                             "application/problem+json": {
@@ -433,6 +444,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                             "schema": {"type": "integer", "minimum": 1},
                             "description": "다시 요청하기 전 기다릴 초. 본문 code가 있을 때 함께 준다.",
                         }}
+        for unused in ("HTTPValidationError", "ValidationError"):  # 422는 위에서 ProblemDetails로 바꿨다.
+            components.pop(unused, None)
         app.openapi_schema = schema
         return schema
 
@@ -454,24 +467,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=403, detail=ADMIN_FORBIDDEN_DETAIL)
 
     @app.get("/health", response_model=HealthResponse)
-    async def health(session: AsyncSession = Depends(get_db)) -> HealthResponse:
-        probe = await bounded_probe(
-            lambda: session.scalar(select(exists().where(
-                ForestCollectionState.last_success_at.is_not(None))))
-        )
-        if isinstance(probe, ProbeFailure):
-            # 기존 500 problem 응답을 유지하고 DB 원문은 전달하지 않는다.
-            if ops_console.active():
-                logger.error("처리되지 않은 요청 오류 (%s)", probe.error_type)
-            raise HTTPException(
-                status_code=HTTPStatus.INTERNAL_SERVER_ERROR, detail="서버 내부 오류가 발생했습니다."
-            )
-        return HealthResponse(
-            status="ok",
-            database="ready",
-            seeded=bool(probe.value),
-            release_sha=resolved_settings.release_sha,
-        )
+    async def health() -> HealthResponse:
+        """프로세스가 살아 있는지. DB는 `/readyz`가 본다."""
+        return HealthResponse(status="ok", release_sha=resolved_settings.release_sha)
+
+    @app.get("/readyz", response_model=ReadyResponse, responses={503: {"model": ReadyResponse, "description": "DB를 읽을 수 없음"}})
+    async def readyz(response: Response, session: AsyncSession = Depends(get_db)) -> ReadyResponse:
+        """요청을 받을 수 있는지 DB를 한 번 읽어 본다."""
+        probe = await bounded_probe(lambda: session.scalar(select(literal(1))))
+        failed = isinstance(probe, ProbeFailure)
+        response.status_code = readiness_status_code(not failed)
+        status = "ok" if not failed else "timeout" if probe.error_type == "TimeoutError" else "unavailable"
+        return ReadyResponse(status="degraded" if failed else "ok", ready=not failed, components=[
+            ReadyComponent(name="db", status=status, latency_ms=probe.latency_ms)])
+
+    @app.get("/version", response_model=VersionResponse)
+    async def version() -> VersionResponse:
+        return VersionResponse(service=resolved_settings.app_name, version=app.version, commit=resolved_settings.release_sha)
 
     router = APIRouter()
 
@@ -569,14 +581,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ),
         )
 
-    # `/health` stays unversioned (kor-travel-map convention: health/version are
-    # fixed, everything else is versioned). All other routes live under `/v1`
+    # `/health`, `/readyz`, `/version` stay unversioned (fixed operational paths,
+    # everything else is versioned). All other routes live under `/v1`
     # (ADR-005) -- a clean-cut, no legacy unprefixed alias.
     app.include_router(router, prefix="/v1")
     app.include_router(build_admin_settings_router(
         resolved_settings, get_db, require_admin_token, provider_keys,
     ), prefix="/v1")
-    app.include_router(build_source_feature_router(get_db), prefix="/v1")
+    app.include_router(build_source_feature_router(get_db, require_admin_token), prefix="/v1")
     # 공개 지도. 로그인 없이 읽는다. 공개 gateway는 이 경로만 넘긴다.
     app.include_router(build_public_router(get_db, get_session_factory), prefix="/v1")
     # 내부 서비스 일괄 export(ADR-013) — 서비스 토큰과 접속한 쪽의 주소(peer, 기본 loopback)로 닫힌다.

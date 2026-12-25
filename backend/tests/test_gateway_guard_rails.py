@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from app.core.problems import RETRY_AFTER_SECONDS, ProblemCode
+from app.core.admin_headers import LEGACY_NAMES
+from app.core.problems import DEFAULT_CODES, RETRY_AFTER_SECONDS, ProblemCode
 
 BACKEND = Path(__file__).resolve().parents[1]
 # 저장소 checkout은 repo root, backend 회귀 이미지는 /app/compose-contract에 deploy/가 있다.
@@ -33,7 +34,7 @@ def test_ops_live_is_the_only_public_ops_location():
     for directive in (
         "proxy_set_header Upgrade $http_upgrade;",
         "proxy_set_header Connection $forest_ops_connection;",
-        'proxy_set_header X-Forest-Admin-Token "";',
+        *(f'proxy_set_header {name.title()} "";' for pair in LEGACY_NAMES.items() for name in pair),
         "proxy_read_timeout 75s;",
         "proxy_send_timeout 75s;",
         "proxy_buffering off;",
@@ -86,12 +87,15 @@ def test_export_location_never_buffers_large_pages_to_temp_files_and_bounds_tota
     assert f"add_header Retry-After {RETRY_AFTER_SECONDS[ProblemCode.EXPORT_BUSY]} always;" in busy
     assert "default_type application/problem+json;" in busy
     problem = json.loads(re.search(r"return 503 '([^']*)';", busy).group(1).replace(
-        "$forest_export_instance", "/v1/service/exports/source-features/krmount_courses"))
-    assert set(problem) == {"type", "title", "status", "detail", "instance", "code"} and problem["status"] == 503
+        "$forest_instance", "/v1/service/exports/source-features/krmount_courses"))
+    assert set(problem) == {"type", "title", "status", "detail", "instance", "code", "request_id", "errors"} and problem["status"] == 503
     assert problem["code"] == ProblemCode.EXPORT_BUSY
-    instance_map = text.split("map $uri $forest_export_instance {", 1)[1].split("\n}", 1)[0]
+    instance_map = text.split("map $uri $forest_instance {", 1)[1].split("\n}", 1)[0]
     pattern = re.search(r"~(\S+) \$uri;", instance_map).group(1)
     assert re.match(pattern, "/v1/service/exports/source-features/krmount_courses/krmount:1/geometry")
+    for name, status in (("forbidden", 403), ("not_found", 404), ("method_not_allowed", 405)):
+        made = json.loads(re.search(rf"return {status} '([^']*)';", _block(text, f"    location @forest_{name}")).group(1))
+        assert (made["status"], made["code"], made["errors"]) == (status, DEFAULT_CODES[status], [])
     for unsafe in ('/v1/service/exports/a"b', "/v1/service/exports/a\\b", "/v1/service/exports/a b"):
         assert not re.match(pattern, unsafe), unsafe
 
@@ -100,7 +104,7 @@ def test_public_locations_are_an_exact_allowlist():
     """공개 읽기는 원천 상태 하나다. 관리·백업·숲 목록 경로는 이 listener에서 404다."""
     text = _text(ADMIN)
     assert re.findall(r"^    location ([^\n]+) \{", text, re.M) == [
-        "= /health", "= /v1/forest/providers", "^~ /v1/service/exports/", "@forest_export_busy", "= /v1/ops/live", "/"]
+        "= /health", "= /readyz", "= /v1/forest/providers", "^~ /v1/service/exports/", "@forest_export_busy", "@forest_forbidden", "@forest_not_found", "@forest_method_not_allowed", "= /v1/ops/live", "/"]
     assert "    location / { return 404; }" in text
     block = _block(text, "    location = /v1/forest/providers")
     for directive in ("limit_except GET { deny all; }", "proxy_set_header Host 127.0.0.1;", "proxy_read_timeout 30s;"):
@@ -108,7 +112,7 @@ def test_public_locations_are_an_exact_allowlist():
 
 
 @pytest.mark.parametrize(("location", "hidden"), [
-    ("= /health", True), ("= /v1/forest/providers", True), ("^~ /v1/service/exports/", False)])
+    ("= /health", True), ("= /readyz", True), ("= /v1/forest/providers", True), ("^~ /v1/service/exports/", False)])
 def test_public_locations_hide_server_timing_but_export_keeps_it(location, hidden):
     block = _block(_text(ADMIN), f"    location {location}")
     assert ("proxy_hide_header Server-Timing;" in block) is hidden

@@ -10,9 +10,22 @@
 @import "@kor-travel/ui/map-shell.css";
 @source "../node_modules/@kor-travel/ui/dist";
 
+/* 공용 오류 안내(app-error-panel)가 쓰는 짧은 이름. 값은 공용 토큰 그대로다. */
+@theme inline {
+  --color-surface-page: var(--kt-surface-page);
+  --color-surface-subtle: var(--kt-surface-subtle);
+  --color-surface-muted: var(--kt-surface-muted);
+  --color-text-primary: var(--kt-text-primary);
+  --color-text-secondary: var(--kt-text-secondary);
+  --color-focus: var(--kt-focus);
+  --text-2xs: var(--text-kt-2xs);
+  --radius-control: var(--kt-radius-control);
+  --spacing-control-sm: var(--kt-control-h-sm);
+}
+
 @layer components {
   html, body { height: 100%; }
-  body { margin: 0; overflow: hidden; background: var(--kt-surface-page); color: var(--kt-text-primary); font-family: var(--kt-font-sans); font-size: .9375rem; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
+  body { margin: 0; overflow: hidden; background: var(--kt-surface-page); color: var(--kt-text-primary); font-family: var(--kt-font-sans); font-size: 1rem; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
   /* 배치는 공용 map-shell.css가 정한다. 여기에는 이 앱의 색과 산길 화면만 둔다. */
   .forest { --kt-map-off: var(--shape-off); --kt-map-grip: var(--grip); --kt-map-on: var(--on-map); }
   .map-canvas { position: absolute !important; inset: 0; }
@@ -31,12 +44,12 @@
   .sorts label:has(:focus-visible) { outline: 2px solid var(--kt-focus); outline-offset: 2px; border-radius: 4px; }
   .kt-map-shell .course:focus-visible { outline-offset: -3px; }
   @media (hover: hover) { .course:hover { background: var(--kt-surface-page); } }
-  .course { display: grid; grid-template-columns: minmax(0, 1fr) 148px; gap: 2px 14px; align-items: center; width: 100%; padding: 11px 18px; border-top: 1px solid var(--kt-border); text-align: left; }
+  .course { display: grid; grid-template-columns: minmax(0, 1fr) clamp(104px, 100% - 174px, 148px); gap: 2px 14px; align-items: center; width: 100%; padding: 11px 18px; border-top: 1px solid var(--kt-border); text-align: left; }
   .course strong { font-size: .96875rem; font-weight: 600; }
   .course svg { grid-column: 2; grid-row: 1 / 3; }
   .numbers { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin: 0; padding: 0 18px 14px; }
   .numbers dt { color: var(--kt-text-secondary); font-size: .78125rem; }
-  .numbers dd { margin: 0; font-size: 1.1875rem; font-weight: 700; letter-spacing: -.02em; }
+  .numbers dd { margin: 0; font-size: clamp(1.0625rem, 5.3vw, 1.1875rem); font-weight: 700; letter-spacing: -.02em; }
   .big-profile { position: relative; margin: 0 18px 14px; }
   .big-profile svg { display: block; width: 100%; height: 96px; }
   .big-profile span { position: absolute; top: 0; left: 0; color: var(--kt-text-secondary); font-size: .75rem; }
@@ -51,11 +64,15 @@
   .me { display: block; width: 18px; height: 18px; border: 3px solid var(--on-map); border-radius: 50%; background: var(--me); box-shadow: 0 0 0 6px var(--me-halo); }
   .maplibregl-popup-content { border-radius: 10px; }
 
-  .toast-viewport { position: fixed; z-index: 80; left: 50%; bottom: 24px; translate: -50% 0; width: max-content; max-width: calc(100vw - 32px); margin: 0; padding: 0; list-style: none; }
+  .toast-viewport { position: fixed; z-index: 80; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); translate: -50% 0; width: max-content; max-width: calc(100vw - 32px); margin: 0; padding: 0; list-style: none; }
   .toast { padding: 12px 16px; border-radius: 10px; background: var(--kt-text-primary); color: var(--on-map); font-size: .875rem; }
 
-  @media (max-width: 22.4rem) {
-    .course { grid-template-columns: minmax(0, 1fr) 104px; }
-    .numbers dd { font-size: 1.0625rem; }
+  .search-failure { padding: 0 18px 12px; }
+  .tap { margin-top: 8px; }
+  /* 손가락으로 누르는 화면에서는 누르는 자리를 44px로 넓힌다. */
+  @media (pointer: coarse) {
+    .tap, .sorts label, .kt-map-shell-foot button { min-height: 44px; }
+    .sorts label { min-width: 44px; justify-content: center; }
+    .tap { padding-inline: 16px; }
   }
 }

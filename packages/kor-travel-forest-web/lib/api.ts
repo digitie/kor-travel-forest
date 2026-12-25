@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { publicRequestId } from "@kor-travel/ui/request-id";
 
 // 공개 API의 응답 모양. 정본은 docs/openapi.json의 Public* 스키마이고 lib/contract.test.ts가 대조한다.
 export type Kind = "trail" | "forest" | "park" | "geosite" | "restroom";
@@ -28,8 +29,11 @@ const BASE = (process.env.NEXT_PUBLIC_FOREST_API_URL ?? "").replace(/\/$/, "");
 
 /** 없는 장소(404)와 잠시 안 되는 것을 화면에서 가른다. */
 export class ApiError extends Error {
-  constructor(readonly status: number) { super(`공개 API 응답 ${status}`); }
+  constructor(readonly status: number, readonly requestId?: string) { super(`공개 API 응답 ${status}`); }
 }
+
+/** 화면에 보일 요청 번호. 서버 오류일 때만 있다. */
+export const requestIdOf = (error: Error | null) => error instanceof ApiError ? publicRequestId(error.status, error.requestId) : null;
 
 const wait = (seconds: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
   const timer = setTimeout(resolve, seconds * 1000);
@@ -41,14 +45,15 @@ const TIMEOUT_MS = 20_000;
 /** 이보다 오래 걸리면 새 자료를 받는 중이라고 알린다. 지도를 옮길 때마다 깜박이지 않게 한다. */
 const LATE_MS = 700;
 
-async function ask<T>(path: string, signal: AbortSignal): Promise<{ data: T } | { status: number; after: number }> {
+async function ask<T>(path: string, signal: AbortSignal): Promise<{ data: T } | { status: number; after: number; requestId?: string }> {
   const controller = new AbortController();
   const stop = () => controller.abort(signal.reason);
   signal.addEventListener("abort", stop, { once: true });
   const timer = setTimeout(() => controller.abort(new Error("공개 API가 제때 답하지 않았습니다.")), TIMEOUT_MS);
   try {
     const response = await fetch(`${BASE}/v1/public/${path}`, { signal: controller.signal, credentials: "omit" });
-    return response.ok ? { data: await response.json() as T } : { status: response.status, after: Number(response.headers.get("Retry-After")) || 2 };
+    return response.ok ? { data: await response.json() as T } : { status: response.status, after: Number(response.headers.get("Retry-After")) || 2,
+      requestId: response.headers.get("X-Request-ID") ?? undefined };
   } finally {
     clearTimeout(timer);
     signal.removeEventListener("abort", stop);
@@ -60,7 +65,7 @@ export async function read<T>(path: string, signal: AbortSignal): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     const answer = await ask<T>(path, signal);
     if ("data" in answer) return answer.data;
-    if (attempt || ![429, 503].includes(answer.status)) throw new ApiError(answer.status);
+    if (attempt || ![429, 503].includes(answer.status)) throw new ApiError(answer.status, answer.requestId);
     await wait(Math.min(10, answer.after), signal);
   }
 }

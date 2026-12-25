@@ -64,6 +64,15 @@ test.each([
   expect(calls).toHaveBeenCalledTimes(3);
 });
 
+test("복구 결과를 확인하지 못하면 요청 번호를 보인다", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(detail("DAGSTER_UNKNOWN"))
+    .mockResolvedValueOnce(new Response(null, { status: 502, headers: { "x-request-id": "req-recover-1" } })));
+  render(<ActionRecovery id={id} />);
+  fireEvent.change(await screen.findByLabelText("복구 사유"), { target: { value: "중단된 동작의 상태를 확인했습니다" } });
+  fireEvent.click(screen.getByRole("button", { name: "복구 요청" }));
+  await screen.findByText("req-recover-1");
+});
+
 test("원인 코드가 있는 미확정 결과는 최근 표본 밖에서도 복구할 수 있다", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(detail("DAGSTER_UNKNOWN")));
   render(<ActionRecovery id={id} />);
