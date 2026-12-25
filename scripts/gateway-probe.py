@@ -418,7 +418,7 @@ def probe_public(gw: Gateway) -> None:
     check("public: 한글 산 이름을 받은 그대로 전달", status == 200 and seen and seen["path"] == trail, seen)
     status, _, _, seen = upstream_after(gw.port, "/v1/public/sources", client)
     check("public: 출처 열림", status == 200 and seen, status)
-    for path in ("/", "/docs", "/openapi.json", "/metrics", "/v1/admin/me", "/v1/public/", "/v1/public/map/", "/v1/public/other",
+    for path in ("/", "/docs", "/openapi.json", "/metrics", "/v1/admin/me", "/v1/public/", "/v1/public/map/", "/v1/public/other", "/@bad_gateway", "/@gateway_timeout",
                  "/v1/public/../admin/me", "/v1/public/places/%2e%2e%2f%2e%2e%2fadmin%2fme", "/v1/service/exports/places",
                  "/v1/forest/source-features/krmount_courses", "/v1/ops/live", "/mcp",
                  "/v1/public/x/../map", "/v1/public/./map", "/v1/public//map", "/v1/public/x/%2E%2E/map", "/v1/admin/..%2fpublic/map", "/health"):

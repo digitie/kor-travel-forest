@@ -237,23 +237,25 @@ ID가 없으면 멈춘다. 운영 서버에서 빌드하는 `DEPLOY_MODE=deploy`
 ### 코드 서버를 바꿀 때
 
 수집이 도는 중에 코드 서버를 바꾸면 그 수집이 끊긴다. [공용 DB와 Dagster](../architecture/shared-db-dagster.md)의 규칙대로 일정을 멈추고 실행이
-끝나기를 기다린 뒤 바꾼다. 도구는 `scripts/dagster-forest-quiesce.py`이고 운영 서버에서 실행한다.
+끝나기를 기다린 뒤 바꾼다. 도구는 공용 사본 `scripts/_common/dagster_quiesce.py`이고 운영 서버에서 실행한다.
+같은 폴더의 `dagster_deploy_runs.py`를 함께 옮긴다. 옵션과 종료 코드는 common의 [사용법](https://github.com/digitie/kor-travel-common/blob/cea9266ef3ee3d2f337d7e5f4f4a567e30aa8471/docs/runbooks/dagster-quiesce.md)에 있다.
 
 ```bash
-q() { python3 scripts/dagster-forest-quiesce.py "$@"; }
+q() { python3 scripts/_common/dagster_quiesce.py --location kor-travel-forest --code-server kor-travel-forest-dagster-code-server-1 "$@"; }
 q status
-q snapshot --out <파일> --expect-stopped <정지해 둔 일정 이름>      # 지금 상태를 적어 둔다
-q pause --snapshot <파일>
-q drain --snapshot <파일>          # 도는 실행이 끝날 때까지 기다린다
+q pause   --state <절대 경로> --expect-stopped <정지해 둔 일정 이름>   # 상태를 적고 멈춘 뒤 도는 실행이 끝날 때까지 기다린다
+q check   --state <절대 경로>                                          # 바꾸기 직전
 # 배포
-q restore --snapshot <파일>        # 적어 둔 상태로 되돌린다
+q restore --state <절대 경로>                                          # 적어 둔 상태로 되돌린다
 ```
 
 - 새 버전의 일정과 센서 목록이 운영과 같아야 한다. 이름은 `backend/tests/test_dagster_definitions.py`가 고정한다. 데이터셋을 더하거나 뺀 배포, 그리고
   `FOREST_DAGSTER_NATIVE_RECOVERY_REPOSITORY_ORIGIN_ID`를 처음 넣거나 지우는 배포는 목록이 바뀌어 Manager의 확인에서 거절된다. [일정과 센서가 늘어나는 배포](#일정과-센서가-늘어나는-배포)의 순서를 따른다.
 - `--expect-stopped`는 정지한 것이 맞다고 확인한 일정이나 센서마다 하나씩 붙인다. 붙이지 않은 정지 항목이 있으면 멈춘다.
-- 종료 코드 2는 상태가 예상과 다르다는 뜻이고 3은 시간 안에 끝나지 않았다는 뜻이다. 어느 쪽이든 실행을 강제로 끝내지 않고 원인을 본다.
-- 오래 걸리는 일정만 먼저 멈추는 `pause-long`, `drain-long`이 있지만, 산사태 예보(한 시간이나 네 시간마다) 말고는 모두 한 달에 한 번이라 쓸 일이 없다.
+- 상태 파일은 재부팅해도 남는 곳에 배포마다 다른 이름으로 둔다. 실행 상태 기록의 `instigators`에는 이 파일의 `instigators`를 그대로 넣는다.
+- 종료 코드 2는 시작하지 못했다는 뜻이다. `pause`의 3과 5는 멈추지 못해 모두 되살렸다는 뜻이고, 4는 꺼진 것이 남았다는 뜻이다. 어느 쪽이든 실행을 강제로 끝내지 않고
+  원인을 본다. 4가 나오면 적힌 이름을 보고 `restore`를 다시 한다.
+- 오래 걸리는 일정만 먼저 멈추는 `pause --long-first`가 있지만, 산사태 예보(한 시간이나 네 시간마다) 말고는 모두 한 달에 한 번이라 쓸 일이 없다.
 
 ### 일정과 센서가 늘어나는 배포
 
@@ -280,13 +282,13 @@ Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 �
 3. 새 이미지를 만든다. DB 백업은 따로 뜨지 않는다([운영 백업](../architecture/backup-restore.md#운영-백업)).
    백엔드의 환경 값(지표 토큰 등)도 함께 바꿀 때는 앱 폴더를 새 커밋으로 바꾸기 전에 `.env.prod`를 고치고 지금 이미지로 백엔드를 한 번 다시 만든다.
    `apply-core-candidate`는 도는 백엔드의 환경을 옮기므로 파일만 고치면 반영되지 않는다.
-4. 위의 `snapshot`, `pause`, `drain`으로 일정과 센서를 멈추고 도는 실행이 끝나기를 기다린다.
+4. 위의 `pause`로 일정과 센서를 멈추고 도는 실행이 끝나기를 기다린다.
 5. 새 이미지로 `migrate`를 한 번 돌린다. 도는 백엔드는 계속 동작하지만 다시 시작하면 뜨지 않는다. 이전 이미지는
    스키마 판이 자기 것과 같을 때만 기동하기 때문이다. 그래서 6을 바로 이어서 한다. 5와 6 사이에는
    공용 Dagster 수렴(`converge`)이나 다른 컨테이너 변경을 끼우지 않는다.
 6. `apply-core-candidate`를 `--dry-run`, `--confirm` 순서로 실행한다. 실행 상태 기록의 `schema_revisions`는 `0002_place_ids`다.
 7. 공용 Dagster에서 forest의 일정 15개와 센서 17개가 보이는지 확인하고 `restore`로 전에 있던 것을 되돌린다. 새 일정은 정지, 새 재시도 센서는 켜짐이어야 한다.
-   이름이 늘었으므로 `restore`는 되돌리기를 마치고도 종료 코드 2로 끝난다. `status`로 전에 있던 것의 상태를 직접 확인한다.
+   늘어난 이름은 `restore`에 `--expect-added`로 하나씩 적는다. 새 재시도 센서는 켜진 채 생기므로 되돌리기를 마치고도 종료 코드 6으로 끝난다. `status`로 상태를 직접 확인한다.
    새 백엔드 컨테이너에서 [장소 번호](#장소-번호)를 채운다. 이전 이미지에는 이 명령이 없으므로 교체한 뒤에 한다.
 8. 배포한 날 `0002_place_ids`를 배포 기록에 적는다.
 9. 관리 화면을 배포한다.
@@ -301,7 +303,7 @@ Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 �
 
 일정과 센서의 이름이 그대로이므로 `apply-core-candidate`로 바꾼다. 스키마를 바꾸는 배포라 순서가 정해져 있다.
 
-1. `snapshot`, `pause`, `drain`으로 일정과 센서를 멈추고 도는 실행이 끝나기를 기다린다.
+1. `pause`로 일정과 센서를 멈추고 도는 실행이 끝나기를 기다린다.
 2. 새 이미지로 `migrate`를 한 번 돌린다. 떠 있는 옛 백엔드는 계속 동작하지만 다시 시작하면 뜨지 않는다. 3을 바로 이어서 한다.
 3. `apply-core-candidate`를 `--dry-run`, `--confirm` 순서로 실행한다. 실행 상태 기록의 `schema_revisions`는 `0003_place_extras`다.
 4. 멈춘 것을 `restore`로 되돌리고 관리 화면과 공개 지도를 바꾼다.

@@ -12,7 +12,6 @@
  "tests/test_dagster_cadence.py": 1.79,
  "tests/test_dagster_definitions.py": 8.95,
  "tests/test_dagster_error_redaction.py": 5.08,
- "tests/test_dagster_forest_quiesce.py": 0.55,
  "tests/test_dagster_healthcheck_contract.py": 0.01,
  "tests/test_dagster_runtime.py": 1.3,
  "tests/test_dagster_runtime_dependencies.py": 0.02,

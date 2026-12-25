@@ -17,8 +17,12 @@ def test_the_gateway_opens_exactly_the_public_routes(test_settings):
     public = {path for path in routes if path.startswith("/v1/public/")}
     assert {path for path in routes if allowed.match(sample[path])} == public != set()
     api = TEMPLATE.split("FOREST_MAP_API_PORT};", 1)[1]
-    assert re.findall(r"^    location ([^\n]+) \{", api, re.M) == ["= /health", f"~ {allowed.pattern}", "@busy", "@not_found", "@method_not_allowed", "/"]
+    assert re.findall(r"^    location ([^\n]+) \{", api, re.M) == ["= /health", f"~ {allowed.pattern}", "@busy", "@bad_gateway", "@gateway_timeout", "@not_found", "@method_not_allowed", "/"]
     assert "location / { return 404; }" in api
+    # `@`로 시작하는 것은 error_page만 부른다. 새 오류 답이 백엔드로 이어지는 길이 되지 않는다.
+    assert api.count("proxy_pass ") == 1
+    for name in re.findall(r"^    location (@\w+) \{", api, re.M):
+        assert re.search(rf"error_page \d+ = {name};", api)
 
 
 def test_the_public_container_has_no_secrets_and_its_own_ports():

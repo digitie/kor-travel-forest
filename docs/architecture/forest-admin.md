@@ -43,7 +43,7 @@
 
 - 지도는 `vworld-map-web`으로 그리고 배경은 VWorld 타일이다. 브라우저용 키 `NEXT_PUBLIC_VWORLD_API_KEY`는 이미지 빌드 때 들어간다. 바꾸면 다시 빌드한다.
 - 키가 없거나 WebGL을 쓸 수 없으면 지도 자리에 안내를 보이고 목록은 그대로 쓴다.
-- 점이 많으면 묶음으로 그린다. 표식의 모양은 Map과 같은 소스(`lib/vendor/map-marker-react/`)를 쓴다.
+- 점이 많으면 묶음으로 그린다. 표식의 색은 공용 색표를, 그림은 Map과 같은 표(`lib/vendor/map-marker-react/`)를 쓴다.
 
 ## 운영 콘솔
 

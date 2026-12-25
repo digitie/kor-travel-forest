@@ -369,6 +369,8 @@
 /* ───────── 숲·산 화면 규칙 ───────── */
 @layer legacy {
 .forest-map-marker { display: flex; align-items: center; justify-content: center; width: max-content; height: max-content; cursor: pointer; user-select: none; border-radius: 9999px; }
+.map-place-badge { box-sizing: border-box; display: flex; align-items: center; justify-content: center; border: 2px solid var(--card); border-radius: 9999px;
+  box-shadow: var(--shadow-map); font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif; line-height: 1; user-select: none; }
 .map-cluster { display: block; cursor: pointer; border-radius: 9999px; }
 .forest-map-marker:focus-visible,
 .map-cluster:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
