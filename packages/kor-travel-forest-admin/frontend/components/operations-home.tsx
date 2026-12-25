@@ -177,7 +177,7 @@ const pendingCaption = (name: string, loading: boolean) => `${name} ${loading ? 
 function pipelineCaption(counts: SummaryProps["activeRuns"], dagster: SummaryProps["dagster"], schedules: SummaryProps["runningSchedules"], loading: boolean) {
   if (!dagster) return pendingCaption("파이프라인 상태", loading);
   const queued = counts.queued == null ? "확인 불가" : counts.queued + "건";
-  return `대기열 ${queued} · 스케줄 ${schedules ?? 0} / ${dagster.schedules.length}개 사용`;
+  return `대기열 ${queued} · 스케줄 ${schedules ?? "확인 불가"} / ${dagster.schedules.length}개 사용`;
 }
 
 function OperationsMetrics({ activeProviders, providers, attention, activeRuns, dagster, runningSchedules, failedRuns, recentRuns, loading }: Pick<SummaryProps, "activeProviders" | "providers" | "attention" | "activeRuns" | "dagster" | "runningSchedules" | "failedRuns" | "recentRuns" | "loading">) {

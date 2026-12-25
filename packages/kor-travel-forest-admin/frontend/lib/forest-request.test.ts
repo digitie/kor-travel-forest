@@ -13,6 +13,12 @@ describe("저장 API 읽기", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "제한" }), { status: 429, headers: { "retry-after": "30" } })));
     await expect(forestGet("forest/providers")).rejects.toMatchObject({ status: 429, retryAfter: 30 });
   });
+  it("요청 번호를 헤더에서, 없으면 본문에서 보존한다", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({ request_id: "body" }, { status: 500, headers: { "x-request-id": "header" } }))
+      .mockResolvedValueOnce(Response.json({ request_id: "body" }, { status: 500 })));
+    await expect(forestGet("forest/providers")).rejects.toMatchObject({ requestId: "header" });
+    await expect(forestGet("forest/providers")).rejects.toMatchObject({ requestId: "body" });
+  });
   it("영문/구조화된 서버 오류는 안내 문구로 바꾼다", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: [{ msg: "invalid" }] }), { status: 422 })));
     await expect(forestGet("forest/providers")).rejects.toThrow("검색 조건을 다시 확인");

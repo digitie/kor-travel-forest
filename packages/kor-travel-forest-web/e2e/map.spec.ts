@@ -262,6 +262,7 @@ test("내 위치를 찾는 동안 기다린다고 알린다", async ({ page }) =
   await page.addInitScript(() => {
     navigator.geolocation.getCurrentPosition = (_found, failed) => { Object.assign(window, { giveUp: () => failed?.({ code: 2 } as GeolocationPositionError) }); };
   });
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await mock(page);
   await open(page);
   const locate = page.getByRole("button", { name: "내 위치로" }), waiting = page.getByText("내 위치를 찾는 중입니다.");
@@ -269,6 +270,8 @@ test("내 위치를 찾는 동안 기다린다고 알린다", async ({ page }) =
   await locate.click();
   await expect(locate).toHaveAttribute("aria-busy", "true");
   await expect(waiting).toBeAttached();
+  // 움직임을 줄인 화면에서도 기다리는 표시는 돈다.
+  await expect(locate.locator("svg")).toHaveCSS("animation-iteration-count", "infinite");
   await locate.click(); // 다시 눌러도 새로 기다릴 뿐 멈추지 않는다.
   await expect(locate).toHaveAttribute("aria-busy", "true");
   // 정확한 위치를 못 찾으면 대략의 위치를 한 번 더 묻는다. 답할 때까지 되풀이한다.
@@ -444,4 +447,21 @@ test("새 자료가 늦으면 앞의 목록을 흐리게 하고 알린다", asyn
   await onMap(page, map => map.jumpTo({ center: [127.5, 36.8] }));
   await expect(list(page).getByRole("status")).toHaveText("불러오는 중입니다.");
   await expect(list(page).getByRole("status")).toHaveText(/산길 1/);
+});
+
+test("화면이 깨지면 다시 시도하는 안내를 보인다", async ({ page }) => {
+  await mock(page);
+  // 지도 조각을 받지 못하게 한다. 한 번은 스스로 새로고침하고, 또 실패하면 안내한다.
+  let broken = true;
+  await page.route("**/_next/static/chunks/*.js", async route => {
+    const response = await route.fetch();
+    if (broken && (await response.text()).includes("_maplibreMap")) return route.abort();
+    return route.fulfill({ response });
+  });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "페이지를 다시 불러오지 못했습니다" })).toBeVisible();
+  await expect(page.getByText(/at .*\.js/)).toHaveCount(0);
+  broken = false;
+  await page.getByRole("button", { name: "다시 시도" }).click();
+  await expect(page.locator(".maplibregl-canvas")).toBeVisible();
 });

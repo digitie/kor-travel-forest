@@ -59,7 +59,7 @@ export function ActionRecovery({ id }: { id: string }) {
     }
   }
   if (!action) return <OpsScreenFallback {...state} slot="forest-action" />;
-  const retry = <Button type="button" variant="outline" disabled={state.loading} onClick={state.onRetry}>상태 다시 조회</Button>;
+  const retry = <Button type="button" variant="outline" loading={state.loading} onClick={state.onRetry}>{state.loading ? "상태 조회 중" : "상태 다시 조회"}</Button>;
   if (!("action" in action)) return <NoDetail id={id} result={action.result} actor={action.actor_name} retry={retry} />;
   return <section className="space-y-3">
     <h2>동작 결과</h2>
@@ -71,12 +71,12 @@ export function ActionRecovery({ id }: { id: string }) {
     {action.result === "unknown" && !action.read_only && <form onSubmit={recover} className="max-w-lg space-y-3">
       {action.mayBeProcessing && <p role="status">동작이 아직 처리 중일 수 있습니다. 복구를 요청하면 서버가 복구 가능 여부를 다시 확인합니다.</p>}
       <label className="block">복구 사유
-        <input name="reason" required maxLength={500} className="block w-full rounded-control border border-border p-2" />
+        <input name="reason" required maxLength={500} className="block w-full rounded-control border border-input p-2" />
       </label>
       {force && <label className="block">강제 종료 확인 문구 <code>{action.target.id.slice(0, 8)}</code>
-        <input name="confirm_text" required maxLength={200} autoComplete="off" className="block w-full rounded-control border border-border p-2" />
+        <input name="confirm_text" required maxLength={200} autoComplete="off" className="block w-full rounded-control border border-input p-2" />
       </label>}
-      <Button type="submit" disabled={busy || state.loading}>복구 요청</Button>
+      <Button type="submit" loading={busy} disabled={state.loading}>{busy ? "복구 요청 중" : "복구 요청"}</Button>
     </form>}
     {retry}
     {message && <p role="status">{message}</p>}

@@ -86,7 +86,7 @@ function LoadMoreEvents({ state, onLoad }: { state: "idle" | "loading" | "error"
   const loading = state === "loading";
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
-      <Button type="button" variant="outline" size="sm" disabled={loading} aria-busy={loading} onClick={onLoad}>
+      <Button type="button" variant="outline" size="sm" loading={loading} onClick={onLoad}>
         {loading ? "이전 기록 불러오는 중" : "이전 기록 더 보기"}
       </Button>
       {state === "error" ? <p role="alert" className="m-0 text-sm">이전 기록을 불러오지 못했습니다. 다시 시도하세요.</p> : null}

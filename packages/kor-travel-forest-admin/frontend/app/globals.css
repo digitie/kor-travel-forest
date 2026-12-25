@@ -315,7 +315,7 @@
      반대로 Skeleton은 콘텐츠 자리표시(장식)라 컴포넌트에서 `motion-reduce:animate-none`으로
      완전히 끈다 — 로딩 여부는 감싸는 영역의 `aria-busy`가 알린다. */
   [data-slot="button-spinner"] svg,
-  [data-sonner-toast] [data-icon] svg.animate-spin {
+  .animate-spin {
     animation-duration: 1.6s !important;
     animation-iteration-count: infinite !important;
   }
@@ -363,8 +363,8 @@
   --font-display: var(--font-body);
 }
 @media (pointer: coarse) { :root { --control-min-h: 2.75rem; } }
-@media (max-width: 62rem) { :root { --layout-gutter: 1rem; } }
-@media (max-width: 42rem) { :root { --layout-gutter: .75rem; } }
+@media (max-width: 63.99rem) { :root { --layout-gutter: 1rem; } }
+@media (max-width: 47.99rem) { :root { --layout-gutter: .75rem; } }
 
 /* ───────── 숲·산 화면 규칙 ───────── */
 @layer legacy {

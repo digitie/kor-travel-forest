@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { EmptyState } from "@/components/empty-state";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -107,8 +107,8 @@ function Results({ dataset, data, items }: { dataset: SourceFeatureDataset; data
   const selected = items.find((item) => item.id === selectedId) ?? null;
   const { geometry, failed } = useRoute(dataset, selected?.id ?? null);
   const unplaced = items.filter((item) => item.longitude == null || item.latitude == null).length;
-  if ((data.last_applied_at ?? data.last_success_at) === null && !data.items.length) return <Empty><EmptyHeader><EmptyTitle>수집 대기</EmptyTitle>
-    <EmptyDescription>아직 저장한 자료가 없습니다. 운영 콘솔에서 수집을 실행하세요.</EmptyDescription></EmptyHeader></Empty>;
+  if ((data.last_applied_at ?? data.last_success_at) === null && !data.items.length) return <EmptyState title="수집 대기"
+    description="아직 저장한 자료가 없습니다. 운영 콘솔에서 수집을 실행하세요." />;
   return <>
     <p className="quiet" role="status">{countLabel(data, items, unit, Boolean(serverFilter))}
       {unplaced ? ` · 좌표가 없어 지도에 없는 곳 ${unplaced}곳` : ""} · 수집 {dateTime(data.last_applied_at ?? data.last_success_at)}
@@ -128,7 +128,7 @@ function Results({ dataset, data, items }: { dataset: SourceFeatureDataset; data
 function FeatureList({ items, noun, selectedId, onSelect }: {
   items: SourceFeature[]; noun: string; selectedId: number | null; onSelect: (id: number) => void;
 }) {
-  if (!items.length) return <Empty><EmptyHeader><EmptyTitle>검색 결과 없음</EmptyTitle><EmptyDescription>다른 이름이나 조건으로 찾아보세요.</EmptyDescription></EmptyHeader></Empty>;
+  if (!items.length) return <EmptyState title="검색 결과 없음" description="다른 이름이나 조건으로 찾아보세요." />;
   return <ul aria-label={`${noun} 목록`} className="m-0 max-h-[60dvh] min-h-0 list-none overflow-y-auto p-0 lg:max-h-none lg:flex-1">
     {items.map((item) => <li key={item.id} className="border-b border-border [contain-intrinsic-size:auto_3.75rem] [content-visibility:auto]">
       <button type="button" aria-pressed={item.id === selectedId} onClick={() => onSelect(item.id)}

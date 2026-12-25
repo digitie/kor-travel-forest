@@ -31,12 +31,12 @@
   .sorts label:has(:focus-visible) { outline: 2px solid var(--kt-focus); outline-offset: 2px; border-radius: 4px; }
   .kt-map-shell .course:focus-visible { outline-offset: -3px; }
   @media (hover: hover) { .course:hover { background: var(--kt-surface-page); } }
-  .course { display: grid; grid-template-columns: minmax(0, 1fr) 148px; gap: 2px 14px; align-items: center; width: 100%; padding: 11px 18px; border-top: 1px solid var(--kt-border); text-align: left; }
+  .course { display: grid; grid-template-columns: minmax(0, 1fr) clamp(104px, 100% - 174px, 148px); gap: 2px 14px; align-items: center; width: 100%; padding: 11px 18px; border-top: 1px solid var(--kt-border); text-align: left; }
   .course strong { font-size: .96875rem; font-weight: 600; }
   .course svg { grid-column: 2; grid-row: 1 / 3; }
   .numbers { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin: 0; padding: 0 18px 14px; }
   .numbers dt { color: var(--kt-text-secondary); font-size: .78125rem; }
-  .numbers dd { margin: 0; font-size: 1.1875rem; font-weight: 700; letter-spacing: -.02em; }
+  .numbers dd { margin: 0; font-size: clamp(1.0625rem, 5.3vw, 1.1875rem); font-weight: 700; letter-spacing: -.02em; }
   .big-profile { position: relative; margin: 0 18px 14px; }
   .big-profile svg { display: block; width: 100%; height: 96px; }
   .big-profile span { position: absolute; top: 0; left: 0; color: var(--kt-text-secondary); font-size: .75rem; }
@@ -51,7 +51,7 @@
   .me { display: block; width: 18px; height: 18px; border: 3px solid var(--on-map); border-radius: 50%; background: var(--me); box-shadow: 0 0 0 6px var(--me-halo); }
   .maplibregl-popup-content { border-radius: 10px; }
 
-  .toast-viewport { position: fixed; z-index: 80; left: 50%; bottom: 24px; translate: -50% 0; width: max-content; max-width: calc(100vw - 32px); margin: 0; padding: 0; list-style: none; }
+  .toast-viewport { position: fixed; z-index: 80; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); translate: -50% 0; width: max-content; max-width: calc(100vw - 32px); margin: 0; padding: 0; list-style: none; }
   .toast { padding: 12px 16px; border-radius: 10px; background: var(--kt-text-primary); color: var(--on-map); font-size: .875rem; }
 
   .tap { margin-top: 8px; }
@@ -59,9 +59,5 @@
   @media (pointer: coarse) {
     .tap, .sorts label, .kt-map-shell-foot button { min-height: 44px; }
     .tap { padding-inline: 16px; }
-  }
-  @media (max-width: 22.4rem) {
-    .course { grid-template-columns: minmax(0, 1fr) 104px; }
-    .numbers dd { font-size: 1.0625rem; }
   }
 }

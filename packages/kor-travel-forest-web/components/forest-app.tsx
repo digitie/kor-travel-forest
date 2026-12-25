@@ -285,7 +285,7 @@ export function ForestApp() {
       <ForestMap data={data} zoom={seen?.zoom ?? 6} trail={trail.data} course={course} chosen={placeOf(place.data)} me={me}
         listInset={sheet} coverInset={cover} camera={camera} onMove={move} onSeen={setSeen} onSelect={onSelect} onCourse={onCourse}>
         <button type="button" className="kt-map-shell-locate" aria-label="내 위치로" aria-busy={locating} onClick={locate}>
-          {locating ? <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <LocateFixedIcon aria-hidden="true" />}
+          {locating ? <span data-slot="button-spinner" className="contents"><LoaderCircleIcon className="animate-spin" aria-hidden="true" /></span> : <LocateFixedIcon aria-hidden="true" />}
         </button>
         <span className="sr-only" role="status">{locating ? "내 위치를 찾는 중입니다." : ""}</span>
       </ForestMap>
