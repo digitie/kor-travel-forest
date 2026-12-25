@@ -81,6 +81,8 @@ DEFAULT_GRAPHQL_URL = "http://127.0.0.1:11002/graphql"
 DEFAULT_CODE_SERVER = "kor-travel-forest-dagster-code-server-1"
 # Manager service_release_core_candidate._ACTIVE와 같다. QUEUED·NOT_STARTED도 막는다.
 ACTIVE_STATUSES = ("NOT_STARTED", "QUEUED", "STARTING", "STARTED", "CANCELING")
+# 다시 켜진 센서를 멈추기 전에 그 센서의 마지막 평가가 끝나기를 기다리는 시간.
+RESTOP_WAIT_SECONDS = 10
 RUN_LIMIT = 1000
 RESPONSE_LIMIT = 4 * 1024 * 1024
 # Manager _WORKER_PROBE와 같다. code-server 안의 실행 중 run 프로세스 PID 목록.
@@ -384,7 +386,17 @@ def cmd_pause(dagster: Dagster, args) -> int:
             continue
         _stop(dagster, row)
         stopped += 1
-    problems = instigator_problems(snapshot, catalog(dagster))
+    after = catalog(dagster)
+    revived = [row for row in after
+               if row["location"] == dagster.location and row["kind"] == "sensor" and row["status"] == "RUNNING"]
+    if revived:
+        # 멈추는 순간 돌고 있던 센서는 끝나면서 앞서 읽은 RUNNING을 다시 적는다. 끝나기를 기다려 그 센서만 한 번 더 멈춘다.
+        print("pause: 다시 켜진 센서를 한 번 더 멈춘다: " + ", ".join(sorted(row["name"] for row in revived)), flush=True)
+        time.sleep(RESTOP_WAIT_SECONDS)
+        for row in revived:
+            _stop(dagster, row)
+        after = catalog(dagster)
+    problems = instigator_problems(snapshot, after)
     if problems:
         raise QuiesceError("pause 뒤 상태가 기대와 다르다: " + "; ".join(problems))
     print(f"pause: {dagster.location} instigator {stopped}개를 멈췄다. 이제 drain으로 run·worker 종료를 기다린다.")

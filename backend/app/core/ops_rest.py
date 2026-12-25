@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
-from kortravelcommon.ops.action_handler import ActionAccess
+from kortravelcommon.ops.action_handler import ActionAccess, shown_effect
 from kortravelcommon.ops.action_store import ACTION_VISIBLE_SQL, REPLAY_HEADERS, ActionRecord
 from kortravelcommon.ops.actions import action_problem, parse_idempotency_key, result_http_status
 from kortravelcommon.ops.collection_console import COLLECTION_ACTIONS
@@ -54,7 +54,7 @@ from app.core.ops_actions import (
 )
 from app.core.ops_bridge import run_trigger
 from app.core.ops_collections import build_collections
-from app.core.ops_dagster import ACTIVE, LAUNCHABLE, OpsDagster, instigator_state, instigator_status, tags_for, uuid_text, valid_name
+from app.core.ops_dagster import ACTIVE, LAUNCHABLE, UNFINISHED, OpsDagster, instigator_state, instigator_status, tags_for, uuid_text, valid_name
 from app.core.ops_log_console import PERIODS, LogLevel, Source, stored_logs, stored_timeline
 from app.core.ops_models import (
     ConsoleLogs,
@@ -71,6 +71,8 @@ from app.core.ops_collection_diagnostics import event_diagnostics
 from app.services.source_features import DATASETS
 
 CAPABILITIES = ("overview", "dagster", "failures", "datasets", "resources", "calls", "logs")
+# 결과를 적지 못하고 처리할 시간이 지난 동작은 처리 중이 아니라 결과를 모르는 것이다.
+SHOWN_RESULT_SQL = "coalesce(result, CASE WHEN lease_until < now() THEN 'unknown' END) AS result"
 RunStatuses = Literal["QUEUED", "NOT_STARTED", "STARTING", "STARTED", "CANCELING", "SUCCESS", "FAILURE", "CANCELED", "MANAGED"]
 PageSize = Annotated[int, Query(ge=1, le=200)]
 Cursor = Annotated[str | None, Query(max_length=4096)]
@@ -188,7 +190,7 @@ def action_outcome(record: ActionRecord, observed: Decision | None = None) -> Op
     return OpsActionOutcome(action_id=record.action_id, action=record.action,
                          target=OpsActionTarget(kind=record.target_kind, id=record.target_id),
                          result=observed.result if observed else record.result or "unknown",
-                         effect=observed.effect if observed else record.effect,
+                         effect=observed.effect if observed else shown_effect(record),
                          reason_code=observed.reason_code if observed else record.reason_code)
 
 
@@ -432,8 +434,9 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
         names = access.visible(TIERS)
         if not access.all_actors or not can_read_audit(caller.scopes) or not names:
             return None
+        # ops-action: 위에서 관리자만 통과시켰다.
         rows = await rest.reads.rows(
-            "SELECT action, target_kind, target_id, result, effect, reason_code, "
+            f"SELECT action, target_kind, target_id, {SHOWN_RESULT_SQL}, effect, reason_code, "
             "coalesce(effect->>'actor_name', actor) AS actor_name FROM ops_console.ops_action "
             "WHERE action_id = CAST(:action_id AS uuid) AND actor <> :self "
             "AND action = ANY(CAST(:names AS text[])) LIMIT 2",
@@ -447,7 +450,7 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
         effect = json.loads(row["effect"]) if isinstance(row["effect"], str) else row["effect"]
         return ActionState(action_id=action_id, action=row["action"],
                            target=OpsActionTarget(kind=row["target_kind"], id=row["target_id"]),
-                           result=row["result"] or "unknown", effect=effect, reason_code=code,
+                           result=row["result"] or "unknown", effect=effect if set(effect or ()) - {"actor_name"} else None, reason_code=code,
                            actor_name=row["actor_name"], read_only=True)
 
     action_responses = {202: {"model": OpsEnvelope[ActionState]}, **ACTION_ERRORS}
@@ -461,7 +464,7 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
         body = validate(body, action_id)
         if body.action in COLLECTION_ACTIONS and (error := rest.collections.validate(body)):
             raise OpsError(422, error, result="rejected", action_id=action_id)
-        begin = await rest.actions.begin(caller.sub, action_id, body, request_id())
+        begin = await rest.actions.begin(caller.sub, action_id, body, request_id(), access_for(caller).actor_name)
         if begin.kind == "replay":
             return action_response(request, checked(caller, begin.record), replay=True)
         if begin.kind in {"in_progress", "mismatch"}:
@@ -557,7 +560,7 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
         if not can_read_audit(caller.scopes) or not names:
             return []
         return await rest.reads.rows(
-            "SELECT action_id::text, action, target_kind, target_id, result, "
+            f"SELECT action_id::text, action, target_kind, target_id, {SHOWN_RESULT_SQL}, "
             "coalesce(effect->>'actor_name', actor) AS actor, created_at AS at "
             f"FROM ops_console.ops_action WHERE {ACTION_VISIBLE_SQL} AND action = ANY(CAST(:names AS text[])) "
             "ORDER BY created_at DESC LIMIT 10",
@@ -718,7 +721,7 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
         snap = await rest.reads.snapshot()
         row = await owned_run(run_id)
         updated = timestamp(row.get("updateTime"))
-        active = row.get("status") in ACTIVE
+        active = row.get("status") in UNFINISHED
         observed_ms = max(0, int((datetime.now(UTC) - updated).total_seconds() * 1000)) if updated else None
         stalled = active and observed_ms > STALE_SECONDS * 1000 if observed_ms is not None else None
         return envelope(request, OpsStall(

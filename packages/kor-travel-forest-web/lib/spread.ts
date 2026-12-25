@@ -1,9 +1,10 @@
+import { mapClusterSize } from "@kor-travel/ui/map-shell";
+
 import type { Cluster, MapItem, Place } from "./api";
 
 /** 이 확대 단계부터 산을 묶지 않고 이름을 적는다. 서버의 TRAIL_MIN_ZOOM과 같다. */
 export const TRAIL_ZOOM = 9;
 export const PIN = 30;
-export const bunchPixels = (count: number) => count > 99 ? 46 : count > 19 ? 40 : count > 5 ? 34 : 30;
 
 type Mark = { x: number; y: number; radius: number };
 type Box = { left: number; right: number; top: number; bottom: number };
@@ -34,7 +35,7 @@ export function trailOffsets(places: Place[], clusters: Cluster[], zoom: number)
   const at = pixels(zoom);
   const marks: Mark[] = [
     ...places.filter(place => place.kind !== "trail").map(place => ({ ...at(place), radius: PIN / 2 })),
-    ...clusters.map(cluster => ({ ...at(cluster), radius: bunchPixels(cluster.count) / 2 }))];
+    ...clusters.map(cluster => ({ ...at(cluster), radius: mapClusterSize(cluster.count) / 2 }))];
   const names: Box[] = [], offsets = new Map<string, [number, number]>();
   for (const trail of places.filter(place => place.kind === "trail").sort((a, b) => a.id < b.id ? -1 : 1)) {
     const { x, y } = at(trail);

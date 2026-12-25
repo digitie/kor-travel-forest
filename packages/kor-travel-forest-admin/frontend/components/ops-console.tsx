@@ -92,7 +92,7 @@ function SessionPanel({ view, id, liveUrl, access, available, verify, onRetry }:
   const topics = advertised.includes("live") ? access.topics ?? [] : [];
   return <>
     {unknown && advertised.includes("overview") && view !== "action" && <p role="status" className="mb-4">
-      동작 결과 확인 필요 · <Link className="underline" href={opsHref("action", unknown)}>동작 복구</Link>
+      동작 결과 미확정 · <Link className="underline" href={opsHref("action", unknown)}>동작 복구</Link>
     </p>}
     <ConsolePanel view={view} id={id} advertised={advertised} available={available}
       actionProps={{ actions, actionStore }} liveUrl={liveUrl} topics={topics} verify={verify} />

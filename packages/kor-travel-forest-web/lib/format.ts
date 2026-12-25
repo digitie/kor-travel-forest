@@ -1,3 +1,5 @@
+import { directionsLinks } from "@kor-travel/ui/map-directions";
+
 import type { Course, Kind, Place, Source, Trail } from "./api";
 
 export const KINDS: readonly { kind: Kind; name: string }[] = [
@@ -11,7 +13,7 @@ export const DEFAULT_KINDS: readonly Kind[] = ["trail", "forest", "park", "geosi
 /** 화장실은 이 확대 단계부터 나온다(서버의 `RESTROOM_MIN_ZOOM`). */
 export const RESTROOM_MIN_ZOOM = 11;
 
-export const kindColor = (kind: Kind) => ({ "--kind": `var(--kind-${kind})` }) as React.CSSProperties;
+export const kindColor = (kind: Kind) => `var(--kind-${kind})`;
 
 export const km = (meters: number) => `${(meters / 1000).toFixed(1)}km`;
 
@@ -76,7 +78,7 @@ export function profilePath(course: Course, width: number, height: number, { low
 }
 
 export const directionsUrl = (name: string, latitude: number, longitude: number) =>
-  `https://map.kakao.com/link/to/${encodeURIComponent(name.replaceAll(",", " "))},${latitude},${longitude}`;
+  directionsLinks({ name, latitude, longitude }, { appName: "숲·산 지도" }).kakao;
 
 export function bookingName(url: string): string {
   const host = URL.canParse(url) ? new URL(url).hostname : "";

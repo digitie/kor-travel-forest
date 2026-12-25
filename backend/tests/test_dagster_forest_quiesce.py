@@ -160,6 +160,29 @@ def test_pause_is_rerunnable_after_partial_pause(tmp_path):
     assert ("stopRunningSchedule", "short_a") not in fake.mutations
 
 
+@pytest.mark.parametrize("revivals", [1, 2])
+def test_pause_stops_a_sensor_revived_by_its_last_evaluation_only_once_more(tmp_path, monkeypatch, revivals):
+    """멈추는 순간 돌던 센서는 끝나면서 다시 켜진다. 기다렸다가 그 센서만 한 번 더 멈추고, 또 켜지면 거절한다."""
+    fake = FakeDagster(_items())
+    snap = tmp_path / "snap.json"
+    _run(fake, "snapshot", "--out", str(snap), "--expect-stopped", "manual_only")
+    original, left, waits = fake.graphql, [revivals], []
+
+    def graphql(query, variables=None):
+        result = original(query, variables)
+        if "stopSensor(" in query and left[0]:
+            left[0] -= 1
+            fake.items[(LOC, "forest", "sensor", "recovery")]["stored"] = "RUNNING"
+        return result
+
+    monkeypatch.setattr(fake, "graphql", graphql)
+    monkeypatch.setattr(q.time, "sleep", waits.append)
+    result = _run(fake, "pause", "--snapshot", str(snap))
+    assert waits == [q.RESTOP_WAIT_SECONDS]
+    assert sorted(name for _, name in fake.mutations) == ["course", "recovery", "recovery", "short_a"]
+    assert result == 0 if revivals == 1 else "pause 뒤 상태가 기대와 다르다" in result
+
+
 @pytest.mark.parametrize(
     ("run", "blocks"),
     [

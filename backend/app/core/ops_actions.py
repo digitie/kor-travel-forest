@@ -34,7 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.ops_console import LEDGER, scrub
 from app.core.ops_dagster import (
-    ACTIVE, LAUNCHABLE, SOURCE_RUN_TAG, SUBMISSION_TAG, TERMINAL, OpsDagster, instigator_state,
+    ACTIVE, LAUNCHABLE, UNFINISHED, SOURCE_RUN_TAG, SUBMISSION_TAG, TERMINAL, OpsDagster, instigator_state,
     instigator_status, reexecution_possible, tags_for, uuid_text, valid_name,
 )
 
@@ -109,7 +109,7 @@ def run_disabled(action: str, node: dict[str, Any]) -> str | None:
         return None if reexecution_possible(node) else "REEXECUTION_UNAVAILABLE"
     if action == "run.force_terminate" and status != "CANCELING":
         return "RUN_NOT_CANCELING"
-    if action == "run.cancel" and status not in ACTIVE - {"CANCELING"}:
+    if action == "run.cancel" and status not in UNFINISHED - {"CANCELING"}:
         return "RUN_NOT_ACTIVE"
     # Dagster canTerminate is false for CANCELING; the separate immediate policy can still terminate it.
     if node.get("hasTerminatePermission") is not True or (action == "run.cancel" and node.get("canTerminate") is not True):
@@ -185,7 +185,8 @@ class ForestActions:
         self.key = key
         self.begin_slot = asyncio.Lock()
 
-    async def begin(self, actor: str, action_id: str, request: OpsActionRequest, request_id: str | None):
+    async def begin(self, actor: str, action_id: str, request: OpsActionRequest, request_id: str | None,
+                    actor_name: str | None = None):
         body = request.model_dump(mode="json")
         # 설정 비밀 가림을 추가하되 서로 다른 원문은 같은 요청으로 취급하지 않는다.
         body["forest_digest"] = hmac.new(self.key, request_fingerprint(body).encode("ascii"),
@@ -202,13 +203,14 @@ class ForestActions:
                 {"id": action_id})
             if not locked:
                 raise OpsError(409, "IDEMPOTENCY_IN_PROGRESS", action_id=action_id, result="blocked")
+            # ops-action: 같은 번호를 다른 계정이 썼는지만 본다. 내용은 돌려주지 않는다.
             foreign = await conn.scalar(text(
                 "SELECT 1 FROM ops_console.ops_action WHERE action_id = CAST(:id AS uuid) AND actor <> :actor LIMIT 1"),
                 {"id": action_id, "actor": actor})
             if foreign:
                 raise OpsError(404, "ACTION_NOT_FOUND", result="rejected")
-            return await self.store.begin(actor=actor, action_id=action_id, body=body,
-                                          tier=TIERS[request.action], request_id=request_id)
+            return await self.store.begin(actor=actor, action_id=action_id, body=body, tier=TIERS[request.action],
+                                          request_id=request_id, actor_name=actor_name)
 
     async def dispatch(self, req: OpsActionRequest, actor: str, action_id: str, request_id: str | None,
                        actor_name: str | None = None) -> Decision:
