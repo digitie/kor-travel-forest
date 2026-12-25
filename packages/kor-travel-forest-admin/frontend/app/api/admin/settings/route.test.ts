@@ -48,6 +48,7 @@ describe("관리 설정 BFF", () => {
     expect(String(target)).toBe("http://api.internal:12402/v1/admin/settings");
     expect(init.method).toBe("PATCH");
     expect(init.headers["x-forest-admin-token"]).toBe(TOKEN);
+    expect(init.headers["x-kor-travel-forest-admin-proxy-secret"]).toBe(TOKEN);
     expect(init.headers["x-forest-admin-actor"]).toBe("admin");
     expect(init.headers["x-forest-admin-roles"]).toBe("admin,operator");
     expect(JSON.parse(String(init.body))).toEqual({ provider_keys: { kex_ex_api_key: "new-key-1234" } });

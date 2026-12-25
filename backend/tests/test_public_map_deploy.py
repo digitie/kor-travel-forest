@@ -17,7 +17,7 @@ def test_the_gateway_opens_exactly_the_public_routes(test_settings):
     public = {path for path in routes if path.startswith("/v1/public/")}
     assert {path for path in routes if allowed.match(sample[path])} == public != set()
     api = TEMPLATE.split("FOREST_MAP_API_PORT};", 1)[1]
-    assert re.findall(r"^    location ([^\n]+) \{", api, re.M) == ["= /health", f"~ {allowed.pattern}", "@busy", "/"]
+    assert re.findall(r"^    location ([^\n]+) \{", api, re.M) == ["= /health", f"~ {allowed.pattern}", "@busy", "@not_found", "@method_not_allowed", "/"]
     assert "location / { return 404; }" in api
 
 

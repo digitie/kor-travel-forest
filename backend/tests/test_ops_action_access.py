@@ -46,7 +46,7 @@ async def api():
                                                 rest_capabilities=ops_rest.CAPABILITIES,
                                                 actions=tuple(ops_actions.TIERS)))
     app.include_router(ops_rest.build_router(rest, runtime, not_found_detail="missing"))
-    headers = {ops_live.ADMIN_TOKEN_HEADER: TOKEN, ops_live.ACTOR_HEADER: ACTOR}
+    headers = {ops_live.SECRET_HEADER: TOKEN, ops_live.ACTOR_HEADER: ACTOR}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test", headers=headers) as client:
         yield client, settings, ops_live.subject_for(settings, ACTOR), rest
 
@@ -211,7 +211,7 @@ async def test_admin_reads_others_action_but_never_settles_it(api, result):
 
 async def test_operator_gets_404_for_others_action_without_reading_it(api):
     client, _, _, rest = api
-    client.headers["X-Forest-Admin-Roles"] = "operator"
+    client.headers["X-Kor-Travel-Forest-Roles"] = "operator"
     rest.actions.store.get.return_value = None
     response = await client.get("/actions/" + str(uuid4()))
     assert (response.status_code, response.json()["code"]) == (404, "ACTION_NOT_FOUND")
@@ -297,7 +297,7 @@ async def test_mismatch_hides_revoked_record_and_tier_drift_blocks_observation(a
 async def test_overview_recent_history_follows_role_and_action_grants(api, role):
     """관리자는 모두의 동작을, 운영자는 자기 것만 본다."""
     client, settings, sub, rest = api
-    client.headers["X-Forest-Admin-Roles"] = role
+    client.headers["X-Kor-Travel-Forest-Roles"] = role
     settings.forest_ops_action_grants = {sub: frozenset({"failure.ack"})}
     rest.datasets = AsyncMock(return_value=ops_rest.OpsDatasets(items=[]))
     rest.dagster.runs = AsyncMock(return_value=([], 0))

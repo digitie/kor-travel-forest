@@ -93,7 +93,7 @@ def test_live_order_and_registered_topics_survive_cursor_outage(monkeypatch):
         runtime, not_found_detail="missing", rest_capabilities=("calls", "logs", "resources"),
         actions=("run.cancel",),
     ))
-    with TestClient(app, headers={ops_live.ADMIN_TOKEN_HEADER: TOKEN}) as client:
+    with TestClient(app, headers={ops_live.SECRET_HEADER: TOKEN}) as client:
         body = client.get("/capabilities").json()
         assert "live_cursor" not in body["meta"]
         assert body["data"] == {

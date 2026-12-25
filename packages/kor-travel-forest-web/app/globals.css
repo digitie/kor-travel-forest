@@ -58,6 +58,7 @@
   /* 손가락으로 누르는 화면에서는 누르는 자리를 44px로 넓힌다. */
   @media (pointer: coarse) {
     .tap, .sorts label, .kt-map-shell-foot button { min-height: 44px; }
+    .sorts label { min-width: 44px; justify-content: center; }
     .tap { padding-inline: 16px; }
   }
 }

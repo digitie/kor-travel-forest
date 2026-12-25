@@ -199,7 +199,8 @@ core run --rm --no-deps migrate
 `scripts/deploy-prod.sh`는 소스만 옮긴다. 운영 서버에서 이미지를 만들거나 컨테이너를 바꾸지 않는다.
 
 **관리 화면과 백엔드의 API 계약이 함께 바뀌는 배포**는 부르는 쪽을 먼저 바꾼다. 3을 먼저 하고, 관리 화면이 정상인 것을 본 뒤 2를 한다. 되돌릴 때는
-백엔드를 먼저, 관리 화면을 나중에 되돌린다. 시작하기 바로 전에 두 컨테이너의 관리자 토큰이 같은지 본다. 같다는 답만 나오고 값은 나오지 않는다.
+백엔드를 먼저, 관리 화면을 나중에 되돌린다. 공개 지도는 백엔드보다 나중에 바꾸고 먼저 되돌린다. 오류의 `code`가 바뀌는 배포라면 그 값을 읽는
+PinVi를 forest보다 먼저 배포한다. 시작하기 바로 전에 두 컨테이너의 관리자 토큰이 같은지 본다. 같다는 답만 나오고 값은 나오지 않는다.
 
 ```bash
 python3 - <<'PY'
@@ -336,7 +337,7 @@ Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 �
 
 ## 배포 뒤 확인
 
-1. `/health`가 200이고 `release_sha`가 배포한 커밋인가. 첫 배포에서는 `seeded`가 `false`다.
+1. `/readyz`가 200인가. `/health`의 `release_sha`가 배포한 커밋인가.
 2. 관리 화면에 로그인되고 데이터셋 목록이 보이는가. 비밀번호 저장소를 읽지 못하면 로그인뿐 아니라 관리 화면 전체가 503 안내 화면이 된다.
 3. 공용 Dagster 화면에서 `kor-travel-forest`가 정상으로 실렸는가.
 4. 토큰 없는 내보내기 요청이 거절되는가. 바깥 주소로 확인한다.
@@ -471,7 +472,7 @@ python -m app.dagster.compute_log_retention --apply
 docker network create kor-travel-forest-net          # 없을 때만
 docker compose -f docker-compose.db.yml up -d
 docker compose up -d --build backend
-curl -fsS http://127.0.0.1:12402/health
+curl -fsS http://127.0.0.1:12402/readyz
 ```
 
 DB까지 함께 버리는 실험은 `docker compose -f docker-compose.live.yml up -d --build`를 쓴다. 백엔드가 8010번에 뜬다. 끝나면 `down -v`로 지운다. 운영 서버에서는

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { deniedReply, requestAdmin } from "./auth";
-import { ADMIN_ROLES_HEADER, opsAdminToken } from "./ops-admin";
+import { adminHeaders, opsAdminToken } from "./ops-admin";
 import { boundedText, fetchNoStore } from "./upstream";
 
 const NO_STORE = { "cache-control": "no-store, private" };
@@ -25,10 +25,8 @@ export async function proxyAdminApi(request: NextRequest, path: string, init: { 
       method: init.method ?? "GET",
       headers: {
         accept: "application/json, application/problem+json",
-        "x-forest-admin-token": token,
         // 한글 등 Latin-1 밖 이름도 HTTP 헤더에 실을 수 있게 퍼센트 인코딩한다(API가 표시용으로 되돌린다).
-        "x-forest-admin-actor": encodeURIComponent(admin.actor),
-        [ADMIN_ROLES_HEADER]: admin.roles,
+        ...adminHeaders({ token, actor: encodeURIComponent(admin.actor), roles: admin.roles }),
         ...(init.body !== undefined ? { "content-type": "application/json" } : {}),
       },
       ...(init.body !== undefined ? { body: init.body } : {}),

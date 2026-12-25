@@ -2,7 +2,12 @@
 
 - 공용 묶음과 상관없는 일을 먼저 한다. 버전은 묶음이 나온 뒤 올린다.
 - API 계약을 규약(M8)과 대조해 맞췄다. 명세에 인증 방식을 적고 `/readyz`와 `/version`을 더했다. 모든 오류 본문에 `request_id`와 `errors`가 있다.
-  다른 출처의 화면도 응답 헤더 `ETag`, `Retry-After`, `X-Request-ID`를 읽을 수 있다(S5). `code`는 전처럼 정한 오류에만 있다. PinVi가 `code` 없는 5xx만 장애로 세므로 기본값을 넣지 않는다.
+  다른 출처의 화면도 응답 헤더 `ETag`, `Retry-After`, `X-Request-ID`를 읽을 수 있다(S5). 모든 오류에 `code`가 있다. 사유를 따로 정하지 않은 오류는
+  상태마다 여러 앱이 함께 쓰는 값이고(M3), PinVi는 그 값을 사유가 없는 것으로 읽는다. 그 처리가 든 PinVi를 먼저 배포한다.
+- `/health`는 DB를 읽지 않는다(N8). 백엔드 컨테이너 점검과 배포 확인은 `/readyz`를 본다. gateway는 `/health`를 계속 본다.
+- 범위는 `min_lon,min_lat,max_lon,max_lat`, 좌표는 `lat,lon`으로도 받고 공개 지도는 새 이름을 쓴다(M6). 관리 헤더는 `X-Kor-Travel-Forest-…`로 바꾸고 옛 이름도
+  함께 보내고 받는다(M8.1). 이름은 백엔드의 가장 바깥에서 한 번만 맞춘다.
+- `pyproject.toml`과 두 화면의 `package.json`에 라이선스를 적었다. CI가 건너뛴 시험의 까닭을 보인다.
 - 관리 화면과 백엔드를 함께 바꾸는 배포의 순서와 되돌리는 순서를 [배포 문서](runbooks/deployment.md)에 적었다.
 - 아직 결과를 모르는 동작은 감사 기록, 콘솔, 타임라인에서도 `unknown`이다. 외부 일을 기다리는 실행(`SUSPENDED`)도 도는 것으로 본다.
 - `dagster-forest-quiesce.py`의 `pause-long`도 `pause`처럼 늦게 끝난 평가를 기다린 뒤 센서가 멈췄는지 확인한다.

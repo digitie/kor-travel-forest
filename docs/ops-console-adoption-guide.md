@@ -26,7 +26,7 @@
   SQLite에서는 no-op. `ALEMBIC_HEAD = "0064_ops_console"`.
 - `backend/app/core/ops_console.py`:
   - 요청 ID: common `RequestIdMiddleware`를 `build_middleware_stack` 감싸기로 `ServerErrorMiddleware` 바깥에(500에도 헤더).
-    수신 `X-Request-ID`는 **`x-forest-admin-token`이 맞는 요청(관리 BFF)만** 믿는다.
+    수신 `X-Request-ID`는 **관리자 토큰이 맞는 요청(관리 BFF)만** 믿는다.
   - 요청 로그 `ForestRequestLogMiddleware`(common 표본 + 응답 없이 끝남 499, 공개 요청의 4xx는 표본만).
     client HMAC 키는 DATABASE_URL 파생(새 비밀 없음).
   - system 로그 `ForestOpsLogHandler`(root·`uvicorn.error`, WARNING↑, 설정 비밀의 인코딩 형태·DB 비밀번호·SQL `[parameters]`
@@ -93,7 +93,7 @@
 |---|---|---|---|
 | 1 | py `ops` 핀·ui catalog | 부분(py dev8) | dev9·ui 릴리스로 재핀 |
 | 2 | 원장·저장 표 migration | #380(0064) | 브리지 산출 표(`ops_run_summary`·`ops_failure_signature`·`ops_failure_occurrence`·`ops_alert_delivery`)는 새 revision(geo 0034 참고) |
-| 3 | `{ops}`·인증·capabilities | 미완(PR② WIP) | `{ops}` = `/v1/ops`. REST는 관리 BFF 토큰(`x-forest-admin-token`) + actor 헤더(BFF 세션 사용자, `Principal.sub`는 HMAC). `/v1/ops`를 관리자 경로 guard에 넣되 **WS `/v1/ops/live`는 예외**(Origin + ticket) |
+| 3 | `{ops}`·인증·capabilities | 미완(PR② WIP) | `{ops}` = `/v1/ops`. REST는 관리 BFF 토큰(`X-Kor-Travel-Forest-Admin-Proxy-Secret`) + actor 헤더(BFF 세션 사용자, `Principal.sub`는 HMAC). `/v1/ops`를 관리자 경로 guard에 넣되 **WS `/v1/ops/live`는 예외**(Origin + ticket) |
 | 4 | ticket 발급 위치·비밀·Origin | 미완 | 세션이 BFF에 있으므로 **BFF가 발급**(`issue_tickets=False`, concierge #301·#303 그대로) |
 | 5 | API origin WS 직결 | 미완 | 공개 gateway `deploy/forest-admin/api-gateway.conf.template`에 `location = /v1/ops/live`(GET, Upgrade·Connection, read/send timeout ≥ 75초)만 추가 — 다른 `/v1/ops/*`는 열지 않는다. `scripts/gateway-probe.py`·gateway 시험 갱신. HAProxy `forest-api.` backend `timeout tunnel` ≥ 60초(소유자). uvicorn `--ws-ping-interval 20 --ws-ping-timeout 20 --ws-max-size 16384`(geo #671) |
 | 6 | 명명 operation 레지스트리, Next `/api/dagster/*` 삭제 | 미완 | Next `app/api/dagster/{graphql,console}` + `lib/dagster-scope.ts`·`lib/dagster-console-*`(weather와 중복)를 common `ops.dagster_bridge` 레지스트리·`{ops}/dagster/*`·`POST {ops}/actions`로. **지킬 안전 성질**: 이름 붙은 서버 상수 operation만, forest code location 한정(응답 위치 다르면 제외), 파생 제출 키(`launchIdempotentRun`)로 멱등 launch, 결과 5종 |

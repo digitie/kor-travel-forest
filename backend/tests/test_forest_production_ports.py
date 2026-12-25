@@ -51,10 +51,11 @@ def test_gateway_and_admin_capability_use_current_api_port():
     admin = (SCRIPTS / "deploy-forest-admin-prod.sh").read_text()
     locations = dict(re.findall(r"^    location ([^\n]+) \{\n(.*?)^    }", gateway, re.MULTILINE | re.DOTALL))
     assert {
-        "= /health", "= /v1/forest/providers", "^~ /v1/service/exports/", "= /v1/ops/live",
+        "= /health", "= /readyz", "= /v1/forest/providers", "^~ /v1/service/exports/", "= /v1/ops/live",
     } <= locations.keys()
     # export 동시 상한 거절만 내는 내부 named location은 upstream을 부르지 않는다.
-    assert re.findall(r"^\s*proxy_pass (\S+);", locations.pop("@forest_export_busy"), re.MULTILINE) == []
+    for name in [name for name in locations if name.startswith("@")]:
+        assert re.findall(r"^\s*proxy_pass (\S+);", locations.pop(name), re.MULTILINE) == []
     for location, block in locations.items():
         assert re.findall(r"^\s*proxy_pass (\S+);", block, re.MULTILINE) == ["http://127.0.0.1:12402"], location
     assert "http://127.0.0.1:12402/v1/admin/me" in admin

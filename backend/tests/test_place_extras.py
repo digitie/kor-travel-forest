@@ -153,11 +153,11 @@ def test_one_list_comes_in_its_own_order_with_retired_places(client, place, tmp_
         (3, "첫째", "다른 수목원", True), (40, "둘째", "국립수목원", False)]
     assert answer["items"][1]["item_id"] == str(uuid5(LISTS["2025-2026"], str(place)))
     assert answer["items"][0]["place"] == {key: value for key, value in client.get(f"{PATH}/{other}").json().items() if key not in ("aliases", "geometry")}
-    # 토큰이 틀렸거나 조회가 꺼진 404에는 `code`가 없다. 소비자는 이것으로 둘을 가른다.
+    # 토큰이 틀렸거나 조회가 꺼진 404의 `code`는 없는 경로와 같다. 소비자는 이것으로 둘을 가른다.
     unknown = client.get(f"{PATH}/lists/{uuid4()}")
     assert (unknown.status_code, unknown.json()["code"]) == (404, "PLACE_LIST_NOT_FOUND")
     refused = client.get(path, headers={next(iter(HEADERS)): "wrong"})
-    assert refused.status_code == 404 and "code" not in refused.json()
+    assert refused.status_code == 404 and refused.json()["code"] == "ROUTE_NOT_FOUND"
 
 
 def test_lists_filled_before_their_numbers_existed_are_not_ready(client, place, tmp_path):

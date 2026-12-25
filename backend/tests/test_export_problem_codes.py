@@ -210,7 +210,7 @@ def test_transient_db_errors_are_503_only_on_export_routes(raising_client, kind)
     # 공개·관리 경로는 일시 DB 오류도 예전과 같은 500 본문이다.
     assert public.status_code == 500 and "retry-after" not in public.headers
     assert plain_problem(public) == {"type": "about:blank", "title": "Internal Server Error", "status": 500,
-                             "detail": "서버 내부 오류가 발생했습니다.", "instance": "/v1/forest/__synthetic-error"}
+                             "detail": "서버 내부 오류가 발생했습니다.", "instance": "/v1/forest/__synthetic-error", "code": "INTERNAL_ERROR"}
     if kind in _TRANSIENT:
         assert export.status_code == 503
         assert plain_problem(export) == {
@@ -220,7 +220,7 @@ def test_transient_db_errors_are_503_only_on_export_routes(raising_client, kind)
         }
         assert export.headers["retry-after"] == "15"
     else:
-        assert export.status_code == 500 and "code" not in export.json() and "retry-after" not in export.headers
+        assert export.status_code == 500 and export.json()["code"] == "INTERNAL_ERROR" and "retry-after" not in export.headers
 
 
 def test_non_export_database_errors_keep_their_original_exception(test_settings) -> None:
@@ -284,11 +284,10 @@ def test_export_outage_is_logged_as_error_once_per_window(raising_client, caplog
     assert "cause=_PgError" in last.getMessage() and "sqlstate=08006" in last.getMessage()
 
 
-def test_plain_http_exception_body_is_unchanged(raising_client) -> None:
-    # 정하지 않은 code를 지어 넣지 않는다.
+def test_plain_http_exception_gets_only_the_shared_code(raising_client) -> None:
     response = raising_client.get(EXPORT_PATH)  # 토큰 없음 → 404로 경로를 숨긴다
     assert response.status_code == 404
-    assert set(plain_problem(response)) == {"type", "title", "status", "detail", "instance"}
+    assert plain_problem(response)["code"] == "ROUTE_NOT_FOUND"
     assert "retry-after" not in response.headers
 
 
@@ -301,21 +300,22 @@ def refused_database_url():
 
 
 def test_unreachable_database_is_503_transient_on_export_and_500_elsewhere(export_client, refused_database_url) -> None:
-    """실제 asyncpg 접속 거부: export는 503 TRANSIENT_DB, /health는 예전처럼 500."""
+    """실제 asyncpg 접속 거부: export는 503 TRANSIENT_DB, 다른 조회는 500, /health는 DB와 상관없이 200."""
     engine, factory = create_engine_and_session_factory(refused_database_url)
     original = export_client.app.state.session_factory
     export_client.app.state.session_factory = factory
     lenient = TestClient(export_client.app, client=LOOPBACK_CLIENT, raise_server_exceptions=False)
     try:
         exported = export_client.get(EXPORT_PATH, headers=HEADERS)
-        health = lenient.get("/health")
+        health, read = lenient.get("/health"), lenient.get("/v1/forest/providers")
     finally:
         export_client.app.state.session_factory = original
         asyncio.run(engine.dispose())
     assert exported.status_code == 503, exported.text
     assert _problem(exported) == ("TRANSIENT_DB", "15")
     assert "127.0.0.1" not in exported.text and "unreachable" not in exported.text
-    assert health.status_code == 500 and "code" not in health.json()
+    assert health.status_code == 200
+    assert read.status_code == 500 and read.json()["code"] == "INTERNAL_ERROR"
 
 
 # ---------------------------------------------------------------------------
@@ -528,13 +528,13 @@ def test_postgres_too_many_connections_for_role_is_transient_503(export_client) 
 # OpenAPI 계약
 
 
-def test_openapi_declares_optional_code_and_export_retry_after(tmp_path) -> None:
+def test_openapi_declares_code_and_export_retry_after(tmp_path) -> None:
     from app.core.config import Settings
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path / 'openapi.sqlite3'}",
                         data_go_kr_service_key=None, enable_api_docs=True)
     schema = create_app(settings).openapi()
     problem = schema["components"]["schemas"]["ProblemDetails"]
-    assert "code" in problem["properties"] and "code" not in problem["required"]
+    assert {"code", "request_id", "errors"} <= set(problem["required"])
     assert problem["properties"]["code"]["pattern"] == "^[A-Z][A-Z0-9_]*$"
     export_paths = [path for path in schema["paths"] if path.startswith("/v1/service/exports/")]
     assert export_paths

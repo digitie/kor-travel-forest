@@ -33,7 +33,7 @@ function denied(response: Response, path: string, problem?: Problem | null) {
   if (isOpsAccessDenied(response)) return true;
   if (response.status !== 404) return false;
   // 사라진 개별 대상과 관리자 토큰을 거부한 은폐 응답을 구분한다. 볼 수 없는 동작은 찾을 수 없다고만 한다.
-  return !problem?.code || problem.code === "OPS_UNAVAILABLE"
+  return !problem?.code || problem.code === "ROUTE_NOT_FOUND" || problem.code === "OPS_UNAVAILABLE"
     || path === "resources" || path === "capabilities" || path.startsWith("live/");
 }
 

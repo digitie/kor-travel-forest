@@ -287,7 +287,9 @@ wait_code_server_health
 wait_location_loaded
 health_payload=""
 for attempt in $(seq 1 30); do
-  if health_payload="$(curl -fsS "http://127.0.0.1:${PUBLIC_API_PORT:-12402}/health" 2>/dev/null)"; then
+  # DB까지 준비된 뒤에 도는 커밋을 읽는다.
+  if curl -fsS -o /dev/null "http://127.0.0.1:${PUBLIC_API_PORT:-12402}/readyz" 2>/dev/null \
+      && health_payload="$(curl -fsS "http://127.0.0.1:${PUBLIC_API_PORT:-12402}/health" 2>/dev/null)"; then
     break
   fi
   if [[ "${attempt}" == "30" ]]; then

@@ -3,7 +3,7 @@
 모든 경로는 `/v1/admin/*`라 `app.main`의 관리자 토큰 미들웨어가 먼저 닫고(토큰 미설정·32바이트 미만·불일치면 404 —
 fail-closed), 역할(`app/core/admin_roles.py`)이 모자라면 403이다. 라우트 의존성(`require_admin_token`)이 같은 판정을 한
 번 더 한다. 읽기는 viewer, 설정 쓰기는 admin, 로그인 기록 POST는 BFF 시스템 호출이라 토큰만 본다. 행위자(`updated_by`·감사 actor)는
-토큰이 맞은 요청의 `x-forest-admin-actor`(관리 BFF가 싣는 세션 사용자)만 믿는다.
+토큰이 맞은 요청의 `X-Kor-Travel-Forest-Actor`(관리 BFF가 싣는 세션 사용자)만 믿는다.
 """
 
 from __future__ import annotations

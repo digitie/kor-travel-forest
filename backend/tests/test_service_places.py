@@ -201,7 +201,7 @@ def test_bounds_and_search_filter_sort_and_report_truncation(client):
          feature(PARKS, "3", "좌표 없는 설악", None, None), feature(PARKS, "4", "먼 곳", 38.0, 128.0),
          feature(COURSES, "15098177:1", "코스 1", 36.10, 127.10, subset="15098177", geometry_wkb=line,
                  attributes_json={"mountain_name": "설악산"}))
-    inside = {"bbox": "127,36,127.5,36.5"}
+    inside = {"min_lon": 127, "min_lat": 36, "max_lon": 127.5, "max_lat": 36.5}
     names = lambda response: [item["name"] for item in response.json()["items"]]  # noqa: E731
     assert names(client.get(PATH, params=inside)) == ["설악 화장실", "큰설악 화장실", "코스 1"]
     assert names(client.get(PATH, params={**inside, "dataset": COURSES})) == ["코스 1"]
@@ -218,7 +218,8 @@ def test_bounds_and_search_filter_sort_and_report_truncation(client):
 
 
 @pytest.mark.parametrize("query", [
-    "", "?bbox=1,2,3", "?bbox=a,b,c,d", "?bbox=128,36,127,37", "?bbox=0,0,1,1", "?bbox=nan,36,128,37",
+    "", "?min_lon=127&min_lat=36&max_lon=128", "?min_lon=nan&min_lat=36&max_lon=128&max_lat=37", "?min_lon=128&min_lat=36&max_lon=127&max_lat=37",
+    "/containing?lat=36", "/containing?latitude=36", "/containing?lat=10&lon=127", "?bbox=1,2,3", "?bbox=a,b,c,d", "?bbox=128,36,127,37", "?bbox=0,0,1,1", "?bbox=nan,36,128,37",
     "?bbox=127,36,128,37&dataset=unknown", "?bbox=127,36,128,37&limit=501", "/search?q=가", "/search?q=%20%20가",
     "/batch", "/not-a-uuid", "/containing", "/containing?latitude=10&longitude=127", "/containing?latitude=nan&longitude=127", "/batch?" + "&".join(["id=6f0c3d0e-5b0f-5c53-9f55-1a7f2a1d7c11"] * 101)])
 def test_bad_requests_are_refused(client, query):
@@ -263,7 +264,7 @@ def test_areas_covering_a_point_come_smallest_first_and_follow_changes(client):
          feature(AREAS, "gone", "없어진 곳", 36.5, 127.5, geometry_wkb=box(127, 36, 128, 37), retired_at=now_utc()))
 
     def names(latitude, longitude):
-        response = client.get(f"{PATH}/containing", params={"latitude": latitude, "longitude": longitude})
+        response = client.get(f"{PATH}/containing", params={"lat": latitude, "lon": longitude})
         assert response.status_code == 200 and response.json()["truncated"] is False
         return [item["name"] for item in response.json()["items"]]
     assert names(36.15, 127.15) == ["작은 습지", "큰 국립공원"]
@@ -315,3 +316,14 @@ PUBLISHED_NUMBERS = {
     ("krforest_welfare", "국립산림치유원"): "b4c7c13f-9976-50dd-aa47-301c7b282b87",
     ("krmount_courses", "15098177:100대명산/북한산/북한산_0000000012.gpx#1"): "a473b924-e303-5d19-9a56-9b8af7476c90",
 }
+
+
+def test_old_and_new_position_names_give_the_same_answer_but_do_not_mix(client):
+    box = {"min_lon": 126, "min_lat": 35, "max_lon": 129, "max_lat": 38}
+    assert client.get(PATH, params=box).json() == client.get(PATH, params={"bbox": "126,35,129,38"}).json()
+    point, old = {"lat": 36.2, "lon": 127.2}, {"latitude": 36.2, "longitude": 127.2}
+    assert client.get(f"{PATH}/containing", params=point).json() == client.get(f"{PATH}/containing", params=old).json()
+    for url, mixed in ((PATH, {**box, "bbox": "126,35,129,38"}), (f"{PATH}/containing", {**point, **old}),
+                       (f"{PATH}/containing", {"lat": 36.2, "longitude": 127.2})):
+        response = client.get(url, params=mixed)
+        assert (response.status_code, response.json()["code"]) == (400, "HTTP_ERROR")

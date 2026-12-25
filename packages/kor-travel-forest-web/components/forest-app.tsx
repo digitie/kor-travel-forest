@@ -159,7 +159,7 @@ function cameraOf({ turn, minZoom, center }: Ask, view: View | undefined, place:
 
 function useMapList(seen: Seen | null, kinds: readonly Kind[], me: [number, number] | null) {
   const mapPath = seen && kinds.length
-    ? `map?bbox=${seen.bbox}&zoom=${seen.zoom.toFixed(1)}${kinds.map(kind => `&kinds=${kind}`).join("")}` : null;
+    ? `map?${seen.bounds}&zoom=${seen.zoom.toFixed(1)}${kinds.map(kind => `&kinds=${kind}`).join("")}` : null;
   const map = useApi<MapData>(mapPath, true);
   const data = kinds.length ? map.data : null;
   const rows = useMemo(() => {

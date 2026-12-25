@@ -69,7 +69,7 @@ test("지도에 묻는 범위는 시트에 가리지 않은 부분이다", async
   await open(page);
   await expect(row(page, "북한산")).toBeVisible();
   await expect.poll(async () => {
-    const south = Number(asked.filter(url => url.pathname.endsWith("/map")).at(-1)!.searchParams.get("bbox")!.split(",")[1]);
+    const south = Number(asked.filter(url => url.pathname.endsWith("/map")).at(-1)!.searchParams.get("min_lat"));
     const edge = (await list(page).boundingBox())!.y;
     return page.evaluate(([latitude, y]) => {
       const map = (document.querySelector(".maplibregl-map") as unknown as { _maplibreMap: { project(point: [number, number]): { y: number } } })._maplibreMap;

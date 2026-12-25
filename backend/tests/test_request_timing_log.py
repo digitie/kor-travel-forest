@@ -205,12 +205,12 @@ def test_app_request_records_pool_checkout_in_log_and_header(test_settings, capl
     settings = test_settings.model_copy(update={"slow_request_threshold_ms": 0})
     with TestClient(create_app(settings)) as client, caplog.at_level(logging.INFO, logger=read_timing.LOGGER_NAME):
         caplog.clear()
-        response = client.get("/health")
+        response = client.get("/readyz")
     assert response.status_code == 200
     assert re.search(r"pool;dur=\d+\.\d{3}", response.headers["server-timing"])
     assert re.search(r"loop_cpu;dur=\d+\.\d{3}", response.headers["server-timing"])
     kind, fields = _fields(caplog)
-    assert kind == "slow_request" and fields["route"] == "/health" and fields["status"] == "200"
+    assert kind == "slow_request" and fields["route"] == "/readyz" and fields["status"] == "200"
     assert int(fields["pool_checkouts"]) >= 1
     # PostgreSQL 시험 엔진은 NullPool(checkedout 없음)이라 none, SQLite 시험은 QueuePool이라 1 이상이다.
     assert fields["pool_checkedout"] == "none" or int(fields["pool_checkedout"]) >= 1

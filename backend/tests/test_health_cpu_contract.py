@@ -53,7 +53,7 @@ CURL_PROBE = [
 def test_api_health_uses_exec_form_curl_without_an_interpreter(filename, port):
     """점검마다 Python을 띄우지 않는다(H1) — 이미지의 curl을 셸 없이 부른다."""
     assert _services(filename)["backend"]["healthcheck"]["test"] == [
-        *CURL_PROBE, f"http://127.0.0.1:{port}/health",
+        *CURL_PROBE, f"http://127.0.0.1:{port}/readyz",
     ]
 
 

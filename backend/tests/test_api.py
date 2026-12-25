@@ -34,10 +34,7 @@ def build_client(tmp_path: Path, *, raise_server_exceptions: bool = True, **over
 def test_health(client) -> None:
     response = client.get("/health")
     assert response.status_code == 200
-    payload = response.json()
-    assert payload["status"] == "ok"
-    assert payload["seeded"] is False
-    assert payload["release_sha"] == "unknown"
+    assert response.json() == {"status": "ok", "release_sha": "unknown"}
 
 
 def test_security_headers(client) -> None:
@@ -92,6 +89,7 @@ def test_unhandled_exception_returns_sanitized_problem_json(tmp_path: Path) -> N
         "status": 500,
         "detail": "서버 내부 오류가 발생했습니다.",
         "instance": "/v1/test-unhandled-error",
+        "code": "INTERNAL_ERROR",
     }
     for private_value in ("synthetic-secret", "synthetic-query-secret", "exception-body", "SELECT"):
         assert private_value not in response.text
@@ -117,6 +115,7 @@ def test_forest_database_error_returns_sanitized_problem_json(tmp_path: Path) ->
         "status": 500,
         "detail": "서버 내부 오류가 발생했습니다.",
         "instance": "/v1/forest/providers",
+        "code": "INTERNAL_ERROR",
     }
     for private_value in (
         "SELECT", "private_column", "source_features", "synthetic-db-secret",

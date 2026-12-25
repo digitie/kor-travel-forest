@@ -27,6 +27,7 @@
 ## 저장소 정리
 
 - [ ] **FOREST-COMMON-116 / P2 / Forest** — 공용 UI 1.14.0과 Python 1.16.0을 쓴다. API 계약을 규약(M8)과 대조해 맞춘다.
-- [ ] **FOREST-HEALTH-LIVENESS / P3 / Forest·Manager** — `/health`가 DB를 읽지 않게 하고 DB 확인은 `/readyz`에 맡긴다(규약 M5). `/health`의 `database`와 `seeded`를 쓰는 곳부터 옮긴다.
+- [ ] **FOREST-HEALTH-LIVENESS / P3 / Manager** — Manager의 forest 준비 확인을 `/readyz`로 옮긴다. forest 쪽은 끝났고, forest가 배포된 뒤에 한다.
+- [ ] **FOREST-OLD-NAMES / P3 / Forest** — 옛 관리 헤더 `X-Forest-Admin-…`를 1.16이 두 화면과 백엔드에 배포된 뒤 뺀다. 옛 query `bbox`, `latitude`, `longitude`는 쓰는 곳이 없어진 뒤 뺀다.
 - [ ] **FOREST-API-LISTEN / P3 / Forest·Manager** — 백엔드가 듣는 주소를 다시 정한다. Manager의 등록 정보와 함께 바꾼다.
 - [ ] **SECURITY-HEADERS-CHECK-20261117 / P3 / Forest** — 백엔드 응답의 보안 헤더(HSTS 등)를 PinVi와 비교해 빠진 것이 있는지 본다.

@@ -150,7 +150,7 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/scripts/ci
           RECORD_DIR: ${{ runner.temp }}/backend-ci-record
           BACKEND_CI_RECORD_DIR: ${{ runner.temp }}/backend-ci-record
-        run: uv run pytest -q --durations=25 -p pytest_ci_record $(cat "$RECORD_DIR/files.txt")
+        run: uv run pytest -q -rs --durations=25 -p pytest_ci_record $(cat "$RECORD_DIR/files.txt")
       - if: always()
         uses: actions/upload-artifact@v4
         with:

@@ -37,7 +37,7 @@ def test_unhandled_error_carries_the_request_id(test_settings):
     with TestClient(app, raise_server_exceptions=False) as client:
         response = client.get("/v1/test-error")
     assert response.json()["request_id"] == response.headers["x-request-id"]
-    assert "code" not in response.json()
+    assert response.json()["code"] == "INTERNAL_ERROR"
 
 
 def test_readiness_and_version(client):

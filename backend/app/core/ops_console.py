@@ -61,6 +61,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import StatementError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
+from app.core.admin_headers import SECRET_HEADER, AdminHeaderMiddleware
 from app.models import collection_loads
 
 APP_NAME = "forest"
@@ -188,7 +189,7 @@ def _scrub_value(value: Any) -> Any:
 #: 남기지 않는다(§10 PII).
 LOCATION_QUERY_PARAMS = frozenset({
     "x", "y", "lat", "lon", "lng", "latitude", "longitude", "point", "coords", "coord", "q", "query", "keyword",
-    "address", "addr", "bbox", "radius", "psnshpnm",
+    "address", "addr", "bbox", "min_lon", "min_lat", "max_lon", "max_lat", "radius", "psnshpnm",
 })
 
 
@@ -623,7 +624,7 @@ def trust_request_id(settings: Any) -> Callable[[dict[str, Any]], bool]:
 
     def trusted(scope: dict[str, Any]) -> bool:
         for name, value in scope.get("headers") or []:
-            if name.lower() == b"x-forest-admin-token":
+            if name.lower() == SECRET_HEADER.encode():
                 return admin_token_matches(settings.forest_admin_write_token, value.decode("latin-1"))
         return False
 
@@ -726,7 +727,7 @@ class ForestRequestLogMiddleware:
 
 
 def install_request_middleware(app: Any, settings: Any) -> None:
-    """요청 로그(안쪽)와 요청 ID(가장 바깥, `ServerErrorMiddleware`보다 바깥)를 단다. 관측이 꺼져도 요청 ID는 단다."""
+    """요청 로그(안쪽)와 요청 ID(`ServerErrorMiddleware`보다 바깥)를 달고, 그 바깥에서 관리 헤더의 이름을 맞춘다. 관측이 꺼져도 요청 ID는 단다."""
     if enabled_for(settings):
         app.add_middleware(ForestRequestLogMiddleware, sink=request_sink, client_key=request_client_key(settings),
                            sample_rate=float(settings.ops_request_log_sample_rate),
@@ -735,7 +736,7 @@ def install_request_middleware(app: Any, settings: Any) -> None:
     trusted = trust_request_id(settings)
 
     def build_middleware_stack() -> Any:
-        return RequestIdMiddleware(original(), trust_incoming=trusted)
+        return AdminHeaderMiddleware(RequestIdMiddleware(original(), trust_incoming=trusted))
 
     app.build_middleware_stack = build_middleware_stack
 

@@ -147,7 +147,7 @@ def test_backend_shards_run_every_test():
     steps = conditions(job)
     assert steps["uv sync --extra dev --locked"] is None
     assert steps["uv run alembic -c alembic.ini upgrade head"] is None
-    assert steps['uv run pytest -q --durations=25 -p pytest_ci_record $(cat "$RECORD_DIR/files.txt")'] is None
+    assert steps['uv run pytest -q -rs --durations=25 -p pytest_ci_record $(cat "$RECORD_DIR/files.txt")'] is None
     for once in ("uv run alembic -c alembic.ini check", "uv run python ../scripts/export_openapi.py --check"):
         assert steps[once] == "matrix.shard == 1"
     (plan,) = [run for run in steps if "backend_ci.py plan" in run]

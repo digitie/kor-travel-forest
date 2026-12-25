@@ -100,6 +100,11 @@ class StubServer(ThreadingHTTPServer):
         pass
 
 
+ADMIN_HEADERS = ("X-Forest-Admin-Token", "X-Forest-Admin-Actor", "X-Forest-Admin-Actor-Name", "X-Forest-Admin-Roles",
+                 "X-Kor-Travel-Forest-Admin-Proxy-Secret", "X-Kor-Travel-Forest-Actor", "X-Kor-Travel-Forest-Actor-Name",
+                 "X-Kor-Travel-Forest-Roles")
+
+
 class Stub(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -122,7 +127,7 @@ class Stub(BaseHTTPRequestHandler):
                 "connection": self.headers.get("Connection"),
                 "origin": self.headers.get("Origin"),
                 "subprotocol": self.headers.get("Sec-WebSocket-Protocol"),
-                "admin_header_present": "X-Forest-Admin-Token" in self.headers,
+                "admin_header_present": any(name in self.headers for name in ADMIN_HEADERS),
             })
             RECORDER.add(seen)
             self.send_response(101)
@@ -319,12 +324,26 @@ def check_no_temp_file(gw: Gateway) -> None:
 
 # ---------------------------------------------------------------- gateway별 시험
 
+PROBLEM_KEYS = {"type", "title", "status", "detail", "instance", "code", "request_id", "errors"}
+
+
+def check_problem(name: str, headers: dict, body: bytes, status: int, code: str, instance: str) -> None:
+    problem = problem_of(body)
+    check(f"{name}는 공통 code와 요청 번호가 있는 problem+json",
+          headers.get("content-type", [""])[0].startswith("application/problem+json") and set(problem) == PROBLEM_KEYS
+          and (problem["status"], problem["code"], problem["instance"]) == (status, code, instance)
+          and headers.get("x-request-id") == [problem["request_id"]], (headers, body[:300]))
+
+
 def probe_admin(gw: Gateway) -> None:
     check_render(gw)
-    check_server_timing(gw, hidden=["/health", "/v1/forest/providers"], kept=[EXPORT])
+    check_server_timing(gw, hidden=["/health", "/readyz", "/v1/forest/providers"], kept=[EXPORT])
     for path in ("/v1/forest/source-features/krmount_courses", "/v1/admin/me", "/mcp", "/docs"):
-        status, _, _, seen = upstream_after(gw.port, path)
+        status, headers, body, seen = upstream_after(gw.port, path)
         check(f"admin: 열지 않은 경로 {path} 404", status == 404 and seen is None, status)
+        check_problem(f"admin: {path}의 404", headers, body, 404, "ROUTE_NOT_FOUND", path)
+    status, headers, body = request(gw.port, EXPORT, method="POST")
+    check_problem("admin: export POST의 403", headers, body, 403, "FORBIDDEN", EXPORT)
     check("admin: 읽기 경로 POST 거절", request(gw.port, "/v1/forest/providers", method="POST")[0] == 403)
     check("admin: export POST 거절", request(gw.port, EXPORT, method="POST")[0] == 403)
 
@@ -332,7 +351,7 @@ def probe_admin(gw: Gateway) -> None:
     ws_headers = [("Connection", "Upgrade"), ("Upgrade", "websocket"),
                   ("Origin", "https://forest-admin.example.test"),
                   ("Sec-WebSocket-Protocol", "kt-ops-live.v1, test-ticket"),
-                  ("X-Forest-Admin-Token", "stub-value")]
+                  *((name, "stub-value") for name in ADMIN_HEADERS)]
     status, headers, _, seen = upstream_after(gw.port, ws_path, ws_headers)
     check("admin: WebSocket Upgrade·Origin·protocol 전달, 관리자 토큰 제거",
           status == 101 and seen is not None and seen["upgrade"] == "websocket"
@@ -363,7 +382,7 @@ def probe_admin(gw: Gateway) -> None:
         check("admin: export 503은 Retry-After 10 + problem+json code=EXPORT_BUSY",
               headers.get("retry-after") == ["10"]
               and headers.get("content-type", [""])[0].startswith("application/problem+json")
-              and set(problem) == {"type", "title", "status", "detail", "instance", "code"}
+              and set(problem) == PROBLEM_KEYS
               and problem.get("code") == "EXPORT_BUSY" and problem.get("status") == 503
               and problem.get("instance") == "/v1/service/exports/slow", (headers, body[:300]))
 
@@ -408,6 +427,10 @@ def probe_public(gw: Gateway) -> None:
             check("public: 상태 확인은 nginx가 직접 답함", status == 200 and seen is None, status)
             continue
         check(f"public: 열지 않은 경로 {path} 거절", status in (400, 404) and seen is None, status)
+    for path, method, expected, code in (("/v1/public/other", "GET", 404, "ROUTE_NOT_FOUND"), ("/v1/public/map", "POST", 405, "METHOD_NOT_ALLOWED")):
+        status, headers, body = request(gw.port, path, [*client, ("Origin", PUBLIC_ORIGIN)], method)
+        check_problem(f"public: {method} {path}의 {expected}", headers, body, expected, code, "/v1/public")
+        check(f"public: {expected}에도 CORS", status == expected and headers.get("access-control-allow-origin") == [PUBLIC_ORIGIN], headers)
     for method in ("POST", "PUT", "DELETE", "PATCH"):
         before = RECORDER.count()
         status, _, _ = request(gw.port, "/v1/public/map", client, method)
@@ -424,7 +447,7 @@ def probe_public(gw: Gateway) -> None:
     for headers, body in busy[:1]:
         check("public: 429는 Retry-After와 CORS가 있는 problem+json", headers.get("retry-after") == ["2"]
               and headers.get("access-control-allow-origin") == [PUBLIC_ORIGIN]
-              and headers["content-type"][0].startswith("application/problem+json") and problem_of(body).get("status") == 429, (headers, body))
+              and headers["content-type"][0].startswith("application/problem+json") and problem_of(body).get("code") == "RATE_LIMITED" and set(problem_of(body)) == PROBLEM_KEYS, (headers, body))
     check("public: 다른 주소는 영향 없음", request(gw.port, map_path, [("X-Forwarded-For", "203.0.113.3")])[0] == 200)
 
     status, headers, body = request(PUBLIC_WEB_PORT, "/")

@@ -18,7 +18,7 @@ const denial = (status: Denied): AdminDenial =>
   status === "invalid" || status === "password_change" ? DENIED[status] : DENIED.unavailable;
 
 /**
- * 로그인한 계정의 이름과 권한(`x-forest-admin-roles` 값), 아니면 거절할 응답 내용. 권한은 요청마다 저장소에서 읽는다.
+ * 로그인한 계정의 이름과 권한(쉼표로 이은 값), 아니면 거절할 응답 내용. 권한은 요청마다 저장소에서 읽는다.
  * 계정을 멈췄으면 401, 임시 비밀번호를 바꾸지 않았으면 403, 저장소나 설정을 읽지 못하면 503이다.
  */
 export async function requestAdmin(request: Request): Promise<AdminActor | AdminDenial> {

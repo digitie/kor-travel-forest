@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     enable_scheduler: bool = False
     data_go_kr_service_key: str | None = None
     forest_admin_write_token: str | None = None
-    #: 관리자 경로에서 관리 BFF의 역할 헤더(`x-forest-admin-roles`)를 반드시 요구한다(`app/core/admin_roles.py`).
+    #: 관리자 경로에서 관리 BFF의 역할 헤더(`X-Kor-Travel-Forest-Roles`)를 반드시 요구한다(`app/core/admin_roles.py`).
     #: 운영 overlay가 true로 둔다. false면 헤더가 없을 때 예전 단일 관리자(admin)로 본다. 형식이 틀린 헤더는 늘 403이다.
     forest_admin_roles_required: bool = False
     #: 관리 화면 로그인 기록(`admin_auth_events`) 보존 일수. 기록할 때 이보다 오래된 행을 지운다.

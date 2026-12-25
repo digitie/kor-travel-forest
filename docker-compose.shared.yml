@@ -103,7 +103,7 @@ services:
     # 3xx가 실패 47), 응답 1MiB 상한, 전체 4초. 셸·하위 프로세스가 없다.
     # (1 MiB 상한은 curl ≥ 8.4이거나 응답에 Content-Length가 있을 때만 걸린다 — Debian bookworm curl 7.88은 chunked 본문에 --max-filesize를 적용하지 않아 그때 상한은 --max-time뿐이다(H1 리뷰).)
     healthcheck:
-      test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:${PUBLIC_API_PORT:-12402}/health"]
+      test: ["CMD", "curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "0", "--max-time", "4", "--max-filesize", "1048576", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1:${PUBLIC_API_PORT:-12402}/readyz"]
 
   migrate:
     image: "${BACKEND_RUNTIME_IMAGE:-kor-travel-forest-backend:latest}"

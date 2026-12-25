@@ -2,6 +2,7 @@
   "name": "kor-travel-forest-web",
   "version": "0.1.0-dev",
   "private": true,
+  "license": "GPL-3.0-or-later",
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1 --port 12408",
     "build": "next build",

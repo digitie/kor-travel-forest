@@ -19,7 +19,8 @@ from kortravelcommon.sync_freshness_metrics import collect_scrape_group
 from kortravelcommon.web.metrics_auth import bearer_metrics_dependency
 from sqlalchemy import select
 
-from app.core import admin_roles, ops_live
+from app.core import ops_live
+from app.core.admin_headers import ROLES_HEADER, SECRET_HEADER
 from app.core.config import Settings
 from app.core.time_utils import now_utc, serialize_utc
 from app.models import ForestCollectionState
@@ -132,8 +133,8 @@ def install_http_metrics(app: FastAPI, runtime: ops_live.OpsRuntime, *, not_foun
     async def authorize(request: Request) -> None:
         if "authorization" in request.headers:
             if (len(request.headers.getlist("authorization")) != 1
-                    or ops_live.ADMIN_TOKEN_HEADER in request.headers
-                    or admin_roles.ROLES_HEADER in request.headers):
+                    or SECRET_HEADER in request.headers
+                    or ROLES_HEADER in request.headers):
                 raise HTTPException(status_code=404, detail=not_found_detail)
             bearer(request)
             return

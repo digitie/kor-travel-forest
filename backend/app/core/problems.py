@@ -1,9 +1,8 @@
 """RFC 7807 problem의 기계 판독 사유 `code`와 `Retry-After` (ADR-013 개정 2026-11-24).
 
 오류 본문은 지금처럼 `type/title/status/detail/instance` problem+json이고 한국어 `detail` 문장도 그대로다.
-여기에 가산 확장 멤버 `code`(UPPER_SNAKE 문자열)와 HTTP `Retry-After: <정수 초>` 헤더를 더한다. `code`가 없는
-응답은 지금까지와 정확히 같은 뜻이다 — 소비자(kor-travel-map)는 `code`가 없거나 모르는 값이면 기존 동작으로
-돌아간다. 계약 전문은 `docs/architecture/service-exports.md`의 "503 응답" 절이다.
+여기에 확장 멤버 `code`(UPPER_SNAKE 문자열)와 HTTP `Retry-After: <정수 초>` 헤더를 더한다. 사유를 따로 정하지 않은
+오류의 `code`는 상태마다 같은 값(`DEFAULT_CODES`)이고, 상태 코드 말고 다른 뜻은 없다. 계약 전문은 `docs/architecture/service-exports.md`의 "503 응답" 절이다.
 """
 
 from __future__ import annotations
@@ -63,6 +62,13 @@ SOURCE_RUN_OVERRUN_RETRY_SECONDS = 300
 #: 진행 중 판정에서 실패 기록(`updated_at`)과 시작 기록(`last_started_at`)의 시계 차이 허용(같은 claim의 두 now_utc()).
 _START_RECORD_TOLERANCE = timedelta(seconds=5)
 
+#: 사유를 따로 정하지 않은 오류의 `code`. 여러 앱이 같은 값을 쓴다. 없는 경로와 인증 실패의 404가 같은 값이라 서로 구별되지 않는다.
+DEFAULT_CODES = {
+    401: "UNAUTHORIZED", 403: "FORBIDDEN", 404: "ROUTE_NOT_FOUND", 405: "METHOD_NOT_ALLOWED", 409: "CONFLICT",
+    422: "VALIDATION_ERROR", 429: "RATE_LIMITED", 500: "INTERNAL_ERROR", 502: "BAD_GATEWAY", 503: "SERVICE_UNAVAILABLE",
+    504: "GATEWAY_TIMEOUT",
+}
+OTHER_CODE = "HTTP_ERROR"
 TRANSIENT_DB_DETAIL = "데이터베이스에 잠시 연결할 수 없습니다. 잠시 후 다시 요청하세요."
 
 
@@ -122,10 +128,10 @@ def forest_problem(*, status: int, detail: Any, instance: str, code: str | None 
                    errors: Iterable[Mapping[str, Any]] = ()) -> dict[str, Any]:
     """모든 오류 본문에 요청 번호(`X-Request-ID`와 같은 값)와 칸별 오류를 더한다.
 
-    `errors`는 `safe_validation_errors()`의 결과다. `code`는 정한 것만 싣는다. PinVi가 `code` 없는 5xx만 장애로 세므로
-    기본값을 넣으면 안 된다.
+    `errors`는 `safe_validation_errors()`의 결과다. PinVi는 `DEFAULT_CODES`의 값을 사유가 없는 것으로 읽어 5xx를 장애로 센다.
+    표에 없는 값을 기본으로 넣지 않는다.
     """
-    return problem_body(status=status, detail=detail, instance=instance, code=code, extra={
+    return problem_body(status=status, detail=detail, instance=instance, code=code or DEFAULT_CODES.get(status, OTHER_CODE), extra={
         "request_id": current_request_id() or "-",
         "errors": [{"field": ".".join(map(str, error["loc"])), "message": error["msg"]} for error in errors],
     })
@@ -157,7 +163,7 @@ def is_transient_db_error(exc: BaseException) -> bool:
 
 
 __all__ = [
-    "RETRY_AFTER_SECONDS", "SERVICE_EXPORT_PATH_PREFIX", "TRANSIENT_DB_DETAIL",
+    "DEFAULT_CODES", "OTHER_CODE", "RETRY_AFTER_SECONDS", "SERVICE_EXPORT_PATH_PREFIX", "TRANSIENT_DB_DETAIL",
     "CodedHTTPException", "DatabaseConnectError", "DatabaseConnectTimeout", "ProblemCode",
     "database_sqlstate", "forest_problem", "is_transient_db_error", "problem_body", "source_retry_after_seconds", "transient_cause",
     "unavailable",

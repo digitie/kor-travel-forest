@@ -25,7 +25,7 @@ const errorFallback = createMapStatusFallback({
     "webgl-unsupported": { hint: "브라우저의 그래픽 가속을 켜거나 다른 브라우저로 열어 주세요. 검색으로 장소를 찾을 수 있습니다." },
   },
 });
-export type Seen = { bbox: string; zoom: number; center: { longitude: number; latitude: number } };
+export type Seen = { bounds: string; zoom: number; center: { longitude: number; latitude: number } };
 /** 지도를 한 번 옮기라는 부탁. 부탁할 때마다 `turn`이 오른다. 같은 곳을 다시 부탁해도 옮긴다. */
 export type Camera = { turn: number } & ({ center: [number, number]; minZoom: number } | { bounds: [number, number, number, number] });
 
@@ -35,7 +35,8 @@ function seen(map: MapLibreMap, bottom: number): Seen {
   const shown = Math.max(80, height - bottom);
   const northWest = map.unproject([0, 0]), southEast = map.unproject([width, shown]), center = map.unproject([width / 2, shown / 2]);
   return {
-    bbox: [northWest.lng, southEast.lat, southEast.lng, northWest.lat].map(value => value.toFixed(4)).join(","),
+    bounds: Object.entries({ min_lon: northWest.lng, min_lat: southEast.lat, max_lon: southEast.lng, max_lat: northWest.lat })
+      .map(([name, value]) => `${name}=${value.toFixed(4)}`).join("&"),
     zoom: map.getZoom(), center: { longitude: center.lng, latitude: center.lat },
   };
 }

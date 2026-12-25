@@ -129,7 +129,7 @@ def test_gateway_requires_consumer_allowlist_for_service_exports() -> None:
     gateway = (_GATEWAY_ROOT / "deploy/forest-admin/api-gateway.conf.template").read_text(encoding="utf-8")
     # 운영 소비자 전용 경로만 예외다. @forest_export_busy는 export limit_conn 거절 전용 named location(외부 URI로 선택되지 않는다).
     assert re.findall(r"^    location (.+?) \{", gateway, re.MULTILINE) == [
-        "= /health", "= /v1/forest/providers", "^~ /v1/service/exports/", "@forest_export_busy", "= /v1/ops/live", "/",
+        "= /health", "= /readyz", "= /v1/forest/providers", "^~ /v1/service/exports/", "@forest_export_busy", "@forest_forbidden", "@forest_not_found", "@forest_method_not_allowed", "= /v1/ops/live", "/",
     ]
     export = gateway.split("    location ^~ /v1/service/exports/ {", 1)[1].split("\n    }", 1)[0]
     assert "include /etc/nginx/forest-export-allow.conf;" in export

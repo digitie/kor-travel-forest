@@ -20,6 +20,7 @@ from kortravelcommon.web.problems import ProblemException, unavailable
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.geo_query import Bounds, bounds_query, point_query
 from app.core.time_utils import serialize_utc
 from app.models import PlaceId, PlaceList, PlaceListItem, SourceFeature
 from app.schemas import (ExportListedPlace, ExportPlace, ExportPlaceBatch, ExportPlaceBatchItem, ExportPlaceDetail, ExportPlaceList,
@@ -126,14 +127,11 @@ def _datasets(names: list[str] | None) -> list[str]:
     return names or [key for key, dataset in DATASETS.items() if dataset.kind != "notice"]
 
 
-def _bbox(value: str) -> tuple[float, float, float, float]:
-    try:
-        west, south, east, north = (float(part) for part in value.split(","))
-    except ValueError:
-        raise HTTPException(422, "bbox는 `서,남,동,북` 네 숫자입니다.") from None
+def _bounds(bounds: Annotated[Bounds, Depends(bounds_query)]) -> Bounds:
+    west, south, east, north = bounds
     if not (west < east and south < north and in_korea(west, south) and in_korea(east, north)):
-        raise HTTPException(422, "bbox는 우리나라 안에서 서<동, 남<북이어야 합니다.")
-    return west, south, east, north
+        raise HTTPException(422, "범위는 우리나라 안에서 서<동, 남<북이어야 합니다.")
+    return bounds
 
 
 def build_service_place_router(
@@ -145,14 +143,14 @@ def build_service_place_router(
     @router.get("", response_model=ExportPlaceList)
     @bounded
     async def places_in_bounds(
-        bbox: Annotated[str, Query(max_length=100, description="`서,남,동,북`(WGS84)")],
+        bounds: Annotated[Bounds, Depends(_bounds)],
         dataset: Datasets = None,
         listed: Annotated[bool, Query(description="추천 명단에 든 곳만")] = False,
         limit: Annotated[int, Query(ge=1, le=MAX_PLACES)] = 200,
         session: AsyncSession = Depends(get_db),
     ) -> ExportPlaceList:
         """화면 안의 장소. 많으면 앞에서부터 자르고 `truncated`가 참이다. 소비자는 더 확대하도록 안내한다."""
-        west, south, east, north = _bbox(bbox)
+        west, south, east, north = bounds
         sources = _datasets(dataset)
         await begin_snapshot(session)
         same = await forests.get(session)
@@ -210,13 +208,12 @@ def build_service_place_router(
     @router.get("/containing", response_model=ExportPlaceList)
     @bounded
     async def areas_containing(
-        latitude: Annotated[float, Query(ge=32, le=39.5, allow_inf_nan=False)],
-        longitude: Annotated[float, Query(ge=123, le=133, allow_inf_nan=False)],
+        point: Annotated[tuple[float, float], Depends(point_query)],
         session: AsyncSession = Depends(get_db),
     ) -> ExportPlaceList:
         """이 좌표를 덮는 국립공원과 보호지역. 작은 면이 앞이다. 없으면 빈 목록이다. 자르지 않는다."""
         await begin_snapshot(session)
-        ids = await areas.find(session, longitude, latitude)
+        ids = await areas.find(session, point[1], point[0])
         rows = (await session.execute(_active().where(SourceFeature.id.in_(ids)))).all() if ids else []
         return await _list(session, sorted(rows, key=lambda row: ids.index(row.id)), len(rows), SameForests())
 

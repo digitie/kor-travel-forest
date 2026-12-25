@@ -92,7 +92,7 @@
         "description": "관리 화면 rail 하단 AdminIdentity 표시용. 역할은 위계 순서(viewer → operator → admin)다.",
         "properties": {
           "actor": {
-            "description": "관리 BFF가 실은 세션 사용자(`x-forest-admin-actor`). 없으면 forest-admin.",
+            "description": "관리 BFF가 실은 세션 사용자(`X-Kor-Travel-Forest-Actor`). 없으면 forest-admin.",
             "title": "Actor",
             "type": "string"
           },
@@ -1545,18 +1545,9 @@
       },
       "HealthResponse": {
         "properties": {
-          "database": {
-            "title": "Database",
-            "type": "string"
-          },
           "release_sha": {
             "title": "Release Sha",
             "type": "string"
-          },
-          "seeded": {
-            "description": "수집에 한 번이라도 성공한 원천이 있는가",
-            "title": "Seeded",
-            "type": "boolean"
           },
           "status": {
             "title": "Status",
@@ -1565,8 +1556,6 @@
         },
         "required": [
           "status",
-          "database",
-          "seeded",
           "release_sha"
         ],
         "title": "HealthResponse",
@@ -7535,7 +7524,7 @@
       "ProblemDetails": {
         "properties": {
           "code": {
-            "description": "가산 확장: 기계 판독 사유(UPPER_SNAKE, ADR-005·ADR-013 개정 2026-11-24). 없거나 모르는 값이면 예전과 같은 뜻으로 다룬다. /v1/service/exports/* 503은 EXPORT_SOURCE_NOT_CURRENT·EXPORT_NO_HISTORY·EXPORT_BUSY·EXPORT_PREPARE_TIMEOUT·TRANSIENT_DB이며 Retry-After(초) 헤더를 함께 준다.",
+            "description": "기계 판독 사유(UPPER_SNAKE). 모르는 값이면 상태 코드만으로 다룬다. 사유를 따로 정하지 않은 오류는 상태마다 같은 값(`UNAUTHORIZED`, `FORBIDDEN`, `ROUTE_NOT_FOUND`, `METHOD_NOT_ALLOWED`, `CONFLICT`, `VALIDATION_ERROR`, `RATE_LIMITED`, `INTERNAL_ERROR`, `BAD_GATEWAY`, `SERVICE_UNAVAILABLE`, `GATEWAY_TIMEOUT`, `HTTP_ERROR`)이다. /v1/service/exports/* 503은 EXPORT_SOURCE_NOT_CURRENT·EXPORT_NO_HISTORY·EXPORT_BUSY·EXPORT_PREPARE_TIMEOUT·TRANSIENT_DB이며 Retry-After(초) 헤더를 함께 준다.",
             "pattern": "^[A-Z][A-Z0-9_]*$",
             "type": "string"
           },
@@ -7598,6 +7587,7 @@
           "status",
           "detail",
           "instance",
+          "code",
           "request_id",
           "errors"
         ],
@@ -9139,9 +9129,9 @@
     },
     "securitySchemes": {
       "ForestAdminToken": {
-        "description": "관리 화면의 서버가 싣는다. 역할은 `X-Forest-Admin-Roles`로 함께 보낸다.",
+        "description": "관리 화면의 서버가 싣는다. 역할은 `X-Kor-Travel-Forest-Roles`로 함께 보낸다. 옛 이름 `X-Forest-Admin-…`도 받는다.",
         "in": "header",
-        "name": "X-Forest-Admin-Token",
+        "name": "X-Kor-Travel-Forest-Admin-Proxy-Secret",
         "type": "apiKey"
       },
       "ForestServiceToken": {
@@ -9160,6 +9150,7 @@
   "paths": {
     "/health": {
       "get": {
+        "description": "프로세스가 살아 있는지. DB는 `/readyz`가 본다.",
         "operationId": "health_health_get",
         "responses": {
           "200": {
@@ -13445,18 +13436,6 @@
         "operationId": "public_map_v1_public_map_get",
         "parameters": [
           {
-            "description": "`서,남,동,북`(WGS84). 지도에서 보이는 범위",
-            "in": "query",
-            "name": "bbox",
-            "required": true,
-            "schema": {
-              "description": "`서,남,동,북`(WGS84). 지도에서 보이는 범위",
-              "maxLength": 100,
-              "title": "Bbox",
-              "type": "string"
-            }
-          },
-          {
             "description": "타일 512px 기준 확대 단계",
             "in": "query",
             "name": "zoom",
@@ -13497,6 +13476,93 @@
               "description": "종류. 여러 번 쓴다. 없으면 화장실을 뺀 전체다",
               "title": "Kinds"
             }
+          },
+          {
+            "description": "범위의 서쪽 경도(WGS84). 네 값을 함께 보낸다",
+            "in": "query",
+            "name": "min_lon",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "범위의 서쪽 경도(WGS84). 네 값을 함께 보낸다",
+              "title": "Min Lon"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_lat",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Lat"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_lon",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Lon"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_lat",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Lat"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "옛 이름. `서,남,동,북`(WGS84)을 한 문자열로 적는다. 네 값과 함께 쓰지 않는다",
+            "in": "query",
+            "name": "bbox",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "deprecated": true,
+              "description": "옛 이름. `서,남,동,북`(WGS84)을 한 문자열로 적는다. 네 값과 함께 쓰지 않는다",
+              "title": "Bbox"
+            }
           }
         ],
         "responses": {
@@ -13509,6 +13575,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
           },
           "422": {
             "content": {
@@ -13891,18 +13967,6 @@
         "operationId": "places_in_bounds_v1_service_exports_places_get",
         "parameters": [
           {
-            "description": "`서,남,동,북`(WGS84)",
-            "in": "query",
-            "name": "bbox",
-            "required": true,
-            "schema": {
-              "description": "`서,남,동,북`(WGS84)",
-              "maxLength": 100,
-              "title": "Bbox",
-              "type": "string"
-            }
-          },
-          {
             "description": "데이터셋 이름. 여러 번 쓸 수 있고, 없으면 전체다",
             "in": "query",
             "name": "dataset",
@@ -13947,6 +14011,93 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "description": "범위의 서쪽 경도(WGS84). 네 값을 함께 보낸다",
+            "in": "query",
+            "name": "min_lon",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "범위의 서쪽 경도(WGS84). 네 값을 함께 보낸다",
+              "title": "Min Lon"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_lat",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Lat"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_lon",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Lon"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_lat",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Lat"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "옛 이름. `서,남,동,북`(WGS84)을 한 문자열로 적는다. 네 값과 함께 쓰지 않는다",
+            "in": "query",
+            "name": "bbox",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "deprecated": true,
+              "description": "옛 이름. `서,남,동,북`(WGS84)을 한 문자열로 적는다. 네 값과 함께 쓰지 않는다",
+              "title": "Bbox"
+            }
           }
         ],
         "responses": {
@@ -13959,6 +14110,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
           },
           "404": {
             "content": {
@@ -13998,7 +14159,7 @@
                 }
               }
             },
-            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. 선택 확장 code와 Retry-After를 본다",
+            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. `code`와 Retry-After를 본다",
             "headers": {
               "Retry-After": {
                 "description": "다시 요청하기 전 기다릴 초. 본문 code가 있을 때 함께 준다.",
@@ -14093,7 +14254,7 @@
                 }
               }
             },
-            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. 선택 확장 code와 Retry-After를 본다",
+            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. `code`와 Retry-After를 본다",
             "headers": {
               "Retry-After": {
                 "description": "다시 요청하기 전 기다릴 초. 본문 code가 있을 때 함께 준다.",
@@ -14123,24 +14284,82 @@
         "parameters": [
           {
             "in": "query",
-            "name": "latitude",
-            "required": true,
+            "name": "lat",
+            "required": false,
             "schema": {
-              "maximum": 39.5,
-              "minimum": 32,
-              "title": "Latitude",
-              "type": "number"
+              "anyOf": [
+                {
+                  "maximum": 39.5,
+                  "minimum": 32,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lat"
             }
           },
           {
             "in": "query",
-            "name": "longitude",
-            "required": true,
+            "name": "lon",
+            "required": false,
             "schema": {
-              "maximum": 133,
-              "minimum": 123,
-              "title": "Longitude",
-              "type": "number"
+              "anyOf": [
+                {
+                  "maximum": 133,
+                  "minimum": 123,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lon"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "옛 이름. `lat`을 쓴다",
+            "in": "query",
+            "name": "latitude",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 39.5,
+                  "minimum": 32,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "deprecated": true,
+              "description": "옛 이름. `lat`을 쓴다",
+              "title": "Latitude"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "옛 이름. `lon`을 쓴다",
+            "in": "query",
+            "name": "longitude",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 133,
+                  "minimum": 123,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "deprecated": true,
+              "description": "옛 이름. `lon`을 쓴다",
+              "title": "Longitude"
             }
           }
         ],
@@ -14154,6 +14373,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "애플리케이션 오류"
           },
           "404": {
             "content": {
@@ -14193,7 +14422,7 @@
                 }
               }
             },
-            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. 선택 확장 code와 Retry-After를 본다",
+            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. `code`와 Retry-After를 본다",
             "headers": {
               "Retry-After": {
                 "description": "다시 요청하기 전 기다릴 초. 본문 code가 있을 때 함께 준다.",
@@ -14281,7 +14510,7 @@
                 }
               }
             },
-            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. 선택 확장 code와 Retry-After를 본다",
+            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. `code`와 Retry-After를 본다",
             "headers": {
               "Retry-After": {
                 "description": "다시 요청하기 전 기다릴 초. 본문 code가 있을 때 함께 준다.",
@@ -14404,7 +14633,7 @@
                 }
               }
             },
-            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. 선택 확장 code와 Retry-After를 본다",
+            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. `code`와 Retry-After를 본다",
             "headers": {
               "Retry-After": {
                 "description": "다시 요청하기 전 기다릴 초. 본문 code가 있을 때 함께 준다.",
@@ -14504,7 +14733,7 @@
                 }
               }
             },
-            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. 선택 확장 code와 Retry-After를 본다",
+            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. `code`와 Retry-After를 본다",
             "headers": {
               "Retry-After": {
                 "description": "다시 요청하기 전 기다릴 초. 본문 code가 있을 때 함께 준다.",
@@ -14620,7 +14849,7 @@
                 }
               }
             },
-            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. 선택 확장 code와 Retry-After를 본다",
+            "description": "현재 집합을 낼 수 없거나 잠시 준비할 수 없음. `code`와 Retry-After를 본다",
             "headers": {
               "Retry-After": {
                 "description": "다시 요청하기 전 기다릴 초. 본문 code가 있을 때 함께 준다.",

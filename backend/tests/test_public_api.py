@@ -91,7 +91,7 @@ def test_the_map_shows_exactly_what_the_list_counts(client):
     assert [cluster["count"] for cluster in body["clusters"]] == [grouped[index] for index in range(len(body["clusters"]))] != []
     far = client.get("/v1/public/map", params={"bbox": AREA, "zoom": 15}).json()
     assert far["clusters"] == [] and len(far["items"]) == 5
-    only = client.get("/v1/public/map", params={"bbox": "120,30,140,45", "zoom": 6, "kinds": ["park", "restroom"]}).json()
+    only = client.get("/v1/public/map", params={"min_lon": 120, "min_lat": 30, "max_lon": 140, "max_lat": 45, "zoom": 6, "kinds": ["park", "restroom"]}).json()
     assert [item["name"] for item in only["items"]] == ["정릉탐방안내소"]
     assert "restroom" in client.get("/v1/public/map", params={"bbox": AREA, "zoom": 12, "kinds": "restroom"}).json()["counts"]
 
@@ -341,7 +341,7 @@ def test_every_public_database_read_waits_for_its_turn(client, monkeypatch):
         assert full.get(f"/v1/public/trails/{trail['id']}").status_code == 503
 
 
-@pytest.mark.parametrize("query", ["map", "map?bbox=1,2,3&zoom=9", "map?bbox=nan,1,2,3&zoom=9", f"map?bbox={AREA}&zoom=99",
+@pytest.mark.parametrize("query", ["map", "map?min_lon=127&zoom=9", "map?bbox=1,2,3&zoom=9", "map?bbox=nan,1,2,3&zoom=9", f"map?bbox={AREA}&zoom=99",
                                    f"map?bbox={AREA}&zoom=9&kinds=secret", "search?q=가", "search?q=%20%20가", "places/북한산"])
 def test_bad_requests_are_refused(client, query):
     assert client.get(f"/v1/public/{query}").status_code == 422

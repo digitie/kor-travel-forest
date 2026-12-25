@@ -68,6 +68,10 @@ describe("Ops BFF", () => {
     expect(headers.get("x-forest-admin-token")).toBe(token);
     expect(headers.get("x-forest-admin-actor")).toMatch(/^[a-f0-9]{64}$/);
     expect(headers.get("x-forest-admin-actor-name")).toBe("admin");
+    // 옛 이름과 새 이름을 같은 값으로 함께 보낸다. 브라우저가 보낸 값은 어느 이름으로도 넘어가지 않는다.
+    for (const [legacy, name] of [["token", "admin-proxy-secret"], ["actor", "actor"], ["actor-name", "actor-name"], ["roles", "roles"]]) {
+      expect(headers.get(`x-kor-travel-forest-${name}`)).toBe(headers.get(`x-forest-admin-${legacy}`));
+    }
     expect(headers.get("x-request-id")).not.toBe("browser");
     expect(headers.get("cookie")).toBeNull();
     expect(response.headers.get("x-request-id")).toBe(headers.get("x-request-id"));
