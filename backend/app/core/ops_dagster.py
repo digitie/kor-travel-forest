@@ -14,6 +14,7 @@ from kortravelcommon.dagster_diagnostics import (
     ACTIVE_RUN_STATUSES,
     TERMINAL_RUN_STATUSES,
     TICK_STATUSES,
+    UNFINISHED_RUN_STATUSES,
 )
 from kortravelcommon.dagster_ops import RunAction, execute_run_action, supports_full_reexecution
 from kortravelcommon.dagster_run_scope import matches_run, matches_run_events
@@ -23,6 +24,8 @@ from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
 from app.core.ops_bridge import REPOSITORY, _graphql_url
 
 ACTIVE = ACTIVE_RUN_STATUSES
+# 받아 온 상태를 가를 때만 쓴다. 옛 Dagster가 모르는 상태가 들어 있어 조회 조건에 넣으면 조회가 통째로 거절된다.
+UNFINISHED = UNFINISHED_RUN_STATUSES
 TERMINAL = TERMINAL_RUN_STATUSES
 LAUNCHABLE = frozenset({
     "recreation_forest_collection_job", "arboretum_collection_job", "forest_welfare_collection_job",

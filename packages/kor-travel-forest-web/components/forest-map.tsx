@@ -7,11 +7,12 @@ import { MapStatusOverlay, createMapStatusFallback, useMapBasemap } from "@kor-t
 import { MapMarkerSkipLink, MapMarkerSkipTarget } from "@kor-travel/ui/map-marker-skip";
 import { clusterCountLabel } from "@kor-travel/ui/map-markers";
 import { focusClusterCanvas, MapOverlapPicker } from "@kor-travel/ui/map-presentation";
+import { MapClusterMark, MapMark } from "@kor-travel/ui/map-shell";
 import { NEUTRAL_TILE_DATA_URI, parseVWorldBrowserKey } from "@kor-travel/ui/vworld-key";
 
 import type { Cluster, Course, MapData, MapItem, Place, Trail } from "@/lib/api";
 import { KINDS, kindColor } from "@/lib/format";
-import { bunchFacilities, bunchPixels, closer, MAX_ZOOM, picks, TRAIL_ZOOM, trailOffsets } from "@/lib/spread";
+import { bunchFacilities, closer, MAX_ZOOM, picks, TRAIL_ZOOM, trailOffsets } from "@/lib/spread";
 import { KindIcon } from "./kind-icon";
 
 maplibregl.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
@@ -41,7 +42,7 @@ function seen(map: MapLibreMap, bottom: number): Seen {
 
 /** 처음에 보일 범위(서, 남, 동, 북). 수도권 북쪽부터 제주까지다. */
 const COUNTRY: [number, number, number, number] = [126, 33.2, 129.5, 38.4];
-/** 휴대폰에서 검색창과 종류 단추가 가리는 높이(globals.css의 펼친 목록과 같다). */
+/** 휴대폰에서 검색창과 종류 단추가 가리는 높이(map-shell.css의 펼친 목록과 같다). */
 const TOP_COVER = 116;
 /** 첫 자료가 오면 늘어날 시트의 두 줄과 지도 출처의 자리. */
 const BOTTOM_ROOM = 96;
@@ -145,27 +146,24 @@ const kindName = (place: Place) => KINDS.find(({ kind }) => kind === place.kind)
 
 function Pin({ place, label = false, chosen = false, small = false, offset, onSelect }: { place: Place; label?: boolean; small?: boolean; offset?: [number, number]; chosen?: boolean; onSelect?: (place: Place) => void }) {
   return <Marker lngLat={[place.longitude, place.latitude]} ariaLabel={`${place.name}, ${kindName(place)}`} interactionId={`place:${place.id}`}
-    offset={offset ?? HERE} className={chosen ? "pin chosen" : small ? "pin small" : "pin"} zIndex={chosen ? 4 : undefined} onClick={onSelect && (() => onSelect(place))}>
-    <span className="marker" style={kindColor(place.kind)} title={place.name}>
-      <span className="vis"><KindIcon icon={place.icon} /></span>
-      {label ? <span className="marker-label" aria-hidden="true">{place.name}</span> : null}
+    offset={offset ?? HERE} zIndex={chosen ? 4 : undefined} onClick={onSelect && (() => onSelect(place))}>
+    <span className="contents" title={place.name}>
+      <MapMark color={kindColor(place.kind)} size={chosen ? "chosen" : small ? "small" : undefined} label={label ? place.name : null}><KindIcon icon={place.icon} /></MapMark>
     </span>
   </Marker>;
 }
 
 /** 여러 곳을 묶은 표식. 산길 화면의 시설 묶음(`small`)은 시설과 같은 색이고 작다. */
 function Bunch({ cluster, index, pick, small = false, onOpen }: { cluster: Cluster; index: number; pick: boolean; small?: boolean; onOpen: (cluster: Cluster, index: number, element: HTMLElement) => void }) {
-  return <Marker lngLat={[cluster.longitude, cluster.latitude]} isCluster zIndex={3} className={small ? "bunch small" : "bunch"} interactionId={`cluster:${index}`}
+  return <Marker lngLat={[cluster.longitude, cluster.latitude]} isCluster zIndex={3} interactionId={`cluster:${index}`}
     ariaLabel={`${clusterCountLabel(cluster.count)} 묶음, ${pick ? "눌러 고르기" : "눌러 확대"}`}
     onClick={(_event, _context, marker) => onOpen(cluster, index, marker.getElement())}>
-    <span className="marker" style={small ? kindColor("park") : undefined}><span className="vis" style={small ? undefined : bunchSize(cluster.count)}>{cluster.count.toLocaleString()}</span></span>
+    {small ? <MapMark color={kindColor("park")} size="small" className="small-bunch">{cluster.count.toLocaleString()}</MapMark> : <MapClusterMark count={cluster.count} />}
   </Marker>;
 }
 
 /** 지도가 준비되기 전의 자리. 바꾸면 지도가 옮겨 가므로 늘 같은 값을 넘긴다. */
 const CENTER: [number, number] = [127.75, 35.8];
-
-const bunchSize = (count: number) => ({ "--size": `${bunchPixels(count)}px` }) as React.CSSProperties;
 
 export type ForestMapProps = {
   data: MapData | null; zoom: number; trail: Trail | null; course: Course | null; chosen: Place | null; me: [number, number] | null;
@@ -205,7 +203,7 @@ export default function ForestMap({ data, zoom, trail, course, chosen, me, listI
     onMove(center, closer(zoom));
   };
 
-  return <div ref={container} className="map" role="region" aria-label="숲·산 지도" tabIndex={-1}>
+  return <div ref={container} className="kt-map-shell-map" role="region" aria-label="숲·산 지도" tabIndex={-1}>
     <MapMarkerSkipLink targetId={skipId} label="지도 건너뛰기" />
     <VWorldMapView apiKey={VWORLD_KEY} center={CENTER} zoom={6} minZoom={5} maxZoom={MAX_ZOOM} className="map-canvas" {...basemap.mapProps}
       navigation={false} geolocate={false} scale={false} loadTimeoutMs={15_000} loadingSkeleton={<MapStatusOverlay state="loading" />}

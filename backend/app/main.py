@@ -155,21 +155,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.settings = resolved_settings
         # 백업·복원은 한 번에 하나만 돈다.
         app.state.maintenance_lock = asyncio.Lock()
-        startup_warmup_task = None
+        warmup_tasks: list[asyncio.Task[None]] = []
         app.state.provider_key_task = asyncio.create_task(provider_keys.watch())
         try:
             # yield 전에는 기다리지 않는다(task만 만든다 — 포트 개방을 늦추지 않는다).
             if engine.dialect.name == "postgresql":
-                startup_warmup_task = asyncio.create_task(run_startup_warmup(engine))
+                warmup_tasks.append(asyncio.create_task(run_startup_warmup(engine)))
+            if ops_api.enabled:
+                warmup_tasks.append(asyncio.create_task(ops_api.collections.warm()))
             yield
         finally:
             app.state.provider_key_task.cancel()
             with suppress(asyncio.CancelledError):
                 await app.state.provider_key_task
-            if startup_warmup_task is not None:
-                startup_warmup_task.cancel()
+            for task in warmup_tasks:
+                task.cancel()
                 with suppress(asyncio.CancelledError):
-                    await startup_warmup_task
+                    await task
             await engine.dispose()
 
     app = FastAPI(

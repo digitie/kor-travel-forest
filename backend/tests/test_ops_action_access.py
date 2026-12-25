@@ -197,7 +197,7 @@ async def test_admin_reads_others_action_but_never_settles_it(api, result):
     data = response.json()["data"]
     assert (data["action_id"], data["result"], data["actor_name"], data["read_only"]) == (
         action_id, result or "unknown", "다른 관리자", True)
-    assert data["effect"] == {"actor_name": "다른 관리자"}
+    assert data["effect"] is None  # 이름만 있으면 결과가 없는 것과 같다.
     assert data["reason_code"] == (None if result else "IDEMPOTENCY_IN_PROGRESS")
     params = rest.reads.rows.await_args.args[1]
     assert (params["action_id"], params["self"]) == (action_id, sub)
@@ -353,8 +353,10 @@ async def test_failure_alias_keeps_distinct_original_digests_and_scrubs_ledger(m
     action_id = str(uuid4())
     for params in ({}, {"memo": None}, {"memo": "canary-a"}, {"memo": "canary-b"}):
         req = ops_actions.validate(OpsActionRequest(**BODY, params=params), action_id)
-        await actions.begin(ACTOR, action_id, req, None)
+        await actions.begin(ACTOR, action_id, req, None, "시험 관리자")
     bodies = [entry.kwargs["body"] for entry in actions.store.begin.await_args_list]
+    # 결과를 적기 전에 끊겨도 누가 했는지 남게 시작할 때 이름을 넘긴다.
+    assert {entry.kwargs["actor_name"] for entry in actions.store.begin.await_args_list} == {"시험 관리자"}
     assert all(body["target"] == BODY["target"] for body in bodies)
     assert [body["params"] for body in bodies] == [{}, {"memo": None}, {"memo": "[REDACTED]"}, {"memo": "[REDACTED]"}]
     assert len({body["forest_digest"] for body in bodies}) == 4

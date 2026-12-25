@@ -1,13 +1,17 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { LocateFixedIcon, SearchIcon, XIcon } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { LocateFixedIcon } from "lucide-react";
 import { Toast } from "@kor-travel/toast";
 import { useBackDismiss } from "@kor-travel/ui/back-dismiss";
 import { DetailSheet, DetailSheetHandle } from "@kor-travel/ui/detail-sheet";
 import { MapStatusOverlay } from "@kor-travel/ui/map-engine";
-import { useImeSearch } from "@kor-travel/ui/use-ime-search";
+import { MAP_SHELL_WIDE, MapDot, MapListSheet, MapRows, MapSearchResults, MapShell, MapShellBody, MapShellChip, MapShellChips, MapShellSearch, MapShellTop, useMapSheet } from "@kor-travel/ui/map-shell";
+import { shareText } from "@kor-travel/ui/share-text";
+import { useSheetSwipe } from "@kor-travel/ui/sheet-swipe";
+import { useMediaQuery } from "@kor-travel/ui/use-media-query";
+import { requestUserPosition } from "@kor-travel/ui/user-position";
 
 import { ApiError, useApi, type Course, type Kind, type Loaded, type MapData, type Place, type PlaceDetail, type SearchResult, type SourceState, type Trail } from "@/lib/api";
 import { boundsOf, byDistance, countText, courseTitle, DEFAULT_KINDS, KINDS, kindColor, RESTROOM_MIN_ZOOM, type Sort } from "@/lib/format";
@@ -16,42 +20,14 @@ import { CourseDetails, Pending, PlaceDetails, SourceDetails, TrailDetails } fro
 import type { Camera, Seen } from "./forest-map";
 import { PlaceRow } from "./place-row";
 
-const ForestMap = dynamic(() => import("./forest-map"), { ssr: false, loading: () => <div className="map"><MapStatusOverlay state="loading" /></div> });
+const ForestMap = dynamic(() => import("./forest-map"), { ssr: false, loading: () => <div className="kt-map-shell-map"><MapStatusOverlay state="loading" /></div> });
 
-/** 목록과 상세를 왼쪽 패널에 두는 화면. 가로로 눕힌 휴대폰은 아래 시트를 두면 지도가 남지 않는다. globals.css와 같다. */
-const WIDE = "(min-width: 64rem), (min-width: 37.5rem) and (max-height: 30rem)";
-/** 목록이 있는 시트의 높이와, 그때 줄이 보이는 최소 높이. globals.css의 `--sheet`로 넘긴다. */
-const SHEET = 264, ROWS = 108;
 const TITLE = "숲·산 지도";
-
-function useWide() {
-  return useSyncExternalStore(notify => {
-    const media = window.matchMedia(WIDE);
-    media.addEventListener("change", notify);
-    return () => media.removeEventListener("change", notify);
-  }, () => window.matchMedia(WIDE).matches, () => false);
-}
 
 /** 상세 위에 다시 연 상세. 뒤로 가기 한 번에 하나씩 닫는다. */
 function BackLayer({ onDismiss }: { onDismiss: () => void }) {
   useBackDismiss({ open: true, onDismiss });
   return null;
-}
-
-/** 휴대폰의 목록 손잡이. 누르거나 위아래로 밀면 한 단계 바뀐다. */
-function Handle({ expanded, onChange }: { expanded: boolean; onChange: (expanded: boolean) => void }) {
-  const from = useRef<number | null>(null);
-  const swiped = useRef(false);
-  return <button type="button" className="handle" aria-label={expanded ? "목록 줄이기" : "목록 크게 보기"} aria-expanded={expanded}
-    onPointerDown={event => { from.current = event.clientY; swiped.current = false; event.currentTarget.setPointerCapture(event.pointerId); }}
-    onPointerUp={event => {
-      const moved = event.clientY - (from.current ?? event.clientY);
-      from.current = null;
-      if (Math.abs(moved) < 24) return;
-      swiped.current = true;
-      onChange(moved < 0);
-    }}
-    onClick={() => { if (!swiped.current) onChange(!expanded); swiped.current = false; }} />;
 }
 
 const viewOf = (target: Place): View => target.kind === "trail" ? { type: "trail", id: target.id } : { type: "place", id: target.id };
@@ -75,12 +51,9 @@ function useAddress(view: View | undefined, name: string | null) {
 
 async function shareUrl(title: string, say: (text: string) => void) {
   const url = window.location.href;
-  try {
-    if (navigator.share) await navigator.share({ title, url });
-    else { await navigator.clipboard.writeText(url); say("주소를 복사했습니다."); }
-  } catch (error) {
-    if ((error as Error).name !== "AbortError") say("공유하지 못했습니다. 주소창의 주소를 복사해 주세요.");
-  }
+  const result = await shareText({ title, url }, url);
+  if (result === "copied") say("주소를 복사했습니다.");
+  if (result === "failed" || result === "unsupported") say("공유하지 못했습니다. 주소창의 주소를 복사해 주세요.");
 }
 
 function summaryOf(kinds: readonly Kind[], map: Loaded<MapData>, data: MapData | null): string {
@@ -92,45 +65,28 @@ function summaryOf(kinds: readonly Kind[], map: Loaded<MapData>, data: MapData |
 
 type HomeProps = {
   map: Loaded<MapData>; data: MapData | null; kinds: readonly Kind[]; seen: Seen | null; me: [number, number] | null; expanded: boolean; hidden: boolean;
-  rows: ReturnType<typeof byDistance>; onExpand: (expanded: boolean) => void; onSelect: (place: Place) => void; onSources: () => void; onMeasure: (height: number) => void;
+  rows: ReturnType<typeof byDistance>; onExpand: (expanded: boolean) => void; onSelect: (place: Place) => void; onSources: () => void; onFrameChange: (height: number) => void;
 };
-
-/** 손잡이, 머리글, 출처 줄이 차지하는 높이를 알린다. 글자 크기와 화면 폭에 따라 달라진다. */
-function useFrameHeight(onMeasure: (height: number) => void) {
-  const box = useRef<HTMLElement>(null);
-  const measure = useEffectEvent((parts: HTMLElement[]) => onMeasure(parts.reduce((sum, part) => sum + part.offsetHeight, 0)));
-  useEffect(() => {
-    const parts = [...box.current?.querySelectorAll<HTMLElement>(":scope > :not(.scroll)") ?? []];
-    const observer = new ResizeObserver(() => measure(parts));
-    for (const part of parts) observer.observe(part);
-    return () => observer.disconnect();
-  }, []);
-  return box;
-}
 
 function HomeHead({ map, data, kinds, seen }: Pick<HomeProps, "map" | "data" | "kinds" | "seen">) {
   const restroomHidden = kinds.includes("restroom") && seen !== null && seen.zoom < RESTROOM_MIN_ZOOM;
-  return <div className="home-head">
+  return <>
     <h2>이 화면</h2>
-    <p className="quiet" role="status">{summaryOf(kinds, map, data)}</p>
-    {data?.truncated ? <p className="quiet">확대하면 목록이 나옵니다.</p> : null}
-    {restroomHidden ? <p className="quiet">화장실은 더 확대하면 나옵니다.</p> : null}
-    {map.error ? <button type="button" className="tag" onClick={map.retry}>다시 시도</button> : null}
-  </div>;
+    <p className="kt-map-quiet" role="status">{summaryOf(kinds, map, data)}</p>
+    {data?.truncated ? <p className="kt-map-quiet">확대하면 목록이 나옵니다.</p> : null}
+    {restroomHidden ? <p className="kt-map-quiet">화장실은 더 확대하면 나옵니다.</p> : null}
+    {map.error ? <button type="button" className="kt-map-tag" onClick={map.retry}>다시 시도</button> : null}
+  </>;
 }
 
-function HomeList({ map, data, kinds, seen, me, expanded, hidden, rows, onExpand, onSelect, onSources, onMeasure }: HomeProps) {
-  const box = useFrameHeight(onMeasure);
-  return <section ref={box} className="home" aria-label="이 화면의 장소" data-expanded={expanded} data-stale={map.late || undefined} inert={hidden}>
-    <Handle expanded={expanded} onChange={onExpand} />
-    <HomeHead {...{ map, data, kinds, seen }} />
+function HomeList({ map, data, kinds, seen, me, expanded, hidden, rows, onExpand, onSelect, onSources, onFrameChange }: HomeProps) {
+  return <MapListSheet label="이 화면의 장소" stale={map.late} onExpandedChange={onExpand} {...{ expanded, hidden, onFrameChange }}
+    head={<HomeHead {...{ map, data, kinds, seen }} />}
+    foot={<><span>출처 산림청, 국립공원공단, 한국등산·트레킹지원센터 등</span><button type="button" aria-label="자료 출처 모두 보기" onClick={onSources}>모두 보기</button></>}>
     {/* 줄 수가 많아도 지도에 보이는 수만큼 모두 낸다. 화면 밖의 줄은 브라우저가 그리지 않는다. */}
-    <div className="scroll">
-      {rows.length ? <><p className="sr-only">{me ? "내 위치" : "지도 가운데"}에서 가까운 순서입니다.</p>
-        <ul className="rows">{rows.map(({ item, meters }) => <PlaceRow key={item.id} place={item} meters={meters} onSelect={onSelect} />)}</ul></> : null}
-    </div>
-    <div className="foot"><span>출처 산림청, 국립공원공단, 한국등산·트레킹지원센터 등</span><button type="button" aria-label="자료 출처 모두 보기" onClick={onSources}>모두 보기</button></div>
-  </section>;
+    {rows.length ? <><p className="sr-only">{me ? "내 위치" : "지도 가운데"}에서 가까운 순서입니다.</p>
+      <MapRows>{rows.map(({ item, meters }) => <PlaceRow key={item.id} place={item} meters={meters} onSelect={onSelect} />)}</MapRows></> : null}
+  </MapListSheet>;
 }
 
 function resultText({ data, error, loading }: Loaded<SearchResult>, query: string): string {
@@ -139,13 +95,6 @@ function resultText({ data, error, loading }: Loaded<SearchResult>, query: strin
   if (!data || loading) return "찾는 중입니다.";
   if (!data.items.length) return `'${query}'에 맞는 곳이 없습니다.`;
   return `${data.items.length}곳${data.truncated ? "까지 보여 줍니다. 이름을 더 적어 보세요." : ""}`;
-}
-
-function Results({ found, query, hidden, onSelect }: { found: Loaded<SearchResult>; query: string; hidden: boolean; onSelect: (place: Place) => void }) {
-  return <section className="results" aria-label="검색 결과" inert={hidden}>
-    <p className="quiet" role="status">{resultText(found, query)}</p>
-    <div className="scroll"><ul className="rows">{found.data?.items.map(item => <PlaceRow key={item.id} place={item} onSelect={onSelect} />)}</ul></div>
-  </section>;
 }
 
 type DetailsProps = {
@@ -170,22 +119,30 @@ function DetailContent({ view, place, trail, course, sources, sort, onSort, onCo
 function TopBar({ query, searchKey, kinds, chips, onQuery, onClear, onKinds }: {
   query: string; searchKey: number; kinds: readonly Kind[]; chips: boolean; onQuery: (query: string) => void; onClear: () => void; onKinds: (kinds: readonly Kind[]) => void;
 }) {
-  const input = useRef<HTMLInputElement>(null);
-  const refocus = useRef(false);
-  const search = useImeSearch({ value: query, resetKey: searchKey, normalize: value => value.trim(), onCommit: onQuery });
-  // 지우면 입력칸을 새로 만든다. 지우기 단추로 지웠을 때는 새 입력칸에서 이어 쓰게 한다.
-  useEffect(() => { if (refocus.current) { refocus.current = false; input.current?.focus(); } }, [searchKey]);
   const toggle = (kind: Kind) => onKinds(KINDS.flatMap(item => (item.kind === kind) !== kinds.includes(item.kind) ? [item.kind] : []));
-  return <header className="top">
-    <h1 className="brand"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2 5 11h3l-4 6h6v5h4v-5h6l-4-6h3z" /></svg>{TITLE}</h1>
-    <search className="search">
-      <SearchIcon aria-hidden="true" />
-      <input key={search.inputKey} ref={input} type="search" aria-label="산, 숲, 지역 이름으로 찾기" placeholder="산, 숲, 지역 이름" autoComplete="off" enterKeyHint="search" maxLength={40} {...search.inputProps} />
-      {search.inputProps.value ? <button type="button" aria-label="검색 지우기" onClick={() => { refocus.current = true; onClear(); }}><XIcon aria-hidden="true" /></button> : null}
-    </search>
-    {chips ? <div className="chips" role="group" aria-label="지도에 보일 종류">{KINDS.map(({ kind, name }) =>
-      <button key={kind} type="button" className="chip" aria-pressed={kinds.includes(kind)} style={kindColor(kind)} onClick={() => toggle(kind)}><i className="dot" aria-hidden="true" />{name}</button>)}</div> : null}
-  </header>;
+  return <MapShellTop title={<><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2 5 11h3l-4 6h6v5h4v-5h6l-4-6h3z" /></svg>{TITLE}</>}>
+    <MapShellSearch label="산, 숲, 지역 이름으로 찾기" placeholder="산, 숲, 지역 이름" value={query} resetKey={searchKey} onCommit={onQuery} onClear={onClear} />
+    {chips ? <MapShellChips label="지도에 보일 종류">{KINDS.map(({ kind, name }) =>
+      <MapShellChip key={kind} pressed={kinds.includes(kind)} mark={<MapDot color={kindColor(kind)} />} onClick={() => toggle(kind)}>{name}</MapShellChip>)}</MapShellChips> : null}
+  </MapShellTop>;
+}
+
+/** 상세 시트. 내용이 맨 위일 때 아래로 밀면 닫고, 위로 밀면 펼친다. 같은 일을 손잡이와 닫기 단추로도 한다. */
+function DetailPanel({ view, wide, onClose, children }: { view: View | undefined; wide: boolean; onClose: () => void; children: ReactNode }) {
+  const [sheet, setSheet] = useState<HTMLElement | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  // 닫았다가 다시 열면 요약 높이에서 시작한다.
+  if (!view && expanded) setExpanded(false);
+  const swiping = useSheetSwipe({
+    sheet, scrollSelector: '[data-slot="detail-sheet-body"]', enabled: !wide, onClose, expanded, onExpand: () => setExpanded(true),
+    fullHeight: () => sheet ? parseFloat(getComputedStyle(sheet).maxHeight) : window.innerHeight,
+  });
+  // 공용 시트도 손잡이와 머리글의 끌기를 받는다. 밀고 있는 동안에는 이쪽에 맡긴다.
+  return <DetailSheet ref={setSheet} open={Boolean(view)} contentKey={view && viewKey(view)} dockedQuery={MAP_SHELL_WIDE} className="kt-map-shell-detail" expanded={expanded}
+    onClose={() => { if (!swiping.current) onClose(); }} onExpandedChange={next => { if (!swiping.current) setExpanded(next); }}>
+    <DetailSheetHandle data-sheet-grab=""><span /></DetailSheetHandle>
+    {children}
+  </DetailSheet>;
 }
 
 /** 마지막 부탁. `center`가 없으면 지금 연 곳으로 옮긴다. */
@@ -198,26 +155,6 @@ function cameraOf({ turn, minZoom, center }: Ask, view: View | undefined, place:
   if (view?.type === "trail" && trail?.courses.length) return { turn, bounds: boundsOf(trail.courses.flatMap(item => item.lines)) };
   if (view?.type === "course" && course) return { turn, bounds: boundsOf(course.lines) };
   return null;
-}
-
-/**
- * 시트가 지도를 가리는 높이. 목록을 낼 수 없을 만큼 많으면 틀만 남긴다.
- * 0곳일 때는 줄이지 않는다. 줄이면 가려졌던 곳이 보여 목록이 생기고, 다시 늘리면 사라지기를 되풀이할 수 있다.
- */
-function sheetsOf(wide: boolean, listed: boolean, open: boolean, viewport: number, frame: number) {
-  if (wide) return { sheet: 0, cover: 0 };
-  const sheet = Math.min(listed ? Math.max(SHEET, frame + ROWS) : frame, Math.round((viewport || 900) * .6));
-  return { sheet, cover: open ? Math.min(500, Math.round(viewport * .58)) : sheet };
-}
-
-/** 틀의 높이는 같은 폭에서 늘기만 한다. 줄 수가 바뀔 때마다 지도에 묻는 범위가 흔들리지 않게 한다. */
-function useFrame() {
-  const [frame, setFrame] = useState({ width: 0, height: 0 });
-  const onMeasure = useCallback((height: number) => {
-    const width = window.innerWidth;
-    setFrame(last => last.width === width && last.height >= height ? last : { width, height });
-  }, []);
-  return { frame: frame.height, onMeasure };
 }
 
 function useMapList(seen: Seen | null, kinds: readonly Kind[], me: [number, number] | null) {
@@ -241,15 +178,21 @@ function useDetail(view: View | undefined) {
   return { place, trail, course };
 }
 
-function useMyLocation(say: (text: string) => void, onMove: (center: [number, number], minZoom: number) => void) {
+function useMyLocation(view: View | undefined, say: (text: string) => void, onMove: (center: [number, number], minZoom: number) => void) {
   const [me, setMe] = useState<[number, number] | null>(null);
-  const locate = () => {
-    if (!navigator.geolocation) return say("이 브라우저에서는 내 위치를 쓸 수 없습니다.");
-    navigator.geolocation.getCurrentPosition(({ coords }) => {
-      const point: [number, number] = [coords.longitude, coords.latitude];
+  const asking = useRef<AbortController>(undefined);
+  // 기다리는 동안 다른 곳을 열거나 닫으면 그만둔다. 늦은 답이 보던 곳을 옮기지 않게 한다.
+  useEffect(() => () => asking.current?.abort(), [view]);
+  const locate = async () => {
+    asking.current?.abort();
+    const { signal } = asking.current = new AbortController();
+    const found = await requestUserPosition({ signal });
+    if (found.ok) {
+      const point: [number, number] = [found.position.coords.longitude, found.position.coords.latitude];
       setMe(point);
       onMove(point, 11);
-    }, () => say("내 위치를 알 수 없습니다. 브라우저의 위치 권한을 확인해 주세요."), { timeout: 10_000, maximumAge: 60_000 });
+    } else if (found.reason === "unsupported" || found.reason === "insecure") say("이 브라우저에서는 내 위치를 쓸 수 없습니다.");
+    else if (found.reason !== "cancelled") say("내 위치를 알 수 없습니다. 브라우저의 위치 권한을 확인해 주세요.");
   };
   return { me, locate };
 }
@@ -257,7 +200,6 @@ function useMyLocation(say: (text: string) => void, onMove: (center: [number, nu
 /** 지도 위에 겹쳐 연 것과 그것을 여닫는 일. */
 function useViews() {
   const [views, setViews] = useState<View[]>([]);
-  const [viewport, setViewport] = useState(0);
   const [sort, setSort] = useState<Sort>("start");
   const [asked, setAsked] = useState<Ask>({ turn: 0, minZoom: 12 });
   const view = views.at(-1);
@@ -267,13 +209,7 @@ function useViews() {
   const close = useCallback(() => change(() => []), [change]);
 
   // 주소로 받은 장소를 연다. 서버가 만든 첫 화면에는 주소가 없어 브라우저에서 읽는다.
-  useEffect(() => {
-    setViews(viewsFromQuery(window.location.search));
-    const measure = () => setViewport(window.innerHeight);
-    measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, []);
+  useLayoutEffect(() => { setViews(viewsFromQuery(window.location.search)); }, []);
 
   const start = (next: View, zoom: number) => { setSort("start"); change(() => [next], zoom); };
   const push = (next: View) => change(list => [...list, next]);
@@ -288,7 +224,7 @@ function useViews() {
     const top = list.at(-1);
     return top?.type === "place" ? [...list.slice(0, -1), { type: "trail", id: trail }, { type: "course", id: top.id, trail }] : list;
   });
-  return { view, views, viewport, sort, setSort, asked, move, start, push, pop, close, onSelect, onCourse, toCourse };
+  return { view, views, sort, setSort, asked, move, start, push, pop, close, onSelect, onCourse, toCourse };
 }
 
 function Notice({ notice, onClose }: { notice: { id: number; text: string }; onClose: () => void }) {
@@ -297,7 +233,7 @@ function Notice({ notice, onClose }: { notice: { id: number; text: string }; onC
 }
 
 export function ForestApp() {
-  const wide = useWide();
+  const wide = useMediaQuery(MAP_SHELL_WIDE);
   const [kinds, setKinds] = useState<readonly Kind[]>(DEFAULT_KINDS);
   const [seen, setSeen] = useState<Seen | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -306,8 +242,8 @@ export function ForestApp() {
   const [notice, setNotice] = useState({ id: 0, text: "" });
   const searching = query.length > 0;
   const say = useCallback((text: string) => setNotice(last => ({ id: last.id + 1, text })), []);
-  const { view, views, viewport, sort, setSort, asked, move, start, push, pop, close, onSelect, onCourse, toCourse } = useViews();
-  const { me, locate } = useMyLocation(say, move);
+  const { view, views, sort, setSort, asked, move, start, push, pop, close, onSelect, onCourse, toCourse } = useViews();
+  const { me, locate } = useMyLocation(view, say, move);
   const { map, data, rows } = useMapList(seen, kinds, me);
   const { place, trail, course } = useDetail(view);
   const found = useApi<SearchResult>(query.length > 1 ? `search?q=${encodeURIComponent(query)}` : null, true);
@@ -322,32 +258,31 @@ export function ForestApp() {
   useBackDismiss({ open: expanded && !wide, onDismiss: () => setExpanded(false) });
   useBackDismiss({ open: searching, onDismiss: clearSearch });
 
-  const { frame, onMeasure } = useFrame();
-  const { sheet, cover } = sheetsOf(wide, data?.truncated === false, Boolean(view), viewport, frame);
+  const { sheet, cover, onFrameChange } = useMapSheet({ wide, listed: data?.truncated === false, detailOpen: Boolean(view) });
   const share = (title: string) => shareUrl(title, say);
   // 상세를 연 채 다른 말로 찾으면 상세를 닫고 결과를 보여 준다.
   const onQuery = (next: string) => { if (next && view) close(); setQuery(next); };
 
   return <Toast.Provider swipeDirection="down" duration={4000}>
-    <div className="shell" data-detail={view ? "" : undefined} style={{ "--sheet": `${sheet}px` } as React.CSSProperties}>
-      <div className="panel">
-        <TopBar {...{ query, searchKey, kinds }} chips={!view && (wide || !searching)} onQuery={onQuery} onClear={clearSearch} onKinds={setKinds} />
-        <div className="panel-body">
-          <HomeList {...{ map, data, kinds, seen, me, expanded, onMeasure }} hidden={Boolean(view) || searching} onExpand={setExpanded} onSelect={onSelect} onSources={() => push({ type: "sources" })} rows={rows} />
-          {searching ? <Results found={found} query={query} hidden={Boolean(view)} onSelect={target => start(viewOf(target), 10.5)} /> : null}
-          <DetailSheet open={Boolean(view)} onClose={pop} contentKey={view && viewKey(view)} dockedQuery={WIDE} className="detail">
-            <DetailSheetHandle className="handle"><span /></DetailSheetHandle>
-            {view ? <DetailContent {...{ view, place, trail, course, sources, sort }} deep={views.length > 1} onBack={pop} onClose={close}
-              onSort={setSort} onCourse={onCourse} onPlace={target => push(viewOf(target))} onShare={share} /> : null}
-          </DetailSheet>
-          {views.slice(1).map((item, index) => <BackLayer key={index} onDismiss={pop} />)}
-        </div>
-      </div>
+    <MapShell className="forest" sheet={sheet} detailOpen={Boolean(view)} panel={<>
+      <TopBar {...{ query, searchKey, kinds }} chips={!view && (wide || !searching)} onQuery={onQuery} onClear={clearSearch} onKinds={setKinds} />
+      <MapShellBody>
+        <HomeList {...{ map, data, kinds, seen, me, rows, expanded, onFrameChange }} hidden={Boolean(view) || searching} onExpand={setExpanded} onSelect={onSelect} onSources={() => push({ type: "sources" })} />
+        <MapSearchResults open={searching} hidden={Boolean(view)} label="검색 결과" status={resultText(found, query)}>
+          <MapRows>{found.data?.items.map(item => <PlaceRow key={item.id} place={item} onSelect={target => start(viewOf(target), 10.5)} />)}</MapRows>
+        </MapSearchResults>
+        <DetailPanel view={view} wide={wide} onClose={pop}>
+          {view ? <DetailContent {...{ view, place, trail, course, sources, sort }} deep={views.length > 1} onBack={pop} onClose={close}
+            onSort={setSort} onCourse={onCourse} onPlace={target => push(viewOf(target))} onShare={share} /> : null}
+        </DetailPanel>
+        {views.slice(1).map((item, index) => <BackLayer key={index} onDismiss={pop} />)}
+      </MapShellBody>
+    </>}>
       <ForestMap data={data} zoom={seen?.zoom ?? 6} trail={trail.data} course={course} chosen={placeOf(place.data)} me={me}
         listInset={sheet} coverInset={cover} camera={camera} onMove={move} onSeen={setSeen} onSelect={onSelect} onCourse={onCourse}>
-        <button type="button" className="locate" aria-label="내 위치로" onClick={locate}><LocateFixedIcon aria-hidden="true" /></button>
+        <button type="button" className="kt-map-shell-locate" aria-label="내 위치로" onClick={locate}><LocateFixedIcon aria-hidden="true" /></button>
       </ForestMap>
-    </div>
+    </MapShell>
     <Notice notice={notice} onClose={() => setNotice(last => ({ ...last, text: "" }))} />
     <Toast.Viewport className="toast-viewport" label="알림 ({hotkey})" />
   </Toast.Provider>;

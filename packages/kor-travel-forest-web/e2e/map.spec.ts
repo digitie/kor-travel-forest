@@ -4,7 +4,7 @@ import { CENTER, FOREST, GONE, mock, PLACES, SECOND, TRAIL } from "./fixtures";
 
 const PHONE = { width: 390, height: 844 };
 const list = (page: Page) => page.getByRole("region", { name: "이 화면의 장소" });
-const sheet = (page: Page) => page.locator(".detail");
+const sheet = (page: Page) => page.locator(".kt-detail-sheet");
 const row = (page: Page, name: string) => list(page).getByRole("button", { name });
 const markers = (page: Page) => page.locator(".maplibregl-marker[role=button]");
 
@@ -42,7 +42,7 @@ for (const width of [320, 375, 390, 768, 1024, 1440]) test(`${width}px에서 넘
   await expect(sheet(page).getByRole("heading", { name: "정릉탐방안내소 출발" })).toBeVisible();
   await expect(sheet(page).getByText("원본 기록이 2조각으로 끊겨 있습니다.")).toBeVisible();
   await fits();
-  for (const button of await sheet(page).locator(".acts > *").all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  for (const button of await sheet(page).locator(".kt-map-actions > *").all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   expect(errors).toEqual([]);
 });
 
@@ -109,6 +109,63 @@ test("뒤로 가기는 산길, 산, 목록, 지도 순서로 하나씩 닫는다
   await expect(page.getByRole("button", { name: "목록 크게 보기" })).toBeVisible();
 });
 
+test.describe("손가락", () => {
+  test.use({ viewport: PHONE, hasTouch: true });
+  /** 진짜 터치 입력으로 민다. */
+  async function swipe(page: Page, x: number, y: number, dy: number) {
+    const session = await page.context().newCDPSession(page);
+    const send = (type: "touchStart" | "touchMove" | "touchEnd", at?: number) => session.send("Input.dispatchTouchEvent", { type, touchPoints: at === undefined ? [] : [{ x, y: at }] });
+    await send("touchStart", y);
+    for (let step = 1; step <= 10; step++) { await send("touchMove", y + dy * step / 10); await page.waitForTimeout(16); }
+    await send("touchEnd");
+  }
+  const height = async (page: Page) => Math.round((await sheet(page).boundingBox())!.height);
+
+  test("상세는 위로 밀면 펼쳐지고, 내용이 맨 위일 때 아래로 밀면 닫힌다", async ({ page }) => {
+    await mock(page);
+    await open(page, `?place=${FOREST}`);
+    await expect(sheet(page).getByRole("heading", { name: "가평숲자연휴양림" })).toBeVisible();
+    const peek = await height(page);
+    await swipe(page, 200, PHONE.height - 150, -260);
+    await expect(sheet(page).getByRole("button", { name: "상세 줄이기" })).toBeVisible();
+    await expect.poll(() => height(page)).toBeGreaterThan(peek + 100);
+    await swipe(page, 200, 400, 320);
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(row(page, "북한산")).toBeVisible();
+    await row(page, "가평숲자연휴양림").click();
+    await expect.poll(() => height(page)).toBe(peek);
+  });
+
+  test("내용을 내려 읽는 중에는 아래로 밀어도 닫히지 않는다", async ({ page }) => {
+    const courses = Array.from({ length: 20 }, (_, index) => ({ ...TRAIL.courses[0], id: `aaaaaaaa-0000-4000-8000-0000000001${String(index).padStart(2, "0")}`, label: `${index + 1}번 길` }));
+    await mock(page);
+    await page.route("**/v1/public/trails/**", route => route.fulfill({ json: { ...TRAIL, courses } }));
+    await open(page, `?trail=${encodeURIComponent("북한산")}`);
+    const body = sheet(page).locator("[data-slot=detail-sheet-body]");
+    await expect(body.getByRole("button", { name: /^1번 길|북한산 1번 길/ })).toBeVisible();
+    await body.evaluate(element => { element.scrollTop = 300; });
+    await swipe(page, 200, 620, 150);
+    await page.waitForTimeout(400);
+    await expect(sheet(page)).toHaveCount(1);
+    await expect.poll(() => body.evaluate(element => element.scrollTop)).toBeLessThan(300);
+  });
+
+  test("산 위에 연 산길을 밀어 닫으면 산으로 돌아온다. 뒤로 단추는 손잡이에 가리지 않는다", async ({ page }) => {
+    await mock(page);
+    await open(page, `?trail=${encodeURIComponent("북한산")}&course=${SECOND}`);
+    const back = sheet(page).getByRole("button", { name: "뒤로" });
+    await expect(back).toBeVisible();
+    const box = (await back.boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    // 단추의 네 귀퉁이 어디를 눌러도 단추가 받는다.
+    expect(await back.evaluate((button, { x, y, width, height }) => [[2, 2], [width - 2, 2], [2, height - 2], [width - 2, height - 2]]
+      .every(([dx, dy]) => button.contains(document.elementFromPoint(x + dx, y + dy))), box)).toBe(true);
+    await swipe(page, 200, box.y + 60, 260);
+    await expect(sheet(page).getByRole("heading", { name: "북한산 산길 2개" })).toBeVisible();
+    await expect(sheet(page)).toHaveCSS("transform", "none");
+  });
+});
+
 test("검색 결과에서 연 장소를 닫으면 결과로 돌아온다", async ({ page }) => {
   await mock(page);
   await open(page);
@@ -173,7 +230,7 @@ test("산길 화면의 겹친 시설은 묶고, 누르면 확대해 풀린다", 
   });
   await open(page, "?trail=북한산");
   const bunch = page.getByRole("button", { name: "3곳 묶음, 눌러 확대" });
-  await expect(bunch.locator(".vis")).toHaveCSS("width", "22px");
+  await expect(bunch.locator(".kt-map-mark-shape")).toHaveCSS("width", "22px");
   await bunch.click();
   await expect(page.getByRole("button", { name: /^대피소\d, 국립공원 시설$/ })).toHaveCount(3);
 });
@@ -191,7 +248,7 @@ test("받은 주소로 같은 화면을 연다", async ({ page }) => {
   await open(page, "?place=없음");
   await expect(sheet(page).getByRole("heading", { name: "찾을 수 없습니다" })).toBeVisible();
   await open(page, `?place=${FOREST}`);
-  await expect(page.locator(".chosen")).toBeVisible();
+  await expect(page.locator("[data-size=chosen]")).toBeVisible();
 });
 
 test("위치 권한이 없으면 까닭을 알린다", async ({ page }) => {
@@ -271,10 +328,10 @@ for (const [width, height, text] of [[360, 740, 100], [375, 667, 100], [390, 844
     await expect(list(page).getByRole("listitem")).toHaveCount(many ? 0 : PLACES.length);
     const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
     await expect.poll(async () => {
-      const [home, foot, credit, head] = [await box(".home"), await box(".foot"), await box(".maplibregl-ctrl-attrib"), await box(".home-head")];
+      const [home, foot, credit, head] = [await box(".kt-map-shell-list"), await box(".kt-map-shell-list .kt-map-shell-foot"), await box(".maplibregl-ctrl-attrib"), await box(".kt-map-shell-head")];
       return { foot: foot.y + foot.height <= height + 1, credit: credit.y + credit.height <= home.y + 1, head: head.y + head.height <= foot.y + 1, map: home.y > height * .3 };
     }).toEqual({ foot: true, credit: true, head: true, map: true });
-    if (!many) expect((await box(".scroll")).height).toBeGreaterThan(60);
+    if (!many) expect((await box(".kt-map-shell-list .kt-map-shell-scroll")).height).toBeGreaterThan(60);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
 
@@ -299,17 +356,17 @@ test("가로로 눕힌 휴대폰은 패널과 지도를 나란히 둔다", async
   await mock(page);
   await open(page);
   await expect(list(page).getByRole("listitem")).toHaveCount(PLACES.length);
-  const panel = (await page.locator(".panel").boundingBox())!, map = (await page.locator(".maplibregl-map").boundingBox())!;
+  const panel = (await page.locator(".kt-map-shell-panel").boundingBox())!, map = (await page.locator(".maplibregl-map").boundingBox())!;
   expect(panel.x + panel.width).toBeLessThanOrEqual(map.x + 1);
   expect(map.width).toBeGreaterThan(300);
-  expect((await page.locator(".home .scroll").boundingBox())!.height).toBeGreaterThan(80);
+  expect((await page.locator(".kt-map-shell-list .kt-map-shell-scroll").boundingBox())!.height).toBeGreaterThan(80);
   await row(page, "북한산").click();
   await expect(sheet(page).getByRole("button", { name: /30번 길/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "내 위치로" })).toBeInViewport({ ratio: 1 });
   // 상세는 아래 출처 줄에 가리지 않고 끝까지 내려간다.
   await sheet(page).getByRole("button", { name: /30번 길/ }).click();
   const body = (await sheet(page).locator("[data-slot=detail-sheet-body]").boundingBox())!;
-  for (const target of [sheet(page).locator(".acts > *").first(), sheet(page).getByRole("button", { name: /4번 길/ })]) {
+  for (const target of [sheet(page).locator(".kt-map-actions > *").first(), sheet(page).getByRole("button", { name: /4번 길/ })]) {
     await target.scrollIntoViewIfNeeded();
     const box = (await target.boundingBox())!;
     expect(box.y).toBeGreaterThanOrEqual(body.y - 1);
@@ -324,7 +381,7 @@ for (const [width, height] of [[360, 640], [360, 740], [390, 844], [667, 375], [
   await open(page);
   await expect(markers(page)).toHaveCount(5);
   // 묶음마다 위아래 끝에 다른 것이 덮고 있으면 그것의 이름을 낸다.
-  await expect.poll(() => page.locator(".maplibregl-marker[role=button] .vis").evaluateAll(all => all.flatMap(mark => {
+  await expect.poll(() => page.locator(".maplibregl-marker[role=button] .kt-map-mark-shape").evaluateAll(all => all.flatMap(mark => {
     const { x, y, width, height: tall } = mark.getBoundingClientRect();
     return [y + 2, y + tall - 2].map(at => document.elementFromPoint(x + width / 2, at)).filter(top => !top?.closest(".maplibregl-marker")).map(top => `${top?.className ?? "화면 밖"} ${Math.round(x)},${Math.round(y)}`);
   }))).toEqual([]);

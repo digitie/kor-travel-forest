@@ -92,7 +92,7 @@ def test_actions_keep_the_name_of_each_account() -> None:
             ids[name] = str(uuid4())
             done = client.post("/v1/ops/actions", headers={**headers, "Idempotency-Key": ids[name]}, json={
                 "action": "failure.ack", "target": {"kind": "signature", "id": signatures[name]}})
-            assert done.json()["data"]["effect"]["actor_name"] == name, done.text
+            assert done.json()["data"]["effect"] is None, done.text  # 이름만 있으면 싣지 않는다.
             seen = client.get(f"/v1/ops/failures/{signatures[name]}", headers=headers).json()["data"]["signature"]
             assert seen["ack"]["by"] == name
 
