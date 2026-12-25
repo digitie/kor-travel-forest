@@ -22,13 +22,10 @@
   `attributes.duplicate_of.place_id`가 대표의 번호다. 저장된 번호는 바꾸지 않는다. 검색 결과를 합쳐 순위를 매길 때
   `attributes.also_listed`의 이름도 보게 한다. 지금은 수목원 자료에만 적힌 이름으로 찾으면 대표가 뒤로 밀릴 수 있다. PinVi의 다음 PR에서 한다.
 - [ ] **FOREST-MAP-TWIN-FEES / P3 / PinVi** — 저장된 여행에서 Map 쪽 번호로 연 상세에도 forest의 이용료와 숙박 정보를 붙일지 정한다.
-- [ ] **FOREST-COMMON-UX-PALETTE / P3 / Common·Forest** — `consumer_adoption.py`에 색 파일을 지정하는 옵션을 더한다. common #308과 #310이 병합된 뒤에 한다. 그 뒤
-  `common-adoption.yml`이 `ux_lint.py`를 직접 부르는 단계를 지운다.
 - [ ] **FOREST-COMMON-MAP-PARTS / P3 / Common·Forest** — 공개 지도의 부품 가운데 [후보](design/2026-12-22-forest-public-map.md#공용으로-올릴-후보)를 common에 올릴지 정한다.
 
 ## 저장소 정리
 
 - [ ] **FOREST-COMMON-116 / P2 / Forest** — 공용 UI 1.14.0과 Python 1.16.0을 쓴다. API 계약을 규약(M8)과 대조해 맞춘다.
-- [ ] **FOREST-DEPLOY-MODES / P3 / Forest** — `deploy-prod.sh`의 쓰지 않는 `DEPLOY_MODE=deploy`와 `prepare-shared-dagster-cutover` 경로를 지운다.
 - [ ] **FOREST-API-LISTEN / P3 / Forest·Manager** — 백엔드가 듣는 주소를 다시 정한다. Manager의 등록 정보와 함께 바꾼다.
 - [ ] **SECURITY-HEADERS-CHECK-20261117 / P3 / Forest** — 백엔드 응답의 보안 헤더(HSTS 등)를 PinVi와 비교해 빠진 것이 있는지 본다.

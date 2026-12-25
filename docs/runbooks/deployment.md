@@ -173,7 +173,7 @@ sudo install -d -m 750 -o 10001 -g 10001 /home/digitie/apps/kor-travel-forest/ba
 **1. 소스를 옮긴다.** 컨테이너는 바꾸지 않는다.
 
 ```bash
-DEPLOY_STAGE_ONLY=true ./scripts/deploy-prod.sh --host <n150 IPv4>
+./scripts/deploy-prod.sh --host <n150 IPv4>
 ```
 
 **2. 백엔드와 코드 서버는 Manager 명령으로 바꾼다.** 먼저 `--dry-run`으로 보고 `--confirm`으로 적용한다. 바로 앞에 아래
@@ -196,8 +196,21 @@ core run --rm --no-deps migrate
 
 새 스키마에서도 옛 코드가 잠시 도는 상태가 된다. 열을 지우거나 이름을 바꾸는 변경은 두 번의 배포로 나눈다.
 
-`scripts/deploy-prod.sh`에는 `DEPLOY_MODE=deploy`도 있지만 forest에서는 쓸 수 없다. 코드 서버에 상태 볼륨이 붙어 있으면 이 모드는 컨테이너를 바꾸기 전에
-멈추고 위 명령을 안내한다. forest는 처음부터 상태 볼륨을 붙인다.
+`scripts/deploy-prod.sh`는 소스만 옮긴다. 운영 서버에서 이미지를 만들거나 컨테이너를 바꾸지 않는다.
+
+**관리 화면과 백엔드의 API 계약이 함께 바뀌는 배포**는 부르는 쪽을 먼저 바꾼다. 3을 먼저 하고, 관리 화면이 정상인 것을 본 뒤 2를 한다. 되돌릴 때는
+백엔드를 먼저, 관리 화면을 나중에 되돌린다. 시작하기 바로 전에 두 컨테이너의 관리자 토큰이 같은지 본다. 같다는 답만 나오고 값은 나오지 않는다.
+
+```bash
+python3 - <<'PY'
+import json, subprocess
+def token(name):
+    env = json.loads(subprocess.check_output(["docker", "inspect", "-f", "{{json .Config.Env}}", name]))
+    return dict(item.split("=", 1) for item in env).get("FOREST_ADMIN_WRITE_TOKEN", "")
+api, web = token("kor-travel-forest-backend-1"), token("kor-travel-forest-forest-admin-web-1")
+print("같음" if api and api == web else "다름 — 배포를 멈춘다")
+PY
+```
 
 **3. 관리 화면과 gateway를 바꾼다.** 불러온 이미지의 ID를 넘긴다.
 
