@@ -31,7 +31,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.ops_actions import OpsError
 from app.core.ops_console import scrub
 from app.core.ops_models import ConsoleLogs, OpsTimeline
-from app.core.ops_reads import CALL_TARGET, REQUEST_ROUTE, OpsReads
+from app.core.ops_reads import CALL_TARGET, REQUEST_ROUTE, SHOWN_RESULT_SQL, OpsReads
 
 Source = Literal["all", "system", "run", "request", "audit"]
 PERIODS = (15, 60, 1440)
@@ -55,7 +55,7 @@ FROM ops_console.ops_request_log
 _AUDIT = f"""
 SELECT created_at AS at, action_id::text AS log_id, 'audit' AS source, 'INFO' AS level,
        NULL::text AS logger, reason_code AS event,
-       concat_ws(' ', effect->>'actor_name', action, target_id, coalesce(result, '-')) AS message,
+       concat_ws(' ', effect->>'actor_name', action, target_id, coalesce({SHOWN_RESULT_SQL}, '-')) AS message,
        request_id, NULL::text AS run_id
 FROM ops_console.ops_action WHERE {ACTION_VISIBLE_SQL}
 """
@@ -76,7 +76,7 @@ _TIMELINE = {
         FROM ops_console.ops_log WHERE request_id = :rid""",
     "action": f"""
         SELECT created_at AS at, 'action' AS kind, action_id::text AS ref,
-               concat_ws(' ', effect->>'actor_name', action, coalesce(result, 'in_progress')) AS summary, 'INFO' AS level,
+               concat_ws(' ', effect->>'actor_name', action, coalesce({SHOWN_RESULT_SQL}, 'in_progress')) AS summary, 'INFO' AS level,
                NULL::text AS method, NULL::text AS route, NULL::int AS status, NULL::int AS duration_ms
         FROM ops_console.ops_action
         WHERE {ACTION_VISIBLE_SQL} AND (request_id = :rid OR recovered_request_id = :rid OR resolved_request_id = :rid)""",

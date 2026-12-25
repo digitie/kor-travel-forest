@@ -54,7 +54,7 @@ from app.core.ops_actions import (
 )
 from app.core.ops_bridge import run_trigger
 from app.core.ops_collections import build_collections
-from app.core.ops_dagster import ACTIVE, LAUNCHABLE, UNFINISHED, OpsDagster, instigator_state, instigator_status, tags_for, uuid_text, valid_name
+from app.core.ops_dagster import LAUNCHABLE, UNFINISHED, OpsDagster, instigator_state, instigator_status, tags_for, uuid_text, valid_name
 from app.core.ops_log_console import PERIODS, LogLevel, Source, stored_logs, stored_timeline
 from app.core.ops_models import (
     ConsoleLogs,
@@ -64,16 +64,14 @@ from app.core.ops_models import (
     OpsReceipt, OpsRunDetail, OpsRunEvents, OpsRunItem, OpsRuns, OpsSchedule, OpsSchedules,
     OpsStall, OpsStep, OpsTargetCalls, OpsTimeline,
 )
-from app.core.ops_reads import AUDIT, CALL_TARGET, CALLS, FAILURES, INBOUND, LEVELS, REQUESTS, SYSTEM, OpsReads
+from app.core.ops_reads import AUDIT, CALL_TARGET, CALLS, FAILURES, INBOUND, LEVELS, REQUESTS, SHOWN_RESULT_SQL, SYSTEM, OpsReads
 from app.core.ops_resources import ResourceReader
 from app.core.ops_console import operation_for, raw_responses_for_call, scrub
 from app.core.ops_collection_diagnostics import event_diagnostics
 from app.services.source_features import DATASETS
 
 CAPABILITIES = ("overview", "dagster", "failures", "datasets", "resources", "calls", "logs")
-# 결과를 적지 못하고 처리할 시간이 지난 동작은 처리 중이 아니라 결과를 모르는 것이다.
-SHOWN_RESULT_SQL = "coalesce(result, CASE WHEN lease_until < now() THEN 'unknown' END) AS result"
-RunStatuses = Literal["QUEUED", "NOT_STARTED", "STARTING", "STARTED", "CANCELING", "SUCCESS", "FAILURE", "CANCELED", "MANAGED"]
+RunStatuses = Literal["QUEUED", "NOT_STARTED", "STARTING", "STARTED", "SUSPENDED", "CANCELING", "SUCCESS", "FAILURE", "CANCELED", "MANAGED"]
 PageSize = Annotated[int, Query(ge=1, le=200)]
 Cursor = Annotated[str | None, Query(max_length=4096)]
 RequestFilter = Annotated[str | None, Query(max_length=80)]
@@ -436,7 +434,7 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
             return None
         # ops-action: 위에서 관리자만 통과시켰다.
         rows = await rest.reads.rows(
-            f"SELECT action, target_kind, target_id, {SHOWN_RESULT_SQL}, effect, reason_code, "
+            f"SELECT action, target_kind, target_id, {SHOWN_RESULT_SQL} AS result, effect, reason_code, "
             "coalesce(effect->>'actor_name', actor) AS actor_name FROM ops_console.ops_action "
             "WHERE action_id = CAST(:action_id AS uuid) AND actor <> :self "
             "AND action = ANY(CAST(:names AS text[])) LIMIT 2",
@@ -560,7 +558,7 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
         if not can_read_audit(caller.scopes) or not names:
             return []
         return await rest.reads.rows(
-            f"SELECT action_id::text, action, target_kind, target_id, {SHOWN_RESULT_SQL}, "
+            f"SELECT action_id::text, action, target_kind, target_id, {SHOWN_RESULT_SQL} AS result, "
             "coalesce(effect->>'actor_name', actor) AS actor, created_at AS at "
             f"FROM ops_console.ops_action WHERE {ACTION_VISIBLE_SQL} AND action = ANY(CAST(:names AS text[])) "
             "ORDER BY created_at DESC LIMIT 10",
@@ -579,7 +577,7 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
         running = stalled = None
         source = OpsSourceStatus(name="dagster", status="ok", checked_at=datetime.now(UTC))
         try:
-            rows, count = await rest.dagster.runs(limit=500, statuses=sorted(ACTIVE))
+            rows, count = await rest.dagster.runs(limit=500, statuses=sorted(UNFINISHED))
             if count < 500:
                 running = len(rows)
                 stalled = sum(1 for row in rows if (updated := timestamp(row.get("updateTime")))
@@ -606,7 +604,7 @@ def build_router(rest: OpsRest, runtime: ops_live.OpsRuntime, *, not_found_detai
         active_limit = 1000
         (recent, _), (active, received), repository = await asyncio.gather(
             rest.dagster.runs(limit=30),
-            rest.dagster.runs(limit=active_limit, statuses=sorted(ACTIVE)),
+            rest.dagster.runs(limit=active_limit, statuses=sorted(UNFINISHED)),
             rest.dagster.catalog(),
         )
         return envelope(request, OpsDagsterDiagnostics(

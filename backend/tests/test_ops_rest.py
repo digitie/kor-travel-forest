@@ -135,16 +135,16 @@ class FakeDagster:
         raise AssertionError(operation)
 
 
-async def insert_unfinished(action_id: str, lease_seconds: int) -> None:
+async def insert_unfinished(action_id: str, lease_seconds: int, request_id: str) -> None:
     engine = ops_console.ops_engine(PG_URL, application_name="forest-ops-action-test")
     try:
         async with engine.begin() as connection:
             await connection.execute(text(
                 "INSERT INTO ops_console.ops_action (actor, action_id, action, tier, target_kind, target_id, params, "
-                "dry_run, request_fingerprint, state, lease_until, attempt_token) VALUES ('stopped-admin', "
+                "dry_run, request_fingerprint, state, lease_until, attempt_token, request_id) VALUES ('stopped-admin', "
                 "CAST(:id AS uuid), 'failure.ack', :tier, 'signature', 'sig', '{}', false, 'unused', 'in_progress', "
-                "now() + make_interval(secs => :lease), gen_random_uuid())"),
-                {"id": action_id, "tier": TIERS["failure.ack"], "lease": lease_seconds})
+                "now() + make_interval(secs => :lease), gen_random_uuid(), :rid)"),
+                {"id": action_id, "tier": TIERS["failure.ack"], "lease": lease_seconds, "rid": request_id})
     finally:
         await engine.dispose()
 
@@ -191,12 +191,18 @@ def test_action_status_resolves_existing_launch_without_resubmitting(monkeypatch
         assert (recent["operator"]["recent_actions"], recent["operator"]["recent_actions_scope"]) == ([], "own")
         # 결과를 적지 못하고 끊긴 동작. 처리할 시간이 지나기 전에는 처리 중이고, 지나면 결과를 모르는 것이다.
         for lease, result, code in ((60, None, "IDEMPOTENCY_IN_PROGRESS"), (-1, "unknown", None)):
-            lost = str(uuid4())
-            asyncio.run(insert_unfinished(lost, lease))
+            lost, lost_request = str(uuid4()), str(uuid4())
+            asyncio.run(insert_unfinished(lost, lease, lost_request))
             state = client.get(f"{prefix}/{lost}", headers=other).json()["data"]
             assert (state["result"], state["reason_code"]) == ("unknown", code)
             overview = client.get("/v1/ops/overview", headers=other).json()["data"]
             assert [row["result"] for row in overview["recent_actions"] if row["action_id"] == lost] == [result]
+            logs = client.get("/v1/ops/logs", params={"source": "audit", "request_id": lost_request}, headers=other).json()["data"]
+            assert [row["message"] for row in logs["items"]] == [f"failure.ack sig {result or '-'}"]
+            console = client.get("/v1/ops/logs/console", params={"source": "audit", "page_size": 200}, headers=other)
+            assert [row["message"] for row in console.json()["data"]["items"] if row.get("request_id") == lost_request] == [f"failure.ack sig {result or '-'}"]
+            timeline = client.get(f"/v1/ops/timeline/{lost_request}", headers=other).json()["data"]
+            assert f"failure.ack {result or 'in_progress'}" in [row["summary"] for row in timeline["items"]]
 
     async def read_audit():
         engine = ops_console.ops_engine(PG_URL, application_name="forest-ops-action-test")
@@ -470,3 +476,27 @@ async def test_shared_code_gets_the_whole_body_and_reload_may_take_30_seconds(mo
     assert timeouts[0]["read"] == 30 and timeouts[0]["connect"] == 5
     with pytest.raises(DagsterUnavailable, match="GRAPHQL_ERROR"):
         await dagster.execute(next(iter(DOCUMENTS)), {})
+
+
+@pytest.mark.asyncio
+async def test_a_run_waiting_for_external_work_blocks_a_second_launch(monkeypatch: pytest.MonkeyPatch) -> None:
+    from dagster_graphql.schema.pipelines.status import GrapheneRunStatus
+
+    from app.core.ops_actions import ForestActions
+    from app.core.ops_dagster import UNFINISHED
+
+    fake = FakeDagster()
+
+    async def execute(client, operation, variables):
+        wanted = variables.get("filter", {}).get("statuses")
+        if operation == "KtOpsForestRuns" and wanted:
+            assert set(wanted) == UNFINISHED
+            return {"runsOrError": {"__typename": "Runs", "results": [fake.run(fake.run_id, status="SUSPENDED")]}}
+        return await fake.send(client, operation, variables)
+
+    monkeypatch.setattr(OpsDagster, "execute", execute)
+    actions = ForestActions(None, OpsDagster(LOCATION, "http://127.0.0.1:1/graphql"), key=b"k" * 32)
+    decision = await actions.launch("recreation_forest_collection_job", "operator", str(uuid4()), None)
+    assert (decision.result, decision.reason_code) == ("blocked", "JOB_ALREADY_ACTIVE") and not fake.submissions
+    # 조회 조건에 넣는 상태를 고정한 Dagster가 모두 알아야 한다. 모르는 것이 하나라도 있으면 조회가 거절된다.
+    assert {status.name for status in GrapheneRunStatus._meta.enum} >= UNFINISHED

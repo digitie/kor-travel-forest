@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from app.core.ops_dagster import ACTIVE, DOCUMENTS, TERMINAL
+from app.core.ops_dagster import DOCUMENTS, TERMINAL, UNFINISHED
 from app.core.ops_models import TimelineHttp
 from app.dagster import definitions as dag
 from app.db.session import collector_application_name
@@ -95,6 +95,6 @@ async def test_call_records_are_redacted_and_single(monkeypatch):
 
 
 def test_canceling_stays_active_and_managed_is_neither():
-    assert ACTIVE == {"QUEUED", "NOT_STARTED", "STARTING", "STARTED", "CANCELING"}
+    assert UNFINISHED == {"SUSPENDED", "QUEUED", "NOT_STARTED", "STARTING", "STARTED", "CANCELING"}
     assert TERMINAL == {"SUCCESS", "FAILURE", "CANCELED"}
-    assert "MANAGED" not in ACTIVE | TERMINAL
+    assert "MANAGED" not in UNFINISHED | TERMINAL

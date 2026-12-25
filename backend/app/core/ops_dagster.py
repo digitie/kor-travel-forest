@@ -11,7 +11,6 @@ from uuid import UUID
 
 import httpx
 from kortravelcommon.dagster_diagnostics import (
-    ACTIVE_RUN_STATUSES,
     TERMINAL_RUN_STATUSES,
     TICK_STATUSES,
     UNFINISHED_RUN_STATUSES,
@@ -23,8 +22,7 @@ from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
 
 from app.core.ops_bridge import REPOSITORY, _graphql_url
 
-ACTIVE = ACTIVE_RUN_STATUSES
-# 받아 온 상태를 가를 때만 쓴다. 옛 Dagster가 모르는 상태가 들어 있어 조회 조건에 넣으면 조회가 통째로 거절된다.
+# 외부 작업을 기다리는 `SUSPENDED`도 든다. 조회 조건에 넣어도 된다. 공용 Dagster(1.13.35)가 아는 상태다.
 UNFINISHED = UNFINISHED_RUN_STATUSES
 TERMINAL = TERMINAL_RUN_STATUSES
 LAUNCHABLE = frozenset({
