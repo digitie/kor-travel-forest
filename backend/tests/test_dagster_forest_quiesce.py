@@ -54,7 +54,7 @@ class FakeDagster(q.Dagster):
             for (loc, repo, kind, name), item in self.items.items():
                 node = repos.setdefault((loc, repo), {"name": repo, "location": {"name": loc}, "schedules": [], "sensors": []})
                 node[kind + "s"].append({
-                    "id": f"{loc}|{name}", "name": name, "defaultStatus": item["default"],
+                    "id": f"{loc}|{kind}|{name}", "name": name, "defaultStatus": item["default"],
                     "canReset": item["stored"] is not None, kind + "State": {"status": self.status((loc, repo, kind, name))},
                     **({"cronSchedule": item.get("cron", "0 3 * * *"), "pipelineName": item.get("job", name + "_job")}
                        if kind == "schedule" else
@@ -65,7 +65,7 @@ class FakeDagster(q.Dagster):
             return {"runsOrError": {"__typename": "Runs", "results": self.runs}}
         for field in ("stopRunningSchedule", "stopSensor"):
             if field + "(" in query:
-                key = next(k for k in self.items if f"{k[0]}|{k[3]}" == variables["id"])
+                key = next(k for k in self.items if f"{k[0]}|{k[2]}|{k[3]}" == variables["id"])
                 assert key[0] == self.location, "다른 테넌트를 건드렸다"
                 self.items[key]["stored"] = "STOPPED"
                 self.mutations.append((field, key[3]))
@@ -160,6 +160,11 @@ def test_pause_is_rerunnable_after_partial_pause(tmp_path):
     assert ("stopRunningSchedule", "short_a") not in fake.mutations
 
 
+@pytest.fixture(autouse=True)
+def no_restop_wait(monkeypatch):
+    monkeypatch.setattr(q, "RESTOP_WAIT_SECONDS", 0)
+
+
 @pytest.mark.parametrize("revivals", [1, 2])
 def test_pause_stops_a_sensor_revived_by_its_last_evaluation_only_once_more(tmp_path, monkeypatch, revivals):
     """멈추는 순간 돌던 센서는 끝나면서 다시 켜진다. 기다렸다가 그 센서만 한 번 더 멈추고, 또 켜지면 거절한다."""
@@ -181,6 +186,38 @@ def test_pause_stops_a_sensor_revived_by_its_last_evaluation_only_once_more(tmp_
     assert waits == [q.RESTOP_WAIT_SECONDS]
     assert sorted(name for _, name in fake.mutations) == ["course", "recovery", "recovery", "short_a"]
     assert result == 0 if revivals == 1 else "pause 뒤 상태가 기대와 다르다" in result
+
+
+@pytest.mark.parametrize("command", ["pause", "pause-long"])
+@pytest.mark.parametrize("revivals", [0, 1, 2])
+def test_both_pauses_wait_for_the_last_evaluation_before_looking(tmp_path, monkeypatch, command, revivals):
+    """평가가 끝나는 때는 멈춘 직후가 아니라 기다리는 동안이다."""
+    fake = FakeDagster(_items())
+    snap = tmp_path / "snap.json"
+    _run(fake, "snapshot", "--out", str(snap), "--expect-stopped", "manual_only")
+    fake.items[(LOC, "forest", "sensor", "recovery")]["targets"] = ["course_job"]
+    key, original, left = (LOC, "forest", "sensor", "recovery"), fake.graphql, [revivals - 1]
+
+    def graphql(query, variables=None):
+        again = "stopSensor(" in query and fake.items[key]["stored"] == "RUNNING" and left[0] > 0 and len(waits) > 0
+        result = original(query, variables)
+        if again:
+            fake.items[key]["stored"] = "RUNNING"
+        return result
+
+    waits = []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        if revivals:
+            fake.items[key]["stored"] = "RUNNING"
+
+    monkeypatch.setattr(fake, "graphql", graphql)
+    monkeypatch.setattr(q.time, "sleep", sleep)
+    result = _run(fake, command, "--snapshot", str(snap))
+    assert waits == [0]
+    assert result == 0 if revivals < 2 else "recovery" in result
+    assert fake.status(key) == ("RUNNING" if revivals == 2 else "STOPPED")
 
 
 @pytest.mark.parametrize(

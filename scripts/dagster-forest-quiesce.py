@@ -375,31 +375,33 @@ def _stop(dagster: Dagster, row: dict) -> None:
         raise QuiesceError(f"{row['kind']} {row['name']} 정지 실패: {json.dumps(result, ensure_ascii=False)[:300]}")
 
 
+def _restop_revived(dagster: Dagster, label: str, stopped: list[dict], keep: set[tuple[str, str]] = frozenset()) -> list[dict]:
+    """멈추는 순간 돌고 있던 센서는 끝나면서 앞서 읽은 RUNNING을 다시 적는다. 끝나기를 기다려 그 센서만 한 번 더 멈춘다."""
+    if any(row["kind"] == "sensor" for row in stopped):
+        time.sleep(RESTOP_WAIT_SECONDS)
+    after = catalog(dagster)
+    revived = [row for row in after if row["location"] == dagster.location and row["kind"] == "sensor"
+               and row["status"] == "RUNNING" and (row["kind"], row["name"]) not in keep]
+    if not revived:
+        return after
+    print(f"{label}: 다시 켜진 센서를 한 번 더 멈춘다: " + ", ".join(sorted(row["name"] for row in revived)), flush=True)
+    for row in revived:
+        _stop(dagster, row)
+    return catalog(dagster)
+
+
 def cmd_pause(dagster: Dagster, args) -> int:
     _refuse_concurrent_tools()
     snapshot = load_snapshot(args.snapshot, dagster.location, dagster.code_server)
     current = catalog(dagster)
     _refuse_drift(dagster, snapshot, current)
-    stopped = 0
-    for row in current:
-        if row["location"] != dagster.location or row["status"] != "RUNNING":
-            continue
+    stopped = [row for row in current if row["location"] == dagster.location and row["status"] == "RUNNING"]
+    for row in stopped:
         _stop(dagster, row)
-        stopped += 1
-    after = catalog(dagster)
-    revived = [row for row in after
-               if row["location"] == dagster.location and row["kind"] == "sensor" and row["status"] == "RUNNING"]
-    if revived:
-        # 멈추는 순간 돌고 있던 센서는 끝나면서 앞서 읽은 RUNNING을 다시 적는다. 끝나기를 기다려 그 센서만 한 번 더 멈춘다.
-        print("pause: 다시 켜진 센서를 한 번 더 멈춘다: " + ", ".join(sorted(row["name"] for row in revived)), flush=True)
-        time.sleep(RESTOP_WAIT_SECONDS)
-        for row in revived:
-            _stop(dagster, row)
-        after = catalog(dagster)
-    problems = instigator_problems(snapshot, after)
+    problems = instigator_problems(snapshot, _restop_revived(dagster, "pause", stopped))
     if problems:
         raise QuiesceError("pause 뒤 상태가 기대와 다르다: " + "; ".join(problems))
-    print(f"pause: {dagster.location} instigator {stopped}개를 멈췄다. 이제 drain으로 run·worker 종료를 기다린다.")
+    print(f"pause: {dagster.location} instigator {len(stopped)}개를 멈췄다. 이제 drain으로 run·worker 종료를 기다린다.")
     return 0
 
 
@@ -495,8 +497,13 @@ def cmd_pause_long(dagster: Dagster, args) -> int:
             kept.append(f"{row['kind']} {row['name']}")
             continue
         _stop(dagster, row)
-        stopped.append(f"{row['kind']} {row['name']}")
-    _refuse_drift(dagster, snapshot, catalog(dagster))
+        stopped.append(row)
+    after = _restop_revived(dagster, "pause-long", stopped, keep)
+    _refuse_drift(dagster, snapshot, after)
+    # 켜진 채인 것은 위의 비교에서 처음과 같아 보인다. 멈춘 것이 정말 멈춰 있는지 따로 본다.
+    current_status = statuses(after)
+    if left := sorted(row["name"] for row in stopped if current_status[_key(row)] != "STOPPED"):
+        raise QuiesceError("pause-long 뒤에도 켜져 있다: " + ", ".join(left))
     print(f"pause-long: {len(stopped)}개를 멈췄다. 계속 도는 짧은 주기 {len(kept)}개: " + (", ".join(kept) or "없음"))
     print("다음: drain-long으로 긴 run이 끝나기를 기다린 뒤 pause → drain(짧은 상한).")
     return 0
