@@ -2,6 +2,7 @@ import {
   createOpsActionAdapter, isOpsAccessDenied, opsCapabilitiesKey, type OpsCapabilities,
   type OpsActionHandlers, type OpsActionOutcome, type OpsActionRunResponse, type OpsLivePollData, type OpsMeta, type OpsPage,
 } from "@kor-travel/ui/ops";
+import { withRequestId } from "@kor-travel/ui/request-id";
 import { discardAdminView } from "./admin-logout";
 import type { ForestOverview } from "./ops-console-model";
 
@@ -44,7 +45,7 @@ export async function readOps<T>(path: string, signal?: AbortSignal): Promise<En
     const hidden = denied(response, path, problem);
     if (hidden && !signal?.aborted) discardAdminView();
     const id = response.headers.get("x-request-id") ?? problem?.request_id;
-    const error = new Error(`조회 실패 (${problem?.code ?? response.status})${id ? ` · 요청 ID ${id}` : ""}`);
+    const error = new Error(withRequestId(`조회 실패 (${problem?.code ?? response.status})`, id));
     throw Object.assign(error, { status: hidden && response.status === 404 ? 403 : response.status, requestId: id });
   }
   const envelope = await response.json();

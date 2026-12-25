@@ -4,6 +4,7 @@
 // SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
 // Derived-From: kor-travel-map@974e2d025 home-client.tsx 운영 요약·실행·상태 배치
 import { OpsStatusBadge } from "@kor-travel/ui/ops";
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import type { ColumnDef } from "@kor-travel/ui/virtual-table";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import Link from "next/link";
@@ -141,7 +142,7 @@ function OperationsSummary({ errors, activeProviders, providers, attention, acti
       {Object.keys(errors).length ? <Alert variant="destructive">
         <AlertTitle>운영 요약 확인 필요</AlertTitle>
         <AlertDescription>
-          {Object.entries(errors).map(([name, message]) => <p key={name}>{name} · {message}</p>)}
+          {Object.entries(errors).map(([name, message]) => <p key={name}>{name} · <ErrorText>{message}</ErrorText></p>)}
           <p>확인하지 못한 값은 —로 표시됩니다.</p>
         </AlertDescription>
         <AlertActions>

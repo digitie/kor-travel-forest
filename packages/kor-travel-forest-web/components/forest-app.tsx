@@ -8,12 +8,13 @@ import { useBackDismiss } from "@kor-travel/ui/back-dismiss";
 import { DetailSheet, DetailSheetHandle } from "@kor-travel/ui/detail-sheet";
 import { MapStatusOverlay } from "@kor-travel/ui/map-engine";
 import { MAP_SHELL_WIDE, MapDot, MapListSheet, MapRows, MapSearchResults, MapShell, MapShellBody, MapShellChip, MapShellChips, MapShellSearch, MapShellTop, useMapSheet } from "@kor-travel/ui/map-shell";
+import { RequestIdNote } from "@kor-travel/ui/request-id-note";
 import { shareText } from "@kor-travel/ui/share-text";
 import { useSheetSwipe } from "@kor-travel/ui/sheet-swipe";
 import { useMediaQuery } from "@kor-travel/ui/use-media-query";
 import { requestUserPosition } from "@kor-travel/ui/user-position";
 
-import { ApiError, useApi, type Course, type Kind, type Loaded, type MapData, type Place, type PlaceDetail, type SearchResult, type SourceState, type Trail } from "@/lib/api";
+import { ApiError, requestIdOf, useApi, type Course, type Kind, type Loaded, type MapData, type Place, type PlaceDetail, type SearchResult, type SourceState, type Trail } from "@/lib/api";
 import { boundsOf, byDistance, countText, courseTitle, DEFAULT_KINDS, KINDS, kindColor, RESTROOM_MIN_ZOOM, type Sort } from "@/lib/format";
 import { queryOf, viewKey, viewsFromQuery, type View } from "@/lib/views";
 import { CourseDetails, Pending, PlaceDetails, SourceDetails, TrailDetails } from "./details";
@@ -69,12 +70,14 @@ type HomeProps = {
 };
 
 function HomeHead({ map, data, kinds, seen }: Pick<HomeProps, "map" | "data" | "kinds" | "seen">) {
+  const reported = requestIdOf(map.error);
   const restroomHidden = kinds.includes("restroom") && seen !== null && seen.zoom < RESTROOM_MIN_ZOOM;
   return <>
     <h2>이 화면</h2>
     <p className="kt-map-quiet" role="status">{summaryOf(kinds, map, data)}</p>
     {data?.truncated ? <p className="kt-map-quiet">확대하면 목록이 나옵니다.</p> : null}
     {restroomHidden ? <p className="kt-map-quiet">화장실은 더 확대하면 나옵니다.</p> : null}
+    {reported ? <RequestIdNote id={reported} /> : null}
     {map.error ? <button type="button" className="kt-map-tag tap" onClick={map.retry}>다시 시도</button> : null}
   </>;
 }

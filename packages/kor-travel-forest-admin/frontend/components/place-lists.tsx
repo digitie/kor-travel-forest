@@ -3,6 +3,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ErrorText } from "@kor-travel/ui/request-id-note";
+
 import { EmptyState } from "@/components/empty-state";
 import { SectionCard } from "@/components/section-card";
 import { Badge } from "@/components/ui/badge";
@@ -27,7 +29,7 @@ export function PlaceLists() {
   }, [reload]);
 
   if (error) return <div className="flex flex-col items-start gap-3">
-    <p className="text-sm text-destructive" role="alert">{error}</p>
+    <p className="text-sm text-destructive" role="alert"><ErrorText>{error}</ErrorText></p>
     <Button type="button" variant="outline" onClick={() => setReload((value) => value + 1)}>다시 불러오기</Button>
   </div>;
   if (!lists) return <p className="text-sm text-text-secondary" role="status">명단을 불러오는 중입니다.</p>;

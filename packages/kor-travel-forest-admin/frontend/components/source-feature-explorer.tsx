@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
 "use client";
 
+import { RequestIdNote } from "@kor-travel/ui/request-id-note";
 import { useEffect, useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -12,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { NativeSelectOption } from "@/components/ui/native-select-option";
 import { Skeleton } from "@/components/ui/skeleton";
-import { dateTime, forestGet } from "@/lib/forest-request";
+import { dateTime, ForestRequestError, forestGet } from "@/lib/forest-request";
 import {
   SOURCE_FEATURE_VIEWS, filterSourceFeatures, safeHomepage, sourceFeatureCaption, sourceFeatureDetails, sourceFeaturePath,
   type SourceFeature, type SourceFeatureDataset, type SourceFeatureList, type SourceFilter, type SourceGeometry,
@@ -22,14 +23,14 @@ import { SourceFeatureMap } from "./source-feature-map";
 /** 저장된 현재 집합을 읽는다. 조건이 바뀌면 잠시 기다렸다가 마지막 조건만 보낸다. */
 function useSourceFeatures(path: string) {
   const [data, setData] = useState<SourceFeatureList | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     const timer = setTimeout(() => {
       forestGet<SourceFeatureList>(path, controller.signal)
-        .then((value) => { if (!controller.signal.aborted) { setData(value); setError(false); } })
-        .catch(() => { if (!controller.signal.aborted) setError(true); });
+        .then((value) => { if (!controller.signal.aborted) { setData(value); setError(null); } })
+        .catch((cause: unknown) => { if (!controller.signal.aborted) setError(cause instanceof ForestRequestError ? cause.requestId ?? "" : ""); });
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [path, reload]);
@@ -63,12 +64,12 @@ export function SourceFeatureExplorer({ dataset }: { dataset: SourceFeatureDatas
 
   return <section aria-label={`${noun} 자료`} className="flex min-w-0 flex-col gap-4">
     <FilterBar dataset={dataset} data={data} filter={filter} onChange={setFilter} onRefresh={refresh} />
-    {error ? <Alert variant="destructive"><AlertDescription>{noun} 자료를 불러오지 못했습니다. 다시 조회해 주세요.</AlertDescription></Alert> : null}
+    {error !== null ? <Alert variant="destructive"><AlertDescription>{noun} 자료를 불러오지 못했습니다. 다시 조회해 주세요.{error ? <RequestIdNote id={error} /> : null}</AlertDescription></Alert> : null}
     {data?.last_attempt_failed ? <Alert><AlertDescription>{data.partially_unread
       ? "원천의 일부를 읽지 못했습니다. 읽은 것까지 반영했습니다. 원천에서 사라진 것이 아직 보일 수 있습니다."
       : "최근 수집에 실패했습니다. 마지막으로 성공한 자료를 표시합니다."}</AlertDescription></Alert> : null}
     {data ? <Results dataset={dataset} data={data} items={items} />
-      : error ? null : <Skeleton className="h-80 w-full" aria-label={`${noun} 자료를 읽는 중`} />}
+      : error !== null ? null : <Skeleton className="h-80 w-full" aria-label={`${noun} 자료를 읽는 중`} />}
   </section>;
 }
 

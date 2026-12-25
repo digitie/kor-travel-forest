@@ -5,6 +5,7 @@ import importlib.util
 import json
 import re
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -136,7 +137,9 @@ def test_backend_classifier_decides_and_guards_deployed_migrations():
     job = load("ci.yml")["jobs"]["changes"]
     assert job["outputs"] == {"backend": "${{ steps.classify.outputs.backend }}"}
     guard, classify = commands(job)
-    assert guard == "python3 scripts/ci/deployed_migrations.py check --base HEAD^1"
+    assert guard == "python3 -B .common/tools/deployed_migrations.py check --base HEAD^1"
+    assert tomllib.loads((ROOT / "kor-travel-common.policy.toml").read_text(encoding="utf-8"))["deployed"] == [
+        {"versions": "backend/alembic/versions", "list": "backend/alembic/deployed.sha256", "max-pending": 1}]
     assert "python3 scripts/ci/backend_ci.py changes --base HEAD^1 --head HEAD" in classify and "backend=false" not in classify
     assert set(conditions(job).values()) == {None}
 

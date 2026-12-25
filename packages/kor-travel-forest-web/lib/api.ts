@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { publicRequestId } from "@kor-travel/ui/request-id";
 
 // 공개 API의 응답 모양. 정본은 docs/openapi.json의 Public* 스키마이고 lib/contract.test.ts가 대조한다.
 export type Kind = "trail" | "forest" | "park" | "geosite" | "restroom";
@@ -30,6 +31,9 @@ const BASE = (process.env.NEXT_PUBLIC_FOREST_API_URL ?? "").replace(/\/$/, "");
 export class ApiError extends Error {
   constructor(readonly status: number, readonly requestId?: string) { super(`공개 API 응답 ${status}`); }
 }
+
+/** 화면에 보일 요청 번호. 서버 오류일 때만 있다. */
+export const requestIdOf = (error: Error | null) => error instanceof ApiError ? publicRequestId(error.status, error.requestId) : null;
 
 const wait = (seconds: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
   const timer = setTimeout(resolve, seconds * 1000);

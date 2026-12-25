@@ -81,7 +81,7 @@ function ApiRequests({ access }: { access: ReturnType<typeof useSettingsSession>
       </CardContent>
     </Card>
     {result.requestId && <p className="mt-4 text-sm">
-      요청 ID <Link className="underline" href={opsHref("request", result.requestId)}>{result.requestId}</Link>
+      요청 번호 <Link className="underline" href={opsHref("request", result.requestId)}>{result.requestId}</Link>
     </p>}
     <pre className="mt-6 max-h-[28rem] overflow-auto rounded-panel border border-border bg-surface-subtle p-4 font-mono text-2xs leading-normal break-words whitespace-pre-wrap text-text-primary">{result.text}</pre>
   </>;

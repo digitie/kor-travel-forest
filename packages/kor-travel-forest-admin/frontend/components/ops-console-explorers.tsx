@@ -53,7 +53,7 @@ export function Requests({ id }: { id: string }) {
   const valid = isValidRequestId(id);
   return <>
     <RequestExplorer key={id} defaultValue={id} onOpen={value => router.push(requestHref(value))} />
-    {id && !valid && <p role="alert">요청 ID 형식을 확인해 주세요.</p>}
+    {id && !valid && <p role="alert">요청 번호 형식을 확인해 주세요.</p>}
     {valid && <OpsRequestTimelineScreen requestId={id} loadTimeline={loadForestTimeline}
       links={{ refHref: item => {
         if (item.kind === "call") return links.call?.(item.ref);
@@ -67,7 +67,7 @@ export function Requests({ id }: { id: string }) {
 
 export function Logs({ id, liveUrl, liveEnabled }: { id: string; liveUrl: string | null; liveEnabled: boolean }) {
   const { requestHref: request, runHref } = useExplorerLinks();
-  if (id && !isValidRequestId(id)) return <p role="alert">요청 ID 형식을 확인해 주세요.</p>;
+  if (id && !isValidRequestId(id)) return <p role="alert">요청 번호 형식을 확인해 주세요.</p>;
   return <OpsLogWorkspace initialRequestId={id || undefined}
     loadLogs={loadForestLogs} loadTimeline={loadForestTimeline}
     live={liveEnabled && !id ? {

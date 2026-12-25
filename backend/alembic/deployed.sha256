@@ -1,4 +1,4 @@
-# 운영에 배포한 migration 파일. 손으로 고치지 않는다. 배포한 뒤 `python3 scripts/ci/deployed_migrations.py record <배포한 커밋>`이 더한다.
+# 운영에 배포한 migration 파일. 손으로 고치지 않는다. 배포한 뒤 common의 `tools/deployed_migrations.py record <배포한 커밋>`이 더한다.
 # 여기 적힌 파일은 고치거나 지울 수 없고, 적힌 줄도 지울 수 없다(CI).
 6d091a419c7cd50e9c567449efe219576089378ac7c02d0a9ac8b48b95ba1dd0  0001_initial.py
 382d8ea1155117d7c05ada9e42f3af25161387f12f0b8f895042f718d2828974  0002_place_ids.py

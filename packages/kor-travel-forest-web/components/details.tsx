@@ -5,8 +5,9 @@ import { ChevronLeftIcon } from "lucide-react";
 import { Button } from "@kor-travel/ui/button";
 import { DetailSheetBody, DetailSheetClose, DetailSheetHeader, DetailSheetTitle } from "@kor-travel/ui/detail-sheet";
 import { MapFacts, MapRows } from "@kor-travel/ui/map-shell";
+import { RequestIdNote } from "@kor-travel/ui/request-id-note";
 
-import { ApiError, type Course, type Loaded, type Place, type PlaceDetail, type SourceState, type Trail } from "@/lib/api";
+import { ApiError, requestIdOf, type Course, type Loaded, type Place, type PlaceDetail, type SourceState, type Trail } from "@/lib/api";
 import { bookingName, climb, courseLine, courseSubtitle, courseTitle, courseWarning, dateText, directionsUrl, km, oldSourceNote, scaleOf, sortCourses, sortsOf, sourceText, type Sort } from "@/lib/format";
 import { PlaceRow } from "./place-row";
 import { BigProfile, SmallProfile } from "./profile";
@@ -30,10 +31,12 @@ const Foot = ({ children }: { children: ReactNode }) => <p className="kt-map-she
 export function Pending({ loaded, name, ...common }: Common & { loaded: Loaded<unknown>; name: string }) {
   const missing = loaded.error instanceof ApiError && [404, 422].includes(loaded.error.status);
   const failed = loaded.error && !missing;
+  const reported = failed && requestIdOf(loaded.error);
   return <>
     <Head {...common}><DetailSheetTitle>{missing ? "찾을 수 없습니다" : name}</DetailSheetTitle></Head>
     <DetailSheetBody><div className="kt-map-state" role={loaded.error ? "alert" : "status"}>
       <p>{missing ? "주소가 바뀌었거나 없는 장소입니다." : failed ? "자료를 받지 못했습니다." : "불러오는 중입니다."}</p>
+      {reported ? <RequestIdNote id={reported} /> : null}
       {failed ? <Button variant="outline" className={BUTTON} onClick={loaded.retry}>다시 시도</Button> : null}
     </div></DetailSheetBody>
   </>;

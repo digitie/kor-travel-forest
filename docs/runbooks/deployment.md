@@ -500,11 +500,12 @@ python -m kortravelcommon.service_tokens FOREST_SERVICE_EXPORT_TOKEN
 ## 스키마
 
 - 배포한 파일은 고치지 않고 새 파일을 더한다. `0004_place_list_ids`까지 2026-12-24에 배포했으므로 다음은 `0005`다.
-- CI가 이를 막는다. 기준은 `backend/alembic/deployed.sha256`이다. **스키마를 올린 배포가 끝나면** 배포한 커밋을 적어 PR로 올린다.
+- CI가 공용 검사로 이를 막는다. 볼 폴더와 목록은 `kor-travel-common.policy.toml`의 `[[deployed]]`에, 배포한 파일의 해시는
+  `backend/alembic/deployed.sha256`에 있다. 갈라진 뒤에 main에 적힌 것은 main을 합쳐야 걸리므로 병합하기 전에 main을 합친다. **스키마를 올린 배포가 끝나면** 배포한 커밋을 적어 PR로 올린다.
   그때부터 그 파일은 고칠 수 없다.
 
   ```bash
-  python3 scripts/ci/deployed_migrations.py record <배포한 커밋>
+  python3 -B ../kor-travel-common/tools/deployed_migrations.py --root . record <배포한 커밋>
   ```
 - 아직 배포하지 않은 변경은 새 파일 하나에 모은다. 배포 기록이 없는 파일이 둘이면 CI가 실패한다. 기록을 잊은 것도 이때 드러난다.
 - 컨테이너는 스스로 스키마를 올리지 않는다. 운영에서는 `migrate`만 올린다.

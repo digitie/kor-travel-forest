@@ -109,7 +109,7 @@ describe("Ops BFF", () => {
     const upstream = vi.fn().mockResolvedValue(Response.json({ data: {} }));
     vi.stubGlobal("fetch", upstream);
     const path = "collections/shelter_collection_job_schedule";
-    expect((await GET(await adminRequest(`${path}/preview?cron=30+2+20+*+*`), context(`${path}/preview`))).status).toBe(200);
+    expect((await GET(await adminRequest(`${path}/preview?cron=30+2+20+*+*&window=w-1`), context(`${path}/preview`))).status).toBe(200);
     expect(upstream.mock.calls[0][0].searchParams.get("cron")).toBe("30 2 20 * *");
     expect((await GET(await adminRequest(`${path}?cron=x`), context(path))).status).toBe(422);
     expect((await GET(await adminRequest(`${path}/edit`), context(`${path}/edit`))).status).toBe(404);
