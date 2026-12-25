@@ -12,7 +12,7 @@
 
 @layer components {
   html, body { height: 100%; }
-  body { margin: 0; overflow: hidden; background: var(--kt-surface-page); color: var(--kt-text-primary); font-family: var(--kt-font-sans); font-size: .9375rem; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
+  body { margin: 0; overflow: hidden; background: var(--kt-surface-page); color: var(--kt-text-primary); font-family: var(--kt-font-sans); font-size: 1rem; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
   /* 배치는 공용 map-shell.css가 정한다. 여기에는 이 앱의 색과 산길 화면만 둔다. */
   .forest { --kt-map-off: var(--shape-off); --kt-map-grip: var(--grip); --kt-map-on: var(--on-map); }
   .map-canvas { position: absolute !important; inset: 0; }

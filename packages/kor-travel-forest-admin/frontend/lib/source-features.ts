@@ -37,7 +37,7 @@ export const SOURCE_FEATURE_VIEWS: Record<SourceFeatureDataset, DatasetView> = {
   knps_protected_areas: { noun: "국립공원·보호지역 경계", unit: "곳", searchLabel: "이름 검색", marker: { markerIcon: "park", markerColor: "P-06" }, route: true },
   krforest_mountain_trails: { noun: "등산로", unit: "개", searchLabel: "산·노선 이름 검색", marker: { markerIcon: "mountain", markerColor: "P-05" }, serverFilter: { by: "region", first: "서울특별시" }, route: true },
   krforest_dulle_trails: { noun: "지리산 둘레길", unit: "개", searchLabel: "이름 검색", marker: { markerIcon: "mountain", markerColor: "P-05" }, route: true },
-  krforest_landslide_forecast_issues: { noun: "산사태 예보", unit: "개", searchLabel: "시군구 이름 검색", marker: { markerIcon: "danger", markerColor: "P-12" } },
+  krforest_landslide_forecast_issues: { noun: "산사태 예보", unit: "개", searchLabel: "시군구 이름 검색", marker: { markerIcon: "danger", markerColor: "P-15" } },
 };
 
 export type SourceFeature = {
