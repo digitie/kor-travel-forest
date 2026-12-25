@@ -28,6 +28,7 @@
 
 ## 저장소 정리
 
+- [ ] **FOREST-COMMON-116 / P2 / Forest** — 공용 UI 1.14.0과 Python 1.16.0을 쓴다. API 계약을 규약(M8)과 대조해 맞춘다.
 - [ ] **FOREST-DEPLOY-MODES / P3 / Forest** — `deploy-prod.sh`의 쓰지 않는 `DEPLOY_MODE=deploy`와 `prepare-shared-dagster-cutover` 경로를 지운다.
 - [ ] **FOREST-API-LISTEN / P3 / Forest·Manager** — 백엔드가 듣는 주소를 다시 정한다. Manager의 등록 정보와 함께 바꾼다.
 - [ ] **SECURITY-HEADERS-CHECK-20261117 / P3 / Forest** — 백엔드 응답의 보안 헤더(HSTS 등)를 PinVi와 비교해 빠진 것이 있는지 본다.
