@@ -90,7 +90,7 @@ test("관리자는 입력한 키만 PATCH로 보낸다", async () => {
 });
 
 test.each([
-  [{ request_id: "req-save-1" }, "바꾸지 못했습니다. 다시 시도해 주세요.요청 번호req-save-1"],
+  [{ request_id: "req-save-1" }, "바꾸지 못했습니다. 다시 시도해 주세요."],
   [{}, "저장하지 못했습니다. 다시 시도해 주세요."],
 ])("키 저장이 실패하면 요청 번호가 있을 때만 함께 보인다", async (body, message) => {
   stubApi(["admin"]);
@@ -102,7 +102,7 @@ test.each([
   const form = container.querySelector('[data-slot="secret-settings-form"]')!;
   await act(async () => { fireEvent.click([...form.querySelectorAll("button")].find(button => button.textContent?.includes("저장"))!); });
   await waitFor(() => expect(form.textContent).toContain(message));
-  expect(form.textContent?.includes("요청 번호")).toBe("request_id" in body);
+  expect(form.textContent?.includes("req-save-1")).toBe("request_id" in body);
 });
 
 test("권한 조회가 403이면 이유와 다시 시도를 보인다", async () => {
