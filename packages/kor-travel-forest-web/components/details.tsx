@@ -21,7 +21,7 @@ function Head({ children, deep, onBack, onClose }: Common & { children: ReactNod
   return <DetailSheetHeader data-sheet-grab="">
     {deep ? <button type="button" className="back" aria-label="뒤로" onClick={onBack}><ChevronLeftIcon aria-hidden="true" /></button> : null}
     <div>{children}</div>
-    <DetailSheetClose onClick={event => { event.preventDefault(); onClose(); }} />
+    <DetailSheetClose labeled onClick={event => { event.preventDefault(); onClose(); }} />
   </DetailSheetHeader>;
 }
 
