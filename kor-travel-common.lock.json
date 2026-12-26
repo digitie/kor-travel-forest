@@ -3,14 +3,14 @@
   "repo": "kor-travel-forest",
   "app": "packages/kor-travel-forest-admin/frontend",
   "tokens": {
-    "version": "1.14.0",
+    "version": "1.15.1",
     "override": null
   },
   "ui": {
-    "version": "1.14.0"
+    "version": "1.15.1"
   },
   "python": {
-    "version": "1.16.0"
+    "version": "1.17.0"
   },
   "lockfiles": [
     {

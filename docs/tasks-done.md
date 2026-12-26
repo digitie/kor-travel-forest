@@ -2,6 +2,10 @@
 
 새것부터 적는다. 규칙은 [tasks-rule.md](tasks-rule.md)에 있다.
 
+## 2026-12-26 — 공용 버전
+
+- [x] **FOREST-COMMON-116** — 공용 UI 1.14.0과 Python 1.16.0을 쓴다. API 계약을 규약(M8)과 대조해 맞췄다.
+
 ## 2026-12-25 — 공용 버전
 
 - [x] **FOREST-DEPLOY-MODES** — 운영 서버에서 이미지를 만들던 배포 모드를 지웠다. `deploy-prod.sh`는 소스만 옮긴다.

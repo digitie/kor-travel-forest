@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { isValidRequestId, RequestExplorer } from "@kor-travel/ui/ops";
-import { withRequestId } from "@kor-travel/ui/request-id";
+import { readRequestId, withRequestId } from "@kor-travel/ui/request-id";
 import { ErrorText } from "@kor-travel/ui/request-id-note";
 
 import { PAGE_HEADINGS } from "@/components/admin-nav";
@@ -71,7 +71,7 @@ function ApiRequests({ access }: { access: ReturnType<typeof useSettingsSession>
             run={async (_id, signal) => {
               if (!access.isCurrent()) throw new Error("세션이 만료되었습니다.");
               const response = await fetch("/api/admin/api-checks/database", { method: "POST", signal });
-              if (!response.ok) throw new Error("점검 실패");
+              if (!response.ok) throw new Error(withRequestId("점검하지 못했습니다. 다시 시도해 주세요.", readRequestId(await response.json().catch(() => null), response.headers)));
               return response.json();
             }}
           />

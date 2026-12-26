@@ -10,8 +10,8 @@ permissions:
 
 jobs:
   rules:
-    uses: digitie/kor-travel-common/.github/workflows/prometheus-rules-check.yml@b021bf742e74e126792864dd6e6c938caea79df2
+    uses: digitie/kor-travel-common/.github/workflows/prometheus-rules-check.yml@265d47d2120295f576ae13cfbdffefcd3d78fd9a
     with:
       name: Forest alert rules
-      common-ref: b021bf742e74e126792864dd6e6c938caea79df2
+      common-ref: 265d47d2120295f576ae13cfbdffefcd3d78fd9a
       promtool-image: prom/prometheus:v2.53.1
