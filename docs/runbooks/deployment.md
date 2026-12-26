@@ -239,7 +239,7 @@ ID가 없으면 멈춘다. 운영 서버에서 빌드하는 `DEPLOY_MODE=deploy`
 수집이 도는 중에 코드 서버를 바꾸면 그 수집이 끊긴다. [공용 DB와 Dagster](../architecture/shared-db-dagster.md)의 규칙대로 일정을 멈추고 실행이
 끝나기를 기다린 뒤 바꾼다. 도구는 공용 사본 `scripts/_common/dagster_quiesce.py`이고 운영 서버에서 실행한다.
 같은 폴더의 `dagster_deploy_runs.py`와 함께 **앱 폴더 밖에 복사해 두고 멈출 때부터 되살릴 때까지 거기서 부른다.** 앱 폴더의 소스를 옛 커밋으로 되돌리면 앱 폴더의 도구가
-사라지거나 다른 판으로 바뀌어 `restore`를 할 수 없다. 옵션과 종료 코드는 common의 [사용법](https://github.com/digitie/kor-travel-common/blob/cea9266ef3ee3d2f337d7e5f4f4a567e30aa8471/docs/runbooks/dagster-quiesce.md)에 있다.
+사라지거나 다른 판으로 바뀌어 `restore`를 할 수 없다. 옵션과 종료 코드는 common의 [사용법](https://github.com/digitie/kor-travel-common/blob/0f6a57c7c04ab7e2afd30380aafa5a2bf91f8ddf/docs/runbooks/dagster-quiesce.md)에 있다.
 
 ```bash
 q() { python3 <앱 폴더 밖의 절대 경로>/dagster_quiesce.py --location kor-travel-forest --code-server kor-travel-forest-dagster-code-server-1 "$@"; }
