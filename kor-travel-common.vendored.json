@@ -1,6 +1,6 @@
 {
   "schema": "kor-travel-common.vendored.v1",
-  "common_commit": "87faca4454f0f3561c6d56c869acbaf27477e60c",
+  "common_commit": "dc906a64f1c22832e2639c882a563a2e117faf6c",
   "copies": [
     {"path": "scripts/_common/shard_tests.py", "source": "tools/shard_tests.py", "sha256": "95ae66d3f3d3f9472badb6bde8532ea8e1fed80a692c398da2d4924ff66b8686", "referenced_by": []},
     {"path": "scripts/_common/oci_image.py", "source": "packages/py/kor-travel-common/src/kortravelcommon/oci_image.py", "sha256": "7f4c8e8560f682799ac08fb7a72f90ecdab4347cc568d28091add61d2d35910f", "referenced_by": ["scripts/build-images.py"]},
