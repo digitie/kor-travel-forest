@@ -6,7 +6,7 @@
 
 | 의존성 | 쓰는 곳 |
 |---|---|
-| `kor-travel-common[dagster,ops,secrets,web]` | 재시도, 오류 분류, Dagster 작업·센서, 운영 콘솔, 암호화, 공용 미들웨어 |
+| `kor-travel-common[dagster,ops,secrets,service-login,web]` | 재시도, 오류 분류, Dagster 작업·센서, 운영 콘솔, 암호화, 공용 미들웨어, 숲·산 지도 로그인 |
 | `python-datagokr-api` | 자연휴양림 표준데이터 |
 | `python-krmount-api` | 숲길 GPX 코스와 숲길 지점 |
 | `dagster`, `dagster-postgres`, `dagster-webserver` | 수집 실행. **공용 Dagster 호스트와 같은 버전으로 고정한다** |

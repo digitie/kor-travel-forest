@@ -16,7 +16,7 @@ async function signIn(page: Page, baseURL: string, remember: boolean, dropCookie
   const reads = await mock(page);
   const events: string[] = [];
   const provider = "https://accounts.google.com/o/oauth2/v2/auth?state=forest-test";
-  const callback = "https://callback.invalid/auth/oauth/google/callback?state=forest-test&code=test";
+  const callback = "https://fr-api.digitie.mywire.org/auth/oauth/google/callback?state=forest-test&code=test";
   const attributes = "; Path=/; HttpOnly; Secure; SameSite=Lax";
   let proof = "";
   let active = false;

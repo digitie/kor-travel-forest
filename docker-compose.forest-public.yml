@@ -26,8 +26,6 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
-      NGINX_ENTRYPOINT_LOCAL_RESOLVERS: "1"
-      FOREST_MAP_AUTH_HOST: "pinvi-api.digitie.mywire.org"
       FOREST_MAP_WEB_PORT: "${FOREST_MAP_WEB_PORT:-12408}"
       FOREST_MAP_READ_CREDENTIAL: "${FOREST_MAP_READ_CREDENTIAL:?set a dedicated map read credential}"
       FOREST_MAP_API_PORT: "${FOREST_MAP_API_PORT:-12407}"

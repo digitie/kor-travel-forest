@@ -362,8 +362,29 @@ Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 �
 [외부 키와 지도 인증 전환](external-keys.md)을 먼저 확인한다. 지도용 읽기 자격은 서버 실행 시에만 사용한다.
 이미지만 만드는 compose 환경에는 필수 변수 검사에 쓸 별도 합성값을 둔다. 실제 값은 빌드에 쓰지 않는다.
 
-첫 배포와 수집이 끝난 뒤에 켠다. 컨테이너는 `forest-public` 하나이고 백엔드(`12402`)의 `/v1/public/`만 읽는다. 끄려면 이 compose만 내린다. 수집과 관리
+첫 배포와 수집이 끝난 뒤에 켠다. 컨테이너는 `forest-public` 하나이고 백엔드(`127.0.0.1:12402`)에 지도 인증과 자료 조회를 요청한다. 끄려면 이 compose만 내린다. 수집과 관리
 화면은 그대로다.
+
+### Forest 자체 Google 로그인
+
+이 절은 전환 준비 절차다. 공개 웹과 API, 백엔드가 같은 인증 규격을 사용해야 한다.
+
+1. Common의 `service-login` 추가 의존성과 공용 UI의 `login`, `login-client`를 포함한 버전을 사용한다.
+   Forest 전용 PostgreSQL에서 Common의 `kortravelcommon/service_login/sql/provision.sql`을 유지관리 DB에
+   `auth_store=forest_auth`로 적용한다. 전용 역할의 암호는 별도로 관리하고 PinVi와 다른 서비스 DB 접근 권한이 없는지 확인한다.
+2. Forest 백엔드 실행 환경에만 `FOREST_MAP_AUTH_DATABASE_URL`(postgresql+asyncpg, 역할과 DB 모두 `forest_auth`),
+   `FOREST_MAP_AUTH_GOOGLE_CLIENT_ID`, `FOREST_MAP_AUTH_GOOGLE_CLIENT_SECRET`, `FOREST_MAP_AUTH_PKCE_SECRET`을 넣는다.
+   PKCE에는 Google 비밀값과 다른 무작위 32자 이상을 쓴다. 다른 서비스와 환경 파일을 공유하지 않는다.
+3. Google에 `https://fr-api.digitie.mywire.org/auth/oauth/google/callback`을 등록한다.
+   기본 `FOREST_MAP_AUTH_DOMAIN`은 `digitie.mywire.org`다. 바꾸면 웹 출처(`https://fr.<도메인>`), API 주소(`https://fr-api.<도메인>`),
+   Google 등록 주소도 맞춘다. 앞단에서 콜백 GET의 쿼리와 복귀 응답의 Location을 보존하되 요청 주소·헤더·본문·복귀 주소를 로그에 넣지 않는다.
+4. 웹에서 같은 출처의 `/map-auth/forest/{start,exchange,session,logout}`만 호출한다. 게이트웨이는 세션 확인용
+   `check`를 내부에서만 호출하고 204일 때만 지도 자격을 붙인다. 로그인과 콜백은 주소별 초당 5건, 순간 초과 20건까지 허용한다.
+   설정이 빠졌거나 인증 저장소가 중단되면 유효한 로그인 요청은 503으로 닫힌다. 지도는 인증 없이 열지 않는다.
+5. 전환 후 기존 세션을 새 저장소에서 확인할 수 없으면 다시 로그인한다. 유지 선택 시 30일, 해제 시 세션 쿠키와 서버 최대 12시간을 확인한다.
+   로그아웃 후 조회가 차단되는지 확인한다. 복구가 필요하면 공개 지도를 먼저 닫고 백엔드와 게이트웨이의 호환성을 함께 확인한다.
+
+### 공개 지도 준비
 
 **켜기 전에 확인한다.**
 

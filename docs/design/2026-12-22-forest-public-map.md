@@ -200,8 +200,8 @@ SELECT json_build_object(
 
 - `docker-compose.forest-public.yml`이 컨테이너 하나를 띄운다. nginx가 공개 API(`12407`)와 웹(`12408`)을 함께 맡는다. DB 비밀번호와 관리 토큰을 넣지 않는다.
 - 웹은 정적 파일로 빌드한다. 실행 이미지에 Node가 없고, 웹 서버가 API를 대신 부르지 않는다. 메모리 한도는 64MB다.
-- gateway는 위 다섯 경로의 GET, HEAD, OPTIONS만 넘기고 나머지는 404다. Cookie와 Authorization은 지우고 넘긴다. CORS는 공개 웹 주소 하나만 받는다.
-- 공개 웹은 관리 화면과 다른 앱(`packages/kor-travel-forest-web`)이다. 로그인 코드가 들어가지 않는다.
+- 자료 조회 다섯 경로는 Forest 세션 확인이 204일 때만 서버의 지도 조회 자격으로 읽는다. 쿠키·Authorization을 자료 API에 보내지 않는다.
+- 공개 웹은 관리 화면과 다른 앱(`packages/kor-travel-forest-web`)이다. 같은 출처에서 로그인하고 공개 API는 Google 콜백 GET을 받는다. [인증 설정](../runbooks/deployment.md#forest-자체-google-로그인)을 따른다.
 - 공개를 내릴 때는 이 compose만 멈춘다. 수집과 관리 화면은 그대로다([런북](../runbooks/deployment.md#공개-지도)).
 
 ### 공용으로 올릴 후보

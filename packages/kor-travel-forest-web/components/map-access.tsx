@@ -3,6 +3,8 @@
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { TreesIcon } from "lucide-react";
 import { Button } from "@kor-travel/ui/button";
+import { GoogleLogin } from "@kor-travel/ui/login";
+import { defaultRemember } from "@kor-travel/ui/login-client";
 import { login, logout, refreshSession, serverSnapshot, snapshot, subscribe, type Session } from "@/lib/map-auth";
 
 const prompts: Record<Exclude<Session, "active">, string> = {
@@ -17,15 +19,16 @@ const prompts: Record<Exclude<Session, "active">, string> = {
 };
 
 function SignIn({ starting }: { starting: boolean }) {
-  const [remember, setRemember] = useState(true);
-  return <>
-    <label className="forest-remember">
-      <input type="checkbox" checked={remember} disabled={starting} onChange={event => setRemember(event.target.checked)} />
-      로그인 유지 (30일)
-    </label>
-    <Button type="button" disabled={starting} onClick={() => void login(remember)}>Google로 로그인</Button>
-    <p>공용 기기에서는 로그인 유지를 해제하고 사용 후 로그아웃하세요.</p>
-  </>;
+  const [remember, setRemember] = useState(defaultRemember("google"));
+  return <GoogleLogin
+    checked={remember}
+    onChange={setRemember}
+    onLogin={login}
+    disabled={starting}
+    label="로그인 유지 (30일)"
+    labelClassName="forest-remember"
+    hint={<p>공용 기기에서는 로그인 유지를 해제하고 사용 후 로그아웃하세요.</p>}
+  />;
 }
 
 export function MapAccess({ children }: { children: ReactNode }) {

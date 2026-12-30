@@ -115,6 +115,13 @@ class IdentityStub(BaseHTTPRequestHandler):
             status = 400
         elif self.headers.get("Authorization") or self.headers.get("X-Other") or self.headers.get("Referer"):
             status = 400
+        elif self.path == "/auth/oauth/google/callback?code=SECRET&state=fixture" and not cookie:
+            self.send_response(303)
+            self.send_header("Location", PUBLIC_ORIGIN + "/#map_code=fixture")
+            self.send_header("Set-Cookie", "blocked=1")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         elif self.path == "/map-auth/forest/check":
             status = {FOREST_COOKIE: 204, "__Host-kt-forest=down": 503, "__Host-kt-forest=wrong": 200}.get(cookie, 401)
         elif self.path == "/map-auth/forest/session" and cookie == FOREST_COOKIE:
@@ -142,17 +149,13 @@ class IdentityStub(BaseHTTPRequestHandler):
         self.end_headers()
 
 
-def public_gateway(page: Path, identity_port: int) -> Gateway:
-    # 별도 테스트 폴더에서 TLS 종단만 루프백 HTTP 대역으로 교체한다.
+def public_gateway(page: Path) -> Gateway:
     template = page.parent / "public-probe.conf.template"
     contents = PUBLIC_TEMPLATE.read_text(encoding="utf-8")
-    assert contents.count("proxy_pass https://$forest_auth") == 2
-    template.write_text(contents.replace("proxy_pass https://$forest_auth", f"proxy_pass http://127.0.0.1:{identity_port}")
-                        .replace("listen 0.0.0.0:", "listen 127.0.0.1:"), encoding="utf-8")
+    template.write_text(contents.replace("listen 0.0.0.0:", "listen 127.0.0.1:"), encoding="utf-8")
     template.chmod(0o644)
     return Gateway("public", NGINX_IMAGE, PUBLIC_API_PORT, "FOREST_MAP_API_PORT", template, [
         "-e", f"FOREST_MAP_WEB_PORT={PUBLIC_WEB_PORT}", "-e", f"FOREST_MAP_WEB_ORIGIN={PUBLIC_ORIGIN}",
-        "-e", "FOREST_MAP_AUTH_HOST=identity.example.test", "-e", "NGINX_LOCAL_RESOLVERS=127.0.0.1",
         "-e", "FOREST_MAP_TRUSTED_PROXY=127.0.0.1",
         "--memory", MEMORY, "--memory-swap", MEMORY_SWAP, "--read-only",
         "--user", "101:101", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
@@ -169,13 +172,15 @@ ADMIN_HEADERS = ("X-Forest-Admin-Token", "X-Forest-Admin-Actor", "X-Forest-Admin
 MAP_CREDENTIAL = "test-unit-only-" * 3
 
 
-class Stub(BaseHTTPRequestHandler):
+class Stub(IdentityStub):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, *args) -> None:
         pass
 
     def do_GET(self) -> None:  # noqa: N802
+        if self.path.startswith(("/map-auth/", "/auth/")):
+            return super().do_GET()
         parts = urlsplit(self.path)
         params = dict(parse_qsl(parts.query, keep_blank_values=True))  # 같은 이름은 마지막 값(Starlette와 같다)
         seen = {
@@ -485,6 +490,13 @@ def probe_login(gw: Gateway) -> None:
     origin = [("Origin", PUBLIC_ORIGIN)]
     scoped = [("Cookie", "other=1; " + FOREST_COOKIE + "; __Host-kt-ev=ignored"),
               ("Authorization", "Bearer ignored"), ("X-Other", "ignored"), ("Referer", "https://example.test/SECRET")]
+    callback = "/auth/oauth/google/callback?code=SECRET&state=fixture"
+    status, headers, _ = request(gw.port, callback, scoped)
+    check("public: 콜백 쿼리와 복귀 주소만 전달", status == 303 and "set-cookie" not in headers
+          and headers.get("location") == [PUBLIC_ORIGIN + "/#map_code=fixture"])
+    check("public: 콜백은 API의 GET만 허용", request(gw.port, callback, scoped, "POST")[0] == 405
+          and request(PUBLIC_WEB_PORT, callback, scoped)[0] == 404)
+    check("public: API에서 세션 직접 조회 차단", request(gw.port, prefix + "session", scoped)[0] == 404)
     for port in (PUBLIC_WEB_PORT, gw.port):
         status, _, _, seen = upstream_after(port, "/v1/public/sources", [
             *scoped, ("X-Kor-Travel-Forest-Map-Token", "wrong"), ("X-KTF-API-Key", "client-fixture")])
@@ -610,7 +622,6 @@ def main() -> int:
 
     started = time.time()
     stub = None
-    identity = None
     gateways: list[Gateway] = []
     try:
         for port in (UPSTREAM_PORT, args.admin_port, PUBLIC_WEB_PORT, PUBLIC_API_PORT):
@@ -637,8 +648,6 @@ def main() -> int:
             gateways.append(admin)
             admin.start()
             probe_admin(admin)
-        identity = StubServer(("127.0.0.1", 0), IdentityStub)
-        threading.Thread(target=identity.serve_forever, daemon=True).start()
         temp = tempfile.TemporaryDirectory()
         page = Path(temp.name) / "html"
         page.mkdir()
@@ -646,7 +655,7 @@ def main() -> int:
         (page / "index.html").write_text("<html></html>", encoding="utf-8")
         (page / "maplibre").mkdir()
         (page / "maplibre/worker.mjs").write_text("export {};", encoding="utf-8")
-        public = public_gateway(page, identity.server_port)
+        public = public_gateway(page)
         result = public.nginx_t()
         check("public: nginx -t", result.returncode == 0 and "test is successful" in result.stderr, result.stderr[-800:])
         if result.returncode == 0:
@@ -657,15 +666,13 @@ def main() -> int:
             stub.server_close()
             stub = None
             status, headers, body = request(PUBLIC_API_PORT, "/v1/public/sources", [("X-Forwarded-For", "203.0.113.4"), ("Origin", PUBLIC_ORIGIN), ("Cookie", FOREST_COOKIE)])
-            check_problem("public: 백엔드에 닿지 못한 502", headers, body, 502, "BAD_GATEWAY", "/v1/public")
-            check("public: 502에도 CORS 없음", status == 502 and "access-control-allow-origin" not in headers, headers)
+            check("public: 백엔드 중단 시 세션 확인 실패로 차단",
+                  status == 503 and headers.get("x-forest-auth") == ["unavailable"]
+                  and "access-control-allow-origin" not in headers)
     except SetupFailure as error:
         print(f"SETUP FAIL {error}", flush=True)
         return 1
     finally:
-        if identity is not None:
-            identity.shutdown()
-            identity.server_close()
         if stub is not None:
             stub.shutdown()
         if not args.keep:
