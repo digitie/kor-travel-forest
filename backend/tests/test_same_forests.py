@@ -6,6 +6,7 @@ import logging
 from types import SimpleNamespace
 from uuid import UUID
 
+from conftest import MAP_HEADERS
 import pytest
 from sqlalchemy import update
 
@@ -16,11 +17,23 @@ from app.services.place_ids import forest_place_id
 from app.services import same_forests
 from app.services.same_forests import SITES, STANDARD, repeated_forests, repeated_standard
 from test_place_extras import LISTS, write
-from test_place_extras import client as client  # noqa: PLC0414 - fixture
+from test_place_extras import client as places_client  # noqa: F401 - fixture
+from app.service_exports import SERVICE_TOKEN_HEADER
 from test_service_places import PATH, feature, run, seed
 
 BBOX = {"bbox": "126,36,128,38"}
 RESORT = {"category": "휴양림"}
+
+
+@pytest.fixture
+def client(places_client):
+    def credentials(request):
+        if request.url.path.startswith("/v1/public/"):
+            request.headers.pop(SERVICE_TOKEN_HEADER, None)
+            request.headers.update(MAP_HEADERS)
+
+    places_client.event_hooks["request"].append(credentials)
+    return places_client
 
 
 def number(source: str, key: str) -> UUID:

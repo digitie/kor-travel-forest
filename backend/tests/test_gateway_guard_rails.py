@@ -101,18 +101,18 @@ def test_export_location_never_buffers_large_pages_to_temp_files_and_bounds_tota
 
 
 def test_public_locations_are_an_exact_allowlist():
-    """공개 읽기는 원천 상태 하나다. 관리·백업·숲 목록 경로는 이 listener에서 404다."""
+    """외부 키로 읽을 수 있는 경로만 전달한다. 관리·백업·숲 목록 경로는 이 listener에서 404다."""
     text = _text(ADMIN)
     assert re.findall(r"^    location ([^\n]+) \{", text, re.M) == [
-        "= /health", "= /readyz", "= /v1/forest/providers", "^~ /v1/service/exports/", "@forest_export_busy", "@forest_forbidden", "@forest_not_found", "@forest_method_not_allowed", "= /v1/ops/live", "/"]
+        "= /health", "= /readyz", "~ ^/v1/public/(map|search|sources|places/[0-9a-fA-F-]+|trails/[^/]+)$", "^~ /v1/service/exports/", "@forest_export_busy", "@forest_forbidden", "@forest_not_found", "@forest_method_not_allowed", "= /v1/ops/live", "/"]
     assert "    location / { return 404; }" in text
-    block = _block(text, "    location = /v1/forest/providers")
-    for directive in ("limit_except GET { deny all; }", "proxy_set_header Host 127.0.0.1;", "proxy_read_timeout 30s;"):
+    block = _block(text, "    location ~ ^/v1/public/(map|search|sources|places/[0-9a-fA-F-]+|trails/[^/]+)$")
+    for directive in ("limit_except GET OPTIONS { deny all; }", "proxy_set_header Host 127.0.0.1;", "proxy_read_timeout 30s;"):
         assert directive in block, directive
 
 
 @pytest.mark.parametrize(("location", "hidden"), [
-    ("= /health", True), ("= /readyz", True), ("= /v1/forest/providers", True), ("^~ /v1/service/exports/", False)])
+    ("= /health", True), ("= /readyz", True), ("~ ^/v1/public/(map|search|sources|places/[0-9a-fA-F-]+|trails/[^/]+)$", True), ("^~ /v1/service/exports/", False)])
 def test_public_locations_hide_server_timing_but_export_keeps_it(location, hidden):
     block = _block(_text(ADMIN), f"    location {location}")
     assert ("proxy_hide_header Server-Timing;" in block) is hidden

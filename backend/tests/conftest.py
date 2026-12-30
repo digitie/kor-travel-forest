@@ -14,6 +14,8 @@ from app.main import create_app
 
 
 ADMIN_TOKEN = "a" * 40
+MAP_TOKEN = "forest-map-only-" + "ab42" * 8
+MAP_HEADERS = {"X-Kor-Travel-Forest-Map-Token": MAP_TOKEN}
 ADMIN_HEADERS = {"x-forest-admin-token": ADMIN_TOKEN}
 
 
@@ -42,7 +44,7 @@ def test_settings(tmp_path: Path) -> Settings:
                 await connection.execute(
                     text(
                         "TRUNCATE TABLE place_lists, place_ids, source_features, source_fetch_pages, forest_collection_states, raw_api_responses, "
-                        "collection_runs, runtime_settings, runtime_setting_audits, admin_auth_events "
+                        "collection_runs, runtime_settings, runtime_setting_audits, admin_auth_events, public_api_keys "
                         "RESTART IDENTITY CASCADE"
                     )
                 )
@@ -53,6 +55,7 @@ def test_settings(tmp_path: Path) -> Settings:
         database_url=database_url,
         enable_scheduler=False,
         forest_admin_write_token=ADMIN_TOKEN,
+        forest_map_read_credential=MAP_TOKEN,
         data_go_kr_service_key=None,
         cors_origins_csv="http://localhost:3000",
         # 운영 콘솔 관측 기록은 tests/test_ops_console.py가 직접 켠다(다른 시험이 root logger·httpx 훅을 공유하지 않게).

@@ -51,7 +51,7 @@ def test_gateway_and_admin_capability_use_current_api_port():
     admin = (SCRIPTS / "deploy-forest-admin-prod.sh").read_text()
     locations = dict(re.findall(r"^    location ([^\n]+) \{\n(.*?)^    }", gateway, re.MULTILINE | re.DOTALL))
     assert {
-        "= /health", "= /readyz", "= /v1/forest/providers", "^~ /v1/service/exports/", "= /v1/ops/live",
+        "= /health", "= /readyz", "~ ^/v1/public/(map|search|sources|places/[0-9a-fA-F-]+|trails/[^/]+)$", "^~ /v1/service/exports/", "= /v1/ops/live",
     } <= locations.keys()
     # export 동시 상한 거절만 내는 내부 named location은 upstream을 부르지 않는다.
     for name in [name for name in locations if name.startswith("@")]:

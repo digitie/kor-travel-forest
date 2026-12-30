@@ -79,7 +79,9 @@ def test_unhandled_exception_returns_sanitized_problem_json(tmp_path: Path) -> N
         raise RuntimeError("synthetic-secret exception-body SELECT private_column FROM private_table")
 
     with test_client as client:
-        response = client.get("/v1/test-unhandled-error?key=synthetic-query-secret")
+        rejected = client.get("/v1/test-unhandled-error?key=synthetic-query-secret")
+        assert rejected.status_code == 403 and "synthetic-query-secret" not in rejected.text
+        response = client.get("/v1/test-unhandled-error?token=synthetic-query-secret")
 
     assert response.status_code == 500
     assert response.headers["content-type"].startswith("application/problem+json")
@@ -103,9 +105,9 @@ def test_forest_database_error_returns_sanitized_problem_json(tmp_path: Path) ->
     )
     with build_client(tmp_path, raise_server_exceptions=False) as client:
         with patch("app.main.AsyncSession.execute", new=AsyncMock(side_effect=error)) as execute:
-            response = client.get("/v1/forest/providers")
+            response = client.get("/v1/forest/providers", headers=ADMIN_HEADERS)
             execute.assert_awaited_once()
-        assert client.get("/v1/forest/providers").status_code == 200
+        assert client.get("/v1/forest/providers", headers=ADMIN_HEADERS).status_code == 200
 
     assert response.status_code == 500
     assert response.headers["content-type"].startswith("application/problem+json")

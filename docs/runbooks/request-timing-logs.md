@@ -6,7 +6,7 @@
 |---|---|---|
 | gateway 접속 로그 | `docker logs kor-travel-forest-forest-api-gateway-1` | `/health`를 뺀 전부 |
 | 백엔드 요청 로그 | `docker logs kor-travel-forest-backend-1`에서 `slow_request`, `export_request` | 내보내기 전부, 그 밖은 기준보다 느린 요청 |
-| 응답 헤더 `Server-Timing` | 백엔드 응답 | 전부. gateway는 `/health`와 `/v1/forest/providers`에서 뺀다 |
+| 응답 헤더 `Server-Timing` | 백엔드 응답 | 전부. gateway는 `/health`, `/readyz`, 외부 지도 읽기에서 뺀다 |
 
 ## gateway 로그
 

@@ -19,6 +19,7 @@ function stubApi(roles: string[], writable = true) {
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, init });
     if (url.startsWith("/api/admin/me")) return Response.json({ actor: "admin", roles: roles.map(key => ({ key, label: key })) });
+    if (url === "/api/admin/public-api-keys") return Response.json([]);
     if (url.startsWith("/api/admin/auth-events")) return Response.json(events);
     if (init?.method === "PATCH") return Response.json({ writable: true, provider_keys: keys.map(item => item.key === "second_api_key" ? { ...item, source: "db", status: { configured: true, hint: "5678" } } : item) });
     return Response.json({ writable, provider_keys: keys });
@@ -47,6 +48,7 @@ test("관리자가 아니면 키 상태와 내 비밀번호만 보이고 로그�
   const container = await mount();
   await waitFor(() => expect(calls.some(call => call.url === "/api/auth/password")).toBe(true));
   expect(calls.some(call => call.url.startsWith("/api/admin/auth-events"))).toBe(false);
+  expect(calls.some(call => call.url.includes("public-api-keys"))).toBe(false);
   expect(container.textContent).toContain("내 비밀번호");
   await waitFor(() => expect(container.textContent).toContain("관리자만 변경할 수 있습니다."));
   // 관리자가 아니면 읽기 전용 상태 하나만 보인다(같은 목록을 두 번 그리지 않는다).
@@ -108,6 +110,7 @@ test.each([
 test("권한 조회가 403이면 이유와 다시 시도를 보인다", async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url.startsWith("/api/admin/me")) return new Response("{}", { status: 403, headers: { "x-request-id": "req-me-1" } });
+    if (url === "/api/admin/public-api-keys") return Response.json([]);
     if (url.startsWith("/api/admin/auth-events")) return Response.json(events);
     return Response.json({ writable: true, provider_keys: keys });
   }));
@@ -120,6 +123,7 @@ test("권한 조회가 403이면 이유와 다시 시도를 보인다", async ()
 test("키 상태를 읽지 못하면 요청 번호와 다시 시도를 보인다", async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url.startsWith("/api/admin/me")) return Response.json({ actor: "admin", roles: [{ key: "admin", label: "admin" }] });
+    if (url === "/api/admin/public-api-keys") return Response.json([]);
     if (url.startsWith("/api/admin/auth-events")) return Response.json(events);
     return Response.json({ request_id: "req-keys-1" }, { status: 502 });
   }));
@@ -136,6 +140,7 @@ test.each([
 ])("identity 형식 오류(%s)면 관리자로 보지 않는다 — 키 입력이 없다(common AC-17)", async (_name, body) => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url.startsWith("/api/admin/me")) return Response.json(body);
+    if (url === "/api/admin/public-api-keys") return Response.json([]);
     if (url.startsWith("/api/admin/auth-events")) return Response.json(events);
     return Response.json({ writable: true, provider_keys: keys });
   }));
@@ -149,6 +154,7 @@ test.each([
 test("2xx인데 JSON이 아닌 identity 응답도 관리자로 보지 않는다", async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url.startsWith("/api/admin/me")) return new Response("<html>", { status: 200 });
+    if (url === "/api/admin/public-api-keys") return Response.json([]);
     if (url.startsWith("/api/admin/auth-events")) return Response.json(events);
     return Response.json({ writable: true, provider_keys: keys });
   }));
@@ -221,6 +227,7 @@ test("관리자는 저장한 값을 지우고, 서버가 거절한 이유를 본
 test("저장값을 읽지 못한 키는 공용 상태(읽을 수 없음·사유)로 보인다", async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url.startsWith("/api/admin/me")) return Response.json({ actor: "admin", roles: [{ key: "viewer", label: "조회자" }] });
+    if (url === "/api/admin/public-api-keys") return Response.json([]);
     if (url.startsWith("/api/admin/auth-events")) return Response.json(events);
     return Response.json({ writable: false, provider_keys: keys.map(item => item.key === "second_api_key"
       ? { ...item, source: "db", status: { configured: true, hint: "5678", error: "SECRET_KEY_MISSING" } } : item) });
@@ -314,4 +321,15 @@ test.each(["audit", "credentials"] as const)("전용 화면 %s은 다른 화면�
   expect(urls.some(url => url.startsWith("/api/admin/auth-events"))).toBe(view === "audit");
   expect(urls.includes("/api/admin/settings")).toBe(view === "credentials");
   expect(urls.includes("/api/auth/accounts")).toBe(view === "credentials");
+});
+
+test("관리자에게만 공용 외부 키 목록과 서버·브라우저 발급 선택을 보여 준다", async () => {
+  const calls = stubApi(["admin"]);
+  const container = await mount();
+  await waitFor(() => expect(calls.some(call => call.url === "/api/admin/public-api-keys")).toBe(true));
+  const section = container.querySelector('[data-slot="external-keys"]')!;
+  const issue = [...section.querySelectorAll("button")].find(button => button.textContent?.includes("발급"))!;
+  await act(async () => { fireEvent.click(issue); });
+  await waitFor(() => expect(document.body.textContent).toContain("브라우저"));
+  expect(document.body.textContent).toContain("서버");
 });

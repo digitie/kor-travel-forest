@@ -27,6 +27,7 @@ services:
       - no-new-privileges:true
     environment:
       FOREST_MAP_WEB_PORT: "${FOREST_MAP_WEB_PORT:-12408}"
+      FOREST_MAP_READ_CREDENTIAL: "${FOREST_MAP_READ_CREDENTIAL:?set a dedicated map read credential}"
       FOREST_MAP_API_PORT: "${FOREST_MAP_API_PORT:-12407}"
       FOREST_MAP_WEB_ORIGIN: "${FOREST_MAP_WEB_ORIGIN:-https://fr.digitie.mywire.org}"
       FOREST_MAP_API_ORIGIN: "${FOREST_MAP_API_ORIGIN:-https://fr-api.digitie.mywire.org}"

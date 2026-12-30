@@ -5,12 +5,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
-from conftest import ADMIN_HEADERS
+from conftest import ADMIN_HEADERS, MAP_HEADERS
 
 
 @pytest.mark.parametrize("path, headers, status", [
-    ("/v1/none", {}, 404), ("/v1/forest/providers", {}, 405), ("/v1/admin/me", {}, 404),
-    ("/v1/admin/backups/bad", ADMIN_HEADERS, 400), ("/v1/public/search", {}, 422)])
+    ("/v1/none", {}, 404), ("/v1/forest/providers", ADMIN_HEADERS, 405), ("/v1/admin/me", {}, 404),
+    ("/v1/admin/backups/bad", ADMIN_HEADERS, 400), ("/v1/public/search", MAP_HEADERS, 422)])
 def test_every_error_carries_the_request_id(client, path, headers, status):
     response = client.request("POST" if status == 405 else "GET", path, headers=headers)
     body = response.json()
@@ -64,8 +64,9 @@ def test_declared_security_matches_what_is_enforced(client):
                 assert name in schemes
                 url = path.replace("{feature_id}", "1").replace("{place_id}", "018f6b2e-7c1a-7d3e-9a4b-2f1c0e5d8a77").replace(
                     "{list_id}", "018f6b2e-7c1a-7d3e-9a4b-2f1c0e5d8a77").replace("{", "").replace("}", "")
-                assert client.request(method, url).status_code == 404, path
+                expected = 401 if path.startswith("/v1/public/") else 404
+                assert client.request(method, url).status_code == expected, path
                 closed += 1
             else:
-                assert path in {"/health", "/readyz", "/version", "/v1/forest/providers"} or path.startswith("/v1/public/")
+                assert path in {"/health", "/readyz", "/version"}
     assert closed > 40

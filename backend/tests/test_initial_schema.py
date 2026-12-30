@@ -14,6 +14,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
+from app.db.external_keys import metadata as key_metadata
 from app.db.session import ALEMBIC_HEAD
 from app.models import Base
 
@@ -98,14 +99,15 @@ def test_upgrade_downgrade_to_empty_and_upgrade_again(empty_database_url):
 
 def test_schema_equals_the_models_including_index_and_check_definitions(empty_database_url):
     """`alembic check`가 비교하지 않는 부분 인덱스 조건·INCLUDE·CHECK 식·계산 열까지 모델의 `create_all`과 같다."""
-    tables = Base.metadata.sorted_tables
+    tables = [*Base.metadata.sorted_tables, *key_metadata.sorted_tables]
     _alembic(empty_database_url, "upgrade", "head")
 
     async def create_models(connection):
         await connection.execute(sa.text("DROP SCHEMA IF EXISTS model CASCADE"))
         await connection.execute(sa.text("CREATE SCHEMA model"))
         await connection.execute(sa.text("SET LOCAL search_path = model"))
-        await connection.run_sync(lambda sync: Base.metadata.create_all(sync, tables=tables, checkfirst=False))
+        await connection.run_sync(Base.metadata.create_all, checkfirst=False)
+        await connection.run_sync(key_metadata.create_all, checkfirst=False)
         await connection.execute(sa.text("SET LOCAL search_path = public"))
 
     results = _query(empty_database_url, *((sql, {"schema": schema}) for sql in (COLUMNS, INDEXES, CONSTRAINTS)
@@ -117,7 +119,7 @@ def test_schema_equals_the_models_including_index_and_check_definitions(empty_da
 
 
 def test_no_undeclared_storage_options_and_one_source_link(empty_database_url):
-    """표별 저장 옵션은 두지 않는다. 수집 실행을 가리키는 FK는 원본 응답 하나다."""
+    """공용 외부 키의 갱신이 잦은 두 집계 표만 공간을 남긴다. 수집 실행을 가리키는 FK는 원본 응답 하나다."""
     _alembic(empty_database_url, "upgrade", "head")
     options, sources = _query(
         empty_database_url,
@@ -125,7 +127,10 @@ def test_no_undeclared_storage_options_and_one_source_link(empty_database_url):
          "WHERE relnamespace = 'public'::regnamespace AND reloptions IS NOT NULL AND relkind = 'r'", {}),
         ("SELECT conrelid::regclass::text FROM pg_constraint WHERE contype = 'f' "
          "AND confrelid = 'public.collection_runs'::regclass", {}))
-    assert options == set()
+    assert options == {
+        ("public_api_keys_counters", "fillfactor=50"),
+        ("public_api_keys_usage", "fillfactor=80"),
+    }
     assert sources == {("raw_api_responses",)}
 
 

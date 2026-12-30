@@ -24,6 +24,7 @@ from sqlalchemy import literal, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core import admin_roles, ops_console, ops_live, ops_rest
+from app.external_keys import ADMIN_KEYS, MAP_HEADER, POLICY, build_key_router, read_access
 from app.admin_settings_routes import build_admin_settings_router
 from app.core.admin_headers import ROLES_HEADER, SECRET_HEADER
 from app.core.config import Settings, get_settings
@@ -31,7 +32,7 @@ from app.core.log_redaction import install_request_log_redaction
 from app.core.read_timing import ReadTimingMiddleware
 from app.core.export_guard import ExportTransientDbMiddleware
 from app.core.problems import DEFAULT_CODES, OTHER_CODE, SERVICE_EXPORT_PATH_PREFIX, forest_problem
-from kortravelcommon.service_tokens import ServiceTokenUsage, require_usable_service_keys
+from kortravelcommon.service_tokens import ServiceTokenUsage
 from kortravelcommon.web.problems import PROBLEM_MEDIA_TYPE, ProblemException
 from app.services.provider_keys import DATA_GO_KR, api_keys
 from app.db.ops_console_restore import reset_restored_ledger
@@ -119,10 +120,13 @@ def _install_exception_log_redaction(secrets_to_hide: tuple[str, ...]) -> None:
 # /v1/ops/*는 공용 운영 콘솔(`app/core/ops_live.py`) — HTTP는 관리 BFF 전용이다. WS `/v1/ops/live`는 HTTP 미들웨어를
 # 지나지 않고 `Origin` 허용 목록 + ticket으로 닫힌다(공개 gateway도 그 한 경로만 연다).
 # 저장 자료의 목록은 관리 화면이 읽는다.
-STORED_DATA_PREFIXES = ("/v1/forest/source-features", "/v1/forest/place-lists")
+STORED_DATA_PREFIXES = ("/v1/forest/providers", "/v1/forest/source-features", "/v1/forest/place-lists")
 ADMIN_PATH_PREFIXES = ("/v1/admin", ops_live.OPS_PREFIX, *STORED_DATA_PREFIXES)
 #: OpenAPI에 적는 인증. 실제 확인은 관리자 미들웨어와 `service_access`가 한다.
 SECURITY_SCHEMES = {
+    "ForestApiKey": {"type": "apiKey", "in": "header", "name": POLICY.header},
+    "ForestBrowserKey": {"type": "apiKey", "in": "query", "name": "key", "description": "등록한 사이트에서만 사용합니다."},
+    "ForestMapToken": {"type": "apiKey", "in": "header", "name": MAP_HEADER, "description": "로그인을 확인한 지도 서버 전용입니다."},
     "ForestAdminToken": {
         "type": "apiKey", "in": "header", "name": "X-Kor-Travel-Forest-Admin-Proxy-Secret",
         "description": "관리 화면의 서버가 싣는다. 역할은 `X-Kor-Travel-Forest-Roles`로 함께 보낸다. 옛 이름 `X-Forest-Admin-…`도 받는다.",
@@ -138,8 +142,9 @@ ADMIN_FORBIDDEN_DETAIL = "이 작업을 할 수 있는 관리 역할이 없습�
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     resolved_settings = settings or get_settings()
-    require_usable_service_keys(service_keys(resolved_settings))
     engine, session_factory = create_engine_and_session_factory(resolved_settings.database_url)
+
+    external, verify_read = read_access(engine, resolved_settings)
 
     def hide_provider_keys(_changed: frozenset[str]) -> None:
         _install_exception_log_redaction(provider_keys.secret_values())
@@ -149,7 +154,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     _install_exception_log_redaction(provider_keys.secret_values())
     # uvicorn은 접근 로그에 주소를 query까지 쓴다. 키와 함께 이용자의 위치일 수 있는 좌표와 검색어도 가린다.
     install_access_log_redaction(
-        Redactor(extra_query_params=tuple(ops_console.LOCATION_QUERY_PARAMS)), loggers=("uvicorn.access",))
+        Redactor(extra_query_params=(*ops_console.LOCATION_QUERY_PARAMS, "key")), loggers=("uvicorn.access", "httpx"))
     # 운영 콘솔 실시간 채널·Dagster 브리지(PR②). 설정이 없으면 live는 꺼진 채 경로만 있다(OpenAPI 고정).
     ops_runtime = ops_live.OpsRuntime(resolved_settings, fallback_engine=engine)
     ops_api = ops_rest.OpsRest(ops_runtime)
@@ -177,11 +182,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             # yield 전에는 기다리지 않는다(task만 만든다 — 포트 개방을 늦추지 않는다).
             if engine.dialect.name == "postgresql":
+                await external.start()
                 warmup_tasks.append(asyncio.create_task(run_startup_warmup(engine)))
             if ops_api.enabled:
                 warmup_tasks.append(asyncio.create_task(ops_api.collections.warm()))
             yield
         finally:
+            if engine.dialect.name == "postgresql":
+                await external.stop()
             app.state.provider_key_task.cancel()
             with suppress(asyncio.CancelledError):
                 await app.state.provider_key_task
@@ -281,6 +289,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.middleware("http")
     async def guard_admin_routes(request: Request, call_next):
         path = request.scope.get("path", "")
+        # 인증을 섞어 다른 역할로 통과하거나 자동 경로 교정이 키를 Location에 싣지 못하게 한다.
+        if (POLICY.presented(request) or MAP_HEADER in request.headers) and (
+            not path.startswith("/v1/public/") or path.endswith("/")
+        ):
+            return JSONResponse(status_code=403, media_type=PROBLEM_MEDIA_TYPE,
+                                content=forest_problem(status=403, detail="인증에 맞지 않는 경로입니다.", instance=path))
         # 수집 전용 GET 하나만 라우트의 Bearer 인증으로 보낸다. 다른 경로·메서드는 기존 관리자 검사 유지.
         if (resolved_settings.prometheus_metrics_enabled and request.method == "GET"
                 and path == f"{ops_live.OPS_PREFIX}/metrics" and "authorization" in request.headers):
@@ -312,6 +326,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             csp=None,
             extra={"Permissions-Policy": "camera=(), microphone=(), geolocation=()"},
         )
+        if request.scope["path"].startswith(("/v1/public/", ADMIN_KEYS)):
+            response.headers["Cache-Control"] = "private, no-store"
+        if getattr(request.state, "external_read", False) and "origin" in request.headers:
+            response.headers["Access-Control-Allow-Origin"] = "*"
+            response.headers["Access-Control-Expose-Headers"] = "ETag, Retry-After, X-Request-ID"
         return response
 
     if resolved_settings.prometheus_metrics_enabled:
@@ -406,10 +425,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 codes.extend(str(code) for code in documented_errors.get((path, method), ()))
                 operation["security"] = (
                     [{"ForestAdminToken": []}] if path.startswith(ADMIN_PATH_PREFIXES)
+                    else [{"ForestApiKey": []}, {"ForestBrowserKey": []}, {"ForestMapToken": []}] if path in POLICY.paths
                     else [{"ForestServiceToken": []}] if path.startswith(SERVICE_EXPORT_PATH_PREFIX) else [])
                 if (path.startswith(("/v1/admin/", *STORED_DATA_PREFIXES))
                         and admin_roles.required_role(method, path) is not None):
                     codes.append("403")  # 관리 역할 부족(`app/core/admin_roles.py`)
+                if path in POLICY.paths:
+                    codes.extend(["401", "403", "429", "503"])
+                if path.startswith(ADMIN_KEYS):
+                    codes.extend(["404", "503"])
+                    if method == "patch":
+                        codes.append("409")
                 codes.append("500")
                 if path.startswith(ops_live.OPS_PREFIX + "/"):
                     # 공용 운영 오류는 problem+json, 토큰을 숨기는 404는 앱 ProblemDetails도 가능하다.
@@ -487,7 +513,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     router = APIRouter()
 
-    @router.get("/forest/providers", response_model=ProviderStatusResponse)
+    @router.get("/forest/providers", response_model=ProviderStatusResponse, dependencies=[Depends(require_admin_token)])
     async def forest_providers(request: Request, session: AsyncSession = Depends(get_db)) -> ProviderStatusResponse:
         return await provider_status(session, service_key_ready=provider_keys.state(DATA_GO_KR) == "available")
 
@@ -590,7 +616,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ), prefix="/v1")
     app.include_router(build_source_feature_router(get_db, require_admin_token), prefix="/v1")
     # 공개 지도. 로그인 없이 읽는다. 공개 gateway는 이 경로만 넘긴다.
-    app.include_router(build_public_router(get_db, get_session_factory), prefix="/v1")
+    app.include_router(build_public_router(get_db, get_session_factory), prefix="/v1",
+                       dependencies=[Depends(verify_read)])
+    app.include_router(build_key_router(external, get_db, require_admin_token))
+    app.state.public_api_keys = external
     # 내부 서비스 일괄 export(ADR-013) — 서비스 토큰과 접속한 쪽의 주소(peer, 기본 loopback)로 닫힌다.
     app.state.provider_keys = provider_keys
     app.state.service_token_usage = ServiceTokenUsage("forest", [key.name for key in service_keys(resolved_settings)])

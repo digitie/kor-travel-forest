@@ -31,6 +31,14 @@ log_format public_timing '$time_iso8601 $remote_addr "$request_method $public_pa
                          'rt=$request_time urt=$upstream_response_time ust=$upstream_status';
 
 server_tokens off;
+# 세션 확인 서브요청이 없거나 204가 아니면 서버 자격을 보내지 않는다.
+# 미인증 상태에서도 빈 헤더 대신 거절할 값을 넣어 외부 키로 우회하지 못하게 한다.
+error_log /dev/null;
+auth_request_set $forest_status $upstream_status;
+map $forest_status $forest_read_credential {
+    default "unverified";
+    204 "${FOREST_MAP_READ_CREDENTIAL}";
+}
 
 # 웹
 server {
@@ -87,6 +95,7 @@ server {
     proxy_hide_header Server-Timing;
 
     proxy_set_header Host 127.0.0.1;
+    proxy_set_header X-Kor-Travel-Forest-Map-Token $forest_read_credential;
     proxy_set_header Authorization "";
     proxy_set_header Cookie "";
     proxy_set_header X-Forwarded-For "";

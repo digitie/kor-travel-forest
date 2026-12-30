@@ -4,6 +4,7 @@
 
 | 상대 | 만나는 곳 | 바꿀 때 확인할 것 |
 |---|---|---|
+| 자체 지도·외부 사용자 | [외부 키와 지도 인증](runbooks/external-keys.md) | 지도 세션 확인, 외부 허용 경로, 로그와 키 교체 절차 |
 | Map | [내부 내보내기](architecture/service-exports.md), [openapi.json](openapi.json) | 원천 식별자, 제공자·데이터셋 이름, 종류, 분류, 좌표가 그대로인가. 바뀌면 Map의 `feature_id`가 바뀐다 |
 | Manager | [배포 런북](runbooks/deployment.md), [공용 DB와 Dagster](architecture/shared-db-dagster.md) | 포트, 컨테이너와 볼륨 이름, 코드 서버 이름, 비밀번호 저장소 경로, Dagster 버전 |
 | common | [kor-travel-common.lock.json](../kor-travel-common.lock.json) | 패키지 버전, 공용 복사본, CI 규칙 |

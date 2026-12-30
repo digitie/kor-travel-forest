@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     forest_service_export_token: str | None = None
     #: 토큰을 바꾸는 동안 함께 받는 다음 토큰.
     forest_service_export_token_next: str | None = None
+    # Google 세션을 확인하는 지도 게이트웨이 전용. 내보내기나 관리에는 쓸 수 없다.
+    forest_map_read_credential: SecretStr | None = Field(default=None, repr=False, exclude=True)
+    forest_map_read_credential_next: SecretStr | None = Field(default=None, repr=False, exclude=True)
     #: export에 접속할 수 있는 peer 주소 대역(CIDR). Host 헤더가 아니라 실제 접속 주소로 판정한다.
     service_export_allowed_clients_csv: str = "127.0.0.1/32,::1/128"
     #: 필드 채움률 게이트(`services/field_completeness.py`): 직전 성공 기준선보다 채움률이 이 값(절대 비율)보다 더 떨어진

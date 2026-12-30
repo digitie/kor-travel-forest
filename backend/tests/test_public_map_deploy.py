@@ -25,7 +25,7 @@ def test_the_gateway_opens_exactly_the_public_routes(test_settings):
         assert re.search(rf"error_page \d+ = {name};", api)
 
 
-def test_the_public_container_has_no_secrets_and_its_own_ports():
+def test_public_container_only_has_dedicated_read_credential_and_own_ports():
     service = yaml.load(COMPOSE, Loader=_ComposeLoader)["services"]
     assert list(service) == ["forest-public"]
     public = service["forest-public"]
@@ -42,3 +42,11 @@ def test_the_public_container_has_no_secrets_and_its_own_ports():
     assert not re.search(r"PASSWORD|SECRET|ADMIN|DATABASE|TOKEN", COMPOSE)
     # 주소는 저장소에 적지 않는다. 없으면 켜지지 않는다.
     assert environment["FOREST_MAP_TRUSTED_PROXY"].startswith("${FOREST_MAP_TRUSTED_PROXY:?")
+
+
+def test_gateway_credential_is_bound_to_verified_status():
+    environment = yaml.load(COMPOSE, Loader=_ComposeLoader)["services"]["forest-public"]["environment"]
+    assert not re.search("CREDENTIAL", COMPOSE.replace("FOREST_MAP_READ_CREDENTIAL", ""))
+    assert environment["FOREST_MAP_READ_CREDENTIAL"].startswith("${FOREST_MAP_READ_CREDENTIAL:?")
+    assert 'default "unverified";' in TEMPLATE and '204 "${FOREST_MAP_READ_CREDENTIAL}";' in TEMPLATE
+    assert "proxy_set_header X-Kor-Travel-Forest-Map-Token $forest_read_credential;" in TEMPLATE

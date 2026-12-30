@@ -32,7 +32,8 @@ describe("GET /api/forest/[...path]", () => {
     vi.stubEnv("FOREST_ADMIN_WRITE_TOKEN", "");
     expect((await GET(session, { params: Promise.resolve({ path }) })).status).toBe(503);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect((await GET(session, { params: Promise.resolve({ path: ["forest", "providers"] }) })).status).toBe(200);
+    expect((await GET(session, { params: Promise.resolve({ path: ["forest", "providers"] }) })).status).toBe(503);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
   it("연결하지 못하면 백엔드에 보낸 요청 번호를 답에 싣고, redirect는 따라가지 않는다", async () => {
     const fetchMock = vi.fn().mockRejectedValue(new TypeError("fetch failed")); vi.stubGlobal("fetch", fetchMock);

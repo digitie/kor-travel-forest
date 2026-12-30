@@ -67,6 +67,8 @@ def required_role(method: str, path: str) -> Role | None:
     """관리자 경로의 최소 역할. None이면 역할을 보지 않는다(토큰만)."""
     method = method.upper()
     path = normalize_path(path)
+    if path == "/v1/admin/public-api-keys" or path.startswith("/v1/admin/public-api-keys/"):
+        return "admin"
     if (method, path) in _TOKEN_ONLY:
         return None
     if method in {"GET", "HEAD", "OPTIONS"}:

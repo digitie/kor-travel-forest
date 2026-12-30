@@ -1,4 +1,4 @@
-"""공개 지도 API `/v1/public/*`. 로그인 없이 읽기만 한다.
+"""공개 지도 API `/v1/public/*`. 지도 인증이나 외부 키로 읽기만 한다.
 
 관리 API와 내부 내보내기와 라우터를 나눴다. 원본 행, 수집 오류, 내부 식별자는 내지 않는다. 공개 gateway는 이 경로만 넘긴다.
 목록은 메모리에 있어(`app/services/public_catalog.py`) 대부분의 요청이 DB를 읽지 않는다. DB를 읽는 것은 산 하나의 선과 은퇴한 장소뿐이다.
@@ -42,7 +42,7 @@ MAX_SEARCH = 30
 MAX_RUNNING = 8
 #: 동시에 DB를 읽는 공개 요청. 목록을 다시 읽는 연결 하나와 합쳐도 관리 화면이 쓸 연결이 남는다.
 MAX_READING = 2
-CACHE_CONTROL = "public, max-age=300, stale-while-revalidate=3600"
+CACHE_CONTROL = "private, no-store"
 #: 산길 응답의 목표 크기(gzip). 넘으면 선을 더 줄인다.
 MAX_TRAIL_BYTES = 60_000
 #: 선을 줄이는 오차(도). 0.00004도는 약 4m다.
@@ -390,6 +390,7 @@ def build_public_router(
 
     router = APIRouter(prefix="/public", dependencies=[Depends(limit_running)], tags=["public"])
 
+    @router.head("/map", include_in_schema=False)
     @router.get("/map", response_model=PublicMap)
     async def public_map(
         request: Request,
@@ -402,6 +403,7 @@ def build_public_router(
         return _respond(request, await to_thread.run_sync(
             lambda: _packed(render_map(catalog, bounds, kinds or DEFAULT_KINDS, zoom))))
 
+    @router.head("/search", include_in_schema=False)
     @router.get("/search", response_model=PublicSearchResult)
     async def public_search(
         request: Request, q: Annotated[str, Query(min_length=2, max_length=40)], kinds: Kinds = None,
@@ -415,6 +417,7 @@ def build_public_router(
         return _respond(request, _packed(PublicSearchResult(
             items=[PublicPlace(**_public(place)) for place in found[:MAX_SEARCH]], truncated=len(found) > MAX_SEARCH)))
 
+    @router.head("/sources", include_in_schema=False)
     @router.get("/sources", response_model=PublicSourceList)
     async def public_sources(request: Request, catalog: Catalog = Depends(current)) -> Response:
         """지도에 쓴 자료의 출처, 기준일, 받은 시각."""
@@ -423,6 +426,7 @@ def build_public_router(
             collected_at=serialize_utc(when) if (when := catalog.last_success.get(key)) else None)
             for key, subset in [*((key, None) for key in catalogs.PLACE_DATASETS), *((catalogs.COURSES, item) for item in catalogs.TRAIL_SUBSETS)]])))
 
+    @router.head("/places/{place_id}", include_in_schema=False)
     @router.get("/places/{place_id}", response_model=PublicPlaceDetail, responses=NOT_FOUND)
     async def public_place(
         request: Request, place_id: UUID, catalog: Catalog = Depends(current), session: AsyncSession = Depends(get_db),
@@ -437,6 +441,7 @@ def build_public_router(
             place = catalog.by_id.get(str(row.place_id))
         return _respond(request, _packed(render_place(catalog, row, place)))
 
+    @router.head("/trails/{trail_id}", include_in_schema=False)
     @router.get("/trails/{trail_id}", response_model=PublicTrail, responses=NOT_FOUND)
     async def public_trail(
         request: Request, trail_id: str, catalog: Catalog = Depends(current), session: AsyncSession = Depends(get_db),

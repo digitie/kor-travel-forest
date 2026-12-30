@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from conftest import plain_problem
 import pytest
+from conftest import ADMIN_HEADERS
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, OperationalError
@@ -307,7 +308,7 @@ def test_unreachable_database_is_503_transient_on_export_and_500_elsewhere(expor
     lenient = TestClient(export_client.app, client=LOOPBACK_CLIENT, raise_server_exceptions=False)
     try:
         exported = export_client.get(EXPORT_PATH, headers=HEADERS)
-        health, read = lenient.get("/health"), lenient.get("/v1/forest/providers")
+        health, read = lenient.get("/health"), lenient.get("/v1/forest/providers", headers=ADMIN_HEADERS)
     finally:
         export_client.app.state.session_factory = original
         asyncio.run(engine.dispose())

@@ -60,7 +60,7 @@ def test_app_local_samples_normalize_routes_and_preserve_response():
     app.include_router(router, prefix="/sample")
     client = TestClient(app, raise_server_exceptions=False)
     for value in ("secret-first", "secret-second"):
-        response = client.get(f"/sample/item/{value}?key=secret-param")
+        response = client.get(f"/sample/item/{value}?access_token=secret-param")
         assert response.json() == {"id": value}
         assert "server-timing" in response.headers
     assert client.request("CUSTOM", "/secret-path").status_code == 404
