@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { closeSession } from "./map-auth";
 import { publicRequestId } from "@kor-travel/ui/request-id";
 
 // 공개 API의 응답 모양. 정본은 docs/openapi.json의 Public* 스키마이고 lib/contract.test.ts가 대조한다.
@@ -24,8 +25,6 @@ export type Course = {
 };
 export type Trail = { id: string; name: string; longitude: number; latitude: number; source: Source; courses: Course[]; facilities: Place[] };
 export type SearchResult = { items: Place[]; truncated: boolean };
-
-const BASE = (process.env.NEXT_PUBLIC_FOREST_API_URL ?? "").replace(/\/$/, "");
 
 /** 없는 장소(404)와 잠시 안 되는 것을 화면에서 가른다. */
 export class ApiError extends Error {
@@ -51,7 +50,14 @@ async function ask<T>(path: string, signal: AbortSignal): Promise<{ data: T } | 
   signal.addEventListener("abort", stop, { once: true });
   const timer = setTimeout(() => controller.abort(new Error("공개 API가 제때 답하지 않았습니다.")), TIMEOUT_MS);
   try {
-    const response = await fetch(`${BASE}/v1/public/${path}`, { signal: controller.signal, credentials: "omit" });
+    const response = await fetch("/v1/public/" + path, {
+      signal: controller.signal, mode: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store",
+    });
+    if (response.status === 401 && !signal.aborted) closeSession("expired");
+    if (response.status === 503 && response.headers.get("X-Forest-Auth") === "unavailable") {
+      if (!signal.aborted) closeSession("unavailable");
+      throw new ApiError(503);
+    }
     return response.ok ? { data: await response.json() as T } : { status: response.status, after: Number(response.headers.get("Retry-After")) || 2,
       requestId: response.headers.get("X-Request-ID") ?? undefined };
   } finally {
