@@ -6,10 +6,12 @@ import asyncio
 import json
 import logging
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 from datagokr.models import PublicRecreationForest
+from kortravelcommon.field_completeness import CompletenessReport as CommonReport
 from sqlalchemy import select
 
 from app.core.config import Settings
@@ -20,6 +22,7 @@ from app.services.field_completeness import (
     DEGRADED_ERROR_CODE,
     DEGRADED_EVENT,
     REBASELINE_EVENT,
+    CompletenessReport,
     FieldCompletenessDegradedError,
     acknowledged_fields,
     evaluate,
@@ -35,6 +38,50 @@ SECRET = "rest-area-secret-key-0123456789"
 
 def _rules(result) -> list[tuple[str, str]]:
     return [(item.field, item.rule) for item in result.degraded]
+
+
+@pytest.mark.parametrize("checked_at", [
+    datetime(2026, 12, 30),
+    datetime(2026, 12, 30, 9, tzinfo=timezone(timedelta(hours=9))),
+])
+def test_report_preserves_storage_metadata_and_next_run(checked_at: datetime) -> None:
+    counts = {"empty": (0, 0), "lost": (0, 5), "ack": (0, 5), "drop": (1, 5), "reset": (1, 5)}
+    evaluation = evaluate(
+        counts, {"empty": 0.9, "drop": 1.0, "reset": 1.0}, previous_streaks={"empty": 1, "reset": 2},
+        max_drop=0.3, acknowledged={"ack"},
+    )
+    report = CompletenessReport("sample", counts, evaluation, 42, blocking=True)
+    common = CommonReport("sample", counts, evaluation, 42)
+    assert report.blocking
+    assert report.summary() == common.summary() == {
+        "field_completeness_status": "degraded",
+        "field_completeness_degraded": ["lost:all_null", "drop:dropped"],
+    }
+    stored = json.loads(json.dumps(report.as_json(checked_at=checked_at)))
+    assert stored == common.as_json(checked_at=datetime(2026, 12, 30, tzinfo=UTC)) == {
+        "status": "degraded",
+        "checked_at": "2026-12-30T00:00:00+00:00",
+        "fields": {
+            "empty": {"populated": 0, "total": 0, "ratio": 0.0},
+            "lost": {"populated": 0, "total": 5, "ratio": 0.0},
+            "ack": {"populated": 0, "total": 5, "ratio": 0.0},
+            "drop": {"populated": 1, "total": 5, "ratio": 0.2},
+            "reset": {"populated": 1, "total": 5, "ratio": 0.2},
+        },
+        "degraded": [
+            {"field": "lost", "rule": "all_null", "ratio": 0.0, "baseline": None},
+            {"field": "drop", "rule": "dropped", "ratio": 0.2, "baseline": 1.0},
+        ],
+        "baseline": {"empty": 0.9, "drop": 1.0, "reset": 0.2},
+        "streaks": {"empty": 1, "drop": 1},
+        "rebaselined": {"reset": {"from": 1.0, "to": 0.2}},
+        "acknowledged": ["ack"],
+        "baseline_run_id": 42,
+    }
+    following = evaluate(counts, stored["baseline"], previous_streaks=stored["streaks"],
+                         max_drop=0.3, acknowledged={"ack"})
+    assert following.baseline == stored["baseline"]
+    assert following.streaks == {"empty": 1, "drop": 2}
 
 
 def test_all_null_field_on_non_empty_batch_is_degraded_without_history() -> None:

@@ -31,11 +31,11 @@ async function session(page: Page, capabilities = ["overview", "dagster", "logs"
   }) }));
 }
 
-function greeting(socket: WebSocketRoute) {
+function greeting(socket: WebSocketRoute, topic = "log.tail") {
   socket.send(JSON.stringify({
     type: "hello", conn_id: "test", ledger_id: ledger, server_time: at,
     lease_expires_at: at, hb_interval_ms: 15_000, max_frame_bytes: 16_384,
-    topics_allowed: ["log.tail"], replay: { purged_through: "0", max_events: 500 },
+    topics_allowed: [topic], replay: { purged_through: "0", max_events: 500 },
   }));
 }
 
@@ -318,6 +318,69 @@ test("실패함은 수동 취소를 숨긴 쪽에서도 사용자가 다음 쪽�
   await page.getByRole("button", { name: "처음", exact: true }).click();
   await page.getByText("사람이 한 취소 포함", { exact: true }).click();
   await expect(page.getByText("CANCELED:manual:stop", { exact: true })).toBeVisible();
+});
+
+test("실패함은 구독 거절 후 권한과 목록을 다시 읽고 새 커서의 알림으로 갱신한다", async ({ page }) => {
+  await session(page, ["failures", "live"]);
+  const topic = "failure.signature";
+  const steps: string[] = [];
+  const cursors: string[] = [];
+  let version = 40;
+  let notify!: () => void;
+  await page.route("**/api/ops/capabilities", route => {
+    steps.push("access");
+    return route.fulfill({ json: envelope({ capabilities: ["failures", "live"], topics: [topic], actions: [] }) });
+  });
+  await page.route("**/api/ops/live-ticket", route => route.fulfill({ json: { ticket: "fixture" } }));
+  await page.route("**/api/ops/failures?**", route => {
+    steps.push("snapshot-" + version);
+    return route.fulfill({ json: envelope({ items: [{
+      signature: "TIMEOUT:forest:" + version, state: "open", job_keys: ["job"], reason: "TIMEOUT",
+      first_seen_at: at, last_seen_at: at, count_total: 1, count_24h: 1,
+      allowed_actions: [], ack: null, delivery: null, mute_until: null,
+    }] }, { live_cursor: String(version), ledger_id: ledger, page: { page_size: 25, next_cursor: null } }) });
+  });
+  await page.routeWebSocket(socketUrl, socket => {
+    socket.onMessage(message => {
+      const frame = JSON.parse(String(message)) as Frame;
+      if (frame.type !== "subscribe") return;
+      const spec = frame.subs[0];
+      expect(spec.topic).toBe(topic);
+      cursors.push(spec.since);
+      steps.push("subscribe-" + spec.since);
+      if (cursors.length === 1) {
+        socket.send(JSON.stringify({ type: "error", id: frame.id, code: "UNAVAILABLE", message: "raw-ticket-error" }));
+        return;
+      }
+      socket.send(JSON.stringify({ type: "subscribed", id: frame.id, subs: [{ sub_id: spec.sub_id }] }));
+      notify = () => socket.send(JSON.stringify({
+        type: "event", topic, seq: "42", key: "TIMEOUT:forest:41", kind: "update", ts: at,
+        sub_ids: [spec.sub_id], data: { signature: "event-body-only" },
+      }));
+    });
+    greeting(socket, topic);
+  });
+  await page.goto("/ops?view=failures");
+  const inbox = page.locator('[data-slot="failure-inbox"]').first();
+  const reconnect = page.getByRole("button", { name: "실시간 다시 연결" });
+  await expect(reconnect).toBeVisible();
+  await expect(page.getByText(/실시간 구독 거절/)).toContainText("UNAVAILABLE");
+  await expect(page.locator("body")).not.toContainText("raw-ticket-error");
+  await expect(inbox).toContainText("TIMEOUT:forest:40");
+  steps.length = 0;
+  version = 41;
+  await reconnect.click();
+  await expect.poll(() => cursors).toEqual(["40", "41"]);
+  expect(steps.indexOf("access")).toBeGreaterThanOrEqual(0);
+  expect(steps.indexOf("snapshot-41")).toBeGreaterThan(steps.indexOf("access"));
+  expect(steps.indexOf("subscribe-41")).toBeGreaterThan(steps.indexOf("snapshot-41"));
+  await expect(reconnect).toHaveCount(0);
+  await expect(inbox).toContainText("TIMEOUT:forest:41");
+  version = 42;
+  notify();
+  // 15초 폴링이 대신 성공할 수 없도록 구독 알림 직후의 재조회를 확인한다.
+  await expect(inbox).toContainText("TIMEOUT:forest:42", { timeout: 5_000 });
+  await expect(inbox).not.toContainText(/TIMEOUT:forest:4[01]|event-body-only/);
 });
 
 async function rejectLogSubscription(page: Page, code: "FORBIDDEN" | "SCOPE_DENIED" | "UNAVAILABLE") {

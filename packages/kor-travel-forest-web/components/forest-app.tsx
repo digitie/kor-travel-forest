@@ -10,7 +10,7 @@ import { MapStatusOverlay } from "@kor-travel/ui/map-engine";
 import { MAP_SHELL_WIDE, MapDot, MapListSheet, MapRows, MapSearchResults, MapShell, MapShellBody, MapShellChip, MapShellChips, MapShellSearch, MapShellTop, useMapSheet } from "@kor-travel/ui/map-shell";
 import { RequestIdNote } from "@kor-travel/ui/request-id-note";
 import { shareText } from "@kor-travel/ui/share-text";
-import { useSheetSwipe } from "@kor-travel/ui/sheet-swipe";
+import { useDetailSheetSwipe } from "@kor-travel/ui/sheet-swipe";
 import { useMediaQuery } from "@kor-travel/ui/use-media-query";
 import { requestUserPosition } from "@kor-travel/ui/user-position";
 
@@ -140,17 +140,15 @@ function TopBar({ query, searchKey, kinds, chips, onQuery, onClear, onKinds }: {
 
 /** 상세 시트. 내용이 맨 위일 때 아래로 밀면 닫고, 위로 밀면 펼친다. 같은 일을 손잡이와 닫기 단추로도 한다. */
 function DetailPanel({ view, wide, onClose, children }: { view: View | undefined; wide: boolean; onClose: () => void; children: ReactNode }) {
-  const [sheet, setSheet] = useState<HTMLElement | null>(null);
   const [expanded, setExpanded] = useState(false);
   // 닫았다가 다시 열면 요약 높이에서 시작한다.
   if (!view && expanded) setExpanded(false);
-  const swiping = useSheetSwipe({
-    sheet, scrollSelector: '[data-slot="detail-sheet-body"]', enabled: !wide, onClose, expanded, onExpand: () => setExpanded(true),
-    fullHeight: () => sheet ? parseFloat(getComputedStyle(sheet).maxHeight) : window.innerHeight,
+  const swipe = useDetailSheetSwipe({
+    contentKey: view && viewKey(view),
+    enabled: !wide, onClose, expanded, onExpandedChange: setExpanded,
+    fullHeight: sheet => parseFloat(getComputedStyle(sheet).maxHeight),
   });
-  // 공용 시트도 손잡이와 머리글의 끌기를 받는다. 밀고 있는 동안에는 이쪽에 맡긴다.
-  return <DetailSheet ref={setSheet} open={Boolean(view)} contentKey={view && viewKey(view)} dockedQuery={MAP_SHELL_WIDE} className="kt-map-shell-detail" expanded={expanded}
-    onClose={() => { if (!swiping.current) onClose(); }} onExpandedChange={next => { if (!swiping.current) setExpanded(next); }}>
+  return <DetailSheet {...swipe} open={Boolean(view)} dockedQuery={MAP_SHELL_WIDE} className="kt-map-shell-detail">
     <DetailSheetHandle data-sheet-grab=""><span /></DetailSheetHandle>
     {children}
   </DetailSheet>;

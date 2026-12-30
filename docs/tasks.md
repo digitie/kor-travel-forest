@@ -26,6 +26,7 @@
 
 ## 저장소 정리
 
+- [ ] **FOREST-COMMON-118 / P2 / Forest** — Common #371 채택 뒤 휴대폰에서 상세를 밀다가 다른 장소를 고르면 새 상세가 그대로 열려 있는지 확인한다.
 - [ ] **FOREST-COMMON-117 / P2 / Forest** — 공용 UI 1.15.1과 Python 1.17.0을 쓴다. 공개 지도 상세의 닫기에 글자를 함께 적는다.
 - [ ] **FOREST-HEALTH-LIVENESS / P3 / Manager** — Manager의 forest 준비 확인을 `/readyz`로 옮긴다. forest 쪽은 끝났고, forest가 배포된 뒤에 한다.
 - [ ] **FOREST-OLD-NAMES / P3 / Forest** — 옛 관리 헤더 `X-Forest-Admin-…`를 1.16이 두 화면과 백엔드에 배포된 뒤 뺀다. 옛 query `bbox`, `latitude`, `longitude`는 쓰는 곳이 없어진 뒤 뺀다.

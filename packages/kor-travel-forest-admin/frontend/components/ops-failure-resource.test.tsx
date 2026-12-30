@@ -3,20 +3,29 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   createOpsActionStateStore, type FailureInboxProps, type FailureSignatureDetailProps,
-  type UseOpsLiveOptions,
 } from "@kor-travel/ui/ops";
 
 import { Failure, Failures } from "./ops-console-pipeline";
 
-let live: UseOpsLiveOptions;
+const sockets: FailureSocket[] = [];
+class FailureSocket {
+  onmessage?: (event: { data: string }) => void;
+  sent: { id: string; subs: { sub_id: string; since: string }[] }[] = [];
+  close = vi.fn();
+  constructor() { sockets.push(this); }
+  send(frame: string) { this.sent.push(JSON.parse(frame)); }
+  receive(frame: object) { act(() => this.onmessage?.({ data: JSON.stringify(frame) })); }
+}
+function subscribe() {
+  const socket = sockets.at(-1)!;
+  socket.receive({ type: "hello", ledger_id: "ledger" });
+  return socket;
+}
+
 let inbox: FailureInboxProps;
 let detail: FailureSignatureDetailProps;
 vi.mock("@kor-travel/ui/ops", async importOriginal => ({
   ...await importOriginal<typeof import("@kor-travel/ui/ops")>(),
-  useOpsLive(options: UseOpsLiveOptions) {
-    live = options;
-    return { state: options.transport === "polling" ? "polling" : "live" };
-  },
   FailureInbox(props: FailureInboxProps) { inbox = props; return null; },
   FailureSignatureDetail(props: FailureSignatureDetailProps) { detail = props; return null; },
 }));
@@ -25,32 +34,31 @@ const props = {
   actions: { run: vi.fn(), checkStatus: vi.fn() }, actionStore: createOpsActionStateStore(),
   liveEnabled: true, liveUrl: "wss://example.test/live",
 };
-const requests: { url: string; signal: AbortSignal; fail: () => void; finish: (count: number) => void }[] = [];
+const requests: { url: string; signal: AbortSignal; finish: (count: number) => void }[] = [];
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.stubGlobal("fetch", (url: string, { signal }: RequestInit) => new Promise(resolve => {
-    requests.push({ url, signal: signal!, fail: () => resolve(Response.json({}, { status: 500 })), finish(count) {
-      const signature = { signature: "A:B", count_total: count };
-      resolve(Response.json({
-        data: { items: [signature], signature, occurrences: [] },
-        meta: { live_cursor: String(count), ledger_id: "ledger" },
-      }));
-    } });
-  }));
+  vi.stubGlobal("WebSocket", FailureSocket);
+  vi.stubGlobal("fetch", (url: string, { signal }: RequestInit) => {
+    if (url === "/api/ops/live-ticket") return Promise.resolve(Response.json({ ticket: "test" }));
+    return new Promise(resolve => {
+      requests.push({ url, signal: signal!, finish(count) {
+        const signature = { signature: "A:B", count_total: count };
+        resolve(Response.json({
+          data: { items: [signature], signature, occurrences: [] },
+          meta: { live_cursor: String(count), ledger_id: "ledger" },
+        }));
+      } });
+    });
+  });
 });
 afterEach(() => {
+  sockets.length = 0;
   cleanup();
   requests.length = 0;
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
-function event(key = "A:B") {
-  live.onEvent("failures", {
-    topic: "failure.signature", key, kind: "signature.recurred", seq: "42",
-    data: { count_total: 1 }, sub_ids: [], ts: "2026-12-13T00:00:00Z",
-  });
-}
 const tick = (ms = 200) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const finish = (count: number) => act(async () => { requests.at(-1)!.finish(count); });
 
@@ -64,8 +72,11 @@ test("목록 이벤트를 모아 현재 필터와 페이지를 다시 읽고 늦
   });
   expect(initial.signal.aborted).toBe(true);
   await finish(7);
-  expect(live.subs).toEqual([{ name: "failures", topic: "failure.signature", since: "7", ledgerId: "ledger" }]);
-  event(); event(); event();
+  const socket = subscribe();
+  expect(socket.sent[0]).toMatchObject({ type: "subscribe", subs: [{ topic: "failure.signature", since: "7" }] });
+  for (const seq of ["8", "9", "10"]) {
+    socket.receive({ type: "event", sub_ids: [socket.sent[0].subs[0].sub_id], topic: "failure.signature", key: "A:B", seq });
+  }
   await tick();
   expect(requests).toHaveLength(3);
   expect(requests[2].url).toBe("/api/ops/failures?state=open&include_canceled=true&cursor=page%2B2&page_size=50");
@@ -75,56 +86,26 @@ test("목록 이벤트를 모아 현재 필터와 페이지를 다시 읽고 늦
   expect(inbox.items?.[0].count_total).toBe(9);
 });
 
-test.each(["success", "error"])("상세 조회 도중 커서 만료 시 이전 응답(%s)을 버리고 새 조회에서 재개한다", async result => {
+test("다른 서명을 무시하고 만료 뒤 새 상세 응답의 위치로 재구독한다", async () => {
   render(<Failure {...props} id="A:B" />);
   await finish(7);
-  event("other");
+  const socket = subscribe();
+  const sub = socket.sent[0].subs[0].sub_id;
+  const event = { type: "event", sub_ids: [sub], topic: "failure.signature" };
+  socket.receive({ ...event, seq: "8", key: "other" });
   await tick();
   expect(requests).toHaveLength(1);
-  event();
+  socket.receive({ ...event, seq: "9", key: "A:B" });
   await tick();
   expect(requests[1].url).toBe("/api/ops/failures/A%3AB");
-  const resume = vi.fn();
-  event(); event();
-  live.onReset("failures", "cursor_expired", resume);
-  if (result === "error") await act(async () => { requests[1].fail(); });
-  else await finish(3);
+  socket.receive({ type: "reset", sub_id: sub, reason: "cursor_expired" });
+  await finish(3);
   expect(detail.data?.count_total).toBe(7);
-  expect(live.subs[0].since).toBe("7");
-  expect(resume).not.toHaveBeenCalled();
+  expect(socket.sent).toHaveLength(1);
   await tick();
-  expect(requests).toHaveLength(3);
   await finish(10);
   expect(detail.data?.count_total).toBe(10);
-  expect(resume).toHaveBeenCalledWith("10", "ledger");
-});
-
-test.each([true, false])("실시간 연결 없이 REST 갱신 및 종료 정리 (토픽 %s)", async liveEnabled => {
-  const view = render(<Failures {...props} liveEnabled={liveEnabled} liveUrl={null} />);
-  await finish(4);
-  expect(live.enabled).toBe(liveEnabled);
-  expect(live.transport).toBe("polling");
-  await tick(16_000);
-  expect(requests).toHaveLength(2);
-  await tick(16_000);
-  expect(requests).toHaveLength(2);
-  view.unmount();
-  expect(requests[1].signal.aborted).toBe(true);
-  await tick(32_000);
-  expect(requests).toHaveLength(2);
-});
-
-test("거절된 구독은 재개하지 않고 상세를 주기적으로 다시 읽는다", async () => {
-  render(<Failure {...props} id="A:B" />);
-  await finish(4);
-  const resume = vi.fn();
-  act(() => live.onReset("failures", "error:FORBIDDEN", resume));
-  expect(live.enabled).toBe(false);
-  await tick(16_000);
-  expect(requests[1].url).toBe("/api/ops/failures/A%3AB");
-  await finish(8);
-  expect(detail.data?.count_total).toBe(8);
-  expect(resume).not.toHaveBeenCalled();
+  expect(socket.sent.at(-1)).toMatchObject({ type: "subscribe", subs: [{ since: "10" }] });
 });
 
 test("수동 취소만 있는 쪽은 자동으로 넘기지 않고 다음 커서와 포함 선택을 유지한다", async () => {
@@ -154,17 +135,18 @@ test.each([false, true])("권한 확인과 새 위치를 받은 뒤에만 실패
   const verify = vi.fn(async () => approved ? "confirmed" : null);
   render(<Failures {...props} verify={verify} />);
   await finish(4);
-  act(() => live.onReset("failures", "error:SUB_REJECTED", vi.fn()));
+  const socket = subscribe();
+  socket.receive({ type: "error", id: socket.sent[0].id, code: "SUB_REJECTED" });
   expect(screen.getByText(/SUB_REJECTED/).textContent).toContain("15초");
-  expect(live.enabled).toBe(false);
+  expect(socket.close).toHaveBeenCalledOnce();
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "실시간 다시 연결" })); });
   expect(verify).toHaveBeenCalledOnce();
-  expect(live.enabled).toBe(false);
+  expect(sockets).toHaveLength(1);
   expect(requests).toHaveLength(approved ? 2 : 1);
   if (!approved) return;
   await finish(11);
-  expect(live.enabled).toBe(true);
-  expect(live.subs[0]).toMatchObject({ since: "11", ledgerId: "ledger" });
+  expect(sockets).toHaveLength(2);
+  expect(subscribe().sent[0]).toMatchObject({ type: "subscribe", subs: [{ since: "11" }] });
   expect(screen.queryByText(/SUB_REJECTED/)).toBeNull();
 });
 

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { CENTER, FOREST, GONE, mock, PLACES, SECOND, TRAIL } from "./fixtures";
+import { CENTER, FIRST, FOREST, GONE, mock, PLACES, SECOND, TRAIL } from "./fixtures";
 
 const PHONE = { width: 390, height: 844 };
 const list = (page: Page) => page.getByRole("region", { name: "이 화면의 장소" });
@@ -112,12 +112,23 @@ test("뒤로 가기는 산길, 산, 목록, 지도 순서로 하나씩 닫는다
 test.describe("손가락", () => {
   test.use({ viewport: PHONE, hasTouch: true });
   /** 진짜 터치 입력으로 민다. */
-  async function swipe(page: Page, x: number, y: number, dy: number) {
+  async function swipe(page: Page, x: number, y: number, dy: number, options: {
+    beforeRelease?: () => Promise<void>; cancel?: boolean;
+  } = {}) {
     const session = await page.context().newCDPSession(page);
-    const send = (type: "touchStart" | "touchMove" | "touchEnd", at?: number) => session.send("Input.dispatchTouchEvent", { type, touchPoints: at === undefined ? [] : [{ x, y: at }] });
-    await send("touchStart", y);
-    for (let step = 1; step <= 10; step++) { await send("touchMove", y + dy * step / 10); await page.waitForTimeout(16); }
-    await send("touchEnd");
+    const send = (type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", at?: number) =>
+      session.send("Input.dispatchTouchEvent", { type, touchPoints: at === undefined ? [] : [{ x, y: at }] });
+    try {
+      await send("touchStart", y);
+      for (let step = 1; step <= 10; step++) {
+        await send("touchMove", y + dy * step / 10);
+        await page.waitForTimeout(16);
+      }
+      await options.beforeRelease?.();
+      await send(options.cancel ? "touchCancel" : "touchEnd");
+    } finally {
+      await session.detach();
+    }
   }
   const height = async (page: Page) => Math.round((await sheet(page).boundingBox())!.height);
 
@@ -134,6 +145,59 @@ test.describe("손가락", () => {
     await expect(row(page, "북한산")).toBeVisible();
     await row(page, "가평숲자연휴양림").click();
     await expect.poll(() => height(page)).toBe(peek);
+  });
+
+  test("산길을 밀던 중 뒤로 가면 손을 떼어도 산이 남고 다른 길을 다시 열 수 있다", async ({ page }) => {
+    await mock(page);
+    const errors = await open(page);
+    await row(page, "북한산").click();
+    const panel = sheet(page);
+    const mountain = panel.getByRole("heading", { name: "북한산 산길 2개" });
+    await panel.getByRole("button", { name: /30번 길/ }).click();
+    await expect(panel.getByRole("heading", { name: "정릉탐방안내소 출발" })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`course=${SECOND}`));
+    const back = panel.getByRole("button", { name: "뒤로" });
+    await expect(back).toBeVisible();
+    await swipe(page, 200, (await back.boundingBox())!.y + 60, 180, {
+      beforeRelease: async () => {
+        // 실제로 닫힘 거리까지 움직인 상태에서 이력으로 상세 대상을 바꾼다.
+        await expect.poll(() => panel.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m42)).toBeGreaterThan(120);
+        await page.goBack();
+        await expect(mountain).toBeVisible();
+        await expect(panel).toHaveCSS("transform", "none");
+      },
+    });
+    await expect(page).not.toHaveURL(/course=/);
+    await panel.getByRole("button", { name: /4번 길/ }).click();
+    await expect(page).toHaveURL(new RegExp(`course=${FIRST}`));
+    await back.click();
+    await expect(mountain).toBeVisible();
+    await panel.getByRole("button", { name: "닫기" }).click();
+    await expect(panel).toHaveCount(0);
+    await expect(row(page, "북한산")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test("휴양림 닫기 거리가 넘어도 터치 취소는 위치를 복원하고 다음 손짓은 처리한다", async ({ page }) => {
+    await mock(page);
+    await open(page, `?place=${FOREST}`);
+    const panel = sheet(page);
+    const heading = panel.getByRole("heading", { name: "가평숲자연휴양림" });
+    await expect(heading).toBeVisible();
+    const top = (await panel.boundingBox())!.y;
+    await swipe(page, 200, top + 70, 160, {
+      cancel: true,
+      beforeRelease: async () => {
+        await expect.poll(async () => (await panel.boundingBox())!.y - top).toBeGreaterThan(120);
+      },
+    });
+    await expect.poll(() => panel.evaluate(el => el.style.transform)).toBe("");
+    await expect.poll(async () => (await panel.boundingBox())!.y).toBeCloseTo(top, 0);
+    await expect(heading).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`place=${FOREST}`));
+    await swipe(page, 200, top + 70, 160);
+    await expect(panel).toHaveCount(0);
+    await expect(page).not.toHaveURL(/place=/);
   });
 
   test("내용을 내려 읽는 중에는 아래로 밀어도 닫히지 않는다", async ({ page }) => {

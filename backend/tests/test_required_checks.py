@@ -96,13 +96,51 @@ def test_no_step_hides_a_failure(workflow):
 
 
 @pytest.mark.parametrize(("workflow", "expected"), [
-    ("ci.yml", {"backend-tests": "needs.changes.outputs.backend == 'true'", "backend": "always()", "forest-admin": "always()", "forest-web": "always()"}),
+    ("ci.yml", {"backend-tests": "needs.changes.outputs.backend == 'true'", "backend": "always()",
+                "forest-admin": "always()", "forest-web": "always()", "gate": "${{ !cancelled() }}"}),
     ("common-adoption.yml", {}),
     (E2E, {"e2e-shards": "needs.e2e-changes.outputs.e2e == 'true'", "admin-image": "needs.e2e-changes.outputs.e2e == 'true'",
            "isolated-e2e": "always()"}),
 ])
 def test_only_these_jobs_are_conditional(workflow, expected):
     assert {name: job["if"] for name, job in load(workflow)["jobs"].items() if "if" in job} == expected
+
+
+def test_gate_waits_for_all_jobs_and_only_allows_unaffected_backend_shards_to_skip():
+    workflow = load("ci.yml")
+    assert workflow[True] == {"pull_request": None, "push": {"branches": ["main"]}, "workflow_dispatch": None}
+    jobs = workflow["jobs"]
+    gate = jobs["gate"]
+    assert not {"name", "strategy"} & gate.keys()
+    assert set(gate["needs"]) == set(jobs) - {"gate"}
+    assert jobs["backend-tests"]["needs"] == "changes"
+    pin = jobs["common-policy"]["with"]["common-ref"]
+    assert re.fullmatch("[0-9a-f]{40}", pin)
+    common = "digitie/kor-travel-common/.github"
+    assert jobs["policy"]["uses"] == f"{common}/workflows/policy-check.yml@{pin}"
+    assert not {"needs", "if", "with"} & jobs["policy"].keys()
+    assert gate["steps"] == [{
+        "uses": f"{common}/actions/gate@{pin}",
+        "with": {"needs": "${{ toJSON(needs) }}", "skippable": "backend-tests: backend\n"},
+    }]
+
+
+def test_common_policy_checks_both_frontends_and_the_gate():
+    policy = tomllib.loads((ROOT / "kor-travel-common.policy.toml").read_text(encoding="utf-8"))
+    assert policy["gate"] == {"workflow": ".github/workflows/ci.yml"}
+    assert policy["python"] == [{"root": "backend"}]
+    assert {"migrations", "fragments", "ledger", "vendored", "redaction", "alerts"} <= policy.keys()
+    admin = ADMIN.relative_to(ROOT).as_posix()
+    frontends = {admin: f"{admin}/Dockerfile", "packages/kor-travel-forest-web": "deploy/forest-public/Dockerfile"}
+    assert {row["package"]: (row["lock"], row["node-dockerfiles"]) for row in policy["frontend"]} == {
+        f"{folder}/package.json": (f"{folder}/package-lock.json", [dockerfile]) for folder, dockerfile in frontends.items()
+    }
+    adoption = policy["adoption"]
+    assert set(adoption["ux"]) == set(frontends)
+    assert {row[0] for row in adoption["palette"]} == {f"{folder}/app/forest-palette.css" for folder in frontends}
+    assert ["uv", "backend/uv.lock", "backend"] in adoption["lock"]
+    for folder in frontends:
+        assert ["npm", f"{folder}/package-lock.json", "root"] in adoption["lock"]
 
 
 def test_admin_check_runs_every_stage():
@@ -142,6 +180,32 @@ def test_backend_classifier_decides_and_guards_deployed_migrations():
         {"versions": "backend/alembic/versions", "list": "backend/alembic/deployed.sha256", "max-pending": 1}]
     assert "python3 scripts/ci/backend_ci.py changes --base HEAD^1 --head HEAD" in classify and "backend=false" not in classify
     assert set(conditions(job).values()) == {None}
+
+
+@pytest.mark.parametrize(("event", "base", "default", "revision", "narrow"), [
+    ("pull_request", "main", "main", "merge base head", True),
+    ("pull_request", "feature", "main", "merge base head", False),
+    ("pull_request", "", "", "merge base head", False),
+    ("pull_request", "main", "main", "commit parent", False),
+    ("push", "", "main", "merge base head", False),
+    ("workflow_dispatch", "", "main", "merge base head", False),
+])
+def test_backend_scope_narrows_only_for_merge_against_default_branch(event, base, default, revision, narrow, tmp_path):
+    step = next(step for step in load("ci.yml")["jobs"]["changes"]["steps"] if step.get("id") == "classify")
+    assert step["env"] == {
+        "EVENT_NAME": "${{ github.event_name }}",
+        "BASE_REF": "${{ github.base_ref }}",
+        "DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}",
+    }
+    # 문서만 바뀐 경우를 흉내 내서 실제 workflow의 분기와 출력값을 확인한다.
+    output = tmp_path / "output"
+    script = """
+git() { echo "$REVISION"; }
+python3() { echo "backend=false" >> "$GITHUB_OUTPUT"; }
+""" + step["run"]
+    assert run_script(script, EVENT_NAME=event, BASE_REF=base, DEFAULT_BRANCH=default,
+                      REVISION=revision, GITHUB_OUTPUT=str(output))
+    assert output.read_text(encoding="utf-8") == ("backend=false\n" if narrow else "backend=true\n")
 
 
 def test_backend_shards_run_every_test():

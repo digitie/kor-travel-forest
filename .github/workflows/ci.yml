@@ -13,12 +13,17 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  policy:
+    permissions:
+      contents: read
+    uses: digitie/kor-travel-common/.github/workflows/policy-check.yml@27b878aba72911037e67d093e4f17a7f1b2ff7be
+
   common-policy:
     permissions:
       contents: read
-    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@265d47d2120295f576ae13cfbdffefcd3d78fd9a
+    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@27b878aba72911037e67d093e4f17a7f1b2ff7be
     with:
-      common-ref: 265d47d2120295f576ae13cfbdffefcd3d78fd9a
+      common-ref: 27b878aba72911037e67d093e4f17a7f1b2ff7be
       frontends: >-
         [{"package":"packages/kor-travel-forest-admin/frontend/package.json","lock":"packages/kor-travel-forest-admin/frontend/package-lock.json","workspace":"","profile":"web"},
         {"package":"packages/kor-travel-forest-web/package.json","lock":"packages/kor-travel-forest-web/package-lock.json","workspace":"","profile":"web"}]
@@ -44,7 +49,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: digitie/kor-travel-common
-          ref: 265d47d2120295f576ae13cfbdffefcd3d78fd9a
+          ref: 27b878aba72911037e67d093e4f17a7f1b2ff7be
           path: .common
           sparse-checkout: tools
           persist-credentials: false
@@ -54,8 +59,12 @@ jobs:
       - id: classify
         env:
           EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          if [ "$EVENT_NAME" = "pull_request" ] && [ "$(git rev-list --parents -n 1 HEAD | wc -w)" = "3" ]; then
+          # 쌓은 PR은 나중에 base를 바꿔도 검사가 다시 돌지 않으므로 전체를 실행한다.
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_REF" ] && [ "$BASE_REF" = "$DEFAULT_BRANCH" ] && \
+             [ "$(git rev-list --parents -n 1 HEAD | wc -w)" = "3" ]; then
             python3 scripts/ci/backend_ci.py changes --base HEAD^1 --head HEAD
           else
             echo "backend=true" >> "$GITHUB_OUTPUT"
@@ -118,7 +127,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: digitie/kor-travel-common
-          ref: 265d47d2120295f576ae13cfbdffefcd3d78fd9a
+          ref: 27b878aba72911037e67d093e4f17a7f1b2ff7be
           fetch-depth: 0
           path: .common-python-policy
           persist-credentials: false
@@ -189,7 +198,9 @@ jobs:
       - if: ${{ !(needs.changes.result == 'success' && needs.changes.outputs.backend == 'false') }}
         uses: actions/checkout@v4
         with:
-          sparse-checkout: scripts/ci
+          sparse-checkout: |
+            scripts/ci
+            scripts/_common
           persist-credentials: false
       - if: ${{ !(needs.changes.result == 'success' && needs.changes.outputs.backend == 'false') }}
         uses: actions/download-artifact@v4
@@ -287,3 +298,26 @@ jobs:
       - run: npm run image:up
       - run: npm run test:e2e
       - run: test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:12407/v1/admin/me)" = 404
+
+  gate:
+    # 기존 필수 검사는 그대로 두고, 이 workflow에서 백엔드 조각만 조건부로 건너뛸 수 있다.
+    needs:
+      - policy
+      - common-policy
+      - changes
+      - backend-tests
+      - backend
+      - gateway-probe
+      - forest-admin
+      - forest-web
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: digitie/kor-travel-common/.github/actions/gate@27b878aba72911037e67d093e4f17a7f1b2ff7be
+        with:
+          needs: ${{ toJSON(needs) }}
+          skippable: |
+            backend-tests: backend

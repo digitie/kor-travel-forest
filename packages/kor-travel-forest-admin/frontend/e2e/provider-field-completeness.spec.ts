@@ -20,11 +20,14 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
     await page.setViewportSize(viewport);
     await signIn(page, requireLoopbackOrigin(baseURL));
     await page.route("**://*.vworld.kr/**", (route) => route.abort());
+    let recovered = false;
     await page.route("**/api/**", withAdminIdentity(async (route) => {
       const url = new URL(route.request().url());
       if (url.pathname.endsWith("/forest/providers")) return route.fulfill({ json: {
         generated_at: "2026-12-02T19:00:00Z", items: [
-          item("krforest_recreation_forests", "자연휴양림", "recreation_forest_collection_job", {
+          item("krforest_recreation_forests", "자연휴양림", "recreation_forest_collection_job", recovered ? {
+            field_completeness_status: "ok", degraded_fields: null,
+          } : {
             error_code: "field_completeness_degraded", field_completeness_status: "degraded",
             degraded_fields: ["address:all_null", "phone:all_null", "homepage:all_null"] }),
           item("krmount_courses", "숲길 코스", "mountain_course_collection_job", {
@@ -49,6 +52,32 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
     await expect(degraded).toContainText("필드 채움률 저하");
     await expect(degraded).toContainText("address:all_null, phone:all_null, homepage:all_null");
     await expect(degraded).not.toContainText("수집 실패");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const search = page.getByRole("searchbox", { name: "제공기관·작업 검색" });
+    const originalHeight = (await search.boundingBox())!.height;
+    if (viewport.width === 390) {
+      await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+      await expect.poll(() => search.evaluate(el => el.clientHeight)).toBeGreaterThan(originalHeight);
+      await expect.poll(() => search.evaluate(el => {
+        const style = getComputedStyle(el);
+        return el.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) >= parseFloat(style.lineHeight) - 1;
+      })).toBe(true);
+    }
+    await search.fill("없는 제공기관");
+    await expect(page.getByRole("region", { name: "모든 provider 수집 상태" }).locator("details")).toHaveCount(0);
+    await search.fill("KRFOREST");
+    await expect(degraded).toBeVisible();
+    await expect(healthy).toHaveCount(0);
+    await expect(failed).toHaveCount(0);
+    recovered = true;
+    await page.getByRole("button", { name: "새로고침", exact: true }).click();
+    await expect(degraded.locator("summary")).toBeVisible();
+    await expect(degraded.locator("summary")).not.toContainText("품질 확인");
+    await expect(degraded).not.toContainText("address:all_null");
+    await expect(search).toHaveValue("KRFOREST");
+    await search.clear();
+    await expect(healthy).toBeVisible();
+    await expect(failed.locator("summary [data-tone]").first()).toHaveAttribute("data-tone", "destructive");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 }
