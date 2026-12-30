@@ -111,7 +111,9 @@ class IdentityStub(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         cookie = self.headers.get("Cookie", "")
-        if self.headers.get("Authorization") or self.headers.get("X-Other") or self.headers.get("Referer"):
+        if self.headers.get("X-Kor-Travel-Forest-Map-Token") or self.headers.get("X-KTF-API-Key"):
+            status = 400
+        elif self.headers.get("Authorization") or self.headers.get("X-Other") or self.headers.get("Referer"):
             status = 400
         elif self.path == "/map-auth/forest/check":
             status = {FOREST_COOKIE: 204, "__Host-kt-forest=down": 503, "__Host-kt-forest=wrong": 200}.get(cookie, 401)
@@ -149,7 +151,6 @@ def public_gateway(page: Path, identity_port: int) -> Gateway:
                         .replace("listen 0.0.0.0:", "listen 127.0.0.1:"), encoding="utf-8")
     template.chmod(0o644)
     return Gateway("public", NGINX_IMAGE, PUBLIC_API_PORT, "FOREST_MAP_API_PORT", template, [
-        "--platform", "linux/amd64", "--pull", "never",
         "-e", f"FOREST_MAP_WEB_PORT={PUBLIC_WEB_PORT}", "-e", f"FOREST_MAP_WEB_ORIGIN={PUBLIC_ORIGIN}",
         "-e", "FOREST_MAP_AUTH_HOST=identity.example.test", "-e", "NGINX_LOCAL_RESOLVERS=127.0.0.1",
         "-e", "FOREST_MAP_TRUSTED_PROXY=127.0.0.1",
@@ -271,7 +272,8 @@ class Gateway:
 
     def base_args(self) -> list[str]:
         credential = ["-e", "FOREST_MAP_READ_CREDENTIAL=" + MAP_CREDENTIAL] if self.name == "public" else []
-        return ["--network", "host", "-e", f"{self.port_var}={self.port}", *credential, *self.run_args]
+        return ["--platform", "linux/amd64", "--pull", "never", "--network", "host",
+                "-e", f"{self.port_var}={self.port}", *credential, *self.run_args]
 
     def nginx_t(self) -> subprocess.CompletedProcess:
         return run(["docker", "run", "--rm", *self.base_args(), self.image, "nginx", "-t"])
@@ -484,10 +486,21 @@ def probe_login(gw: Gateway) -> None:
     scoped = [("Cookie", "other=1; " + FOREST_COOKIE + "; __Host-kt-ev=ignored"),
               ("Authorization", "Bearer ignored"), ("X-Other", "ignored"), ("Referer", "https://example.test/SECRET")]
     for port in (PUBLIC_WEB_PORT, gw.port):
+        status, _, _, seen = upstream_after(port, "/v1/public/sources", [
+            *scoped, ("X-Kor-Travel-Forest-Map-Token", "wrong"), ("X-KTF-API-Key", "client-fixture")])
+        check(f"{port}: 확인된 세션만 지도 자격으로 바꾸고 브라우저의 헤더는 버림",
+              status == 200 and seen and seen["verified_map"] and not seen["client_key"] and not seen["secrets"])
         for endpoint in ("map", "search", "places/1234", "trails/abc", "sources"):
             path = "/v1/public/" + endpoint
             status, _, _, seen = upstream_after(port, path)
             check(f"{port}: 세션 없는 {endpoint} 차단", status == 401 and seen is None, status)
+        for path, credentials in (
+            ("/v1/public/map", [("X-KTF-API-Key", "client-fixture")]),
+            ("/v1/public/map?key=SECRET", []),
+            ("/v1/public/map", [("X-Kor-Travel-Forest-Map-Token", MAP_CREDENTIAL)]),
+        ):
+            status, _, _, seen = upstream_after(port, path, credentials)
+            check(f"{port}: 사용자 세션을 외부 키나 서비스 자격으로 대체할 수 없음", status == 401 and seen is None)
         status, _, _, seen = upstream_after(port, "/v1/public/map", [("Cookie", FOREST_COOKIE), ("Cookie", FOREST_COOKIE)])
         check(f"{port}: 여러 헤더에 걸친 중복 쿠키 거절", status == 401 and seen is None, status)
         for value in ("__Host-kt-forest=expired", "__Host-kt-ev=other", FOREST_COOKIE + ";" + FOREST_COOKIE, "__host-kt-forest=" + "a" * 43,
@@ -519,8 +532,8 @@ def probe_login(gw: Gateway) -> None:
                   and issued == expected[action] and "access-control-allow-origin" not in headers
                   and "no-store" in headers["cache-control"][0], status)
     status, headers, _, seen = upstream_after(PUBLIC_WEB_PORT, "/v1/public/map?bbox=SECRET", scoped)
-    check("public: 웹에서 게이트웨이로 전달, 백엔드에는 인증 정보 없음",
-          status == 200 and seen and not seen["secrets"] and seen["query"] == "bbox=SECRET"
+    check("public: 세션 확인 뒤 백엔드에는 전용 지도 자격만 전달",
+          status == 200 and seen and seen["verified_map"] and not seen["secrets"] and seen["query"] == "bbox=SECRET"
           and "no-store" in headers["cache-control"][0] and "set-cookie" not in headers, status)
 
 

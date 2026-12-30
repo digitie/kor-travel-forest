@@ -69,5 +69,9 @@ def test_gateway_credential_is_bound_to_verified_status():
     environment = yaml.load(COMPOSE, Loader=_ComposeLoader)["services"]["forest-public"]["environment"]
     assert not re.search("CREDENTIAL", COMPOSE.replace("FOREST_MAP_READ_CREDENTIAL", ""))
     assert environment["FOREST_MAP_READ_CREDENTIAL"].startswith("${FOREST_MAP_READ_CREDENTIAL:?")
-    assert 'default "unverified";' in TEMPLATE and '204 "${FOREST_MAP_READ_CREDENTIAL}";' in TEMPLATE
-    assert "proxy_set_header X-Kor-Travel-Forest-Map-Token $forest_read_credential;" in TEMPLATE
+    before, data = TEMPLATE.split("    location @forest_data {")
+    assert "proxy_pass_request_headers off;" in before.split("# API.")[1]
+    assert "FOREST_MAP_READ_CREDENTIAL" not in before
+    directive = 'proxy_set_header X-Kor-Travel-Forest-Map-Token "${FOREST_MAP_READ_CREDENTIAL}";'
+    assert TEMPLATE.count("FOREST_MAP_READ_CREDENTIAL") == 1
+    assert data.index("if ($forest_status != 204)") < data.index(directive) < data.index("proxy_pass ")
