@@ -16,6 +16,7 @@ import { requestUserPosition } from "@kor-travel/ui/user-position";
 
 import { ApiError, requestIdOf, useApi, type Course, type Kind, type Loaded, type MapData, type Place, type PlaceDetail, type SearchResult, type SourceState, type Trail } from "@/lib/api";
 import { boundsOf, byDistance, countText, courseTitle, DEFAULT_KINDS, KINDS, kindColor, RESTROOM_MIN_ZOOM, type Sort } from "@/lib/format";
+import { logout } from "@/lib/map-auth";
 import { queryOf, viewKey, viewsFromQuery, type View } from "@/lib/views";
 import { CourseDetails, Pending, PlaceDetails, SourceDetails, TrailDetails } from "./details";
 import type { Camera, Seen } from "./forest-map";
@@ -132,7 +133,10 @@ function TopBar({ query, searchKey, kinds, chips, onQuery, onClear, onKinds }: {
 }) {
   const toggle = (kind: Kind) => onKinds(KINDS.flatMap(item => (item.kind === kind) !== kinds.includes(item.kind) ? [item.kind] : []));
   return <MapShellTop title={<><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2 5 11h3l-4 6h6v5h4v-5h6l-4-6h3z" /></svg>{TITLE}</>}>
-    <MapShellSearch label="산, 숲, 지역 이름으로 찾기" placeholder="산, 숲, 지역 이름" value={query} resetKey={searchKey} onCommit={onQuery} onClear={onClear} />
+    <div className="forest-search">
+      <MapShellSearch label="산, 숲, 지역 이름으로 찾기" placeholder="산, 숲, 지역 이름" value={query} resetKey={searchKey} onCommit={onQuery} onClear={onClear} />
+      <button type="button" className="forest-logout" onClick={() => void logout()}>로그아웃</button>
+    </div>
     {chips ? <MapShellChips label="지도에 보일 종류">{KINDS.map(({ kind, name }) =>
       <MapShellChip key={kind} pressed={kinds.includes(kind)} mark={<MapDot color={kindColor(kind)} />} onClick={() => toggle(kind)}>{name}</MapShellChip>)}</MapShellChips> : null}
   </MapShellTop>;
