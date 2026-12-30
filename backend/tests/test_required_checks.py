@@ -143,6 +143,21 @@ def test_common_policy_checks_both_frontends_and_the_gate():
         assert ["npm", f"{folder}/package-lock.json", "root"] in adoption["lock"]
 
 
+def assert_only_npm_cache_save_is_conditional(job: dict) -> None:
+    steps = job["steps"]
+    assert [step for step in steps if "if" in step] == [steps[-1]]
+    save = steps[-1]
+    assert re.fullmatch(r"actions/cache/save@[0-9a-f]{40}", save["uses"])
+    assert save["if"] == (
+        "github.event_name == 'push' && github.ref == 'refs/heads/main' && "
+        "steps.npm_archive.outputs.cache-hit != 'true' && steps.npm_archive.outputs.cache-primary-key != ''"
+    )
+    assert save["with"] == {"path": "~/.npm", "key": "${{ steps.npm_archive.outputs.cache-primary-key }}"}
+    restore, = (step for step in steps if step.get("id") == "npm_archive")
+    assert restore["uses"] == save["uses"].replace("/save@", "/restore@")
+    assert restore["with"]["path"] == save["with"]["path"]
+
+
 def test_admin_check_runs_every_stage():
     job = load("ci.yml")["jobs"]["forest-admin"]
     assert commands(job)[1:] == [
@@ -150,7 +165,7 @@ def test_admin_check_runs_every_stage():
         "npm install --global npm@12.2.3\nnpm ci --engine-strict",
         "npm run check:dependencies", "npm run doctor", "npm run lint", "npm run type-check", "npm run test", "npm run build",
     ]
-    assert not [step for step in job["steps"] if "if" in step]
+    assert_only_npm_cache_save_is_conditional(job)
 
 
 def test_public_web_check_opens_the_deployed_image():
@@ -161,7 +176,7 @@ def test_public_web_check_opens_the_deployed_image():
         "npx playwright install --with-deps chromium", "npm run image:up", "npm run test:e2e",
         """test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:12407/v1/admin/me)" = 404""",
     ]
-    assert not [step for step in job["steps"] if "if" in step]
+    assert_only_npm_cache_save_is_conditional(job)
     scripts = json.loads((ROOT / "packages/kor-travel-forest-web/package.json").read_text(encoding="utf-8"))["scripts"]
     assert scripts["test:e2e"] == "playwright test"
     assert scripts["image:up"] == "docker compose --env-file e2e/image.env --file ../../docker-compose.forest-public.yml up --build --detach --wait"
