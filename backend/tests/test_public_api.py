@@ -9,6 +9,7 @@ from collections import Counter
 from datetime import timedelta
 from uuid import uuid4
 
+from conftest import MAP_HEADERS
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import update
@@ -60,7 +61,7 @@ ROWS = [
 
 @pytest.fixture
 def client(test_settings):
-    with TestClient(create_app(test_settings), client=("127.0.0.1", 50000)) as value:
+    with TestClient(create_app(test_settings), headers=MAP_HEADERS, client=("127.0.0.1", 50000)) as value:
         run(value, *[make() for make in ROWS])
         yield value
 
@@ -169,7 +170,7 @@ def test_mountains_keep_their_names_from_the_region_zoom():
 
 def test_trails_farther_than_20km_are_not_called_near(test_settings):
     kilometer = 1 / 111.195
-    with TestClient(create_app(test_settings), client=("127.0.0.1", 50000)) as value:
+    with TestClient(create_app(test_settings), headers=MAP_HEADERS, client=("127.0.0.1", 50000)) as value:
         run(value, course(12, [(127.0, 37.6), (127.0, 37.6)]), feature(SITES, "near", "가까운숲", 37.6 + 19 * kilometer, 127.0),
             feature(SITES, "far", "먼숲", 37.6 - 21 * kilometer, 127.0))
         near, far = (value.get(f"/v1/public/places/{forest_place_id(SITES, key)}").json()["nearby_trails"] for key in ("near", "far"))
@@ -178,7 +179,7 @@ def test_trails_farther_than_20km_are_not_called_near(test_settings):
 
 def test_a_long_trail_beside_the_place_is_near_even_if_its_middle_is_not(test_settings):
     """코스들의 가운데는 60km 남쪽이지만 한 코스가 바로 옆에서 출발한다."""
-    with TestClient(create_app(test_settings), client=("127.0.0.1", 50000)) as value:
+    with TestClient(create_app(test_settings), headers=MAP_HEADERS, client=("127.0.0.1", 50000)) as value:
         run(value, course(1, [(127.0, 37.6), (127.0, 37.5)]), course(2, [(127.0, 36.5), (127.0, 36.4)]), feature(SITES, "s", "옆 숲", 37.601, 127.0))
         [near] = value.get(f"/v1/public/places/{forest_place_id(SITES, 's')}").json()["nearby_trails"]
     assert near["name"] == "북한산" and near["distance_meters"] < 200
@@ -239,7 +240,7 @@ def test_search_ranks_names_before_addresses(client):
 def test_unchanged_answers_are_not_sent_twice(client):
     path = "/v1/public/sources"
     first = client.get(path)
-    assert first.headers["cache-control"].startswith("public") and first.headers["content-encoding"] == "gzip"
+    assert first.headers["cache-control"] == "private, no-store" and first.headers["content-encoding"] == "gzip"
     again = client.get(path, headers={"If-None-Match": first.headers["etag"]})
     assert again.status_code == 304 and again.content == b""
     assert client.get(path, headers={"Accept-Encoding": "identity"}).json() == first.json()
@@ -273,7 +274,7 @@ def test_no_list_or_too_many_requests_is_a_plain_answer(test_settings, monkeypat
     async def fail(_session):
         raise OSError("내부 주소")
     monkeypatch.setattr(public_catalog, "begin_snapshot", fail)
-    with TestClient(create_app(test_settings)) as client:
+    with TestClient(create_app(test_settings), headers=MAP_HEADERS) as client:
         response = client.get("/v1/public/sources")
         assert (response.status_code, response.headers["retry-after"]) == (503, "10") and "내부" not in response.text
         monkeypatch.setattr(public_api, "MAX_RUNNING", 0)
@@ -333,7 +334,7 @@ def test_every_public_database_read_waits_for_its_turn(client, monkeypatch):
     """차례가 나지 않으면 장소와 산길은 503으로 답하고, 메모리에 있는 목록은 그대로 나온다."""
     monkeypatch.setattr(public_api, "MAX_READING", 0)
     monkeypatch.setattr(public_api, "READ_SECONDS", 0.05)
-    with TestClient(create_app(client.app.state.settings), client=("127.0.0.1", 50000)) as full:
+    with TestClient(create_app(client.app.state.settings), headers=MAP_HEADERS, client=("127.0.0.1", 50000)) as full:
         found = full.get(f"/v1/public/map?bbox={AREA}&zoom=9")
         trail = next(item for item in found.json()["items"] if item["kind"] == "trail")
         assert found.status_code == 200

@@ -53,5 +53,7 @@ class AdminHeaderMiddleware:
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope["type"] in {"http", "websocket"}:
+            if any(name.lower() in _CANONICAL for name, _ in scope.get("headers", [])):
+                scope.setdefault("state", {})["admin_headers_present"] = True
             scope = {**scope, "headers": canonical_headers(list(scope.get("headers") or []))}
         await self.app(scope, receive, send)

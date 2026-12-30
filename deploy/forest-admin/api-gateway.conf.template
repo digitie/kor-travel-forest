@@ -32,6 +32,8 @@ map $http_upgrade $forest_ops_connection {
 server {
     listen 0.0.0.0:${FOREST_PUBLIC_API_PORT};
     server_name _;
+    # nginx 오류 로그의 원문 요청 줄에는 브라우저 키가 포함될 수 있다.
+    error_log /dev/null;
     # http 문맥 기본 형식(main, query 포함)을 대체한다. 공식 이미지는 stdout을 docker 로그로 모은다.
     access_log /dev/stdout forest_timing;
     # backend의 오류는 그대로 지나가고(proxy_intercept_errors가 꺼져 있다) gateway가 만든 것만 온다.
@@ -69,16 +71,27 @@ server {
         proxy_read_timeout 30s;
     }
 
-    # 공개 읽기는 원천 상태 하나다. 숲·산 목록과 지도는 관리 화면(BFF)이 backend를 직접 부른다.
-    # 기본 backend의 관리·백업/복원 경로를 이 listener로 전달하지 않는다.
-    location = /v1/forest/providers {
-        limit_except GET { deny all; }
+    # 외부 읽기 전용. 지도 세션을 확인하는 별도 게이트웨이의 인증은 여기서 받지 않는다.
+    location ~ ^/v1/public/(map|search|sources|places/[0-9a-fA-F-]+|trails/[^/]+)$ {
+        if ($http_x_kor_travel_forest_map_token != "") { return 403; }
+        if ($request_uri ~* "^[^?]*(//|/\.\.?(/|\?|$)|%2e|%2f|%5c)") { return 400; }
+        if ($request_method = OPTIONS) {
+            add_header Access-Control-Allow-Origin "*" always;
+            add_header Access-Control-Allow-Methods "GET, HEAD" always;
+            add_header Access-Control-Allow-Headers "X-KTF-API-Key, If-None-Match" always;
+            return 204;
+        }
+        limit_except GET OPTIONS { deny all; }
         proxy_pass http://127.0.0.1:12402;
         proxy_http_version 1.1;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Cookie "";
+        proxy_hide_header Set-Cookie;
         proxy_hide_header Server-Timing;
         proxy_set_header Host 127.0.0.1;
         proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For "";
         proxy_connect_timeout 5s;
         proxy_read_timeout 30s;
     }

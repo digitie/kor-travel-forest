@@ -44,7 +44,6 @@ log_format public_timing '$time_iso8601 $remote_addr "$request_method public" $s
                          'rt=$request_time urt=$upstream_response_time ust=$upstream_status';
 
 server_tokens off;
-
 # 웹
 server {
     listen 0.0.0.0:${FOREST_MAP_WEB_PORT};
@@ -148,16 +147,9 @@ server {
     proxy_hide_header Set-Cookie;
     proxy_hide_header Server-Timing;
 
-    proxy_set_header Host 127.0.0.1;
-    proxy_set_header Authorization "";
-    proxy_set_header Cookie "";
-    proxy_set_header X-Forwarded-For "";
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_set_header Accept-Encoding $http_accept_encoding;
     proxy_http_version 1.1;
     proxy_method GET;
     proxy_pass_request_body off;
-    proxy_set_header Content-Length "";
     client_max_body_size 1k;
     proxy_connect_timeout 3s;
     proxy_read_timeout 15s;
@@ -211,6 +203,12 @@ server {
         if ($forest_status != 204) { return 500; }
         error_page 502 = @bad_gateway;
         error_page 504 = @gateway_timeout;
+        # 이 위치만 지도 전용 자격을 받는다. 인증 서버와 브라우저에는 보내지 않는다.
+        proxy_set_header Host 127.0.0.1;
+        proxy_set_header X-Kor-Travel-Forest-Map-Token "${FOREST_MAP_READ_CREDENTIAL}";
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Accept-Encoding $http_accept_encoding;
+        proxy_set_header Content-Length "";
         # 변수가 없어 받은 경로와 query를 그대로 넘긴다.
         proxy_pass http://127.0.0.1:12402;
     }

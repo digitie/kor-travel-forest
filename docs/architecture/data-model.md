@@ -17,6 +17,8 @@
 | `raw_api_responses` | 성공한 수집의 요약 | 수집 |
 | `runtime_settings` | 관리 화면에서 바꾼 제공자 키(암호문) | 관리 API |
 | `runtime_setting_audits` | 제공자 키를 저장하거나 지운 기록. 값은 남기지 않고 키의 이름만 남긴다 | 관리 API |
+| `public_api_keys` | 외부 읽기 키의 지문·힌트·권한·한도·허용 사이트·발급과 폐기 시각 | 관리 API |
+| `public_api_keys_counters`, `public_api_keys_usage` | 키별 분·일 합계와 한국 날짜·경로별 허용 및 제한 횟수 | 공용 키 런타임 |
 | `admin_auth_events` | 관리 화면 로그인·로그아웃 기록 | 관리 API |
 
 `source_features`의 열과 식별자 규칙은 [숲·산 원천 수집](forest-sources.md)에 있다.

@@ -44,7 +44,7 @@ def test_the_gateway_opens_exactly_the_public_routes(test_settings):
             assert re.search(rf"error_page (?:\d+ )+= {name};", api)
 
 
-def test_the_public_container_has_no_secrets_and_its_own_ports():
+def test_public_container_only_has_dedicated_read_credential_and_own_ports():
     service = yaml.load(COMPOSE, Loader=_ComposeLoader)["services"]
     assert list(service) == ["forest-public"]
     public = service["forest-public"]
@@ -63,3 +63,15 @@ def test_the_public_container_has_no_secrets_and_its_own_ports():
     assert not re.search(r"PASSWORD|SECRET|ADMIN|DATABASE|TOKEN", COMPOSE)
     # 주소는 저장소에 적지 않는다. 없으면 켜지지 않는다.
     assert environment["FOREST_MAP_TRUSTED_PROXY"].startswith("${FOREST_MAP_TRUSTED_PROXY:?")
+
+
+def test_gateway_credential_is_bound_to_verified_status():
+    environment = yaml.load(COMPOSE, Loader=_ComposeLoader)["services"]["forest-public"]["environment"]
+    assert not re.search("CREDENTIAL", COMPOSE.replace("FOREST_MAP_READ_CREDENTIAL", ""))
+    assert environment["FOREST_MAP_READ_CREDENTIAL"].startswith("${FOREST_MAP_READ_CREDENTIAL:?")
+    before, data = TEMPLATE.split("    location @forest_data {")
+    assert "proxy_pass_request_headers off;" in before.split("# API.")[1]
+    assert "FOREST_MAP_READ_CREDENTIAL" not in before
+    directive = 'proxy_set_header X-Kor-Travel-Forest-Map-Token "${FOREST_MAP_READ_CREDENTIAL}";'
+    assert TEMPLATE.count("FOREST_MAP_READ_CREDENTIAL") == 1
+    assert data.index("if ($forest_status != 204)") < data.index(directive) < data.index("proxy_pass ")

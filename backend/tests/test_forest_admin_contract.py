@@ -82,7 +82,7 @@ def test_forest_gateway_contract_has_bounded_upstreams() -> None:
     upstream = (ROOT / "packages/kor-travel-forest-admin/frontend/lib/upstream.ts").read_text(encoding="utf-8")
 
     assert "proxy_pass http://127.0.0.1:12402" in api_gateway
-    assert "location = /v1/forest/providers {" in api_gateway
+    assert "location ~ ^/v1/public/(map|search|sources|places/[0-9a-fA-F-]+|trails/[^/]+)$ {" in api_gateway
     assert "limit_except GET" in api_gateway
     assert "location / { return 404; }" in api_gateway
     assert "/admin/backups" not in api_gateway

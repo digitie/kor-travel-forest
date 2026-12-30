@@ -288,7 +288,7 @@ def test_admin_list_filters(client, test_settings):
     assert jeju["total"] == len(jeju["items"]) > 0 and {row["region_name"] for row in jeju["items"]} == {"제주특별자치도"}
     assert client.get(path, headers=ADMIN_HEADERS, params={"q": "%"}).json()["total"] == 0
     assert client.get("/v1/forest/source-features/unknown", headers=ADMIN_HEADERS).status_code == 404
-    providers = {row["source"]: row for row in client.get("/v1/forest/providers").json()["items"]}
+    providers = {row["source"]: row for row in client.get("/v1/forest/providers", headers=ADMIN_HEADERS).json()["items"]}
     assert providers[RECREATION_FORESTS.key]["status"] == "success"
     assert providers[RECREATION_FORESTS.key]["job_name"] == "recreation_forest_collection_job"
 

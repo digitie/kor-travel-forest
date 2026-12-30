@@ -111,7 +111,9 @@ class IdentityStub(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         cookie = self.headers.get("Cookie", "")
-        if self.headers.get("Authorization") or self.headers.get("X-Other") or self.headers.get("Referer"):
+        if self.headers.get("X-Kor-Travel-Forest-Map-Token") or self.headers.get("X-KTF-API-Key"):
+            status = 400
+        elif self.headers.get("Authorization") or self.headers.get("X-Other") or self.headers.get("Referer"):
             status = 400
         elif self.path == "/map-auth/forest/check":
             status = {FOREST_COOKIE: 204, "__Host-kt-forest=down": 503, "__Host-kt-forest=wrong": 200}.get(cookie, 401)
@@ -149,7 +151,6 @@ def public_gateway(page: Path, identity_port: int) -> Gateway:
                         .replace("listen 0.0.0.0:", "listen 127.0.0.1:"), encoding="utf-8")
     template.chmod(0o644)
     return Gateway("public", NGINX_IMAGE, PUBLIC_API_PORT, "FOREST_MAP_API_PORT", template, [
-        "--platform", "linux/amd64", "--pull", "never",
         "-e", f"FOREST_MAP_WEB_PORT={PUBLIC_WEB_PORT}", "-e", f"FOREST_MAP_WEB_ORIGIN={PUBLIC_ORIGIN}",
         "-e", "FOREST_MAP_AUTH_HOST=identity.example.test", "-e", "NGINX_LOCAL_RESOLVERS=127.0.0.1",
         "-e", "FOREST_MAP_TRUSTED_PROXY=127.0.0.1",
@@ -162,6 +163,10 @@ def public_gateway(page: Path, identity_port: int) -> Gateway:
 ADMIN_HEADERS = ("X-Forest-Admin-Token", "X-Forest-Admin-Actor", "X-Forest-Admin-Actor-Name", "X-Forest-Admin-Roles",
                  "X-Kor-Travel-Forest-Admin-Proxy-Secret", "X-Kor-Travel-Forest-Actor", "X-Kor-Travel-Forest-Actor-Name",
                  "X-Kor-Travel-Forest-Roles")
+
+
+# 로컬 대역만 받는 고정 시험 문자열. 확인 결과만 기록한다.
+MAP_CREDENTIAL = "test-unit-only-" * 3
 
 
 class Stub(BaseHTTPRequestHandler):
@@ -179,6 +184,8 @@ class Stub(BaseHTTPRequestHandler):
             "xff": self.headers.get_all("X-Forwarded-For") or [],
             "secrets": [name for name in ("Cookie", "Authorization") if self.headers.get(name)],
             "method": self.command,
+            "client_key": self.headers.get("X-KTF-API-Key") == "client-fixture",
+            "verified_map": self.headers.get("X-Kor-Travel-Forest-Map-Token") == MAP_CREDENTIAL,
         }
         if parts.path == "/v1/ops/live":
             seen.update({
@@ -264,7 +271,9 @@ class Gateway:
         self.container = f"gateway-probe-{name}-{uuid.uuid4().hex[:12]}"
 
     def base_args(self) -> list[str]:
-        return ["--network", "host", "-e", f"{self.port_var}={self.port}", *self.run_args]
+        credential = ["-e", "FOREST_MAP_READ_CREDENTIAL=" + MAP_CREDENTIAL] if self.name == "public" else []
+        return ["--platform", "linux/amd64", "--pull", "never", "--network", "host",
+                "-e", f"{self.port_var}={self.port}", *credential, *self.run_args]
 
     def nginx_t(self) -> subprocess.CompletedProcess:
         return run(["docker", "run", "--rm", *self.base_args(), self.image, "nginx", "-t"])
@@ -398,14 +407,23 @@ def check_problem(name: str, headers: dict, body: bytes, status: int, code: str,
 
 def probe_admin(gw: Gateway) -> None:
     check_render(gw)
-    check_server_timing(gw, hidden=["/health", "/readyz", "/v1/forest/providers"], kept=[EXPORT])
-    for path in ("/v1/forest/source-features/krmount_courses", "/v1/admin/me", "/mcp", "/docs"):
+    check_server_timing(gw, hidden=["/health", "/readyz", "/v1/public/sources"], kept=[EXPORT])
+    for path in ("/v1/forest/providers", "/v1/forest/source-features/krmount_courses", "/v1/admin/me", "/mcp", "/docs"):
         status, headers, body, seen = upstream_after(gw.port, path)
         check(f"admin: 열지 않은 경로 {path} 404", status == 404 and seen is None, status)
         check_problem(f"admin: {path}의 404", headers, body, 404, "ROUTE_NOT_FOUND", path)
     status, headers, body = request(gw.port, EXPORT, method="POST")
     check_problem("admin: export POST의 403", headers, body, 403, "FORBIDDEN", EXPORT)
-    check("admin: 읽기 경로 POST 거절", request(gw.port, "/v1/forest/providers", method="POST")[0] == 403)
+    check("admin: 읽기 경로 POST 거절", request(gw.port, "/v1/public/sources", method="POST")[0] == 403)
+    data = "/v1/public/sources"
+    status, headers, _ = request(gw.port, data, method="OPTIONS")
+    check("외부 읽기 사전 요청", status == 204 and headers.get("access-control-allow-origin") == ["*"])
+    status, _, _, seen = upstream_after(gw.port, data, [("X-KTF-API-Key", "client-fixture"), ("Cookie", "ignored")])
+    check("외부 헤더만 전달", status == 200 and seen and seen["client_key"] and not seen["verified_map"] and not seen["secrets"])
+    status, _, _, seen = upstream_after(gw.port, data + "?key=SECRET", [("Origin", PUBLIC_ORIGIN)])
+    check("브라우저 키 전달", status == 200 and seen and seen["query"] == "key=SECRET" and not seen["verified_map"])
+    status, _, _, seen = upstream_after(gw.port, data, [("X-Kor-Travel-Forest-Map-Token", MAP_CREDENTIAL)])
+    check("외부 경로로 지도 전용 자격을 받지 않음", status == 403 and seen is None)
     check("admin: export POST 거절", request(gw.port, EXPORT, method="POST")[0] == 403)
 
     ws_path = "/v1/ops/live"
@@ -468,10 +486,21 @@ def probe_login(gw: Gateway) -> None:
     scoped = [("Cookie", "other=1; " + FOREST_COOKIE + "; __Host-kt-ev=ignored"),
               ("Authorization", "Bearer ignored"), ("X-Other", "ignored"), ("Referer", "https://example.test/SECRET")]
     for port in (PUBLIC_WEB_PORT, gw.port):
+        status, _, _, seen = upstream_after(port, "/v1/public/sources", [
+            *scoped, ("X-Kor-Travel-Forest-Map-Token", "wrong"), ("X-KTF-API-Key", "client-fixture")])
+        check(f"{port}: 확인된 세션만 지도 자격으로 바꾸고 브라우저의 헤더는 버림",
+              status == 200 and seen and seen["verified_map"] and not seen["client_key"] and not seen["secrets"])
         for endpoint in ("map", "search", "places/1234", "trails/abc", "sources"):
             path = "/v1/public/" + endpoint
             status, _, _, seen = upstream_after(port, path)
             check(f"{port}: 세션 없는 {endpoint} 차단", status == 401 and seen is None, status)
+        for path, credentials in (
+            ("/v1/public/map", [("X-KTF-API-Key", "client-fixture")]),
+            ("/v1/public/map?key=SECRET", []),
+            ("/v1/public/map", [("X-Kor-Travel-Forest-Map-Token", MAP_CREDENTIAL)]),
+        ):
+            status, _, _, seen = upstream_after(port, path, credentials)
+            check(f"{port}: 사용자 세션을 외부 키나 서비스 자격으로 대체할 수 없음", status == 401 and seen is None)
         status, _, _, seen = upstream_after(port, "/v1/public/map", [("Cookie", FOREST_COOKIE), ("Cookie", FOREST_COOKIE)])
         check(f"{port}: 여러 헤더에 걸친 중복 쿠키 거절", status == 401 and seen is None, status)
         for value in ("__Host-kt-forest=expired", "__Host-kt-ev=other", FOREST_COOKIE + ";" + FOREST_COOKIE, "__host-kt-forest=" + "a" * 43,
@@ -503,8 +532,8 @@ def probe_login(gw: Gateway) -> None:
                   and issued == expected[action] and "access-control-allow-origin" not in headers
                   and "no-store" in headers["cache-control"][0], status)
     status, headers, _, seen = upstream_after(PUBLIC_WEB_PORT, "/v1/public/map?bbox=SECRET", scoped)
-    check("public: 웹에서 게이트웨이로 전달, 백엔드에는 인증 정보 없음",
-          status == 200 and seen and not seen["secrets"] and seen["query"] == "bbox=SECRET"
+    check("public: 세션 확인 뒤 백엔드에는 전용 지도 자격만 전달",
+          status == 200 and seen and seen["verified_map"] and not seen["secrets"] and seen["query"] == "bbox=SECRET"
           and "no-store" in headers["cache-control"][0] and "set-cookie" not in headers, status)
 
 

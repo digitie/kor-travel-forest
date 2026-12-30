@@ -18,6 +18,7 @@ from urllib.parse import quote
 
 import httpx
 import pytest
+from conftest import ADMIN_HEADERS
 from dagster import DagsterInstance, DagsterRunStatus, RunRequest, build_sensor_context
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, update
@@ -636,7 +637,7 @@ def test_provider_status_names_a_refused_shrink_for_every_dataset(test_settings,
         network.data["15098010"] = rows(15)
         with pytest.raises(Exception):
             asyncio.run(collect())
-        items = {row["source"]: row for row in client.get("/v1/forest/providers").json()["items"]}
+        items = {row["source"]: row for row in client.get("/v1/forest/providers", headers=ADMIN_HEADERS).json()["items"]}
         assert items[TRAIL_POINTS.key]["status"] == "failed"
         assert items[TRAIL_POINTS.key]["error_code"] == "source_feature_shrink_refused"
 

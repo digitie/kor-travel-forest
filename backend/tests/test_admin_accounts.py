@@ -21,6 +21,9 @@ from test_ops_rest import PG_URL, TOKEN, needs_pg, settings
 WRITES = {
     ("POST", "/v1/admin/api-checks/{check_id}"): "admin",
     ("PATCH", "/v1/admin/settings"): "admin",
+    ("POST", "/v1/admin/public-api-keys"): "admin",
+    ("PATCH", "/v1/admin/public-api-keys/{key_id}"): "admin",
+    ("DELETE", "/v1/admin/public-api-keys/{key_id}"): "admin",
     ("POST", "/v1/admin/backups"): "admin",
     ("POST", "/v1/admin/backups/restore"): "admin",
     ("POST", "/v1/admin/auth-events"): None,  # 로그인하기 전의 기록이라 토큰만 본다.

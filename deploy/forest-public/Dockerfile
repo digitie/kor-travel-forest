@@ -18,6 +18,7 @@ ARG RELEASE_SHA=unknown
 LABEL org.opencontainers.image.revision=${RELEASE_SHA}
 # 폴더를 먼저 만든다. COPY가 만들면 폴더에도 644가 붙어 아래 계정이 들어가지 못한다.
 RUN mkdir -p /etc/nginx/templates
+COPY --chmod=755 deploy/forest-public/15-check-map-token.sh /docker-entrypoint.d/15-check-map-token.sh
 COPY --chmod=644 deploy/forest-public/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=builder /app/out /usr/share/nginx/html
 # 이미지에 들어 있는 nginx 계정. 쓰는 곳은 compose의 tmpfs뿐이다.

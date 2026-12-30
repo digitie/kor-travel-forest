@@ -10,12 +10,13 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.core.config import get_settings
 from app.models import Base
+from app.db.external_keys import metadata as key_metadata
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-target_metadata = Base.metadata
+target_metadata = [Base.metadata, key_metadata]
 
 
 def include_object(_object, name: str, type_: str, _reflected: bool, _compare_to) -> bool:

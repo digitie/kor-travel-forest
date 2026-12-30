@@ -4,6 +4,7 @@ import { useSettingsSession } from "@/components/settings-session";
 import {
   AuthEventSection, SettingsBoundary, useSettingsQuery, SecretSettingsForm, providerKeyField, AdminPasswordSection, SettingsWorkspace, SettingsSection, type AuthEventRow, type ProviderKeyItem,
 } from "@kor-travel/ui/settings";
+import { ExternalKeysScreen, type ExternalKey, type ExternalKeyIssued, type ExternalKeyUsage } from "@kor-travel/ui/public-api-keys";
 import { AdminAccountsSection, type AdminRoleOption } from "@kor-travel/ui/settings-accounts";
 import { readRequestId, withRequestId } from "@kor-travel/ui/request-id";
 import { ErrorText } from "@kor-travel/ui/request-id-note";
@@ -173,6 +174,46 @@ function ProviderKeySections({ access }: { access: ReturnType<typeof useSettings
   );
 }
 
+const EXTERNAL_KEYS = "/api/admin/public-api-keys";
+
+function ExternalKeys({ access }: { access: ReturnType<typeof useSettingsSession> }) {
+  const list = useSettingsQuery({
+    sessionKey: access.sessionKey, queryKey: "admin-public-api-keys",
+    read: async signal => {
+      const rows = await readJsonFrom<ExternalKey[]>(EXTERNAL_KEYS, signal);
+      if (!Array.isArray(rows)) throw new Error("키 목록 형식이 올바르지 않습니다.");
+      return rows;
+    },
+  });
+
+  function checkSession() {
+    if (!access.isCurrent() || !access.isAdmin) throw new Error("세션이 만료되었습니다.");
+  }
+
+  async function write<T>(method: string, suffix: string, body?: unknown) {
+    checkSession();
+    const response = await fetch(EXTERNAL_KEYS + suffix, {
+      method, cache: "no-store", redirect: "error",
+      ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    });
+    const value = await readJson<T>(response);
+    checkSession();
+    return value;
+  }
+
+  return (
+    <ExternalKeysScreen keys={list.data} loading={list.loading} canEdit={access.isAdmin}
+      error={list.failed ? failureMessage(list.error, "외부 키") : null} onRetry={list.retry}
+      onRefresh={list.refresh} onIssue={input => write<ExternalKeyIssued>("POST", "", input)}
+      onChange={(id, input) => write("PATCH", "/" + encodeURIComponent(id), input)}
+      onRevoke={id => write("DELETE", "/" + encodeURIComponent(id))}
+      loadUsage={(id, signal) => {
+        checkSession();
+        return readJsonFrom<ExternalKeyUsage[]>(EXTERNAL_KEYS + "/" + encodeURIComponent(id) + "/usage", signal);
+      }} />
+  );
+}
+
 /** 설정: 제공기관 키, 관리자 계정과 비밀번호, 로그인 기록. 공용 `@kor-travel/ui/settings` 구역을 쓴다. */
 export function SettingsClient({ view }: { view?: "audit" | "credentials" } = {}) {
   const access = useSettingsSession();
@@ -187,7 +228,10 @@ export function SettingsClient({ view }: { view?: "audit" | "credentials" } = {}
         deniedMessage="관리자만 변경할 수 있습니다."
         errorFallback={<FailureNotice message={failureMessage(identity.query.error, "관리 권한")} onRetry={access.retry} />}>
         <SettingsWorkspace sections={{
-          providers: view !== "audit" && <ProviderKeySections access={access} />,
+          providers: view !== "audit" && <>
+            <ProviderKeySections access={access} />
+            {isAdmin && sessionKey && <ExternalKeys key={sessionKey} access={access} />}
+          </>,
           credentials: ownPassword && (
             <div onSubmitCapture={access.guardPasswordSubmit}>
               <AdminPasswordSection sessionKey={sessionKey} title="내 비밀번호" />

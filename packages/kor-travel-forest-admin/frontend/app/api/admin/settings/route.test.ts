@@ -5,6 +5,9 @@ import { adminSession } from "@/lib/session";
 import { GET as getMe } from "../me/route";
 import { GET as getEvents } from "../auth-events/route";
 import { GET, PATCH } from "./route";
+import { GET as listKeys, POST as issue } from "../public-api-keys/route";
+import { DELETE as revoke, PATCH as change } from "../public-api-keys/[id]/route";
+import { GET as usage } from "../public-api-keys/[id]/usage/route";
 
 const TOKEN = "w".repeat(40);
 
@@ -61,5 +64,41 @@ describe("관리 설정 BFF", () => {
     await getEvents(await request("GET", "/api/admin/auth-events?limit=20&before_id=9"));
     const targets = fetchMock.mock.calls.map(call => String((call as unknown as [URL])[0]));
     expect(targets).toEqual(["http://api.internal:12402/v1/admin/me", "http://api.internal:12402/v1/admin/auth-events?limit=20&before_id=9"]);
+  });
+});
+
+describe("외부 읽기 키", () => {
+  const url = "/api/admin/public-api-keys";
+  const id = "0cfcb096-3014-41b3-80c3-f4738faf3e85";
+  const context = { params: Promise.resolve({ id }) };
+
+  it("세션·출처와 키 번호를 확인하고 쿼리나 외부 키를 중계하지 않는다", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await listKeys(await request("GET", url, { authorized: false }))).status).toBe(401);
+    expect((await listKeys(await request("GET", url + "?key="))).status).toBe(400);
+    expect((await listKeys(await request("GET", url, { extra: { "X-KTF-API-Key": "bad" } }))).status).toBe(400);
+    const other = { origin: "https://another.test", body: {} };
+    expect((await issue(await request("POST", url, other))).status).toBe(403);
+    expect((await change(await request("PATCH", url, other), context)).status).toBe(403);
+    expect((await revoke(await request("DELETE", url, other), context)).status).toBe(403);
+    expect((await usage(await request("GET", url), { params: Promise.resolve({ id: "../me" }) })).status).toBe(404);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("세션에서 만든 인증으로만 고정 경로를 호출하고 발급 응답을 저장하지 않는다", async () => {
+    const sent: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (target: URL, init: RequestInit) => {
+      expect(new Headers(init.headers).get("x-forest-admin-token")).toBe(TOKEN);
+      sent.push(init.method + " " + target.pathname);
+      return Response.json({});
+    }));
+    const response = await issue(await request("POST", url, { body: { label: "시험" } }));
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    await change(await request("PATCH", url, { body: { per_day: 25 } }), context);
+    await usage(await request("GET", url), context);
+    await revoke(await request("DELETE", url), context);
+    const base = "/v1/admin/public-api-keys";
+    expect(sent).toEqual(["POST " + base, "PATCH " + base + "/" + id, "GET " + base + "/" + id + "/usage", "DELETE " + base + "/" + id]);
   });
 });
