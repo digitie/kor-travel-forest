@@ -21,6 +21,8 @@ const catalog = {
 };
 
 function result(name, { filter, selector, limit, runId: requestedId }) {
+  // 활성 실행 조회 전 SUSPENDED 지원 여부를 확인한다. backend/pyproject.toml의 호스트 버전과 맞춘다.
+  if (name === "KtOpsForestHostVersion") return { version: "1.13.35" };
   // 이벤트 조회 전 단건 질의로 소유권을 확인한다. 외부 실행도 실제 출처를 반환해 API가 거부하도록 한다.
   if (name === "KtOpsForestRunDetail" && [runId, foreignId].includes(requestedId)) {
     return { runOrError: { __typename: "Run", ...(requestedId === runId ? recent : foreign) } };
@@ -32,7 +34,8 @@ function result(name, { filter, selector, limit, runId: requestedId }) {
   if (name === "KtOpsForestRuns" && limit === 30) {
     return { runsOrError: { __typename: "Runs", results: [foreign, recent] } };
   }
-  if (name === "KtOpsForestRuns" && limit === 1000 && filter.statuses.includes("STARTED")) {
+  if (name === "KtOpsForestRuns" && limit === 1000 && Array.isArray(filter.statuses)
+    && filter.statuses.includes("STARTED") && filter.statuses.includes("SUSPENDED")) {
     return { runsOrError: { __typename: "Runs", results: [active] } };
   }
   if (name === "KtOpsForestRunEvents" && [runId, foreignId].includes(filter.runIds?.[0])) {
