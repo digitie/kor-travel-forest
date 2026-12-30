@@ -100,6 +100,65 @@ class StubServer(ThreadingHTTPServer):
         pass
 
 
+FOREST_COOKIE = "__Host-kt-forest=" + "a" * 43
+
+
+class IdentityStub(BaseHTTPRequestHandler):
+    """외부 인증 호출 없이 수신한 쿠키·헤더·메서드를 검사한다."""
+
+    def log_message(self, *args) -> None:
+        pass
+
+    def do_GET(self) -> None:
+        cookie = self.headers.get("Cookie", "")
+        if self.headers.get("Authorization") or self.headers.get("X-Other") or self.headers.get("Referer"):
+            status = 400
+        elif self.path == "/map-auth/forest/check":
+            status = {FOREST_COOKIE: 204, "__Host-kt-forest=down": 503, "__Host-kt-forest=wrong": 200}.get(cookie, 401)
+        elif self.path == "/map-auth/forest/session" and cookie == FOREST_COOKIE:
+            status = 200
+        else:
+            status = 401
+        self.send_response(status)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_POST(self) -> None:
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if (self.headers.get("Origin") != PUBLIC_ORIGIN or self.headers.get("Authorization")
+                or self.headers.get("X-Other") or self.headers.get("Referer")
+                or self.headers.get("Cookie") not in (None, FOREST_COOKIE)
+                or self.headers.get("Content-Type") != "application/json" or body != b"{}"):
+            self.send_response(400)
+        else:
+            self.send_response(204 if self.path.endswith("/logout") else 200)
+            if self.path.endswith("/exchange"):
+                self.send_header("Set-Cookie", FOREST_COOKIE + "; Secure; HttpOnly; SameSite=Lax; Path=/")
+            elif self.path.endswith("/logout"):
+                self.send_header("Set-Cookie", "__Host-kt-forest=; Max-Age=0; Secure; HttpOnly; SameSite=Lax; Path=/")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+
+def public_gateway(page: Path, identity_port: int) -> Gateway:
+    # 별도 테스트 폴더에서 TLS 종단만 루프백 HTTP 대역으로 교체한다.
+    template = page.parent / "public-probe.conf.template"
+    contents = PUBLIC_TEMPLATE.read_text(encoding="utf-8")
+    assert contents.count("proxy_pass https://$forest_auth") == 2
+    template.write_text(contents.replace("proxy_pass https://$forest_auth", f"proxy_pass http://127.0.0.1:{identity_port}")
+                        .replace("listen 0.0.0.0:", "listen 127.0.0.1:"), encoding="utf-8")
+    template.chmod(0o644)
+    return Gateway("public", NGINX_IMAGE, PUBLIC_API_PORT, "FOREST_MAP_API_PORT", template, [
+        "--platform", "linux/amd64", "--pull", "never",
+        "-e", f"FOREST_MAP_WEB_PORT={PUBLIC_WEB_PORT}", "-e", f"FOREST_MAP_WEB_ORIGIN={PUBLIC_ORIGIN}",
+        "-e", "FOREST_MAP_AUTH_HOST=identity.example.test", "-e", "NGINX_LOCAL_RESOLVERS=127.0.0.1",
+        "-e", "FOREST_MAP_TRUSTED_PROXY=127.0.0.1",
+        "--memory", MEMORY, "--memory-swap", MEMORY_SWAP, "--read-only",
+        "--user", "101:101", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+        *(arg for path in ("/etc/nginx/conf.d", "/var/cache/nginx", "/run") for arg in ("--tmpfs", f"{path}:uid=101,gid=101")),
+        "-v", f"{template}:/etc/nginx/templates/default.conf.template:ro", "-v", f"{page}:/usr/share/nginx/html:ro"])
+
+
 ADMIN_HEADERS = ("X-Forest-Admin-Token", "X-Forest-Admin-Actor", "X-Forest-Admin-Actor-Name", "X-Forest-Admin-Roles",
                  "X-Kor-Travel-Forest-Admin-Proxy-Secret", "X-Kor-Travel-Forest-Actor", "X-Kor-Travel-Forest-Actor-Name",
                  "X-Kor-Travel-Forest-Roles")
@@ -236,13 +295,15 @@ class Gateway:
 
 
 def request(port: int, path: str, headers: list[tuple[str, str]] | None = None,
-            method: str = "GET") -> tuple[int, dict[str, list[str]], bytes]:
+            method: str = "GET", payload: bytes | None = None) -> tuple[int, dict[str, list[str]], bytes]:
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
     try:
         conn.putrequest(method, path, skip_accept_encoding=True)
         for key, value in headers or []:
             conn.putheader(key, value)
-        conn.endheaders()
+        if payload is not None:
+            conn.putheader("Content-Length", str(len(payload)))
+        conn.endheaders(payload)
         response = conn.getresponse()
         body = response.read()
         merged: dict[str, list[str]] = {}
@@ -401,15 +462,62 @@ def probe_admin(gw: Gateway) -> None:
     check_no_temp_file(gw)
 
 
+def probe_login(gw: Gateway) -> None:
+    prefix = "/map-auth/forest/"
+    origin = [("Origin", PUBLIC_ORIGIN)]
+    scoped = [("Cookie", "other=1; " + FOREST_COOKIE + "; __Host-kt-ev=ignored"),
+              ("Authorization", "Bearer ignored"), ("X-Other", "ignored"), ("Referer", "https://example.test/SECRET")]
+    for port in (PUBLIC_WEB_PORT, gw.port):
+        for endpoint in ("map", "search", "places/1234", "trails/abc", "sources"):
+            path = "/v1/public/" + endpoint
+            status, _, _, seen = upstream_after(port, path)
+            check(f"{port}: 세션 없는 {endpoint} 차단", status == 401 and seen is None, status)
+        status, _, _, seen = upstream_after(port, "/v1/public/map", [("Cookie", FOREST_COOKIE), ("Cookie", FOREST_COOKIE)])
+        check(f"{port}: 여러 헤더에 걸친 중복 쿠키 거절", status == 401 and seen is None, status)
+        for value in ("__Host-kt-forest=expired", "__Host-kt-ev=other", FOREST_COOKIE + ";" + FOREST_COOKIE, "__host-kt-forest=" + "a" * 43,
+                      "__Host-kt-forest=wrong", "__Host-kt-forest=down"):
+            status, headers, _, seen = upstream_after(port, "/v1/public/map", [("Cookie", value)])
+            failed = value.endswith(("=wrong", "=down"))
+            expected = status == 503 and headers.get("x-forest-auth") == ["unavailable"] if failed else status == 401
+            check(f"{port}: 다른 세션·중복·인증 장애 거부", expected and seen is None, status)
+        check(f"{port}: 내부 확인 경로 비공개", request(port, "/_forest_check", scoped)[0] == 404)
+        check(f"{port}: 확인 경로 노출 없음", request(port, prefix + "check", scoped)[0] == 404)
+    check("public: 다른 앱 경로 없음", request(PUBLIC_WEB_PORT, "/map-auth/ev/session", scoped)[0] == 404)
+    check("public: 인증 주소 쿼리 거절", request(PUBLIC_WEB_PORT, prefix + "session?SECRET", scoped)[0] == 400)
+    check("public: 세션 쿠키 선별", request(PUBLIC_WEB_PORT, prefix + "session", scoped)[0] == 200)
+    check("public: 세션 없는 OPTIONS 허용", request(PUBLIC_WEB_PORT, "/v1/public/map", [], "OPTIONS")[0] == 204)
+    for action in ("start", "exchange", "logout"):
+        path = prefix + action
+        check("public: 인증 GET 거절", request(PUBLIC_WEB_PORT, path)[0] == 405)
+        for wrong in ([], [*origin, *origin], [("Origin", "null")], [("Origin", PUBLIC_ORIGIN + ".evil")], [("Origin", PUBLIC_ORIGIN.upper())]):
+            check("public: POST 출처 불일치 거절", request(PUBLIC_WEB_PORT, path, wrong, "POST", b"{}")[0] == 403)
+        for cookies in ([], scoped):
+            status, headers, _ = request(PUBLIC_WEB_PORT, path, [*origin, *cookies, ("Content-Type", "application/json")], "POST", b"{}")
+            issued = headers.get("set-cookie", [])
+            expected = {
+                "start": [],
+                "exchange": [FOREST_COOKIE + "; Secure; HttpOnly; SameSite=Lax; Path=/"],
+                "logout": ["__Host-kt-forest=; Max-Age=0; Secure; HttpOnly; SameSite=Lax; Path=/"],
+            }
+            check(f"public: {action} 본문·출처·쿠키 전달과 발급·삭제", status == (204 if action == "logout" else 200)
+                  and issued == expected[action] and "access-control-allow-origin" not in headers
+                  and "no-store" in headers["cache-control"][0], status)
+    status, headers, _, seen = upstream_after(PUBLIC_WEB_PORT, "/v1/public/map?bbox=SECRET", scoped)
+    check("public: 웹에서 게이트웨이로 전달, 백엔드에는 인증 정보 없음",
+          status == 200 and seen and not seen["secrets"] and seen["query"] == "bbox=SECRET"
+          and "no-store" in headers["cache-control"][0] and "set-cookie" not in headers, status)
+
+
 def probe_public(gw: Gateway) -> None:
     """공개 지도의 API 쪽. 적힌 경로만 열리고, 비밀 헤더가 지워지고, 주소마다 속도를 제한한다."""
-    client = [("X-Forwarded-For", "203.0.113.1")]
+    probe_login(gw)
+    client = [("X-Forwarded-For", "203.0.113.1"), ("Cookie", FOREST_COOKIE)]
     map_path = "/v1/public/map?bbox=SECRET&zoom=9"
     status, headers, _, seen = upstream_after(gw.port, map_path, [
-        *client, ("Origin", PUBLIC_ORIGIN), ("Cookie", "session=1"), ("Authorization", "Bearer 1")])
+        *client, ("Origin", PUBLIC_ORIGIN), ("Authorization", "Bearer 1")])
     check("public: 지도 전달, 비밀 헤더와 클라이언트 주소 제거", status == 200 and seen and seen["secrets"] == []
           and seen["xff"] in ([], [""]) and seen["query"] == "bbox=SECRET&zoom=9", seen)
-    check("public: 공개 웹만 CORS 허용, 내부 계측 숨김", headers.get("access-control-allow-origin") == [PUBLIC_ORIGIN]
+    check("public: CORS 미허용, 내부 계측 숨김", "access-control-allow-origin" not in headers
           and "server-timing" not in headers, headers)
     _, headers, _ = request(gw.port, map_path, [*client, ("Origin", "https://evil.example.test")])
     check("public: 다른 출처에는 CORS를 주지 않음", "access-control-allow-origin" not in headers, headers)
@@ -430,36 +538,37 @@ def probe_public(gw: Gateway) -> None:
     for path, method, expected, code in (("/v1/public/other", "GET", 404, "ROUTE_NOT_FOUND"), ("/v1/public/map", "POST", 405, "METHOD_NOT_ALLOWED")):
         status, headers, body = request(gw.port, path, [*client, ("Origin", PUBLIC_ORIGIN)], method)
         check_problem(f"public: {method} {path}의 {expected}", headers, body, expected, code, "/v1/public")
-        check(f"public: {expected}에도 CORS", status == expected and headers.get("access-control-allow-origin") == [PUBLIC_ORIGIN], headers)
+        check(f"public: {expected}에도 CORS 없음", status == expected and "access-control-allow-origin" not in headers, headers)
     for method in ("POST", "PUT", "DELETE", "PATCH"):
         before = RECORDER.count()
         status, _, _ = request(gw.port, "/v1/public/map", client, method)
         check(f"public: {method} 거절", status in (403, 405) and RECORDER.count() == before, status)
     status, headers, _ = request(gw.port, map_path, [*client, ("Origin", PUBLIC_ORIGIN), ("Access-Control-Request-Method", "GET")], "OPTIONS")
-    check("public: preflight 204", status == 204 and headers.get("access-control-allow-origin") == [PUBLIC_ORIGIN], (status, headers))
+    check("public: preflight 204", status == 204 and "access-control-allow-origin" not in headers, (status, headers))
     status, _, body = request(gw.port, map_path, client, "HEAD")
     check("public: HEAD는 본문 없이 200", status == 200 and not body, status)
 
     with ThreadPoolExecutor(max_workers=60) as pool:
-        flood = list(pool.map(lambda _: request(gw.port, map_path, [("X-Forwarded-For", "203.0.113.2"), ("Origin", PUBLIC_ORIGIN)]), range(60)))
+        flood = list(pool.map(lambda _: request(gw.port, map_path, [("Cookie", FOREST_COOKIE), ("X-Forwarded-For", "203.0.113.2"), ("Origin", PUBLIC_ORIGIN)]), range(60)))
     busy = [(headers, body) for status, headers, body in flood if status == 429]
     check("public: 한 주소의 60건 가운데 일부만 429", 5 <= len(busy) <= 20, len(busy))
     for headers, body in busy[:1]:
-        check("public: 429는 Retry-After와 CORS가 있는 problem+json", headers.get("retry-after") == ["2"]
-              and headers.get("access-control-allow-origin") == [PUBLIC_ORIGIN]
+        check("public: 429는 Retry-After가 있고 CORS가 없는 problem+json", headers.get("retry-after") == ["2"]
+              and "access-control-allow-origin" not in headers
               and headers["content-type"][0].startswith("application/problem+json") and problem_of(body).get("code") == "RATE_LIMITED" and set(problem_of(body)) == PROBLEM_KEYS, (headers, body))
-    check("public: 다른 주소는 영향 없음", request(gw.port, map_path, [("X-Forwarded-For", "203.0.113.3")])[0] == 200)
+    check("public: 다른 주소는 영향 없음", request(gw.port, map_path, [("Cookie", FOREST_COOKIE), ("X-Forwarded-For", "203.0.113.3")])[0] == 200)
 
     status, headers, body = request(PUBLIC_WEB_PORT, "/")
     check("public: 웹 첫 화면과 보안 헤더", status == 200 and b"<html" in body and headers.get("cache-control") == ["no-cache"]
           and "frame-ancestors 'none'" in headers.get("content-security-policy", [""])[0], (status, headers))
-    check("public: 웹에서 API 경로는 404", request(PUBLIC_WEB_PORT, "/v1/public/map")[0] == 404)
     status, headers, _ = request(PUBLIC_WEB_PORT, "/maplibre/worker.mjs")
     check("public: .mjs는 JavaScript 형식, 보안 헤더 유지", status == 200 and headers.get("content-type", [""])[0].startswith("text/javascript")
           and headers.get("cache-control") == ["public, max-age=86400"] and "content-security-policy" in headers, (status, headers))
     check("public: .mjs POST 거절, 없는 .mjs는 404", request(PUBLIC_WEB_PORT, "/maplibre/worker.mjs", method="POST")[0] in (403, 405)
           and request(PUBLIC_WEB_PORT, "/none.mjs")[0] == 404)
     check("public: 웹 POST 거절", request(PUBLIC_WEB_PORT, "/", method="POST")[0] in (403, 405))
+    logs = "".join(gw.logs())
+    check("public: 인증·조회 주소와 쿠키를 로그에 남기지 않음", not any(s in logs for s in ("SECRET", FOREST_COOKIE, "/map-auth/", "/v1/public/")))
     check_access_log(gw)
     check_no_temp_file(gw)
 
@@ -472,6 +581,7 @@ def main() -> int:
 
     started = time.time()
     stub = None
+    identity = None
     gateways: list[Gateway] = []
     try:
         for port in (UPSTREAM_PORT, args.admin_port, PUBLIC_WEB_PORT, PUBLIC_API_PORT):
@@ -498,18 +608,16 @@ def main() -> int:
             gateways.append(admin)
             admin.start()
             probe_admin(admin)
-        page = tempfile.TemporaryDirectory()
-        (Path(page.name) / "index.html").write_text("<html></html>", encoding="utf-8")
-        (Path(page.name) / "maplibre").mkdir()
-        (Path(page.name) / "maplibre/worker.mjs").write_text("export {};", encoding="utf-8")
-        os.chmod(page.name, 0o755)
-        public = Gateway("public", NGINX_IMAGE, PUBLIC_API_PORT, "FOREST_MAP_API_PORT", PUBLIC_TEMPLATE, [
-            "-e", f"FOREST_MAP_WEB_PORT={PUBLIC_WEB_PORT}", "-e", f"FOREST_MAP_WEB_ORIGIN={PUBLIC_ORIGIN}",
-            "-e", "FOREST_MAP_API_ORIGIN=https://api.example.test", "-e", "FOREST_MAP_TRUSTED_PROXY=127.0.0.1",
-            "--memory", MEMORY, "--memory-swap", MEMORY_SWAP, "--read-only",
-            "--user", "101:101", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
-            *(arg for path in ("/etc/nginx/conf.d", "/var/cache/nginx", "/run") for arg in ("--tmpfs", f"{path}:uid=101,gid=101")),
-            "-v", f"{PUBLIC_TEMPLATE}:/etc/nginx/templates/default.conf.template:ro", "-v", f"{page.name}:/usr/share/nginx/html:ro"])
+        identity = StubServer(("127.0.0.1", 0), IdentityStub)
+        threading.Thread(target=identity.serve_forever, daemon=True).start()
+        temp = tempfile.TemporaryDirectory()
+        page = Path(temp.name) / "html"
+        page.mkdir()
+        page.chmod(0o755)
+        (page / "index.html").write_text("<html></html>", encoding="utf-8")
+        (page / "maplibre").mkdir()
+        (page / "maplibre/worker.mjs").write_text("export {};", encoding="utf-8")
+        public = public_gateway(page, identity.server_port)
         result = public.nginx_t()
         check("public: nginx -t", result.returncode == 0 and "test is successful" in result.stderr, result.stderr[-800:])
         if result.returncode == 0:
@@ -519,13 +627,16 @@ def main() -> int:
             stub.shutdown()
             stub.server_close()
             stub = None
-            status, headers, body = request(PUBLIC_API_PORT, "/v1/public/sources", [("X-Forwarded-For", "203.0.113.4"), ("Origin", PUBLIC_ORIGIN)])
+            status, headers, body = request(PUBLIC_API_PORT, "/v1/public/sources", [("X-Forwarded-For", "203.0.113.4"), ("Origin", PUBLIC_ORIGIN), ("Cookie", FOREST_COOKIE)])
             check_problem("public: 백엔드에 닿지 못한 502", headers, body, 502, "BAD_GATEWAY", "/v1/public")
-            check("public: 502에도 CORS", status == 502 and headers.get("access-control-allow-origin") == [PUBLIC_ORIGIN], headers)
+            check("public: 502에도 CORS 없음", status == 502 and "access-control-allow-origin" not in headers, headers)
     except SetupFailure as error:
         print(f"SETUP FAIL {error}", flush=True)
         return 1
     finally:
+        if identity is not None:
+            identity.shutdown()
+            identity.server_close()
         if stub is not None:
             stub.shutdown()
         if not args.keep:

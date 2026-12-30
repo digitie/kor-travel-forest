@@ -31,6 +31,7 @@ export function detail(id: string): PlaceDetail | null {
 /** 서버처럼 종류로 거르고, 한자리에 있는 두 곳은 묶는다. */
 export async function mock(page: Page, change: (data: MapData, url: URL) => MapData = data => data) {
   const asked: URL[] = [];
+  await page.route("**/map-auth/forest/session", route => route.fulfill({ json: { authenticated: true, remember_me: true } }));
   const headers = { "access-control-allow-origin": "*" };
   await page.route("https://api.vworld.kr/**", route => route.fulfill({ status: 200, contentType: "image/png", headers,
     body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4+e4LAAWPAsxuc85WAAAAAElFTkSuQmCC", "base64") }));
