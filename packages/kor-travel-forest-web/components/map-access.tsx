@@ -19,7 +19,7 @@ const prompts: Record<Exclude<Session, "active">, string> = {
 };
 
 function SignIn({ starting }: { starting: boolean }) {
-  const [remember, setRemember] = useState(defaultRemember("google"));
+  const [remember, setRemember] = useState(() => defaultRemember("google"));
   return <GoogleLogin
     checked={remember}
     onChange={setRemember}
