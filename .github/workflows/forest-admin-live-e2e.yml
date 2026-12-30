@@ -43,8 +43,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "26.15.1"
-          cache: npm
-          cache-dependency-path: packages/kor-travel-forest-admin/frontend/package-lock.json
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: npm_archive
+        with:
+          path: ~/.npm
+          key: ci-npm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/kor-travel-forest-admin/frontend/package-lock.json') }}
       - run: |
           npm install --global npm@12.2.3
           npm ci --engine-strict

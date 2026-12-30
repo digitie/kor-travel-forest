@@ -22,7 +22,8 @@ from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
 
 from app.core.ops_bridge import REPOSITORY, _graphql_url
 
-# 외부 작업을 기다리는 `SUSPENDED`도 든다. 조회 조건에 넣어도 된다. 공용 Dagster(1.13.35)가 아는 상태다.
+# 받아 온 상태의 분류는 호스트 버전과 무관하다. 조회할 때만 옛 호스트의 enum을 구분한다.
+_SUSPENDED_SINCE = (1, 13, 35)
 UNFINISHED = UNFINISHED_RUN_STATUSES
 TERMINAL = TERMINAL_RUN_STATUSES
 LAUNCHABLE = frozenset({
@@ -38,6 +39,7 @@ _NAME = re.compile(r"[A-Za-z0-9_]{1,200}")
 
 # 네 상태를 모두 지정해야 Dagster가 전체 이력 순위 계산 대신 대상별 최신 한 건을 읽는다.
 DOCUMENTS: Mapping[str, str] = {
+    "KtOpsForestHostVersion": "query KtOpsForestHostVersion { version }",
     "KtOpsForestCatalog": """
 query KtOpsForestCatalog($selector: RepositorySelector!) {
   repositoryOrError(repositorySelector: $selector) {
@@ -262,6 +264,19 @@ class OpsDagster:
         return node if node["__typename"] == "Run" and self.owns(node, expected_run_id=run_id) else None
 
     async def _run_rows(self, limit: int, cursor: str | None, filters: dict[str, Any]) -> list[Any]:
+        statuses = filters.get("statuses")
+        if statuses and "SUSPENDED" in statuses:
+            # 호스트 교체 뒤에도 직전 버전으로 판단하지 않는다. 확인 실패를 빈 실행 목록으로
+            # 처리하면 대기 중인 작업을 중복 실행할 수 있어 조회 자체를 실패시킨다.
+            version = (await self.execute("KtOpsForestHostVersion", {})).get("version")
+            if not isinstance(version, str) or not re.fullmatch(r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}", version):
+                raise DagsterUnavailable("HOST_VERSION_UNAVAILABLE")
+            if tuple(map(int, version.split("."))) < _SUSPENDED_SINCE:
+                compatible = [status for status in statuses if status != "SUSPENDED"]
+                if not compatible:
+                    # 단일 상태 검색을 무조건 조회로 넓히지 않는다.
+                    return []
+                filters = {**filters, "statuses": compatible}
         node = (await self.execute("KtOpsForestRuns", {
             "filter": self.run_filter(**filters), "cursor": cursor, "limit": limit,
         })).get("runsOrError")

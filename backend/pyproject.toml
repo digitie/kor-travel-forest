@@ -9,7 +9,7 @@ description = "Integrated domestic travel forest data API"
 license = { text = "GPL-3.0-or-later" }
 requires-python = ">=3.14"
 dependencies = [
-  "kor-travel-common[dagster,ops,secrets,web] @ git+https://github.com/digitie/kor-travel-common.git@87faca4454f0f3561c6d56c869acbaf27477e60c#subdirectory=packages/py/kor-travel-common",
+  "kor-travel-common[dagster,ops,secrets,web] @ git+https://github.com/digitie/kor-travel-common.git@dc906a64f1c22832e2639c882a563a2e117faf6c#subdirectory=packages/py/kor-travel-common",
   "aiosqlite>=0.22,<1.0",
   "alembic==1.20.1",
   "asyncpg==0.32.0",
@@ -55,3 +55,8 @@ asyncio_mode = "auto"
 where = ["."]
 include = ["app*"]
 
+[tool.ruff]
+target-version = "py314"
+
+[tool.mypy]
+python_version = "3.14"

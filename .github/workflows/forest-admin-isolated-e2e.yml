@@ -97,8 +97,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "26.15.1"
-          cache: npm
-          cache-dependency-path: packages/kor-travel-forest-admin/frontend/package-lock.json
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: npm_archive
+        with:
+          path: ~/.npm
+          key: ci-npm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/kor-travel-forest-admin/frontend/package-lock.json') }}
       - run: |
           npm install --global npm@12.2.3
           npm ci --engine-strict
@@ -108,7 +111,7 @@ jobs:
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Cache Playwright browsers
         id: browser-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.version }}
@@ -144,6 +147,7 @@ jobs:
         if: ${{ matrix.shard == 1 && !cancelled() }}
         with:
           version: "0.14.0"
+          save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: Ops Console cutover E2E (local PostgreSQL and API)
         if: ${{ matrix.shard == 1 && !cancelled() }}
         run: bash scripts/test-ops-cutover.sh
@@ -157,6 +161,16 @@ jobs:
           name: forest-admin-isolated-e2e-${{ matrix.shard }}
           path: packages/kor-travel-forest-admin/frontend/test-results/
           retention-days: 3
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.npm_archive.outputs.cache-hit != 'true' && steps.npm_archive.outputs.cache-primary-key != ''
+        with:
+          path: ~/.npm
+          key: ${{ steps.npm_archive.outputs.cache-primary-key }}
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.browser-cache.outputs.cache-hit != 'true' && steps.browser-cache.outputs.cache-primary-key != ''
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.browser-cache.outputs.cache-primary-key }}
 
   admin-image:
     # 배포할 Dockerfile로 실제 이미지를 만들어 띄운다. standalone에서 빠진 파일은 빌드나 단위 시험으로는 드러나지 않는다.

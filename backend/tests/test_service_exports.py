@@ -168,6 +168,35 @@ def test_export_pages_follow_the_cursor_to_the_end(export_client: TestClient) ->
     assert export_client.get(EXPORT_PATH, params={"cursor": "abc"}, headers=HEADERS).status_code == 422
 
 
+@pytest.mark.parametrize(("when", "hours"), [
+    ("2027-04-30T23:59:00+09:00", 12),
+    ("2027-05-01T03:59:00+09:00", 12),
+    ("2027-05-01T04:00:00+09:00", 3),
+    ("2027-10-31T23:59:00+09:00", 3),
+    ("2027-11-01T00:00:00+09:00", 12),
+])
+def test_landslide_export_freshness_at_the_season_boundary(export_client, monkeypatch, when, hours):
+    """Map에 내보낼 때 겨울 4시간 주기를 여름 1시간 주기로 오판하지 않는다."""
+    from datetime import UTC, datetime
+
+    source = "krforest_landslide_forecast_issues"
+    url = f"/v1/service/exports/source-features/{source}"
+    now = datetime.fromisoformat(when).astimezone(UTC)
+    monkeypatch.setattr("app.service_exports.now_utc", lambda: now)
+    for extra in (0, 1):
+        applied = now - timedelta(hours=hours, seconds=extra)
+        _run(export_client, lambda session, applied=applied: _set_state(
+            session, source, last_success_at=applied,
+        ))
+        response = export_client.get(url, headers=HEADERS)
+        if extra:
+            assert response.status_code == 503
+            assert response.json()["code"] == "EXPORT_SOURCE_NOT_CURRENT"
+        else:
+            assert response.status_code == 200
+            assert response.json()["collection"]["stale"] is False
+
+
 def test_stale_limit_is_three_collection_intervals() -> None:
     from app.services.source_features import DATASETS
 

@@ -98,6 +98,8 @@ class FakeDagster:
                 "endTime": 1800000001, "tags": tags or [], "stepStats": []}
 
     async def send(self, client: OpsDagster, operation: str, variables: dict[str, Any]) -> dict[str, Any]:
+        if operation == "KtOpsForestHostVersion":
+            return {"version": "1.13.35"}
         if operation == "KtOpsForestCatalog":
             assert variables["selector"] == origin()
             return {"repositoryOrError": {"__typename": "Repository", "name": REPOSITORY,
@@ -500,3 +502,47 @@ async def test_a_run_waiting_for_external_work_blocks_a_second_launch(monkeypatc
     assert (decision.result, decision.reason_code) == ("blocked", "JOB_ALREADY_ACTIVE") and not fake.submissions
     # 조회 조건에 넣는 상태를 고정한 Dagster가 모두 알아야 한다. 모르는 것이 하나라도 있으면 조회가 거절된다.
     assert {status.name for status in GrapheneRunStatus._meta.enum} >= UNFINISHED
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("version, supported", [
+    ("1.13.24", False), ("1.13.34", False), ("1.13.35", True), ("1.14.0", True),
+])
+async def test_suspended_filter_follows_host_without_mutating_request(monkeypatch, version, supported):
+    from app.core.ops_dagster import UNFINISHED
+
+    fake = FakeDagster()
+    dagster = OpsDagster(LOCATION, "http://127.0.0.1:1/graphql")
+    requested = sorted(UNFINISHED)
+    queries = []
+
+    async def execute(operation, variables):
+        if operation == "KtOpsForestHostVersion":
+            return {"version": version}
+        queries.append(variables)
+        return await fake.send(dagster, operation, variables)
+
+    monkeypatch.setattr(dagster, "execute", execute)
+    await dagster.runs(limit=2, pipelineName="job", statuses=requested)
+    assert requested == sorted(UNFINISHED)
+    expected = UNFINISHED if supported else UNFINISHED - {"SUSPENDED"}
+    assert queries == [{"filter": dagster.run_filter(pipelineName="job", statuses=sorted(expected)),
+                        "cursor": None, "limit": 2}]
+    assert await dagster.run_page(page_size=2, cursor=None, statuses=["SUSPENDED"]) == ([], None)
+    if supported:
+        assert queries[1]["filter"]["statuses"] == ["SUSPENDED"]
+    else:
+        assert len(queries) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("version", [None, "1.13", "1.13.35rc1", 11335])
+async def test_unknown_host_does_not_clear_duplicate_launch_guard(monkeypatch, version):
+    from app.core.ops_dagster import UNFINISHED
+
+    dagster = OpsDagster(LOCATION, "http://127.0.0.1:1/graphql")
+    execute = AsyncMock(return_value={"version": version})
+    monkeypatch.setattr(dagster, "execute", execute)
+    with pytest.raises(DagsterUnavailable, match="HOST_VERSION_UNAVAILABLE"):
+        await dagster.runs(limit=2, pipelineName="job", statuses=sorted(UNFINISHED))
+    execute.assert_awaited_once_with("KtOpsForestHostVersion", {})
