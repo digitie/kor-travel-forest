@@ -13,11 +13,14 @@ import subprocess
 import sys
 import urllib.request
 from pathlib import Path
+from types import ModuleType
 
 LOCATION = "kor-travel-forest"
 CODE_SERVER = LOCATION + "-dagster-code-server-1"
 ROLES = {"backend", "dagster-code-server"}
-RUN_STATUSES = ("NOT_STARTED", "QUEUED", "STARTING", "STARTED", "CANCELING")
+TERMINAL_RUN_STATUSES = {"SUCCESS", "FAILURE", "CANCELED"}
+RUN_LIMIT = 1000
+_DAGSTER_RUNS_SHA256 = "521768d8c7dfe11bee4a613c3bd1b2308a73c859f85b75f060b61e39448c0649"
 RECEIPT_UID = 0
 
 # 소유 Dockerfile 산출 역할만 정의한다. API gateway는 외부 이미지다.
@@ -35,6 +38,33 @@ BUILD_SOURCE = "https://github.com/digitie/kor-travel-forest.git"
 
 class ContractError(RuntimeError):
     pass
+
+
+def load_common(script: Path, name: str, expected: str) -> ModuleType:
+    """격리 Python에서도 승인한 사본만 읽고, 검증한 바이트를 그대로 실행한다."""
+    script = script.absolute()
+    try:
+        if script.resolve(strict=True) != script:
+            raise OSError
+        directory = os.open(script.parent / "_common", os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+            fd = os.open(name + ".py", flags, dir_fd=directory)
+            with os.fdopen(fd, "rb") as source:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    raise OSError
+                data = source.read(65536)
+        finally:
+            os.close(directory)
+        if len(data) == 65536 or hashlib.sha256(data).hexdigest() != expected:
+            raise OSError
+    except (OSError, RuntimeError):
+        raise ContractError(f"Common {name} 모듈이 없거나 승인본과 다릅니다") from None
+    module = ModuleType("_common." + name)
+    # 검증 후 경로를 다시 열거나 기존 pyc를 불러오지 않는다.
+    code = compile(data, f"_common/{name}.py", "exec", dont_inherit=True)
+    exec(code, vars(module))  # noqa: S102
+    return module
 
 
 def scan_state(root: Path) -> dict:
@@ -135,7 +165,7 @@ def graphql(query: str) -> dict:
     if len(data) > 4 * 1024 * 1024:
         raise ContractError("GraphQL response too large")
     payload = json.loads(data)
-    if payload.get("errors") or not isinstance(payload.get("data"), dict):
+    if not isinstance(payload, dict) or payload.get("errors") or not isinstance(payload.get("data"), dict):
         raise ContractError("GraphQL request/schema failed")
     return payload["data"]
 
@@ -193,6 +223,23 @@ def state_map(rows: list[dict]) -> dict:
     return result
 
 
+def active_statuses(request) -> list[str]:
+    """종료 상태만 제외한다. 구버전에 없는 상태를 보내거나 새 상태를 누락하지 않는다."""
+    schema = request('{__type(name:"RunStatus"){enumValues(includeDeprecated:true){name}}}').get("__type")
+    rows = schema.get("enumValues") if isinstance(schema, dict) else None
+    if not isinstance(rows, list):
+        raise ContractError("Dagster 실행 상태를 조회할 수 없습니다")
+    names = set()
+    for row in rows:
+        name = row.get("name") if isinstance(row, dict) else None
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Z_][A-Z0-9_]*", name) or name in names:
+            raise ContractError("Dagster 실행 상태가 올바르지 않습니다")
+        names.add(name)
+    if not {"NOT_STARTED", "QUEUED", "STARTING", "STARTED", "CANCELING", *TERMINAL_RUN_STATUSES} <= names:
+        raise ContractError("Dagster 실행 상태가 누락됐습니다")
+    return sorted(names - TERMINAL_RUN_STATUSES)
+
+
 def verify_drained(value: dict, run, request) -> None:
     repositories = request("{repositoriesOrError{__typename ... on RepositoryConnection{nodes{name location{name} "
                            "schedules{name scheduleState{status}} sensors{name sensorState{status}}}}}}") ["repositoriesOrError"]
@@ -209,17 +256,16 @@ def verify_drained(value: dict, run, request) -> None:
     expected = {k: "STOPPED" if k[0] == LOCATION else v for k, v in state_map(value["instigators"]).items()}
     if state_map(rows) != expected:
         raise ContractError("instigators not paused or catalog changed")
-    runs = request("{runsOrError(filter:{statuses:[" + ",".join(RUN_STATUSES) + "]},limit:1000)"
-        "{__typename ... on Runs{results{runId status repositoryOrigin{repositoryLocationName} tags{key value}}}}}")["runsOrError"]
-    if runs["__typename"] != "Runs" or len(runs["results"]) >= 1000:
-        raise ContractError("active runs unavailable or truncated")
-    for row in runs["results"]:
-        origin = (row.get("repositoryOrigin") or {}).get("repositoryLocationName")
-        tags = [t["value"] for t in row.get("tags", []) if t["key"] == "dagster/code_location"]
-        if len(tags) > 1 or (not origin and not tags) or (origin and tags and origin != tags[0]):
-            raise ContractError("active run location unknown or disagrees")
-        if (origin or tags[0]) == LOCATION:
-            raise ContractError("Forest active run: immediate refusal")
+    checker = load_common(Path(__file__), "dagster_deploy_runs", _DAGSTER_RUNS_SHA256)
+    statuses = ",".join(active_statuses(request))
+    runs = request("{runsOrError(filter:{statuses:[" + statuses + "]},limit:" + str(RUN_LIMIT) + ")"
+        "{__typename ... on Runs{results{runId status repositoryOrigin{repositoryLocationName} tags{key value}}}}}")
+    try:
+        verdicts = checker.assess_active_runs(runs.get("runsOrError"), location=LOCATION, limit=RUN_LIMIT)
+    except checker.IncompleteActiveRuns:
+        raise ContractError("active runs 전체를 확인할 수 없습니다") from None
+    if any(verdict != "other" for verdict in verdicts):
+        raise ContractError("대상 위치이거나 위치가 불명확한 active run이 있습니다")
     cid = value["state"]["source_container"]
     if run(["docker", "exec", cid, "python", "-I", "-c", WORKER_PROBE]) != []:
         raise ContractError("Forest active worker: immediate refusal")

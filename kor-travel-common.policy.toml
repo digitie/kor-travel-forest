@@ -1,8 +1,57 @@
-# 공용 정책 검사의 설정. 지금은 배포한 migration 검사(ci.yml의 `changes`)만 읽는다.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
 schema = "kor-travel-common.policy.v1"
 repo = "kor-travel-forest"
+
+[gate]
+workflow = ".github/workflows/ci.yml"
+
+[adoption]
+app = "packages/kor-travel-forest-admin/frontend"
+lock = [
+  ["npm", "packages/kor-travel-forest-admin/frontend/package-lock.json", "root"],
+  ["npm", "packages/kor-travel-forest-web/package-lock.json", "root"],
+  ["uv", "backend/uv.lock", "backend"],
+]
+palette = [
+  ["packages/kor-travel-forest-admin/frontend/app/forest-palette.css", "light", "text-primary", "text-secondary", "surface-page"],
+  ["packages/kor-travel-forest-web/app/forest-palette.css", "light", "kt-text-primary", "kt-text-secondary", "kt-surface-page"],
+]
+token-file = ["packages/kor-travel-forest-web/app/forest-palette.css"]
+ux = ["packages/kor-travel-forest-admin/frontend", "packages/kor-travel-forest-web"]
+
+[[python]]
+root = "backend"
+
+[[frontend]]
+package = "packages/kor-travel-forest-admin/frontend/package.json"
+lock = "packages/kor-travel-forest-admin/frontend/package-lock.json"
+node-dockerfiles = ["packages/kor-travel-forest-admin/frontend/Dockerfile"]
+
+[[frontend]]
+package = "packages/kor-travel-forest-web/package.json"
+lock = "packages/kor-travel-forest-web/package-lock.json"
+node-dockerfiles = ["deploy/forest-public/Dockerfile"]
+
+[migrations]
+config = "alembic-lint.toml"
 
 [[deployed]]
 versions = "backend/alembic/versions"
 list = "backend/alembic/deployed.sha256"
 max-pending = 1
+
+[fragments]
+config = "docs/fragments.toml"
+
+[ledger]
+config = "docs/task-ledger.toml"
+
+[vendored]
+manifest = "kor-travel-common.vendored.json"
+
+[redaction]
+scope = "docs"
+
+[alerts]
+config = "prometheus-rules-lint.toml"

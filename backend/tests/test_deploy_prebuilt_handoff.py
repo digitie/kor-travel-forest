@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -46,6 +47,8 @@ class Runtime:
     def __init__(self, guard, value):
         self.guard, self.value = guard, value
         self.runs = []
+        self.statuses = ["NOT_STARTED", "QUEUED", "STARTING", "STARTED", "CANCELING", "SUCCESS", "FAILURE", "CANCELED"]
+        self.filters = []
         self.states = copy.deepcopy(value["instigators"])
         self.states[0]["status"] = "STOPPED"
         self.workers = []
@@ -76,7 +79,10 @@ class Runtime:
         raise AssertionError(args)
 
     def graphql(self, query):
+        if '__type(name:"RunStatus")' in query:
+            return {"__type": {"enumValues": [{"name": name} for name in self.statuses]}}
         if "runsOrError" in query:
+            self.filters.append(set(query.split("statuses:[")[1].split("]")[0].split(",")))
             return {"runsOrError": {"__typename": "Runs", "results": self.runs}}
         nodes = {}
         for row in self.states:
@@ -89,6 +95,75 @@ class Runtime:
 def run_row(status="STARTED", origin="kor-travel-forest", tag="kor-travel-forest"):
     return {"runId": "run", "status": status, "repositoryOrigin": {"repositoryLocationName": origin},
             "tags": [] if tag is None else [{"key": "dagster/code_location", "value": tag}]}
+
+
+@pytest.mark.parametrize("extra", [[], ["SUSPENDED", "RESUMING"]])
+def test_both_probes_query_all_supported_nonterminal_states(guard, tmp_path, extra):
+    value = receipt(guard, tmp_path)
+    runtime = Runtime(guard, value)
+    runtime.statuses.extend(extra)
+    runtime.runs = [dict(run_row(origin="weather", tag=None), runId=str(i)) for i in range(999)]
+    guard.verify(value, _SHA, runtime.command, runtime.graphql)
+    assert runtime.filters == [{"NOT_STARTED", "QUEUED", "STARTING", "STARTED", "CANCELING", *extra}] * 2
+    runtime.runs.append(dict(runtime.runs[0], runId="999"))
+    with pytest.raises(guard.ContractError):
+        guard.verify_drained(value, runtime.command, runtime.graphql)
+
+
+@pytest.mark.parametrize("status", [None, "STARTED", "bad]}", 1])
+def test_unusable_status_schema_refuses_before_run_query(guard, tmp_path, status):
+    value = receipt(guard, tmp_path)
+    runtime = Runtime(guard, value)
+    if status is None:
+        runtime.statuses.remove("QUEUED")
+    else:
+        runtime.statuses.append(status)
+    with pytest.raises(guard.ContractError):
+        guard.verify_drained(value, runtime.command, runtime.graphql)
+    assert not runtime.filters
+
+
+@pytest.mark.parametrize("change", ["duplicate", "missing", "blank", "conflict", "suspended"])
+def test_uncertain_or_target_run_refuses_before_worker_probe(guard, tmp_path, change):
+    value = receipt(guard, tmp_path)
+    runtime = Runtime(guard, value)
+    runtime.statuses.append("SUSPENDED")
+    row = run_row(origin="weather", tag="weather")
+    runtime.runs = [row]
+    if change == "duplicate":
+        runtime.runs.append(row.copy())
+    if change == "missing":
+        del row["runId"]
+    if change == "blank":
+        row["repositoryOrigin"] = None
+        row["tags"][0]["value"] = ""
+    if change == "conflict":
+        row["tags"][0]["value"] = "other"
+    if change == "suspended":
+        runtime.runs = [run_row("SUSPENDED")]
+    with pytest.raises(guard.ContractError):
+        guard.verify_drained(value, runtime.command, runtime.graphql)
+    assert not runtime.calls
+
+
+def test_graphql_errors_override_empty_results(guard, monkeypatch):
+    data = {"runsOrError": {"__typename": "Runs", "results": []}}
+    payload = json.dumps({"data": data, "errors": [{"message": "partial"}]}).encode()
+    monkeypatch.setattr(guard.urllib.request, "urlopen", lambda *a, **kw: io.BytesIO(payload))
+    with pytest.raises(guard.ContractError):
+        guard.graphql("{runsOrError{__typename}}")
+
+
+def test_unapproved_run_evaluator_cannot_execute(guard, tmp_path, monkeypatch):
+    value = receipt(guard, tmp_path)
+    runtime = Runtime(guard, value)
+    script = tmp_path / _HELPER.name
+    script.write_bytes(_HELPER.read_bytes())
+    monkeypatch.setattr(guard, "__file__", str(script))
+    (tmp_path / "_common").mkdir()
+    (tmp_path / "_common/dagster_deploy_runs.py").write_text("raise AssertionError")
+    with pytest.raises(guard.ContractError, match="승인본"):
+        guard.verify_drained(value, runtime.command, runtime.graphql)
 
 
 def test_empty_fresh_handoff_passes_without_build_or_migration(guard, tmp_path):

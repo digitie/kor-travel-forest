@@ -59,6 +59,12 @@ def test_isolated_build_inputs_distribution(tmp_path):
     module.write_bytes(original.read_bytes() + b"\n")
     assert "승인본" in invoke().stderr
     module.write_bytes(original.read_bytes())
+    oci = local / "oci_image.py"
+    assert "승인본" in invoke().stderr
+    approved = (SCRIPTS / "_common/oci_image.py").read_bytes()
+    oci.write_bytes(approved + b"raise AssertionError")
+    assert "승인본" in invoke().stderr
+    oci.write_bytes(approved)
     assert invoke().returncode == 0
 
 

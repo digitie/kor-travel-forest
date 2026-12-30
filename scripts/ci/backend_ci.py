@@ -19,11 +19,12 @@ import argparse
 import fnmatch
 import json
 import os
-import re
-import subprocess
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "_common"))
+from ci_changed_paths import changed_or_none
 
 # backend 시험·검사와 무관한 영역. 이 영역 밖은 모두 backend 영향이다.
 SKIP_PREFIXES = (
@@ -67,6 +68,7 @@ E2E_PATTERNS = (
     ".dockerignore",
     ".github/workflows/forest-admin-isolated-e2e.yml",
     "scripts/ci/backend_ci.py",
+    "scripts/_common/ci_changed_paths.py",
 )
 
 
@@ -102,21 +104,15 @@ def _write_output(name: str, value: str) -> None:
 
 def cmd_changes(args: argparse.Namespace) -> int:
     name, affects = args.output, args.affects
-    try:
-        raw = subprocess.run(
-            ["git", "diff", "--name-only", "--no-renames", "-z", args.base, args.head],
-            check=True, capture_output=True,
-        ).stdout
-    except subprocess.CalledProcessError as exc:
-        # 비교 기준을 못 읽으면 건너뛰지 않는다(fail-closed).
-        print(f"git diff 실패 — {name}를 실행한다: {exc.stderr.decode(errors='replace')}", file=sys.stderr)
+    paths = changed_or_none(args.base, head=args.head)
+    if paths is None:
         _write_output(name, "true")
         return 0
-    paths = sorted(p for p in raw.decode("utf-8").split("\0") if p)
+    paths.sort()
     affecting = [p for p in paths if affects(p)]
     print(f"변경 파일 {len(paths)}개, {name} 영향 {len(affecting)}개")
     for path in affecting[:50]:
-        print(f"  {name} 영향: {path}")
+        print(f"  {name} 영향: {path!r}")
     if len(affecting) > 50:
         print(f"  … 외 {len(affecting) - 50}개")
     # 빈 diff는 판정 근거가 없으므로 실행한다.
@@ -125,39 +121,23 @@ def cmd_changes(args: argparse.Namespace) -> int:
 
 
 def read_collected(path: Path) -> list[str]:
-    raw = path.read_text(encoding="utf-8").splitlines()
-    lines = [line.strip() for line in raw if line.strip()]
-    # `-q --collect-only`는 node id 목록 → 빈 줄 → (경고 요약 등) → 수집 요약 순서로 출력한다.
-    # 경고 요약에도 node id가 나오므로 첫 빈 줄 앞만 목록으로 읽는다.
-    head = raw[: raw.index("")] if "" in raw else raw
-    ids = [line.strip() for line in head if "::" in line]
-    if not ids:
-        raise SystemExit(f"{path}: 수집된 시험이 없다")
-    # 수집이 중간에 끊기면(INTERNALERROR 등) 일부 목록만 남는다. pytest 요약 줄의 개수와 맞아야 한다.
-    footer = re.fullmatch(r"(\d+) tests? collected in .*", lines[-1])
-    if any(line.startswith("INTERNALERROR") for line in lines):
-        raise SystemExit(f"{path}: 수집 중 INTERNALERROR가 있었다")
-    if footer is None or int(footer.group(1)) != len(ids):
-        raise SystemExit(f"{path}: 수집 요약({lines[-1]!r})이 node id {len(ids)}개와 맞지 않는다")
-    duplicates = [node for node, count in Counter(ids).items() if count > 1]
-    if duplicates:
-        raise SystemExit(f"{path}: 수집 목록에 중복 node id가 있다: {duplicates[:5]}")
-    return ids
+    import shard_tests
+
+    try:
+        return shard_tests.read_collected(path)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(str(exc)) from None
 
 
 def build_plan(ids: list[str], durations: dict[str, float], shards: int) -> list[list[str]]:
-    per_file: dict[str, int] = Counter(node.split("::", 1)[0] for node in ids)
-    known = [durations[f] / max(per_file[f], 1) for f in per_file if f in durations]
-    per_test = sorted(known)[len(known) // 2] if known else 0.7
-    weights = {f: durations.get(f, per_file[f] * per_test) for f in per_file}
-    loads = [0.0] * shards
-    assigned: list[list[str]] = [[] for _ in range(shards)]
-    for file in sorted(weights, key=lambda f: (-weights[f], f)):
-        target = min(range(shards), key=lambda i: (loads[i], i))
-        loads[target] += weights[file]
-        assigned[target].append(file)
-    # shard 안에서는 원래 전체 실행과 같은 상대 순서(경로순)를 지킨다.
-    return [sorted(files) for files in assigned]
+    import shard_tests
+
+    try:
+        plan = shard_tests.build_plan(ids, durations, shards, default_seconds_per_test=0.7)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
+    # 기존 실행 순서는 수집 순서가 아니라 조각 안의 경로순이다.
+    return [sorted(files) for files in plan]
 
 
 def cmd_plan(args: argparse.Namespace) -> int:
@@ -167,8 +147,6 @@ def cmd_plan(args: argparse.Namespace) -> int:
     if not 1 <= args.shard <= args.shards:
         raise SystemExit(f"shard {args.shard}는 1..{args.shards} 범위가 아니다")
     files = plan[args.shard - 1]
-    if not files:
-        raise SystemExit(f"shard {args.shard}에 배정된 파일이 없다")
     Path(args.out).write_text("".join(f"{f}\n" for f in files), encoding="utf-8")
     counts = Counter(node.split("::", 1)[0] for node in ids)
     for index, shard_files in enumerate(plan, start=1):

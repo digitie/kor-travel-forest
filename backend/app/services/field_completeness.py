@@ -40,7 +40,6 @@ from kortravelcommon.field_completeness import (
     FieldDegradation,
     evaluate,
 )
-from kortravelcommon.field_completeness import ratio as _ratio
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -79,41 +78,14 @@ class CompletenessSpec:
     fields: tuple[str, ...]
 
 @dataclass(frozen=True)
-class CompletenessReport:
-    source: str
-    #: 필드 이름 → (채워진 행, 배치 행).
-    counts: dict[str, tuple[int, int]]
-    evaluation: Evaluation
+class CompletenessReport(_common.CompletenessReport):
+    """공통 보고서에 수집 중단 여부와 SQLite 시각 처리를 더한다."""
+
     baseline_run_id: int | None = None
     blocking: bool = False
 
-    @property
-    def degraded(self) -> tuple[FieldDegradation, ...]:
-        return self.evaluation.degraded
-
-    @property
-    def status(self) -> str:
-        return "degraded" if self.degraded else "ok"
-
-    def summary(self) -> dict[str, Any]:
-        """수집 결과(dict)·Dagster metadata에 싣는 작은 요약."""
-        return {"field_completeness_status": self.status,
-                "field_completeness_degraded": [f"{item.field}:{item.rule}" for item in self.degraded]}
-
     def as_json(self, *, checked_at: datetime) -> dict[str, Any]:
-        return {
-            "status": self.status,
-            "checked_at": serialize_utc(checked_at).isoformat(),
-            "fields": {name: {"populated": populated, "total": total, "ratio": _ratio(populated, total)}
-                       for name, (populated, total) in self.counts.items()},
-            "degraded": [item.as_json() for item in self.degraded],
-            "baseline": self.evaluation.baseline,
-            "streaks": self.evaluation.streaks,
-            "rebaselined": {name: {"from": before, "to": after}
-                            for name, (before, after) in self.evaluation.rebaselined.items()},
-            "acknowledged": list(self.evaluation.acknowledged),
-            "baseline_run_id": self.baseline_run_id,
-        }
+        return super().as_json(checked_at=serialize_utc(checked_at))
 
 
 class FieldCompletenessDegradedError(RuntimeError):

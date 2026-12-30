@@ -14,12 +14,10 @@ import json
 import os
 import re
 import signal
-import stat
 import subprocess
 import sys
 import tarfile
 from pathlib import Path
-from types import ModuleType
 from urllib.parse import urlsplit
 
 _spec = importlib.util.spec_from_file_location(
@@ -110,36 +108,13 @@ def verify_source(repo: Path, revision: str, tree: str) -> None:
 
 # Common의 표준 라이브러리 전용 모듈 원문이다. 갱신 시 사본과 해시를 함께 검토한다.
 _BUILD_INPUTS_SHA256 = "e02e6188e1e4768673a0861cec8990d028382ea6b335a183f0378fa5f8ba9795"
+_OCI_IMAGE_SHA256 = "7f4c8e8560f682799ac08fb7a72f90ecdab4347cc568d28091add61d2d35910f"
 
-
-def _load_build_inputs():
-    """격리 Python에서도 승인한 사본만 읽고, 검증한 바이트를 그대로 실행한다."""
-    script = Path(__file__).absolute()
-    try:
-        if script.resolve(strict=True) != script:
-            raise OSError
-        directory = os.open(script.parent / "_common", os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-            fd = os.open("build_inputs.py", flags, dir_fd=directory)
-            with os.fdopen(fd, "rb") as source:
-                if not stat.S_ISREG(os.fstat(fd).st_mode):
-                    raise OSError
-                data = source.read(65536)
-        finally:
-            os.close(directory)
-        if len(data) == 65536 or hashlib.sha256(data).hexdigest() != _BUILD_INPUTS_SHA256:
-            raise OSError
-    except (OSError, RuntimeError):
-        raise SystemExit("Common 빌드 입력 모듈이 없거나 승인본과 다릅니다") from None
-    module = ModuleType("_common.build_inputs")
-    # 검증 후 경로를 다시 열거나 기존 pyc를 불러오지 않는다.
-    code = compile(data, "_common/build_inputs.py", "exec", dont_inherit=True)
-    exec(code, vars(module))  # noqa: S102
-    return module
-
-
-_inputs = _load_build_inputs()
+try:
+    _inputs = contract.load_common(Path(__file__), "build_inputs", _BUILD_INPUTS_SHA256)
+    _oci = contract.load_common(Path(__file__), "oci_image", _OCI_IMAGE_SHA256)
+except ContractError as exc:
+    raise SystemExit(str(exc)) from None
 
 
 def materialize(repo: Path, revision: str, output: Path) -> dict:
@@ -227,42 +202,10 @@ def execute_build(command: list[str], env: dict, log: Path, values: list[str]) -
 
 
 def oci_image(path: Path) -> dict:
-    with tarfile.open(path) as t:
-
-        def blob(desc):
-            if not re.fullmatch("sha256:[0-9a-f]{64}", desc["digest"]):
-                raise ContractError("OCI descriptor digest 형식 오류")
-            b = t.extractfile("blobs/sha256/" + desc["digest"].split(":")[1]).read()
-            if "sha256:" + digest(b) != desc["digest"] or len(b) != desc["size"]:
-                raise ContractError("OCI blob hash 불일치")
-            return json.loads(b)
-
-        index = json.load(t.extractfile("index.json"))
-        descriptors = index["manifests"]
-        if len(descriptors) != 1:
-            raise ContractError("단일 architecture OCI만 지원합니다")
-        manifest = blob(descriptors[0])
-        config = blob(manifest["config"])
-        for layer in manifest["layers"]:
-            if not re.fullmatch("sha256:[0-9a-f]{64}", layer["digest"]):
-                raise ContractError("OCI layer digest 형식 오류")
-            size = 0
-            member = t.extractfile("blobs/sha256/" + layer["digest"].split(":")[1])
-            hashed = hashlib.sha256()
-            while block := member.read(1024 * 1024):
-                hashed.update(block)
-                size += len(block)
-            if (
-                "sha256:" + hashed.hexdigest() != layer["digest"]
-                or size != layer["size"]
-            ):
-                raise ContractError("OCI layer hash 불일치")
-        return {
-            "Id": manifest["config"]["digest"],
-            "Os": config["os"],
-            "Architecture": config["architecture"],
-            "Config": config["config"],
-        }
+    try:
+        return _oci.oci_image(path)
+    except _oci.OCIImageError as exc:
+        raise ContractError(str(exc)) from exc
 
 
 def build(args, inputs: dict) -> dict:

@@ -26,6 +26,7 @@ on:
       - ".dockerignore"
       - ".github/workflows/forest-admin-isolated-e2e.yml"
       - "scripts/ci/backend_ci.py"
+      - "scripts/_common/ci_changed_paths.py"
   workflow_dispatch:
 
 permissions:
