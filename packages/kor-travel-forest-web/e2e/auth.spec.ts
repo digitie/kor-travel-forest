@@ -25,6 +25,20 @@ for (const width of [320, 375, 414, 768, 1440]) test(width + "px 로그인 전�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+for (const width of [320, 390]) test(width + "px에서 글자를 200%로 키워도 로그인 화면이 넘치지 않고 보이는 순서로 초점이 간다", async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  await page.addInitScript(() => document.addEventListener("DOMContentLoaded", () => { document.documentElement.style.fontSize = "200%"; }));
+  await page.route("**/map-auth/forest/session", route => route.fulfill({ status: 401 }));
+  await page.goto("/");
+  const login = page.getByRole("button", { name: "Google로 로그인" });
+  await expect(login).toBeVisible();
+  expect(await page.locator(".forest-access").evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+  await page.keyboard.press("Tab");
+  await expect(login).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("checkbox", { name: /로그인 유지/ })).toBeFocused();
+});
+
 test("콜백을 한 번만 교환한 뒤 공유 링크를 열고 로그아웃한다", async ({ page }) => {
   const reads = await mock(page);
   const ticket = "c".repeat(43);

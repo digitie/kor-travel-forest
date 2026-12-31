@@ -3,7 +3,7 @@
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { TreesIcon } from "lucide-react";
 import { Button } from "@kor-travel/ui/button";
-import { GoogleLogin } from "@kor-travel/ui/login";
+import { RememberMe } from "@kor-travel/ui/login";
 import { defaultRemember } from "@kor-travel/ui/login-client";
 import { login, logout, refreshSession, serverSnapshot, snapshot, subscribe, type Session } from "@/lib/map-auth";
 
@@ -28,17 +28,11 @@ const GoogleMark = () => <svg viewBox="0 0 48 48" aria-hidden="true">
 
 function SignIn({ starting }: { starting: boolean }) {
   const [remember, setRemember] = useState(() => defaultRemember("google"));
-  return <GoogleLogin
-    checked={remember}
-    onChange={setRemember}
-    onLogin={login}
-    disabled={starting}
-    buttonClassName="forest-google"
-    buttonLabel={<><GoogleMark />Google로 로그인</>}
-    label="로그인 유지 (30일)"
-    labelClassName="forest-remember"
-    hint={<p>공용 기기에서는 로그인 유지를 해제하고 사용 후 로그아웃하세요.</p>}
-  />;
+  return <>
+    <Button type="button" className="forest-google" disabled={starting} onClick={() => login(remember)}><GoogleMark />Google로 로그인</Button>
+    <RememberMe checked={remember} onChange={setRemember} disabled={starting} label="로그인 유지 (30일)" labelClassName="forest-remember" />
+    <p className="forest-hint">공용 기기에서는 로그인 유지를 해제하고 사용 후 로그아웃하세요.</p>
+  </>;
 }
 
 export function MapAccess({ children }: { children: ReactNode }) {

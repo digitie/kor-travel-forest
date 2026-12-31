@@ -77,12 +77,25 @@ function MapLink({ listInset, coverInset, sideInset, camera, onSeen }: { listIns
     if ("bounds" in camera) {
       const [west, south, east, north] = camera.bounds;
       const small = map.getContainer().clientWidth < 700, side = small ? 24 : 60;
-      // 왼쪽에는 출발점 옆의 "출발" 글자가, 시트가 없으면 오른쪽에 내 위치 단추가 들어갈 자리를 둔다.
-      map.fitBounds([[west, south], [east, north]], { animate, maxZoom: 15, padding: { top: small && coverInset ? 80 : side, left: Math.max(side, 56) + sideInset, right: coverInset ? side : 72, bottom: coverInset + side } });
+      // 왼쪽에는 출발점 옆의 "출발" 글자가, 시트가 없으면 오른쪽에 내 위치 단추와 아래에 축척이 들어갈 자리를 둔다.
+      map.fitBounds([[west, south], [east, north]], { animate, maxZoom: 15, padding: { top: small && coverInset ? 80 : side, left: Math.max(side, 56) + sideInset, right: coverInset ? side : 72, bottom: coverInset ? coverInset + side : 84 } });
     } else {
       map.easeTo({ center: camera.center, zoom: Math.max(map.getZoom(), camera.minZoom), offset: [sideInset / 2, -coverInset / 2], animate }, { byHand: camera.byHand });
     }
   }, [map, camera, coverInset, sideInset]);
+  // 상세 카드에 가린 표식으로 키보드 초점이 가면 카드 밖으로 지도를 민다.
+  useEffect(() => {
+    if (!map || !sideInset) return;
+    const container = map.getContainer();
+    const reveal = ({ target }: FocusEvent) => {
+      if (!(target instanceof HTMLElement) || !target.matches(".maplibregl-marker:focus-visible")) return;
+      const { left, top, width, height } = target.getBoundingClientRect();
+      if (!document.elementFromPoint(left + width / 2, top + height / 2)?.closest(".kt-detail-sheet")) return;
+      map.panBy([left + width / 2 - container.getBoundingClientRect().left - sideInset - 60, 0], { animate: false });
+    };
+    container.addEventListener("focusin", reveal);
+    return () => container.removeEventListener("focusin", reveal);
+  }, [map, sideInset]);
   useEffect(() => {
     if (!map) return;
     // 배경의 채도를 낮춰 표식과 산길이 먼저 보이게 한다. 스타일이 바뀔 때마다 다시 적용한다.
@@ -96,10 +109,14 @@ function MapLink({ listInset, coverInset, sideInset, camera, onSeen }: { listIns
   return null;
 }
 
-/** 넓은 화면의 확대와 축소. 휴대폰은 두 손가락으로 한다. */
-function ZoomButtons() {
+/** 넓은 화면의 확대와 축소. 상세 카드가 가리지 않은 부분의 가운데를 기준으로 한다. 휴대폰은 두 손가락으로 한다. */
+function ZoomButtons({ sideInset }: { sideInset: number }) {
   const map = useMap();
-  const zoom = (step: 1 | -1) => map?.easeTo({ zoom: map.getZoom() + step, animate: !window.matchMedia("(prefers-reduced-motion: reduce)").matches }, { byHand: true });
+  const zoom = (step: 1 | -1) => {
+    if (!map) return;
+    const { clientWidth: width, clientHeight: height } = map.getContainer();
+    map.easeTo({ zoom: map.getZoom() + step, around: map.unproject([(width + sideInset) / 2, height / 2]), animate: !window.matchMedia("(prefers-reduced-motion: reduce)").matches }, { byHand: true });
+  };
   return <div className="forest-zoom" role="group" aria-label="지도 확대와 축소">
     <button type="button" aria-label="확대" title="확대" onClick={() => zoom(1)}><PlusIcon aria-hidden="true" /></button>
     <button type="button" aria-label="축소" title="축소" onClick={() => zoom(-1)}><MinusIcon aria-hidden="true" /></button>
@@ -183,11 +200,11 @@ export type ForestMapProps = {
   /** 아래에서 목록 시트와 상세 시트가 가린 높이. */
   listInset: number; coverInset: number; camera: Camera | null;
   /** 목록 옆 상세 카드가 왼쪽에서 가린 폭. */
-  sideInset: number; wide: boolean;
+  sideInset: number; roomy: boolean;
   onMove: (center: [number, number], minZoom: number) => void; onSeen: (seen: Seen) => void; onSelect: (place: Place) => void; onCourse: (id: string) => void; children?: ReactNode;
 };
 
-export default function ForestMap({ data, zoom, trail, course, chosen, me, listInset, coverInset, sideInset, wide, camera, onMove, onSeen, onSelect, onCourse, children }: ForestMapProps) {
+export default function ForestMap({ data, zoom, trail, course, chosen, me, listInset, coverInset, sideInset, roomy, camera, onMove, onSeen, onSelect, onCourse, children }: ForestMapProps) {
   const basemap = useMapBasemap();
   const skipId = useId();
   const container = useRef<HTMLDivElement>(null);
@@ -211,6 +228,8 @@ export default function ForestMap({ data, zoom, trail, course, chosen, me, listI
     const items = (facilities ?? data)?.items.filter(item => item.cluster === index) ?? [];
     if (picks(cluster, zoom) && items.length) {
       setOverlap({ center, items, opener: element });
+      // 고르는 창이 옆의 상세 카드에 가리지 않게 그 자리를 가운데로 옮긴다.
+      if (sideInset) onMove(center, zoom);
       requestAnimationFrame(() => picker.current?.querySelector("button")?.focus());
       return;
     }
@@ -221,9 +240,9 @@ export default function ForestMap({ data, zoom, trail, course, chosen, me, listI
   return <div ref={container} className="kt-map-shell-map" role="region" aria-label="숲·산 지도" tabIndex={-1}>
     <MapMarkerSkipLink targetId={skipId} label="지도 건너뛰기" />
     <VWorldMapView apiKey={VWORLD_KEY} center={CENTER} zoom={6} minZoom={5} maxZoom={MAX_ZOOM} className="map-canvas" {...basemap.mapProps}
-      navigation={false} geolocate={false} scale={wide} loadTimeoutMs={15_000} loadingSkeleton={<MapStatusOverlay state="loading" />}
+      navigation={false} geolocate={false} scale={roomy} loadTimeoutMs={15_000} loadingSkeleton={<MapStatusOverlay state="loading" />}
       errorFallback={errorFallback} unsupportedTileFallback={UNSUPPORTED_TILE}>
-      {wide ? <ZoomButtons /> : null}
+      {roomy ? <ZoomButtons sideInset={sideInset} /> : null}
       <MapLink listInset={listInset} coverInset={coverInset} sideInset={sideInset} camera={camera} onSeen={onSeen} />
       {trail ? <>
         <TrailLines courses={trail.courses} chosen={course?.id ?? null} onCourse={onCourse} />

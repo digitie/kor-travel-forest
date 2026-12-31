@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { LoaderCircleIcon, LocateFixedIcon, LogOutIcon } from "lucide-react";
+import { LoaderCircleIcon, LocateFixedIcon, LogOutIcon, TreesIcon } from "lucide-react";
 import { Toast } from "@kor-travel/toast";
 import { useBackDismiss } from "@kor-travel/ui/back-dismiss";
 import { DetailSheet, DetailSheetHandle } from "@kor-travel/ui/detail-sheet";
@@ -27,6 +27,8 @@ const ForestMap = dynamic(() => import("./forest-map"), { ssr: false, loading: (
 const TITLE = "숲·산 지도";
 /** 목록 옆에 상세를 함께 두는 조건. globals.css의 상세 카드와 같다. */
 const BESIDE = "(min-width: 75rem) and (min-height: 30.01rem)";
+/** 확대, 축소와 축척을 두는 조건. 가로로 눕힌 휴대폰은 뺀다. */
+const ROOMY = "(min-width: 64rem) and (min-height: 30.01rem)";
 
 /** 상세 위에 다시 연 상세. 뒤로 가기 한 번에 하나씩 닫는다. */
 function BackLayer({ onDismiss }: { onDismiss: () => void }) {
@@ -137,7 +139,7 @@ function TopBar({ query, searchKey, kinds, chips, onQuery, onClear, onKinds }: {
   query: string; searchKey: number; kinds: readonly Kind[]; chips: boolean; onQuery: (query: string) => void; onClear: () => void; onKinds: (kinds: readonly Kind[]) => void;
 }) {
   const toggle = (kind: Kind) => onKinds(KINDS.flatMap(item => (item.kind === kind) !== kinds.includes(item.kind) ? [item.kind] : []));
-  return <MapShellTop title={<><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2 5 11h3l-4 6h6v5h4v-5h6l-4-6h3z" /></svg>{TITLE}</>}>
+  return <MapShellTop title={<><TreesIcon aria-hidden="true" />{TITLE}</>}>
     <div className="forest-search">
       <MapShellSearch label="산, 숲, 지역 이름으로 찾기" placeholder="산, 숲, 지역 이름" value={query} resetKey={searchKey} onCommit={onQuery} onClear={onClear} />
       <button type="button" className="forest-logout" aria-label="로그아웃" title="로그아웃" onClick={() => void logout()}><LogOutIcon aria-hidden="true" /></button>
@@ -196,7 +198,8 @@ type Listed = ReturnType<typeof useMapList>;
 function useSteadyList(live: Listed, steady: boolean, seen: Seen | null, kinds: readonly Kind[]) {
   const [held, setHeld] = useState<{ list: Listed; kinds: readonly Kind[]; from: Seen | null } | null>(null);
   if (held && (!steady || held.kinds !== kinds || (seen !== held.from && seen?.byHand))) setHeld(null);
-  const hold = () => setHeld(last => ({ list: last?.list ?? { ...live, map: { ...live.map, late: false } }, kinds, from: seen }));
+  // 새 자료를 받는 중이면 앞 화면의 목록이므로 붙들지 않는다.
+  const hold = () => { if (!live.map.loading) setHeld(last => ({ list: last?.list ?? { ...live, map: { ...live.map, late: false } }, kinds, from: seen })); };
   return { listed: held?.list ?? live, hold };
 }
 
@@ -276,6 +279,7 @@ function layoutOf({ open, wide, beside, searching }: { open: boolean; wide: bool
 export function ForestApp() {
   const wide = useMediaQuery(MAP_SHELL_WIDE);
   const beside = useMediaQuery(BESIDE);
+  const roomy = useMediaQuery(ROOMY);
   const [kinds, setKinds] = useState<readonly Kind[]>(DEFAULT_KINDS);
   const [seen, setSeen] = useState<Seen | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -311,7 +315,7 @@ export function ForestApp() {
     <MapShell className="forest" sheet={sheet} detailOpen={Boolean(view)} panel={<>
       <TopBar {...{ query, searchKey, kinds, chips }} onQuery={onQuery} onClear={clearSearch} onKinds={setKinds} />
       <MapShellBody>
-        <HomeList {...{ kinds, seen, me, expanded, onFrameChange }} {...listed} hidden={listHidden} chosen={chosenOf(view)} onExpand={setExpanded} onSelect={target => { hold(); start(viewOf(target), 0); }} onSources={() => push({ type: "sources" })} />
+        <HomeList {...{ kinds, seen, me, expanded, onFrameChange }} {...listed} hidden={listHidden} chosen={chosenOf(view)} onExpand={setExpanded} onSelect={target => { hold(); start(viewOf(target), 0); }} onSources={() => { if (view?.type !== "sources") push({ type: "sources" }); }} />
         <MapSearchResults open={searching} hidden={covered} label="검색 결과" status={resultText(found, query)}>
           {found.error && query.length > 1 ? <SearchFailure found={found} /> : null}
           <MapRows>{found.data?.items.map(item => <PlaceRow key={item.id} place={item} chosen={item.id === chosenOf(view)} onSelect={target => start(viewOf(target), 10.5)} />)}</MapRows>
@@ -324,7 +328,7 @@ export function ForestApp() {
       </MapShellBody>
     </>}>
       <ForestMap data={data} zoom={seen?.zoom ?? 6} trail={trail.data} course={course} chosen={placeOf(place.data)} me={me}
-        listInset={sheet} coverInset={cover} {...{ sideInset, wide }} camera={camera} onMove={move} onSeen={setSeen} onSelect={onSelect} onCourse={onCourse}>
+        listInset={sheet} coverInset={cover} {...{ sideInset, roomy }} camera={camera} onMove={move} onSeen={setSeen} onSelect={onSelect} onCourse={onCourse}>
         <button type="button" className="kt-map-shell-locate" aria-label="내 위치로" aria-busy={locating} onClick={locate}>
           {locating ? <span data-slot="button-spinner" className="contents"><LoaderCircleIcon className="animate-spin" aria-hidden="true" /></span> : <LocateFixedIcon aria-hidden="true" />}
         </button>
