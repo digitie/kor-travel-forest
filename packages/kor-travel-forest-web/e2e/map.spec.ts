@@ -379,6 +379,7 @@ test.describe("손가락으로 누르는 화면", () => {
     await page.route(/\/map\?/, route => route.fulfill({ status: 503, json: {} }));
     await open(page);
     await tall(page.getByRole("button", { name: "다시 시도" }));
+    await expect(page.getByRole("button", { name: "다시 시도" })).toHaveCSS("font-size", "14px");
   });
 });
 
@@ -753,6 +754,14 @@ test("1024px에서는 상세가 목록 자리에 열리고 닫으면 목록으�
   await expect(page.locator(".kt-map-shell-list")).toBeHidden();
   await sheet(page).getByRole("button", { name: "닫기" }).click();
   await expect(row(page, "북한산")).toBeVisible();
+});
+
+for (const height of [360, 400, 440, 451]) test(`320x${height}에서도 내 위치 단추의 가운데를 누를 수 있다`, async ({ page }) => {
+  await page.setViewportSize({ width: 320, height });
+  await mock(page);
+  await open(page);
+  await expect(list(page).getByRole("listitem")).toHaveCount(PLACES.length);
+  await page.getByRole("button", { name: "내 위치로" }).click({ trial: true, timeout: 5000 });
 });
 
 test("768px의 시트는 640px을 넘지 않고 가운데 있다", async ({ page }) => {

@@ -97,10 +97,10 @@
   .forest :is(.kt-map-shell-head h2, .kt-map-row strong, .course strong) { font-size: 1rem; }
   .forest .kt-map-row { position: relative; min-height: 64px; }
   .forest :is(.kt-map-quiet, .kt-map-facts, .note) { font-size: .875rem; }
-  .forest .tap { font-size: .875rem; }
   .forest .sources a { position: relative; z-index: 1; }
   .forest .kt-detail-sheet-title { font-size: 1.25rem; }
   .forest :is(.kt-map-tag, .numbers dt) { font-size: .75rem; }
+  .forest .kt-map-tag.tap { font-size: .875rem; }
   .forest .kt-map-row:has([data-chosen]) { background: var(--kt-brand-tint); }
   .forest .kt-detail-sheet-close { width: 48px; height: 48px; margin: -4px -6px 0 0; border-radius: 50%; background: var(--kt-surface-subtle); }
   .forest :is(.kt-map-shell-head, .kt-detail-sheet-header, .kt-map-row, .course, .kt-map-facts, .kt-map-actions, .kt-map-section, .kt-map-state, .kt-map-shell-results > .kt-map-quiet, .search-failure, .sources li, .note, .numbers) { padding-inline: 20px; }
@@ -121,7 +121,7 @@
   .forest .kt-map-shell-top { max-width: 616px; margin-inline: auto; }
   .forest .kt-map-shell-results:not([data-closed]) { padding-inline: max(0px, 50% - 320px); }
   /* 아주 좁으면 내 위치 단추가 지도 출처와 겹치므로 그 위로 올린다. */
-  @media (max-width: 345px) and (min-height: 20.01rem) { .forest .kt-map-shell-locate { bottom: calc(var(--kt-map-sheet) + 44px); } }
+  @media (max-width: 345px) and (min-height: 28.13rem) { .forest .kt-map-shell-locate { bottom: calc(var(--kt-map-sheet) + 44px); } }
   @media (max-width: 345px) and (max-height: 20rem) { .forest .kt-map-shell-locate { bottom: 108px; } }
 
   /* 넓은 화면: 로그아웃은 이름 줄의 오른쪽 끝에 두고 검색칸이 패널을 채운다. */
