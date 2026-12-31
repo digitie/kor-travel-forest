@@ -8,16 +8,21 @@ const sheet = (page: Page) => page.locator(".kt-detail-sheet");
 const row = (page: Page, name: string) => list(page).getByRole("button", { name });
 const markers = (page: Page) => page.locator(".maplibregl-marker[role=button]");
 
-type TestMap = { getCenter(): { lng: number; lat: number }; getZoom(): number; jumpTo(to: object): void; isMoving(): boolean; queryRenderedFeatures(options: object): unknown[] };
+type TestMap = { getCenter(): { lng: number; lat: number }; unproject(point: [number, number]): { lng: number; lat: number }; getZoom(): number; jumpTo(to: object): void; isMoving(): boolean; queryRenderedFeatures(options: object): unknown[] };
 /** 지도에 직접 묻는다. 지도는 자기 컨테이너에 매달려 있다. */
 const onMap = async <T>(page: Page, ask: (map: TestMap) => T) => {
   await page.waitForFunction(() => "_maplibreMap" in (document.querySelector(".maplibregl-map") ?? {}));
   return page.evaluate(`(${ask})(document.querySelector(".maplibregl-map")._maplibreMap)`) as Promise<T>;
 };
-/** 움직임이 끝난 지도의 가운데. 휴대폰에서는 시트가 가린 만큼 위로 비켜 있어 경도만 견준다. */
+/** 움직임이 끝난 지도에서 가리지 않은 부분의 가운데. 휴대폰에서는 시트가 가린 만큼 위로 비켜 있어 경도만 견준다. */
 const longitude = async (page: Page) => {
   await expect.poll(() => onMap(page, map => map.isMoving())).toBe(false);
-  return onMap(page, map => map.getCenter().lng);
+  return onMap(page, map => {
+    const { left, width, height } = document.querySelector(".maplibregl-map")!.getBoundingClientRect();
+    // 넓은 화면의 상세 카드는 지도의 왼쪽을 덮는다.
+    const card = document.querySelector('.kt-detail-sheet[data-docked="true"]')?.getBoundingClientRect();
+    return map.unproject([(width + Math.max(0, (card?.right ?? 0) - left)) / 2, height / 2]).lng;
+  });
 };
 
 async function open(page: Page, query = "") {
@@ -363,8 +368,8 @@ test("검색이 실패하면 요청 번호를 보이고 다시 찾는다", async
 
 test.describe("손가락으로 누르는 화면", () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
-  test("작은 단추도 44px로 누른다", async ({ page }) => {
-    const tall = async (target: ReturnType<Page["locator"]>) => expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  test("작은 단추도 48px로 누른다", async ({ page }) => {
+    const tall = async (target: ReturnType<Page["locator"]>) => expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(48);
     await mock(page);
     await open(page);
     await page.getByRole("button", { name: "목록 크게 보기" }).click();
@@ -374,6 +379,7 @@ test.describe("손가락으로 누르는 화면", () => {
     await page.route(/\/map\?/, route => route.fulfill({ status: 503, json: {} }));
     await open(page);
     await tall(page.getByRole("button", { name: "다시 시도" }));
+    await expect(page.getByRole("button", { name: "다시 시도" })).toHaveCSS("font-size", "14px");
   });
 });
 
@@ -417,10 +423,13 @@ test("내 위치를 쓴 뒤 상세를 닫아도 지도는 보던 자리에 있�
   await expect.poll(() => longitude(page)).toBeCloseTo(128.5, 1);
   await row(page, "가평숲자연휴양림").click();
   await expect.poll(() => longitude(page)).toBeCloseTo(127.4, 1);
+  const before = await onMap(page, map => map.getCenter());
   await sheet(page).getByRole("button", { name: "닫기" }).click();
   await expect(sheet(page)).toHaveCount(0);
   await page.waitForTimeout(600);
-  expect(await longitude(page)).toBeCloseTo(127.4, 1);
+  const after = await onMap(page, map => map.getCenter());
+  expect(after.lng).toBeCloseTo(before.lng, 4);
+  expect(after.lat).toBeCloseTo(before.lat, 4);
 });
 
 test("상세를 연 채 검색하면 상세를 닫고 결과를 보인다", async ({ page }) => {
@@ -545,4 +554,261 @@ test("화면이 깨지면 다시 시도하는 안내를 보인다", async ({ pag
   broken = false;
   await page.getByRole("button", { name: "다시 시도" }).click();
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
+});
+
+const box = async (target: ReturnType<Page["locator"]>) => (await target.boundingBox())!;
+
+for (const [width, height] of [[1200, 700], [1440, 900], [1920, 1080]]) test(`${width}px에서 상세가 목록 옆에 열리고 목록에서 바로 바꾼다`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
+  await mock(page);
+  await open(page);
+  await row(page, "가평숲자연휴양림").click();
+  await expect(sheet(page).getByRole("heading", { name: "가평숲자연휴양림" })).toBeVisible();
+  const panel = await box(page.locator(".kt-map-shell-panel")), card = await box(sheet(page));
+  expect(card.x).toBeGreaterThanOrEqual(panel.x + panel.width + 8);
+  expect(card.width).toBeCloseTo(390, 0);
+  expect(card.y + card.height).toBeLessThanOrEqual(height - 8);
+  // 카드가 지도 위에 있고 목록과 칩은 그대로 쓸 수 있다.
+  expect(await page.evaluate(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest(".kt-detail-sheet")), [card.x + card.width / 2, card.y + card.height / 2])).toBe(true);
+  await expect(page.getByRole("button", { name: "산길", exact: true })).toBeVisible();
+  await expect(row(page, "가평숲자연휴양림")).toHaveCSS("background-color", "rgb(237, 243, 230)");
+  await row(page, "북한산").click();
+  await expect(sheet(page).getByRole("heading", { name: "북한산 산길 2개" })).toBeVisible();
+  await expect(sheet(page).getByRole("button", { name: "뒤로" })).toHaveCount(0);
+  await expect(row(page, "가평숲자연휴양림")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await sheet(page).getByRole("button", { name: /30번 길/ }).click();
+  await expect(row(page, "북한산")).toHaveCSS("background-color", "rgb(237, 243, 230)");
+  // 산길 전체가 카드에 가리지 않는다.
+  await expect.poll(() => onMap(page, map => map.isMoving())).toBe(false);
+  const start = await box(page.locator(".start-mark > span")), now = await box(sheet(page));
+  expect(start.x).toBeGreaterThanOrEqual(now.x + now.width);
+  await page.goBack();
+  await page.goBack();
+  await expect(sheet(page)).toHaveCount(0);
+});
+
+test("목록에서 상세를 보는 동안 목록의 순서를 지키고, 지도를 직접 움직이면 새로 고친다", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mock(page);
+  await open(page);
+  await expect(list(page).getByRole("listitem")).toHaveCount(PLACES.length);
+  await expect(list(page).getByRole("heading", { name: `이 화면 ${PLACES.length}곳` })).toBeVisible();
+  const names = () => list(page).getByRole("listitem").locator("strong").allTextContents();
+  const before = await names();
+  expect(before[0]).not.toBe("가평숲자연휴양림");
+  for (const name of ["가평숲자연휴양림", "북한산"]) {
+    await row(page, name).click();
+    await expect(sheet(page).getByRole("heading", { name: new RegExp(name) })).toBeVisible();
+    await expect.poll(() => onMap(page, map => map.isMoving())).toBe(false);
+    await page.waitForTimeout(500);
+    expect(await names()).toEqual(before);
+  }
+  await page.mouse.move(1150, 700);
+  await page.mouse.down();
+  await page.mouse.move(1160, 690, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(names).not.toEqual(before);
+  // 지도를 움직인 뒤 고른 것도 새 순서를 지킨다.
+  const moved = await names();
+  const from = await onMap(page, map => map.getCenter());
+  await row(page, "가평숲자연휴양림").click();
+  await expect(sheet(page).getByRole("heading", { name: "가평숲자연휴양림" })).toBeVisible();
+  await expect.poll(() => onMap(page, map => map.getCenter()).then(at => Math.abs(at.lng - from.lng) + Math.abs(at.lat - from.lat))).toBeGreaterThan(.1);
+  await expect.poll(() => onMap(page, map => map.isMoving())).toBe(false);
+  await page.waitForTimeout(500);
+  expect(await names()).toEqual(moved);
+});
+
+test("새 자료를 받는 중에 고르면 앞 화면의 목록을 붙들지 않는다", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  let few = false;
+  await mock(page, data => few ? { ...data, counts: { forest: 1 }, items: data.items.filter(item => item.kind === "forest"), clusters: [] } : data);
+  await open(page);
+  await expect(list(page).getByRole("listitem")).toHaveCount(PLACES.length);
+  few = true;
+  await page.route(/\/map\?/, async route => { await new Promise(done => setTimeout(done, 700)); await route.fallback(); });
+  await page.getByRole("button", { name: "확대", exact: true }).click();
+  await expect.poll(() => onMap(page, map => map.isMoving())).toBe(false);
+  await row(page, "가평숲자연휴양림").click();
+  await expect(sheet(page).getByRole("heading", { name: "가평숲자연휴양림" })).toBeVisible();
+  await expect(list(page).getByRole("heading", { name: "이 화면 1곳" })).toBeVisible();
+});
+
+test("상세를 연 채 확대해도 고른 곳이 그 자리에 있다", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await mock(page);
+  await open(page);
+  await row(page, "가평숲자연휴양림").click();
+  await expect.poll(() => longitude(page)).toBeCloseTo(127.4, 1);
+  const pin = page.locator('.maplibregl-marker[aria-label^="가평숲자연휴양림"]'), before = await box(pin);
+  for (const level of [1, 2, 3]) {
+    const zoom = await onMap(page, map => map.getZoom());
+    await page.getByRole("button", { name: "확대", exact: true }).click();
+    await expect.poll(() => onMap(page, map => map.getZoom()), `${level}번째`).toBeCloseTo(zoom + 1, 2);
+  }
+  const after = await box(pin);
+  expect(Math.abs(after.x - before.x)).toBeLessThan(8);
+  expect(Math.abs(after.y - before.y)).toBeLessThan(8);
+});
+
+test("목록 옆에서 자료 출처를 거듭 눌러도 한 번만 열린다", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mock(page);
+  await open(page);
+  const all = page.getByRole("button", { name: "자료 출처 모두 보기" });
+  await all.click();
+  await expect(sheet(page)).toBeVisible();
+  await all.click();
+  await all.click();
+  await expect(sheet(page).getByRole("button", { name: "뒤로" })).toHaveCount(0);
+  await page.goBack();
+  await expect(sheet(page)).toHaveCount(0);
+});
+
+test("상세를 연 채 겹친 곳을 고르면 고르는 창이 카드에 가리지 않는다", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 700 });
+  await mock(page);
+  await open(page);
+  await row(page, "가평숲자연휴양림").click();
+  await expect.poll(() => longitude(page)).toBeCloseTo(127.4, 1);
+  // 묶음이 카드 바로 오른쪽에 오게 둔다.
+  await onMap(page, map => map.jumpTo({ center: [128, 36], zoom: 14 }));
+  await onMap(page, map => (map as unknown as { panBy(by: number[], options: object): void }).panBy([-50, 0], { animate: false }));
+  await page.getByRole("button", { name: /2곳 묶음/ }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".maplibregl-popup")).toBeVisible();
+  await expect.poll(() => onMap(page, map => map.isMoving())).toBe(false);
+  const card = await box(sheet(page)), popup = await box(page.locator(".maplibregl-popup"));
+  expect(popup.x).toBeGreaterThanOrEqual(card.x + card.width);
+});
+
+test("카드에 가린 표식에 키보드 초점이 가면 카드 밖으로 나온다", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mock(page);
+  await open(page, `?place=${FOREST}`);
+  await expect(sheet(page).getByRole("heading", { name: "가평숲자연휴양림" })).toBeVisible();
+  const pin = page.getByRole("button", { name: /^정릉탐방안내소/ }).and(markers(page));
+  await expect(pin).toBeAttached();
+  await expect.poll(() => onMap(page, map => map.isMoving())).toBe(false);
+  const card = await box(sheet(page)), at = await box(pin);
+  await page.evaluate(([dx, dy]) => (document.querySelector(".maplibregl-map") as unknown as { _maplibreMap: { panBy(by: number[], options: object): void } })._maplibreMap.panBy([dx, dy], { animate: false }), [at.x - card.x - 100, at.y - card.y - 100]);
+  expect((await box(pin)).x).toBeLessThan(card.x + card.width);
+  await page.getByRole("button", { name: "내 위치로" }).focus();
+  for (let step = 0; step < 14 && !await pin.evaluate(element => element === document.activeElement); step++) await page.keyboard.press("Shift+Tab");
+  await expect(pin).toBeFocused();
+  await expect.poll(async () => (await box(pin)).x).toBeGreaterThanOrEqual(card.x + card.width);
+});
+
+for (const [width, height] of [[1280, 500], [667, 375]]) test(`${width}x${height}에서 출발 표시와 축척이 겹치지 않는다`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
+  await mock(page);
+  await open(page, "?trail=북한산");
+  await sheet(page).getByRole("button", { name: /30번 길/ }).click();
+  await expect.poll(() => onMap(page, map => map.isMoving())).toBe(false);
+  const start = await box(page.locator(".start-mark"));
+  expect(start.y + start.height).toBeLessThanOrEqual(height - 66);
+  await expect(page.locator(".maplibregl-ctrl-scale")).toHaveCount(width < 1024 ? 0 : 1);
+});
+
+test("768px의 검색 결과가 검색칸과 줄을 맞춘다", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await mock(page);
+  await open(page);
+  await page.getByRole("searchbox").fill("가평");
+  const { x, width } = await box(page.getByRole("region", { name: "검색 결과" }).getByRole("listitem").first());
+  expect(x).toBeCloseTo(64, 0);
+  expect(width).toBeCloseTo(640, 0);
+});
+
+for (const [height, size] of [[568, 16], [568, 32], [256, 16]]) test(`320x${height}, 글자 ${size}px에서 내 위치 단추가 다른 것과 겹치지 않는다`, async ({ page }) => {
+  await page.setViewportSize({ width: 320, height });
+  await page.addInitScript(root => document.addEventListener("DOMContentLoaded", () => { document.documentElement.style.fontSize = `${root}px`; }), size);
+  await mock(page);
+  await open(page);
+  await expect(list(page).getByRole("listitem")).toHaveCount(PLACES.length);
+  const locate = page.getByRole("button", { name: "내 위치로" });
+  for (const other of [page.getByRole("button", { name: "로그아웃" }), page.locator(".maplibregl-ctrl-attrib"), page.locator(".kt-map-shell-list")]) await expect.poll(async () => {
+    const one = await box(locate), two = await box(other);
+    return Math.max(two.y - one.y - one.height, one.y - two.y - two.height, two.x - one.x - one.width, one.x - two.x - two.width);
+  }).toBeGreaterThanOrEqual(0);
+  await locate.click({ trial: true });
+});
+
+test("상세 본문이 길면 카드 안에서 스크롤한다", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await mock(page);
+  await open(page, "?trail=북한산");
+  await sheet(page).getByRole("button", { name: /30번 길/ }).click();
+  await sheet(page).getByRole("button", { name: /4번 길/ }).scrollIntoViewIfNeeded();
+  await expect(sheet(page).getByRole("button", { name: /4번 길/ })).toBeInViewport({ ratio: 1 });
+  await expect(sheet(page).getByRole("button", { name: "닫기" })).toBeInViewport({ ratio: 1 });
+});
+
+test("1024px에서는 상세가 목록 자리에 열리고 닫으면 목록으로 돌아온다", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await mock(page);
+  await open(page);
+  await row(page, "북한산").click();
+  const panel = await box(page.locator(".kt-map-shell-panel")), card = await box(sheet(page));
+  expect(card.x + card.width).toBeLessThanOrEqual(panel.x + panel.width + 1);
+  await expect(page.locator(".kt-map-shell-list")).toBeHidden();
+  await sheet(page).getByRole("button", { name: "닫기" }).click();
+  await expect(row(page, "북한산")).toBeVisible();
+});
+
+for (const height of [360, 400, 440, 451]) test(`320x${height}에서도 내 위치 단추의 가운데를 누를 수 있다`, async ({ page }) => {
+  await page.setViewportSize({ width: 320, height });
+  await mock(page);
+  await open(page);
+  await expect(list(page).getByRole("listitem")).toHaveCount(PLACES.length);
+  await page.getByRole("button", { name: "내 위치로" }).click({ trial: true, timeout: 5000 });
+});
+
+test("768px의 시트는 640px을 넘지 않고 가운데 있다", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await mock(page);
+  await open(page);
+  for (const opened of [false, true]) {
+    if (opened) await row(page, "북한산").click();
+    const { x, width } = await box(opened ? sheet(page) : page.locator(".kt-map-shell-list"));
+    expect(width).toBeCloseTo(640, 0);
+    expect(x).toBeCloseTo(64, 0);
+  }
+});
+
+test("확대와 축소는 넓은 화면에만 있고 한 단계씩 움직인다", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mock(page);
+  await open(page);
+  await onMap(page, map => map.jumpTo({ center: [127.5, 36.8], zoom: 9 }));
+  const zoom = () => onMap(page, map => map.getZoom());
+  await page.getByRole("button", { name: "확대", exact: true }).click();
+  await expect.poll(zoom).toBeCloseTo(10, 2);
+  await page.getByRole("button", { name: "축소", exact: true }).click();
+  await expect.poll(zoom).toBeCloseTo(9, 2);
+  await expect(page.locator(".maplibregl-ctrl-scale")).toBeVisible();
+  await page.setViewportSize(PHONE);
+  await expect(page.getByRole("button", { name: "확대", exact: true })).toHaveCount(0);
+  await expect(page.locator(".maplibregl-ctrl-scale")).toHaveCount(0);
+});
+
+for (const [width, height] of [[390, 844], [1024, 768], [1440, 900]]) test(`${width}px에서 화면의 단추는 48px이고 서로 겹치지 않는다`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
+  await mock(page);
+  await open(page);
+  const floating = ["로그아웃", "내 위치로", ...width < 1024 ? [] : ["확대", "축소"]].map(name => page.getByRole("button", { name, exact: true }));
+  const boxes = [];
+  for (const target of floating) boxes.push(await box(target));
+  for (const { width: wide, height: tall } of boxes) expect([Math.round(wide), Math.round(tall)]).toEqual([48, 48]);
+  for (const [index, one] of boxes.entries()) for (const other of boxes.slice(index + 1))
+    expect(Math.max(Math.abs(one.x - other.x), Math.abs(one.y - other.y))).toBeGreaterThanOrEqual(56);
+  const field = await box(page.getByRole("searchbox"));
+  expect(Math.max(field.x - boxes[0].x - 48, boxes[0].x - field.x - field.width, field.y - boxes[0].y - 48)).toBeGreaterThanOrEqual(8);
+  if (width >= 1024) {
+    const credit = await box(page.locator(".maplibregl-ctrl-bottom-right")), locate = await box(page.getByRole("button", { name: "내 위치로" }));
+    expect(locate.y + locate.height).toBeLessThanOrEqual(credit.y + 1);
+    expect((await box(page.locator(".maplibregl-ctrl-scale"))).y - locate.y - locate.height).toBeGreaterThanOrEqual(8);
+  }
+  await row(page, "가평숲자연휴양림").click();
+  for (const target of [sheet(page).getByRole("button", { name: "닫기" }), ...await sheet(page).locator(".kt-map-actions > *").all()]) expect(Math.round((await box(target)).height)).toBeGreaterThanOrEqual(48);
 });

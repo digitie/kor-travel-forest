@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ChevronLeftIcon } from "lucide-react";
+import { CalendarCheckIcon, ChevronLeftIcon, NavigationIcon, Share2Icon } from "lucide-react";
 import { Button } from "@kor-travel/ui/button";
 import { DetailSheetBody, DetailSheetClose, DetailSheetHeader, DetailSheetTitle } from "@kor-travel/ui/detail-sheet";
 import { MapFacts, MapRows } from "@kor-travel/ui/map-shell";
@@ -12,8 +12,9 @@ import { bookingName, climb, courseLine, courseSubtitle, courseTitle, courseWarn
 import { PlaceRow } from "./place-row";
 import { BigProfile, SmallProfile } from "./profile";
 
-/** 손가락으로 누를 수 있는 44px. 공용 단추의 기본 높이보다 크다. */
-const BUTTON = "h-11 px-4 font-semibold";
+/** 손가락으로 누를 수 있는 48px의 둥근 단추. 채운 단추는 한 화면에 하나만 둔다. */
+const BUTTON = "h-12 gap-2 rounded-full px-3.5 text-sm font-semibold [&_svg]:size-[18px]";
+const TONAL = `${BUTTON} border-transparent bg-surface-subtle hover:bg-surface-muted`;
 
 type Common = { deep: boolean; onBack: () => void; onClose: () => void };
 
@@ -21,7 +22,7 @@ function Head({ children, deep, onBack, onClose }: Common & { children: ReactNod
   return <DetailSheetHeader data-sheet-grab="">
     {deep ? <button type="button" className="back" aria-label="뒤로" onClick={onBack}><ChevronLeftIcon aria-hidden="true" /></button> : null}
     <div>{children}</div>
-    <DetailSheetClose labeled onClick={event => { event.preventDefault(); onClose(); }} />
+    <DetailSheetClose title="닫기" onClick={event => { event.preventDefault(); onClose(); }} />
   </DetailSheetHeader>;
 }
 
@@ -37,13 +38,14 @@ export function Pending({ loaded, name, ...common }: Common & { loaded: Loaded<u
     <DetailSheetBody><div className="kt-map-state" role={loaded.error ? "alert" : "status"}>
       <p>{missing ? "주소가 바뀌었거나 없는 장소입니다." : failed ? "자료를 받지 못했습니다." : "불러오는 중입니다."}</p>
       {reported ? <RequestIdNote id={reported} /> : null}
-      {failed ? <Button variant="outline" className={BUTTON} onClick={loaded.retry}>다시 시도</Button> : null}
+      {failed ? <Button variant="outline" className={TONAL} onClick={loaded.retry}>다시 시도</Button> : null}
     </div></DetailSheetBody>
   </>;
 }
 
 export function PlaceDetails({ place, onPlace, onShare, ...common }: Common & { place: PlaceDetail; onPlace: (place: Place) => void; onShare: (name: string) => void }) {
   const note = oldSourceNote(place.source);
+  const booking = place.retired_at ? null : place.homepage_url;
   const facts: [string, ReactNode][] = [
     ...place.address ? [["주소", place.address] as [string, ReactNode]] : [],
     ...place.phone_number ? [["전화", <a key="phone" href={`tel:${place.phone_number.replace(/[^\d+]/g, "")}`}>{place.phone_number}</a>] as [string, ReactNode]] : [],
@@ -57,9 +59,9 @@ export function PlaceDetails({ place, onPlace, onShare, ...common }: Common & { 
     </Head>
     <DetailSheetBody>
       <div className="kt-map-actions">
-        {place.homepage_url && !place.retired_at ? <Button asChild className={BUTTON}><a href={place.homepage_url} target="_blank" rel="noopener noreferrer">{bookingName(place.homepage_url)}</a></Button> : null}
-        {place.latitude != null && place.longitude != null ? <Button asChild variant="outline" className={BUTTON}><a href={directionsUrl(place.name, place.latitude, place.longitude)} target="_blank" rel="noopener noreferrer">길찾기</a></Button> : null}
-        <Button variant="outline" className={BUTTON} onClick={() => onShare(place.name)}>공유</Button>
+        {booking ? <Button asChild className={BUTTON}><a href={booking} target="_blank" rel="noopener noreferrer"><CalendarCheckIcon aria-hidden="true" />{bookingName(booking)}</a></Button> : null}
+        {place.latitude != null && place.longitude != null ? <Button asChild {...(booking ? { variant: "outline", className: TONAL } : { className: BUTTON })}><a href={directionsUrl(place.name, place.latitude, place.longitude)} target="_blank" rel="noopener noreferrer"><NavigationIcon aria-hidden="true" />길찾기</a></Button> : null}
+        <Button variant="outline" className={TONAL} onClick={() => onShare(place.name)}><Share2Icon aria-hidden="true" />공유</Button>
       </div>
       {facts.length ? <MapFacts items={facts} /> : null}
       {place.retired_at ? <p className="note">원천 자료에서 사라진 장소입니다. 마지막으로 받은 내용을 보여 줍니다.</p> : note ? <p className="note">{note}</p> : null}
@@ -107,8 +109,8 @@ export function CourseDetails({ trail, course, sort, onCourse, onShare, ...commo
       <dl className="numbers">{numbers.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       <BigProfile course={course} />
       <div className="kt-map-actions">
-        <Button asChild className={BUTTON}><a href={directionsUrl(title, latitude, longitude)} target="_blank" rel="noopener noreferrer">출발지 길찾기</a></Button>
-        <Button variant="outline" className={BUTTON} onClick={() => onShare(`${trail.name} ${title}`)}>공유</Button>
+        <Button asChild className={BUTTON}><a href={directionsUrl(title, latitude, longitude)} target="_blank" rel="noopener noreferrer"><NavigationIcon aria-hidden="true" />출발지 길찾기</a></Button>
+        <Button variant="outline" className={TONAL} onClick={() => onShare(`${trail.name} ${title}`)}><Share2Icon aria-hidden="true" />공유</Button>
       </div>
       <p className="note" style={{ paddingTop: 0 }}>{[oldSourceNote(trail.source), courseWarning(trail, course)].filter(Boolean).join(" ")}</p>
       {others.length ? <><h3 className="kt-map-section">다른 길</h3><CourseRows trail={trail} courses={others} onCourse={onCourse} /></> : null}
