@@ -31,6 +31,17 @@ test("축소 거부를 수집 화면에서 저장하지 않은 실패로 알린�
   await expect(row).toContainText("마지막 정상 자료는 그대로입니다");
 });
 
+test("안내를 연 채 뒤로 가면 안내만 닫힌다", async ({ page }) => {
+  await login(page);
+  await page.goto("/collections");
+  await page.getByRole("button", { name: "수집 주기와 보호 안내" }).click();
+  const popup = page.locator(".info-popup");
+  await expect(popup).toBeVisible();
+  await page.goBack();
+  await expect(popup).toHaveCount(0);
+  await expect(page).toHaveURL(/\/collections$/);
+});
+
 // 느린 수집 상태 조회가 홈의 다른 영역을 가로막지 않고, 늦게 와도 반영되는지 본다.
 test("느린 수집 상태 조회가 홈을 가로막지 않는다", async ({ page }) => {
   let release: (() => void) | undefined;
