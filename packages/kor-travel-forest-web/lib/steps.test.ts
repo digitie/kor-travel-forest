@@ -30,13 +30,13 @@ describe("상세", () => {
     expect(shown(next)).toEqual(["나"]);
     expect(back(next)).toMatchObject({ list: [], ask: { spot: at(127) } });
   });
-  it("겹쳐 연 상세는 하나씩, X는 모두 닫고 처음 자리로 돌아간다", () => {
+  it("겹쳐 연 상세는 하나씩 닫고 저마다 열기 전 자리로 돌아간다", () => {
     const deep = steps.openCourse(steps.openView(opened, trail("산"), at(128), { over: true }), "길", at(129));
     expect(shown(deep)).toEqual(["가", "산", "길"]);
     expect(steps.isDeep(deep)).toBe(true);
     expect(back(deep).ask.spot).toEqual(at(129));
     expect(shown(back(deep))).toEqual(["가", "산"]);
-    expect(steps.closeViews(deep)).toMatchObject({ list: [], ask: { spot: at(127) } });
+    expect(back(back(back(deep)))).toMatchObject({ list: [], ask: { spot: at(127) } });
   });
   it("다른 길로 바꿔도 산에서 연 자리를 지킨다", () => {
     const course = steps.openCourse(steps.openView(steps.start, trail("산"), at(127)), "하나", at(128));
@@ -45,13 +45,29 @@ describe("상세", () => {
     expect(other.list[1].id).toBe(course.list[1].id);
     expect(back(other).ask.spot).toEqual(at(128));
   });
-  it("자료 출처는 지도를 옮기지 않고, 그 뒤에 옮긴 자리도 남긴다", () => {
-    const sources = steps.openSources(opened);
-    expect(steps.openSources(sources)).toBe(sources);
-    expect(back(sources).ask).toBe(opened.ask);
-    const moved = steps.moveTo(steps.openSources(steps.start), [129, 36], 12, at(127), at(129, 12));
-    expect(shown(steps.close(moved, moved.list[0].id))).toEqual(["자리"]);
-    expect(shown(steps.closeViews(moved))).toEqual(["자리"]);
+  it("산과 산길 위에는 장소를 하나만 두고, 첫 장소를 누르기 전 자리로 돌아간다", () => {
+    const mountain = steps.openView(steps.start, trail("산"), at(127)), course = steps.openCourse(mountain, "길", at(128));
+    for (const [base, names] of [[mountain, ["산"]], [course, ["산", "길"]]] as const) {
+      let state = steps.openMarker(base, place("가"), at(129));
+      state = steps.moveTo(state, [130, 36], 12, at(130), at(130, 12));
+      state = steps.openMarker(state, place("나"), at(130, 12));
+      state = steps.openPicked(steps.pickFrom(state, picker, at(131), false), place("다"), at(131));
+      expect(shown(state)).toEqual([...names, "다"]);
+      expect(shown(back(state))).toEqual(names);
+      expect(back(state).ask.spot).toEqual(at(129));
+    }
+    const picked = steps.openPicked(steps.pickFrom(mountain, picker, at(128), false), place("가"), at(128));
+    expect(shown(picked)).toEqual(["산", "고르기", "가"]);
+    expect(shown(steps.openMarker(picked, place("나"), at(129)))).toEqual(["산", "나"]);
+  });
+  it("자료 출처도 하나만 겹치고, 닫으면 그 뒤에 옮긴 자리를 함께 버린다", () => {
+    const sources = steps.openSources(opened, at(128));
+    expect(steps.openSources(sources, at(129))).toBe(sources);
+    const moved = steps.moveTo(sources, [130, 36], 12, at(129), at(130, 12));
+    expect(shown(moved)).toEqual(["가", "출처", "자리"]);
+    const closed = steps.close(moved, steps.topView(moved.list)?.id);
+    expect(shown(closed)).toEqual(["가"]);
+    expect(closed.ask.spot).toEqual(at(128));
   });
   it("주소로 열면 앞 자리가 없어 다시 보이는 산에 맞춘다", () => {
     const linked = steps.fromAddress([trail("산"), { type: "course", id: "길", trail: "산" }]);
@@ -68,8 +84,16 @@ describe("고르기 창", () => {
   it("고른 상세를 닫으면 창으로 돌아온다", () => {
     const picked = steps.openPicked(open, place("석굴"), at(127));
     expect(steps.openPicker(picked.list)).toBeUndefined();
-    for (const closed of [back(picked), steps.closeViews(picked)]) expect(steps.openPicker(closed.list)).toBe(open.list[0]);
+    expect(steps.openPicker(back(picked).list)).toBe(open.list[0]);
     expect(steps.isDeep(picked)).toBe(false);
+  });
+  it("장소를 보다가 연 창에서 고르면 장소를 바꾸고 한 번에 닫는다", () => {
+    let state = steps.openView(steps.start, place("가"), at(126));
+    for (const name of ["나", "다"]) {
+      state = steps.openPicked(steps.pickFrom(state, picker, at(127), true), place(name), at(128));
+      expect(shown(state)).toEqual([name]);
+    }
+    expect(back(state)).toMatchObject({ list: [], ask: { spot: at(126) } });
   });
   it("다른 곳을 열면 닫히고, 지도를 옮기며 열었으면 되돌린다", () => {
     expect(shown(steps.openMarker(open, place("가"), at(127)))).toEqual(["가"]);
@@ -86,7 +110,7 @@ describe("검색", () => {
     const first = steps.openView(under, place("가"), at(128)), second = steps.openView(first, place("나"), at(129));
     expect(shown(second)).toEqual(["산", "나"]);
     expect(steps.isDeep(second)).toBe(false);
-    for (const closed of [back(second), steps.closeViews(second), steps.search(second)]) {
+    for (const closed of [back(second), steps.search(second)]) {
       expect(shown(closed)).toEqual(["산"]);
       expect(closed.ask.spot).toEqual(at(128));
     }

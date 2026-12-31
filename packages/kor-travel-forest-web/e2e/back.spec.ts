@@ -29,6 +29,11 @@ async function openAfter(page: Page, query = "") {
   await page.goto("/before");
   return open(page, query);
 }
+/** 지도 표식을 누른다. 시트에 가려도 키보드로는 누를 수 있다. */
+async function press(page: Page, name: string) {
+  await page.locator(`.maplibregl-marker[aria-label^="${name}"]`).focus();
+  await page.keyboard.press("Enter");
+}
 const expectLeft = (page: Page) => expect(page).toHaveTitle("앞 페이지");
 
 for (const [name, size] of SIZES) test.describe(name, () => {
@@ -61,13 +66,66 @@ for (const [name, size] of SIZES) test.describe(name, () => {
     await mock(page);
     await open(page);
     const before = await spot(page);
-    await page.locator('.maplibregl-marker[aria-label^="가평숲자연휴양림"]').focus();
-    await page.keyboard.press("Enter");
+    await press(page, "가평숲자연휴양림");
     await expect(place(page)).toBeVisible();
     await expectMoved(page, before);
     await page.goBack();
     await expect(sheet(page)).toHaveCount(0);
     await expectSpot(page, before);
+  });
+
+  test("다른 장소로 거듭 바꿔도 한 번에 닫히고 첫 장소를 누르기 전 지도로 돌아온다", async ({ page }) => {
+    await mock(page);
+    await openAfter(page);
+    await onMap(page, map => map.jumpTo({ center: [127.8, 37.2], zoom: 8.5 }));
+    const before = await spot(page);
+    for (const name of ["가평숲자연휴양림", "정릉탐방안내소", "가평숲자연휴양림"]) {
+      await press(page, name);
+      await expect(place(page, name)).toBeVisible();
+      await expectMoved(page, before);
+      await onMap(page, map => map.jumpTo({ center: [128.9, 35.9], zoom: 10 }));
+    }
+    if (size === PC) {
+      await row(page, "북한산").click();
+      await expect(place(page, "북한산 산길 2개")).toBeVisible();
+    }
+    await expect.poll(() => records(page)).toBe(1);
+    await page.goBack();
+    await expect(sheet(page)).toHaveCount(0);
+    await expectSpot(page, before);
+    await page.goBack();
+    await expectLeft(page);
+  });
+
+  test("산에서 표식을 거듭 눌러도 하나만 겹치고, 닫으면 산과 첫 표식을 누르기 전 지도로 돌아온다", async ({ page }) => {
+    const hut = { ...TRAIL.facilities[0], id: "55555550-5555-4555-8555-555555555555", name: "대피소", longitude: 126.95, latitude: 37.6 };
+    await mock(page);
+    await page.route("**/v1/public/trails/**", route => route.fulfill({ json: { ...TRAIL, facilities: [hut] } }));
+    await page.route("**/v1/public/places/5555*", route => route.fulfill({ json: { ...hut, label: "대피소",
+      address: null, phone_number: null, homepage_url: null, operating_status: null, facts: [], source: TRAIL.source, trail_id: null, retired_at: null, nearby_trails: [] } }));
+    await openAfter(page);
+    const first = await spot(page);
+    await row(page, "북한산").click();
+    const mountain = place(page, "북한산 산길 2개");
+    await expect(mountain).toBeVisible();
+    await expectMoved(page, first);
+    await onMap(page, map => map.jumpTo({ center: [127.2, 37.7], zoom: 11.5 }));
+    const before = await spot(page);
+    // 시설을 열면 산의 시설 대신 이 화면의 표식이 나온다.
+    for (const name of ["대피소", "가평숲자연휴양림", "정릉탐방안내소"]) {
+      await press(page, name);
+      await expect(place(page, name)).toBeVisible();
+      await expectMoved(page, before);
+    }
+    await expect.poll(() => records(page)).toBe(2);
+    await page.goBack();
+    await expect(mountain).toBeVisible();
+    await expectSpot(page, before);
+    await page.goBack();
+    await expect(sheet(page)).toHaveCount(0);
+    await expectSpot(page, first);
+    await page.goBack();
+    await expectLeft(page);
   });
 
   test("검색 결과에서 연 장소는 결과로, 검색은 처음 지도로 돌아온다", async ({ page }) => {
@@ -227,6 +285,27 @@ for (const [name, size] of SIZES) test.describe(name, () => {
     await expectSpot(page, before);
   });
 
+  test("겹쳐 연 상세에서 X는 맨 위 하나만 닫는다", async ({ page }) => {
+    await mock(page);
+    await openAfter(page);
+    const first = await spot(page), x = sheet(page).getByRole("button", { name: "닫기" });
+    await row(page, "북한산").click();
+    await expect(place(page, "북한산 산길 2개")).toBeVisible();
+    await expectMoved(page, first);
+    const before = await spot(page);
+    await sheet(page).getByRole("button", { name: /30번 길/ }).click();
+    await expect(place(page, "정릉탐방안내소 출발")).toBeVisible();
+    await x.click();
+    await expect(place(page, "북한산 산길 2개")).toBeVisible();
+    await expectSpot(page, before);
+    await expect.poll(() => records(page)).toBe(1);
+    await x.click();
+    await expect(sheet(page)).toHaveCount(0);
+    await expectSpot(page, first);
+    await page.goBack();
+    await expectLeft(page);
+  });
+
   test("자료 출처를 닫아도 지도가 움직이지 않는다", async ({ page }) => {
     await mock(page);
     await open(page);
@@ -274,6 +353,23 @@ test.describe("휴대폰만", () => {
     await expect(page.getByRole("button", { name: "목록 줄이기" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "목록 크게 보기" })).toBeVisible();
+  });
+
+  test("펼친 상세는 뒤로 가기로 줄고, X로는 바로 닫힌다", async ({ page }) => {
+    await mock(page);
+    await open(page);
+    const before = await spot(page);
+    await row(page, "북한산").click();
+    const larger = sheet(page).getByRole("button", { name: "상세 크게 보기" }), smaller = sheet(page).getByRole("button", { name: "상세 줄이기" });
+    await larger.click();
+    await expect(smaller).toBeVisible();
+    await page.goBack();
+    await expect(larger).toBeVisible();
+    await larger.click();
+    await expect(smaller).toBeVisible();
+    await sheet(page).getByRole("button", { name: "닫기" }).click();
+    await expect(sheet(page)).toHaveCount(0);
+    await expectSpot(page, before);
   });
 
   test("펼친 목록에서 상세를 연 뒤 화면을 두 번 돌려도 뒤로 가기는 상세부터 닫는다", async ({ page }) => {
@@ -336,6 +432,29 @@ test("장소에서 연 가까운 산길을 닫으면 장소와 그때의 지도�
   await page.goBack();
   await expect(place(page)).toBeVisible();
   await expectSpot(page, before);
+});
+
+test("상세를 연 뒤 내 위치로 옮긴 자리는 상세를 닫으면 함께 버린다", async ({ page, context }) => {
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ longitude: 128.5, latitude: 37 });
+  await page.setViewportSize(PC);
+  await mock(page);
+  await openAfter(page);
+  const before = await spot(page);
+  for (const show of [() => row(page, "가평숲자연휴양림").click(), () => list(page).getByRole("button", { name: "자료 출처 모두 보기" }).click()]) {
+    await show();
+    await expect(sheet(page)).toBeVisible();
+    await page.getByRole("button", { name: "내 위치로" }).click();
+    await expect(chip(page)).toBeVisible();
+    await expectMoved(page, before);
+    await sheet(page).getByRole("button", { name: "닫기" }).click();
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(chip(page)).toHaveCount(0);
+    await expectSpot(page, before);
+    await expect.poll(() => records(page)).toBe(0);
+  }
+  await page.goBack();
+  await expectLeft(page);
 });
 
 test("상세 옆에 연 고르기 창을 닫으면 상세와 그때의 지도가 남는다", async ({ page }) => {

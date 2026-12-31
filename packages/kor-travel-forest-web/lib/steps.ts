@@ -26,7 +26,7 @@ export function near(a: Spot, b: Spot): boolean {
   return Math.abs(a.zoom - b.zoom) < .01 && Math.max(Math.abs(a.center[0] - b.center[0]), Math.abs(a.center[1] - b.center[1])) * pixels < 2;
 }
 
-const lastIndex = (list: readonly Step[], test: (step: Step) => unknown) => list.reduce((found, step, index) => test(step) ? index : found, -1);
+const lastIndex = (list: readonly Step[], test: (step: Step, index: number) => unknown) => list.reduce((found, step, index) => test(step, index) ? index : found, -1);
 export const topView = (list: readonly Step[]): Step | undefined => list[lastIndex(list, step => step.view)];
 
 /** 지금 보이는 고르기 창. 그 위에 상세를 열면 감췄다가 상세를 닫으면 다시 보인다. */
@@ -42,7 +42,7 @@ function searchBase({ list, search }: Steps) {
   return at < 0 ? list.length : at;
 }
 
-/** 닫기 X가 함께 닫는 상세의 시작. 검색 결과나 고르기 창에서 열었으면 그 앞의 것은 남긴다. */
+/** 겹쳐 연 상세의 시작. 검색 결과나 고르기 창에서 열었으면 그 앞의 것은 남긴다. */
 function layerBase(state: Steps) {
   const picker = lastIndex(state.list, step => step.picker);
   return Math.max(searchBase(state), picker >= 0 && !openPicker(state.list) ? picker + 1 : 0);
@@ -55,24 +55,32 @@ function replaceFrom(state: Steps, at: number, step: Omit<Step, "id" | "back">, 
   return add(state, state.list.slice(0, at), { ...step, back });
 }
 
-/** 상세를 연다. 보던 상세가 있으면 바꾸고, `over`이면 그 위에 겹친다. */
-export function openView(state: Steps, view: View, now: Spot | null, { minZoom = 0, over = false } = {}): Steps {
-  const picker = openPicker(state.list), base = searchBase(state);
-  const found = over ? picker ? state.list.indexOf(picker) : -1 : state.list.findIndex((step, index) => index >= base && (step.view || step.picker));
+/** 보던 산이나 산길의 바로 위. 지도에서 연 장소는 여기에 하나만 둔다. 산을 보지 않으면 맨 아래다. */
+function placeBase(state: Steps) {
+  const base = searchBase(state);
+  return Math.max(base, 1 + lastIndex(state.list, ({ view }, index) => index >= base && (view?.type === "trail" || view?.type === "course")));
+}
+
+/** 상세를 연다. `from`부터 보던 상세가 있으면 바꾸고, `over`이면 그 위에 겹친다. 바꾼 상세는 하나로 보아 처음 열기 전 자리로 닫힌다. */
+export function openView(state: Steps, view: View, now: Spot | null, { minZoom = 0, over = false, from = searchBase(state) } = {}): Steps {
+  const picker = openPicker(state.list);
+  const found = over ? picker ? state.list.indexOf(picker) : -1 : state.list.findIndex((step, index) => index >= from && (step.view || step.picker));
   const next = replaceFrom(state, found < 0 ? state.list.length : found, { view }, now);
   return { ...next, ask: asking(state, { minZoom }) };
 }
 
-/** 지도 표식을 눌렀다. 산길을 보는 중이면 산길 위에 겹쳐 뒤로 가면 산길로 돌아온다. */
-export const openMarker = (state: Steps, view: View, now: Spot | null) =>
-  openView(state, view, now, { over: state.list.slice(searchBase(state)).some(step => step.view?.type === "trail") });
+/** 지도 표식을 눌렀다. 산이나 산길을 보는 중이면 그 위의 장소만 바꾸고, 뒤로 가면 산으로 돌아온다. */
+export const openMarker = (state: Steps, view: View, now: Spot | null) => openView(state, view, now, { from: placeBase(state) });
 
-/** 고르기 창에서 골랐다. 창을 아래에 남긴다. */
-export const openPicked = (state: Steps, view: View, now: Spot | null): Steps => ({ ...add(state, state.list, { view, back: now ?? "aim" }), ask: asking(state, {}) });
+/** 고르기 창에서 골랐다. 창을 아래에 남긴다. 다른 장소를 보다가 연 창이면 표식을 누른 것처럼 그 장소를 바꾼다. */
+export function openPicked(state: Steps, view: View, now: Spot | null): Steps {
+  if (state.list.slice(placeBase(state)).some(step => step.view)) return openMarker(state, view, now);
+  return { ...add(state, state.list, { view, back: now ?? "aim" }), ask: asking(state, {}) };
+}
 
-/** 자료 출처. 지도를 옮기지 않으므로 닫을 때도 그대로 둔다. */
-export const openSources = (state: Steps): Steps =>
-  topView(state.list)?.view?.type === "sources" ? state : add(state, state.list, { view: { type: "sources" }, back: "stay" });
+/** 자료 출처. 지도를 옮기지 않지만, 연 뒤에 옮긴 지도는 다른 상세처럼 닫을 때 되돌린다. */
+export const openSources = (state: Steps, now: Spot | null): Steps =>
+  topView(state.list)?.view?.type === "sources" ? state : add(state, state.list, { view: { type: "sources" }, back: now ?? "stay" });
 
 /** 산에서는 산길을 위에 열고, 산길에서는 다른 길로 바꾼다. */
 export function openCourse(state: Steps, id: string, now: Spot | null): Steps {
@@ -117,8 +125,8 @@ export function close(state: Steps, id: number | undefined): Steps {
   return undo(state, back === "stay" ? state.list.filter(step => step.id !== id) : state.list.slice(0, at), back);
 }
 
-/** 겹쳐 연 상세를 모두 닫는다. */
-export function closeViews(state: Steps): Steps {
+/** 검색 결과에서 연 상세를 모두 닫는다. */
+function closeViews(state: Steps): Steps {
   const base = layerBase(state), opened = (step: Step, index: number) => index >= base && Boolean(step.view || step.picker);
   const at = state.list.findIndex((step, index) => opened(step, index) && isSpot(step.back));
   const kept = at < 0 ? state.list : state.list.slice(0, at);

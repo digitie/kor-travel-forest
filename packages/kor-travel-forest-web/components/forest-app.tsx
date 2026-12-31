@@ -251,7 +251,7 @@ function useSteps() {
   const onSelect = (target: Place) => { const at = now(); setState(last => steps.openMarker(last, viewOf(target), at)); };
   const onPick = (target: Place) => { const at = now(); setState(last => steps.openPicked(last, viewOf(target), at)); };
   const onCourse = (id: string) => { const at = now(); setState(last => steps.openCourse(last, id, at)); };
-  const onSources = () => setState(steps.openSources);
+  const onSources = () => { const at = now(); setState(last => steps.openSources(last, at)); };
   const onPicker = (picker: steps.Picker, move: boolean) => { const at = now(); setState(last => steps.pickFrom(last, picker, at, move)); };
   const move = (center: [number, number], minZoom: number) => {
     const at = now(), to = control.current?.to(center, minZoom) ?? null;
@@ -373,7 +373,7 @@ export function ForestApp() {
         </MapSearchResults>
         <DetailPanel view={view} wide={wide} shelved={shelved} onClose={pop}>
           {view && top ? <DetailContent {...{ view, place, trail, course, sources, sort }} reading={{ tops, id: `${top.id}:${viewKey(view)}` }}
-            deep={steps.isDeep(state)} onBack={pop} onClose={() => setState(steps.closeViews)} onSort={setSort} onCourse={onCourse} onPlace={push} onShare={share} /> : null}
+            deep={steps.isDeep(state)} onBack={pop} onClose={pop} onSort={setSort} onCourse={onCourse} onPlace={push} onShare={share} /> : null}
         </DetailPanel>
         <StepLayers list={state.list} onDrop={drop} />
       </MapShellBody>
