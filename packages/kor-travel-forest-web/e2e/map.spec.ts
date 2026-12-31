@@ -719,6 +719,20 @@ test("768px의 검색 결과가 검색칸과 줄을 맞춘다", async ({ page })
   expect(width).toBeCloseTo(640, 0);
 });
 
+for (const [height, size] of [[568, 16], [568, 32], [256, 16]]) test(`320x${height}, 글자 ${size}px에서 내 위치 단추가 다른 것과 겹치지 않는다`, async ({ page }) => {
+  await page.setViewportSize({ width: 320, height });
+  await page.addInitScript(root => document.addEventListener("DOMContentLoaded", () => { document.documentElement.style.fontSize = `${root}px`; }), size);
+  await mock(page);
+  await open(page);
+  await expect(list(page).getByRole("listitem")).toHaveCount(PLACES.length);
+  const locate = page.getByRole("button", { name: "내 위치로" });
+  for (const other of [page.getByRole("button", { name: "로그아웃" }), page.locator(".maplibregl-ctrl-attrib"), page.locator(".kt-map-shell-list")]) await expect.poll(async () => {
+    const one = await box(locate), two = await box(other);
+    return Math.max(two.y - one.y - one.height, one.y - two.y - two.height, two.x - one.x - one.width, one.x - two.x - two.width);
+  }).toBeGreaterThanOrEqual(0);
+  await locate.click({ trial: true });
+});
+
 test("상세 본문이 길면 카드 안에서 스크롤한다", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 500 });
   await mock(page);
