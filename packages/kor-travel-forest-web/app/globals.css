@@ -79,14 +79,77 @@
 
 @layer components {
   .forest-access { display: grid; height: 100dvh; overflow: auto; padding: 1rem; place-items: center; }
-  .forest-access section { display: grid; width: min(100%, 24rem); gap: 1rem; padding: 1.5rem; border: 1px solid var(--kt-border); border-radius: var(--kt-radius-control); background: var(--kt-surface-card); }
-  .forest-access section > svg { width: 2.5rem; height: 2.5rem; color: var(--kt-brand); }
+  .forest-access section { display: grid; width: min(100%, 25rem); gap: 1rem; padding: 1.75rem; border: 1px solid var(--kt-border); border-radius: 1rem; background: var(--kt-surface-card); }
+  .forest-access section > svg { color: var(--kt-brand); }
   .forest-access h1 { font-size: 1.5rem; font-weight: 700; }
   .forest-access p { color: var(--kt-text-secondary); }
-  .forest-access p:last-child:not([role]) { font-size: .875rem; }
-  .forest-access button, .forest-remember { min-height: 44px; }
-  .forest-remember { display: flex; align-items: center; gap: .625rem; }
+  .forest-access p:last-child:not([role]) { order: 2; font-size: .875rem; }
+  .forest-access button, .forest-remember { min-height: 48px; }
+  /* 단추 아래에 유지 선택이 온다. */
+  .forest-remember { order: 1; display: flex; align-items: center; gap: .625rem; }
   .forest-remember input { width: 1.25rem; height: 1.25rem; accent-color: var(--kt-brand); }
+  .forest-access section > svg { box-sizing: border-box; width: 3.5rem; height: 3.5rem; padding: .875rem; border-radius: 1rem; background: var(--kt-brand-tint); }
+  /* 단추를 먼저 보이고 유지 선택과 안내를 그 아래에 둔다. 읽는 순서는 그대로다. */
+
   .forest-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
-  .forest-logout { min-height: 44px; padding-inline: .625rem; border: 1px solid var(--kt-control-line); border-radius: var(--kt-radius-control); background: var(--kt-surface-card); color: var(--kt-brand); font-size: .875rem; font-weight: 600; }
+  .forest-logout { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--kt-surface-card); box-shadow: 0 2px 8px color-mix(in srgb, var(--kt-text-primary) 18%, transparent); color: var(--kt-text-primary); }
+  .forest-logout svg { width: 20px; height: 20px; }
+
+  /* 네 앱이 함께 쓰는 모양: 둥근 검색칸, 48px 원형 단추, 위 모서리 24px의 시트. */
+  .forest .kt-map-shell-search input { border-radius: 24px; }
+  .forest .kt-map-shell-chips { gap: 8px; }
+  .forest .kt-map-shell-chip::after { inset: -7px 0; }
+  .forest :is(.kt-map-shell-head h2, .kt-map-row strong, .course strong) { font-size: 1rem; }
+  .forest .kt-map-row { position: relative; min-height: 64px; }
+  .forest :is(.kt-map-quiet, .kt-map-facts, .note) { font-size: .875rem; }
+  .forest .kt-detail-sheet-title { font-size: 1.25rem; }
+  .forest :is(.kt-map-tag, .numbers dt) { font-size: .75rem; }
+  .forest .kt-map-row:has([data-chosen]) { background: var(--kt-brand-tint); }
+  .forest .kt-detail-sheet-close { width: 48px; height: 48px; margin: -4px -6px 0 0; border-radius: 50%; background: var(--kt-surface-subtle); }
+  .forest :is(.kt-map-shell-head, .kt-detail-sheet-header, .kt-map-row, .course, .kt-map-facts, .kt-map-actions, .kt-map-section, .kt-map-state, .kt-map-shell-results > .kt-map-quiet, .note, .numbers) { padding-inline: 20px; }
+  .forest .kt-map-shell-foot { padding-left: 20px; }
+  .forest .big-profile { margin-inline: 20px; }
+  .forest .back { width: 48px; height: 48px; }
+  .forest .kt-map-shell-foot button { min-height: 48px; font-size: .875rem; }
+  .forest .kt-map-facts a { display: inline-block; margin-block: -14px; padding-block: 14px; }
+  .forest .kt-map-shell-locate, .forest-zoom button { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--kt-surface-card); box-shadow: 0 2px 8px color-mix(in srgb, var(--kt-text-primary) 18%, transparent); }
+  .forest-zoom { position: absolute; z-index: 5; right: calc(12px + env(safe-area-inset-right, 0px)); bottom: calc(96px + var(--kt-map-scale) + env(safe-area-inset-bottom, 0px)); display: grid; gap: 8px; }
+  .forest-zoom svg { width: 20px; height: 20px; }
+  @media (hover: hover) { .forest :is(.forest-logout, .kt-map-shell-locate, .forest-zoom button, .kt-detail-sheet-close, .back):hover { background: var(--kt-surface-muted); } }
+  @media (pointer: coarse) { .forest-zoom { bottom: calc(100px + var(--kt-map-scale) + env(safe-area-inset-bottom, 0px)); } }
+
+  /* 아래 시트: 넓은 태블릿에서도 640px을 넘지 않는다. */
+  .forest .kt-map-shell-list, .forest .forest-detail[data-docked="false"] { border-radius: 24px 24px 0 0; }
+  .forest :is(.kt-map-shell-handle::before, .kt-detail-sheet-handle > span:empty) { width: 32px; }
+  @media (min-width: 40rem) and (max-width: 63.99rem) and (min-height: 30.01rem) {
+    .forest .kt-map-shell-list, .forest .forest-detail { inset-inline: 0; width: 640px; margin-inline: auto; }
+    .forest .kt-map-shell-top { width: 616px; margin-inline: auto; }
+  }
+
+  /* 넓은 화면: 로그아웃은 이름 줄의 오른쪽 끝에 두고 검색칸이 패널을 채운다. */
+  @media (min-width: 64rem) and (min-height: 30.01rem) {
+    .forest { --kt-map-panel: 400px; }
+    .forest .kt-map-shell-top { position: relative; inset: auto; padding-inline: 20px; }
+    .forest .kt-map-shell-brand { min-height: 28px; padding-right: 48px; }
+    .forest .forest-search { display: block; }
+    .forest .forest-logout { position: absolute; top: 4px; right: 12px; box-shadow: none; }
+    .forest .kt-map-shell-chips { gap: 8px; }
+  }
+  @media (min-width: 64rem), (min-width: 37.5rem) and (max-height: 30rem) {
+    .forest .kt-map-shell-list, .forest .kt-map-shell-list[data-expanded="true"] { border-radius: 0; }
+  }
+  /* 1200px부터 상세를 목록 옆에 띄운다. 목록과 칩은 그대로 남는다(forest-app.tsx의 BESIDE와 같다). */
+  @media (min-width: 75rem) and (min-height: 30.01rem) {
+    .forest .kt-detail-sheet.forest-detail[data-docked="true"] {
+      position: fixed; inset: 16px auto auto calc(var(--kt-map-edge) + 16px); width: 390px; max-height: calc(100dvh - 32px);
+      border: 0; border-radius: 16px; box-shadow: 0 2px 14px color-mix(in srgb, var(--kt-text-primary) 25%, transparent);
+    }
+    .forest .forest-detail .kt-detail-sheet-header { padding-top: 16px; }
+    .forest .forest-detail .kt-detail-sheet-body { padding-bottom: 12px; }
+  }
 }
+
+/* 공용 단추의 유틸리티보다 나중에 적용해야 하므로 레이어 밖에 둔다. Google 단추는 흰 바탕을 쓴다. */
+.forest-access .forest-google { width: 100%; height: 3rem; gap: .625rem; border: 1px solid var(--kt-control-line); border-radius: 1.5rem; background: var(--kt-surface-card); color: var(--kt-text-primary); font-size: 1rem; font-weight: 600; }
+.forest-access .forest-google svg { width: 1.25rem; height: 1.25rem; }
+@media (hover: hover) { .forest-access .forest-google:hover:not(:disabled) { background: var(--kt-surface-subtle); } }
