@@ -25,6 +25,11 @@ services:
       dockerfile: backend/Dockerfile
     restart: unless-stopped
     environment:
+      FOREST_MAP_AUTH_DATABASE_URL: "${FOREST_MAP_AUTH_DATABASE_URL:-}"
+      FOREST_MAP_AUTH_GOOGLE_CLIENT_ID: "${FOREST_MAP_AUTH_GOOGLE_CLIENT_ID:-}"
+      FOREST_MAP_AUTH_GOOGLE_CLIENT_SECRET: "${FOREST_MAP_AUTH_GOOGLE_CLIENT_SECRET:-}"
+      FOREST_MAP_AUTH_PKCE_SECRET: "${FOREST_MAP_AUTH_PKCE_SECRET:-}"
+      FOREST_MAP_AUTH_DOMAIN: "${FOREST_MAP_AUTH_DOMAIN:-digitie.mywire.org}"
       DATABASE_URL: "${DATABASE_URL:-postgresql+asyncpg://kor_travel_forest:kor_travel_forest@postgres:5432/kor_travel_forest_live}"
       RELEASE_SHA: "${RELEASE_SHA:-unknown}"
       RUN_DB_MIGRATIONS: "${RUN_DB_MIGRATIONS:-true}"

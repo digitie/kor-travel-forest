@@ -3,15 +3,19 @@ import { createHash, webcrypto } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { checkSession, startLogin } from "./map-auth";
 
+const ticket = "c".repeat(43);
 const slot = "forest.map-login";
 const target = "https://accounts.google.com/o/oauth2/v2/auth?state=example";
 const data = { authenticated: true, remember_me: false };
 const pending = { verifier: "v".repeat(43), path: "/?trail=forest&course=1", at: Date.now() };
-const send = vi.fn();
+const send = vi.hoisted(() => {
+  const stub = vi.fn();
+  vi.stubGlobal("fetch", stub);
+  return stub;
+});
 
 beforeEach(() => {
   vi.stubGlobal("crypto", webcrypto);
-  vi.stubGlobal("fetch", send);
   history.replaceState({}, "", "/?trail=forest&course=1");
 });
 afterEach(() => {
@@ -44,7 +48,7 @@ it.each(["https://accounts.google.com.example.test/", "http://accounts.google.co
 });
 
 it("콜백을 즉시 지우고 한 번만 교환하며 쿠키를 다시 확인한다", async () => {
-  history.replaceState({}, "", "/#map_code=example");
+  history.replaceState({}, "", "/#map_code=" + ticket);
   sessionStorage.setItem(slot, JSON.stringify(pending));
   send.mockImplementationOnce(async () => {
     expect(location.hash).toBe("");
@@ -55,14 +59,14 @@ it("콜백을 즉시 지우고 한 번만 교환하며 쿠키를 다시 확인�
   expect(location.pathname + location.search).toBe(pending.path);
   const [path, init] = send.mock.calls[0];
   expect(path).toBe("/map-auth/forest/exchange");
-  expect(JSON.parse(init.body)).toEqual({ code: "example", code_verifier: pending.verifier });
+  expect(JSON.parse(init.body)).toEqual({ code: ticket, code_verifier: pending.verifier });
   expect(send.mock.calls[1][0]).toBe("/map-auth/forest/session");
-  history.replaceState({}, "", "/#map_code=example");
+  history.replaceState({}, "", "/#map_code=" + ticket);
   await expect(checkSession()).resolves.toBe("denied");
   expect(send).toHaveBeenCalledTimes(2);
 });
 
-it.each(["#map_error=denied", "#map_code=", "#map_code=a&map_code=b", "#map_error=denied&map_code=a"])(
+it.each(["#map_code=short", "#map_error=denied", "#map_code=", "#map_code=a&map_code=b", "#map_error=denied&map_code=a"])(
   "거절·모호한 콜백을 버리고 자동 재시작하지 않는다 %s", async hash => {
     history.replaceState({}, "", "/" + hash);
     sessionStorage.setItem(slot, JSON.stringify(pending));
@@ -74,7 +78,7 @@ it.each(["#map_error=denied", "#map_code=", "#map_code=a&map_code=b", "#map_erro
 
 it.each(["//example.test/", "/\\example.test/", "https://example.test/", "/map-auth/forest/start", "/#map_code=repeat"])(
   "조작한 복귀 주소를 사용하지 않는다 %s", async path => {
-    history.replaceState({}, "", "/#map_code=example");
+    history.replaceState({}, "", "/#map_code=" + ticket);
     sessionStorage.setItem(slot, JSON.stringify({ ...pending, path }));
     send.mockResolvedValueOnce(Response.json(data)).mockResolvedValueOnce(new Response(null, { status: 401 }));
     await expect(checkSession()).resolves.toBe("guest");
@@ -82,7 +86,7 @@ it.each(["//example.test/", "/\\example.test/", "https://example.test/", "/map-a
   });
 
 it("만료된 콜백은 교환하지 않는다", async () => {
-  history.replaceState({}, "", "/#map_code=example");
+  history.replaceState({}, "", "/#map_code=" + ticket);
   sessionStorage.setItem(slot, JSON.stringify({ ...pending, at: 0 }));
   await expect(checkSession()).resolves.toBe("denied");
   expect(send).not.toHaveBeenCalled();

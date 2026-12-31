@@ -69,3 +69,13 @@ def test_access_log_hides_keys_coordinates_and_search_text(tmp_path) -> None:
     assert _secret_free(line)
     assert not [value for value in ("37.123456", "127.654321", "127.1111", "37.4444", "%EB%B6%81") if value in line], line
     assert "/v1/service/exports/places/containing?latitude=" in line and "limit=20" in line and "200" in line
+
+
+@pytest.mark.parametrize("path", ["/auth/oauth/google/callback", "/map-auth/forest/session"])
+def test_login_access_log_omits_entire_query(tmp_path, path):
+    create_app(_settings(tmp_path))
+    record = logging.LogRecord(
+        "uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d',
+        ("127.0.0.1:1", "GET", path + "?code=fixture&state=fixture&unknown=fixture", "1.1", 303), None)
+    assert logging.getLogger("uvicorn.access").filter(record)
+    assert f"GET {path} HTTP/1.1" in record.getMessage()

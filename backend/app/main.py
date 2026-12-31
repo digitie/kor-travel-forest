@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import FileResponse, JSONResponse
 from kortravelcommon.health import ProbeFailure, bounded_probe, readiness_status_code
-from kortravelcommon.ops.redaction import Redactor
+from kortravelcommon import service_login
 from kortravelcommon.validation import safe_validation_errors
 from kortravelcommon.web.access_log import install_access_log_redaction
 from kortravelcommon.web.security_headers import apply_security_headers
@@ -28,7 +28,7 @@ from app.external_keys import ADMIN_KEYS, MAP_HEADER, POLICY, build_key_router, 
 from app.admin_settings_routes import build_admin_settings_router
 from app.core.admin_headers import ROLES_HEADER, SECRET_HEADER
 from app.core.config import Settings, get_settings
-from app.core.log_redaction import install_request_log_redaction
+from app.core.log_redaction import AccessRedactor, install_request_log_redaction
 from app.core.read_timing import ReadTimingMiddleware
 from app.core.export_guard import ExportTransientDbMiddleware
 from app.core.problems import DEFAULT_CODES, OTHER_CODE, SERVICE_EXPORT_PATH_PREFIX, forest_problem
@@ -154,7 +154,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     _install_exception_log_redaction(provider_keys.secret_values())
     # uvicorn은 접근 로그에 주소를 query까지 쓴다. 키와 함께 이용자의 위치일 수 있는 좌표와 검색어도 가린다.
     install_access_log_redaction(
-        Redactor(extra_query_params=(*ops_console.LOCATION_QUERY_PARAMS, "key")), loggers=("uvicorn.access", "httpx"))
+        AccessRedactor(extra_query_params=(*ops_console.LOCATION_QUERY_PARAMS, "key", "code", "state")),
+        loggers=("uvicorn.access", "httpx"))
     # 운영 콘솔 실시간 채널·Dagster 브리지(PR②). 설정이 없으면 live는 꺼진 채 경로만 있다(OpenAPI 고정).
     ops_runtime = ops_live.OpsRuntime(resolved_settings, fallback_engine=engine)
     ops_api = ops_rest.OpsRest(ops_runtime)
@@ -635,6 +636,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(ops_rest.build_router(ops_api, ops_runtime, not_found_detail=ADMIN_NOT_FOUND_DETAIL),
                        prefix=ops_live.OPS_PREFIX)
 
+    # 지도 인증은 일반 API의 키 검사와 요청 기록보다 먼저 처리한다.
+    service_login.install(app, group="forest")
     return app
 
 

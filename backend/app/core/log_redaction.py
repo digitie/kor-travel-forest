@@ -11,10 +11,21 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from urllib.parse import quote, unquote
 
+from kortravelcommon.ops.redaction import Redactor
+
 from app.services.upstream_errors import SERVICE_KEY_PATTERN
 
 #: 요청 URL을 남기는 logger. logger filter는 자식 logger의 기록에 걸리지 않으므로 이름을 모두 적는다.
 HTTP_LOGGERS = ("httpx", "httpcore.connection", "httpcore.http11", "httpcore.http2", "httpcore.proxy", "httpcore.socks")
+
+
+class AccessRedactor(Redactor):
+    """uvicorn의 요청 주소 인자에서 로그인 쿼리를 통째로 제외한다."""
+
+    def redact_text(self, text: str) -> str:
+        if text.startswith(("/auth/oauth/google/callback?", "/map-auth/")):
+            text = text.partition("?")[0]
+        return super().redact_text(text)
 
 
 def secret_forms(secrets: Iterable[str | None]) -> list[str]:

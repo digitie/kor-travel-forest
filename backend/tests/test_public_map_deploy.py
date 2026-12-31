@@ -18,19 +18,20 @@ def test_the_gateway_opens_exactly_the_public_routes(test_settings):
     assert {path for path in routes if allowed.match(sample[path])} == public != set()
     web, api = TEMPLATE.split("listen 0.0.0.0:${FOREST_MAP_API_PORT};")
     assert re.findall(r"^    location ([^\n]+) \{", api, re.MULTILINE) == [
-        "= /health", "= /_forest_check", f"~ {allowed.pattern}", "@identity_unavailable", "@forest_data",
+        "= /health", "= /auth/oauth/google/callback", "= /_forest_check", f"~ {allowed.pattern}", "@identity_unavailable", "@forest_data",
         "@busy", "@bad_gateway", "@gateway_timeout", "@not_found", "@method_not_allowed", "/",
     ]
     assert "location / { return 404; }" in api
     assert "location ~ ^/map-auth/forest/(start|exchange|session|logout)$" in web
     assert re.findall(r"proxy_pass (\S+);", web) == [
-        "https://$forest_auth$uri", "http://127.0.0.1:${FOREST_MAP_API_PORT}",
+        "http://127.0.0.1:12402", "http://127.0.0.1:${FOREST_MAP_API_PORT}",
     ]
     assert re.findall(r"proxy_pass (\S+);", api) == [
-        "https://$forest_auth/map-auth/forest/check", "http://127.0.0.1:12402",
+        "http://127.0.0.1:12402/auth/oauth/google/callback",
+        "http://127.0.0.1:12402/map-auth/forest/check", "http://127.0.0.1:12402",
     ]
     check = api.split("location = /_forest_check {")[1].split("\n    }")[0]
-    assert "internal;" in check and "proxy_pass https://$forest_auth/map-auth/forest/check;" in check
+    assert "internal;" in check and "proxy_pass http://127.0.0.1:12402/map-auth/forest/check;" in check
     route = api.split(f"location ~ {allowed.pattern} {{")[1].split("\n    }")[0]
     assert "auth_request /_forest_check;" in route
     assert "auth_request_set $forest_status $upstream_status;" in route
@@ -57,9 +58,8 @@ def test_public_container_only_has_dedicated_read_credential_and_own_ports():
     assert "--fail-early" in probe and re.search(r"WEB_PORT\S+/$", probe[-2]) and re.search(r"API_PORT\S+/health$", probe[-1])
     # Manager의 포트 표: 7번 자리가 공개 API, 8번 자리가 공개 웹이다.
     assert environment["FOREST_MAP_API_PORT"].endswith(":-12407}") and environment["FOREST_MAP_WEB_PORT"].endswith(":-12408}")
-    assert environment["NGINX_ENTRYPOINT_LOCAL_RESOLVERS"] == "1"
-    assert environment["FOREST_MAP_AUTH_HOST"] == "pinvi-api.digitie.mywire.org"
-    assert set(environment) == {"NGINX_ENTRYPOINT_LOCAL_RESOLVERS", *re.findall(r"\$\{(FOREST_MAP_\w+)\}", TEMPLATE)}
+    assert set(environment) == set(re.findall(r"\$\{(FOREST_MAP_\w+)\}", TEMPLATE))
+    assert "FOREST_MAP_AUTH_" not in COMPOSE
     assert not re.search(r"PASSWORD|SECRET|ADMIN|DATABASE|TOKEN", COMPOSE)
     # 주소는 저장소에 적지 않는다. 없으면 켜지지 않는다.
     assert environment["FOREST_MAP_TRUSTED_PROXY"].startswith("${FOREST_MAP_TRUSTED_PROXY:?")
@@ -75,3 +75,29 @@ def test_gateway_credential_is_bound_to_verified_status():
     directive = 'proxy_set_header X-Kor-Travel-Forest-Map-Token "${FOREST_MAP_READ_CREDENTIAL}";'
     assert TEMPLATE.count("FOREST_MAP_READ_CREDENTIAL") == 1
     assert data.index("if ($forest_status != 204)") < data.index(directive) < data.index("proxy_pass ")
+
+
+def test_only_backend_receives_forest_login_settings():
+    keys = {"FOREST_MAP_AUTH_" + suffix for suffix in (
+        "DATABASE_URL", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "PKCE_SECRET", "DOMAIN")}
+    for file in ("docker-compose.yml", "docker-compose.shared.yml", "docker-compose.live.yml"):
+        services = yaml.load((ROOT / file).read_text(), Loader=_ComposeLoader)["services"]
+        for name, service in services.items():
+            present = keys.intersection(service.get("environment", {}))
+            assert present == (keys if name == "backend" else set())
+
+
+def test_missing_login_settings_close_only_login(test_settings, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    monkeypatch.delenv("FOREST_MAP_AUTH_DATABASE_URL", raising=False)
+    app = create_app(test_settings)
+    paths = app.openapi()["paths"]
+    assert not any(path.startswith(("/map-auth/", "/auth/")) for path in paths)
+    with TestClient(app) as client:
+        for path in ("/map-auth/forest/session", "/auth/oauth/google/callback?state=map.forest." + "A" * 43):
+            response = client.get(path, follow_redirects=False)
+            assert response.status_code == 503
+            assert "no-store" in response.headers["cache-control"]
+        assert client.get("/map-auth/ev/session").status_code == 401
+        assert client.get("/health").status_code == 200

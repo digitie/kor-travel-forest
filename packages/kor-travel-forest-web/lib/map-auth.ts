@@ -1,37 +1,19 @@
 "use client";
 
-const ROOT = "/map-auth/forest/";
+import { createMapAuthClient, createWebProof } from "@kor-travel/ui/login-client";
+
+const auth = createMapAuthClient("forest");
 const PENDING = "forest.map-login";
 const MAX_AGE = 15 * 60_000;
 type Pending = { verifier: string; path: string; at: number };
 export type Session = "checking" | "guest" | "active" | "starting" | "denied" | "unavailable" | "expired" | "leaving" | "logout-failed";
 
-function base64url(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-}
-
-async function request(action: "session" | "start" | "exchange" | "logout", body?: object) {
-  return fetch(ROOT + action, {
-    mode: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store",
-    referrerPolicy: "no-referrer", signal: AbortSignal.timeout(15_000),
-    ...(body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
-  });
-}
-
 export async function startLogin(remember: boolean): Promise<string> {
-  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
-  const response = await request("start", { code_challenge: base64url(new Uint8Array(digest)), remember_me: remember });
-  if (response.status !== 200) throw new Error("로그인 준비 실패");
-  const { authorize_url: url } = await response.json();
-  if (typeof url !== "string") throw new Error("로그인 주소 오류");
-  const target = new URL(url);
-  if (target.origin !== "https://accounts.google.com" || target.username || target.password || target.hash) {
-    throw new Error("로그인 주소 오류");
-  }
+  const { verifier, challenge } = await createWebProof();
+  const url = await auth.start(challenge, remember);
   const pending: Pending = { verifier, path: location.pathname + location.search, at: Date.now() };
   sessionStorage.setItem(PENDING, JSON.stringify(pending));
-  return target.href;
+  return url;
 }
 
 function takePending(): Pending | null {
@@ -51,12 +33,6 @@ function restoreAddress(path: string) {
   if (url.origin === location.origin && url.pathname === "/") history.replaceState(history.state, "", url.pathname + url.search);
 }
 
-async function authenticated(response: Response) {
-  if (response.status !== 200) return false;
-  const data = await response.json();
-  return data?.authenticated === true && typeof data.remember_me === "boolean";
-}
-
 let callback: URLSearchParams | undefined;
 export function captureCallback() {
   const fragment = new URLSearchParams(location.hash.slice(1));
@@ -74,13 +50,19 @@ export async function checkSession(): Promise<Session> {
     if (!pending) return "denied";
     restoreAddress(pending.path);
     const code = fragment.get("map_code");
-    if (fragment.size !== 1 || !code || !/^[\w-]{1,512}$/.test(code)) return "denied";
-    if (!await authenticated(await request("exchange", { code, code_verifier: pending.verifier }))) return "denied";
+    if (fragment.size !== 1 || !code) return "denied";
+    try {
+      await auth.exchange(code, pending.verifier);
+    } catch {
+      return "denied";
+    }
   }
   // 브라우저가 쿠키를 거절했으면 지도 요청을 시작하지 않는다.
-  const response = await request("session");
-  if (response.status === 401) return "guest";
-  return await authenticated(response) ? "active" : "unavailable";
+  try {
+    return await auth.session() ? "active" : "guest";
+  } catch {
+    return "unavailable";
+  }
 }
 
 let state: Session = "checking";
@@ -119,8 +101,7 @@ export async function logout() {
   if (state !== "active" && state !== "logout-failed") return;
   change("leaving");
   try {
-    const response = await request("logout", {});
-    if (response.status !== 204 && response.status !== 401) throw new Error("로그아웃 실패");
+    await auth.logout();
   } catch {
     change("logout-failed");
     return;

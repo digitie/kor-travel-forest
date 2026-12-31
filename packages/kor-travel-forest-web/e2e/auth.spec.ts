@@ -27,13 +27,14 @@ for (const width of [320, 375, 414, 768, 1440]) test(width + "px 로그인 전�
 
 test("콜백을 한 번만 교환한 뒤 공유 링크를 열고 로그아웃한다", async ({ page }) => {
   const reads = await mock(page);
+  const ticket = "c".repeat(43);
   let exchanges = 0, logouts = 0;
   await page.addInitScript(() => sessionStorage.setItem("forest.map-login", JSON.stringify({
     verifier: "v".repeat(43), path: "/?trail=" + encodeURIComponent("북한산"), at: Date.now(),
   })));
   await page.route("**/map-auth/forest/exchange", route => {
     exchanges++;
-    expect(route.request().postDataJSON()).toEqual({ code: "example", code_verifier: "v".repeat(43) });
+    expect(route.request().postDataJSON()).toEqual({ code: ticket, code_verifier: "v".repeat(43) });
     return route.fulfill({ json: { authenticated: true, remember_me: true } });
   });
   await page.route("**/map-auth/forest/logout", route => {
@@ -41,7 +42,7 @@ test("콜백을 한 번만 교환한 뒤 공유 링크를 열고 로그아웃한
     expect(route.request().postDataJSON()).toEqual({});
     return route.fulfill({ status: 204 });
   });
-  await page.goto("/#map_code=example");
+  await page.goto("/#map_code=" + ticket);
   await expect(page.getByRole("heading", { name: "북한산 산길 2개" })).toBeVisible();
   expect(new URL(page.url()).hash).toBe("");
   expect(await page.evaluate(() => sessionStorage.getItem("forest.map-login"))).toBeNull();
