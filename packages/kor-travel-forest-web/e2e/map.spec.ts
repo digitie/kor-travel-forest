@@ -118,8 +118,14 @@ test.describe("손가락", () => {
     await swipe(page, 200, 400, 320);
     await expect(sheet(page)).toHaveCount(0);
     await expect(row(page, "북한산")).toBeVisible();
+    const before = await longitude(page);
     await row(page, "가평숲자연휴양림").click();
     await expect.poll(() => height(page)).toBe(peek);
+    // 밀어 닫아도 열기 직전의 지도로 돌아온다.
+    await onMap(page, map => map.jumpTo({ center: [129, 35.5], zoom: 10 }));
+    await swipe(page, 200, (await sheet(page).boundingBox())!.y + 70, 200);
+    await expect(sheet(page)).toHaveCount(0);
+    await expect.poll(() => longitude(page)).toBeCloseTo(before, 3);
   });
 
   test("산길을 밀던 중 뒤로 가면 손을 떼어도 산이 남고 다른 길을 다시 열 수 있다", async ({ page }) => {
