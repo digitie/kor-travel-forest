@@ -112,7 +112,16 @@
   .forest .kt-map-shell-locate, .forest-zoom button { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--kt-surface-card); box-shadow: 0 2px 8px color-mix(in srgb, var(--kt-text-primary) 18%, transparent); }
   .forest-zoom { position: absolute; z-index: 5; right: calc(12px + env(safe-area-inset-right, 0px)); bottom: calc(100px + var(--kt-map-scale) + env(safe-area-inset-bottom, 0px)); display: grid; gap: 8px; }
   .forest-zoom svg { width: 20px; height: 20px; }
-  @media (hover: hover) { .forest :is(.forest-logout, .kt-map-shell-locate, .forest-zoom button, .kt-detail-sheet-close, .back):hover { background: var(--kt-surface-muted); } }
+  @media (hover: hover) { .forest :is(.forest-logout, .kt-map-shell-locate, .forest-return, .forest-zoom button, .kt-detail-sheet-close, .back):hover { background: var(--kt-surface-muted); } }
+
+  /* 돌아갈 자리가 있을 때만 보인다. 지도 출처 위, 가리지 않은 지도의 아래 가운데다. */
+  .forest-return { position: absolute; z-index: 5; left: calc(50% + var(--forest-side, 0px) / 2); bottom: calc(var(--kt-map-sheet) + 44px); translate: -50% 0; display: inline-flex; align-items: center; gap: 6px; min-height: 48px; padding: 0 18px 0 14px; border-radius: 24px; background: var(--kt-surface-card); box-shadow: 0 2px 8px color-mix(in srgb, var(--kt-text-primary) 18%, transparent); font-size: .875rem; font-weight: 600; white-space: nowrap; }
+  .forest-return svg { width: 18px; height: 18px; }
+  @media (max-width: 37.49rem) and (max-height: 20rem) { .forest-return { bottom: 108px; } }
+  @media (min-width: 64rem), (min-width: 37.5rem) and (max-height: 30rem) { .forest-return { bottom: calc(44px + var(--kt-map-scale) + env(safe-area-inset-bottom, 0px)); } }
+  /* 상세의 줄은 수가 적다. 높이를 어림하면 읽던 자리로 정확히 돌아오지 못한다. */
+  .forest .forest-detail .kt-map-rows > li { content-visibility: visible; }
+  .forest .forest-detail[inert] { visibility: hidden; }
 
   /* 아래 시트: 넓은 태블릿에서도 640px을 넘지 않는다. */
   .forest .kt-map-shell-list, .forest .forest-detail[data-docked="false"] { border-radius: 24px 24px 0 0; }

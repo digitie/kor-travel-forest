@@ -1,37 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { CENTER, FIRST, FOREST, GONE, mock, PLACES, SECOND, TRAIL } from "./fixtures";
-
-const PHONE = { width: 390, height: 844 };
-const list = (page: Page) => page.getByRole("region", { name: "이 화면의 장소" });
-const sheet = (page: Page) => page.locator(".kt-detail-sheet");
-const row = (page: Page, name: string) => list(page).getByRole("button", { name });
-const markers = (page: Page) => page.locator(".maplibregl-marker[role=button]");
-
-type TestMap = { getCenter(): { lng: number; lat: number }; unproject(point: [number, number]): { lng: number; lat: number }; getZoom(): number; jumpTo(to: object): void; isMoving(): boolean; queryRenderedFeatures(options: object): unknown[] };
-/** 지도에 직접 묻는다. 지도는 자기 컨테이너에 매달려 있다. */
-const onMap = async <T>(page: Page, ask: (map: TestMap) => T) => {
-  await page.waitForFunction(() => "_maplibreMap" in (document.querySelector(".maplibregl-map") ?? {}));
-  return page.evaluate(`(${ask})(document.querySelector(".maplibregl-map")._maplibreMap)`) as Promise<T>;
-};
-/** 움직임이 끝난 지도에서 가리지 않은 부분의 가운데. 휴대폰에서는 시트가 가린 만큼 위로 비켜 있어 경도만 견준다. */
-const longitude = async (page: Page) => {
-  await expect.poll(() => onMap(page, map => map.isMoving())).toBe(false);
-  return onMap(page, map => {
-    const { left, width, height } = document.querySelector(".maplibregl-map")!.getBoundingClientRect();
-    // 넓은 화면의 상세 카드는 지도의 왼쪽을 덮는다.
-    const card = document.querySelector('.kt-detail-sheet[data-docked="true"]')?.getBoundingClientRect();
-    return map.unproject([(width + Math.max(0, (card?.right ?? 0) - left)) / 2, height / 2]).lng;
-  });
-};
-
-async function open(page: Page, query = "") {
-  const errors: string[] = [];
-  page.on("pageerror", error => errors.push(error.message));
-  await page.goto(`/${query}`);
-  await expect(page.locator(".maplibregl-canvas")).toBeVisible();
-  return errors;
-}
+import { list, longitude, markers, onMap, open, PHONE, row, sheet } from "./screen";
 
 for (const width of [320, 375, 390, 768, 1024, 1440]) test(`${width}px에서 넘치지 않고 목록, 상세, 산길을 연다`, async ({ page }) => {
   await page.setViewportSize({ width, height: width < 700 ? 667 : 900 });
@@ -414,37 +384,36 @@ test("닫은 곳을 다시 열면 지도가 다시 그곳으로 간다", async (
   await expect.poll(() => longitude(page)).toBeCloseTo(127.4, 1);
 });
 
-test("내 위치를 쓴 뒤 상세를 닫아도 지도는 보던 자리에 있다", async ({ page, context }) => {
+test("내 위치를 쓴 뒤 연 상세를 닫으면 내 위치로 돌아온다", async ({ page, context }) => {
   await context.grantPermissions(["geolocation"]);
   await context.setGeolocation({ longitude: 128.5, latitude: 37 });
   await mock(page);
   await open(page);
   await page.getByRole("button", { name: "내 위치로" }).click();
   await expect.poll(() => longitude(page)).toBeCloseTo(128.5, 1);
+  const before = await onMap(page, map => map.getCenter());
   await row(page, "가평숲자연휴양림").click();
   await expect.poll(() => longitude(page)).toBeCloseTo(127.4, 1);
-  const before = await onMap(page, map => map.getCenter());
   await sheet(page).getByRole("button", { name: "닫기" }).click();
   await expect(sheet(page)).toHaveCount(0);
-  await page.waitForTimeout(600);
+  await expect.poll(() => longitude(page)).toBeCloseTo(128.5, 1);
   const after = await onMap(page, map => map.getCenter());
   expect(after.lng).toBeCloseTo(before.lng, 4);
   expect(after.lat).toBeCloseTo(before.lat, 4);
 });
 
-test("상세를 연 채 검색하면 상세를 닫고 결과를 보인다", async ({ page }) => {
+test("상세를 연 채 검색하면 상세를 덮고 결과를 보인다", async ({ page }) => {
   await page.setViewportSize(PHONE);
   await mock(page);
   await open(page);
   await row(page, "북한산").click();
   await expect(sheet(page)).toBeVisible();
   await page.getByRole("searchbox").fill("가");
-  await expect(sheet(page)).toHaveCount(0);
+  await expect(sheet(page)).toBeHidden();
   const results = page.getByRole("region", { name: "검색 결과" });
   await expect(results.getByRole("status")).toHaveText("두 글자부터 찾습니다.");
   await page.getByRole("searchbox").fill("가평");
   await expect(results.getByRole("button", { name: /가평숲자연휴양림/ })).toBeVisible();
-  await expect(page).not.toHaveURL(/trail=/);
 });
 
 for (const [width, height, text] of [[360, 740, 100], [375, 667, 100], [390, 844, 150], [390, 844, 200]]) for (const many of [false, true])

@@ -2,6 +2,8 @@
 
 import { createMapAuthClient, createWebProof } from "@kor-travel/ui/login-client";
 
+import { addressQuery, usedAddress } from "./address";
+
 const auth = createMapAuthClient("forest");
 const PENDING = "forest.map-login";
 const MAX_AGE = 15 * 60_000;
@@ -11,7 +13,7 @@ export type Session = "checking" | "guest" | "active" | "starting" | "denied" | 
 export async function startLogin(remember: boolean): Promise<string> {
   const { verifier, challenge } = await createWebProof();
   const url = await auth.start(challenge, remember);
-  const pending: Pending = { verifier, path: location.pathname + location.search, at: Date.now() };
+  const pending: Pending = { verifier, path: location.pathname + addressQuery(), at: Date.now() };
   sessionStorage.setItem(PENDING, JSON.stringify(pending));
   return url;
 }
@@ -30,6 +32,7 @@ function takePending(): Pending | null {
 function restoreAddress(path: string) {
   if (typeof path !== "string" || !/^\/(?:\?[^#]*)?$/.test(path)) return;
   const url = new URL(path, location.origin);
+  usedAddress();
   if (url.origin === location.origin && url.pathname === "/") history.replaceState(history.state, "", url.pathname + url.search);
 }
 
