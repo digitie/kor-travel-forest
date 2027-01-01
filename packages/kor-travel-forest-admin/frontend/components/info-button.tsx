@@ -17,7 +17,7 @@ export function InfoButton({ label, children, icon }: { label: string; children:
     const previous = lastPopupFocus.current;
     if (isOpen.current && popup.current?.isConnected && previous && !previous.isConnected && document.activeElement === document.body) close.current?.focus({ preventScroll: true });
   });
-  return <Popover open={open} onOpenChange={(open) => { setOpen(open); isOpen.current = open; if (!open) lastPopupFocus.current = null; }}>
+  return <Popover backDismiss open={open} onOpenChange={(open) => { setOpen(open); isOpen.current = open; if (!open) lastPopupFocus.current = null; }}>
     <PopoverTrigger className="info-button" aria-label={`${label} 안내`}>{icon ?? <Info size={15} aria-hidden="true" />}</PopoverTrigger>
 
       <PopoverContent sideOffset={6} collisionPadding={12} aria-label={label} className="info-popup" ref={popup} onFocusCapture={(event) => { lastPopupFocus.current = event.target instanceof HTMLElement ? event.target : null; }} onBlurCapture={(event) => { if (!(event.relatedTarget instanceof Node) || !popup.current?.contains(event.relatedTarget)) lastPopupFocus.current = null; }}>

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import { mock } from "./fixtures";
 
 const pending = "forest.map-login";
@@ -158,4 +158,32 @@ test("유지 쿠키가 남아 있어도 서버에서 만료되면 공유 지도�
   expect(events.slice(6)).toEqual(["session"]);
   expect(reads).toHaveLength(before);
   await expect(page.locator(".maplibregl-canvas")).toHaveCount(0);
+});
+
+for (const from of ["검색 결과의 장소", "산에서 연 산길"]) test(`만료된 뒤 다시 로그인하면 보던 상세가 열린다 / ${from}`, async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { approve, expire } = await signIn(page, baseURL!, true);
+  await approve.click();
+  await expect(map(page)).toBeVisible();
+  if (from === "산에서 연 산길") await page.getByRole("button", { name: /30번 길/ }).click();
+  else {
+    await page.getByRole("searchbox").fill("가평");
+    await page.getByRole("region", { name: "검색 결과" }).getByRole("button", { name: /가평숲자연휴양림/ }).click();
+  }
+  const detail = page.getByRole("heading", { name: from === "산에서 연 산길" ? "정릉탐방안내소 출발" : "가평숲자연휴양림" });
+  await expect(detail).toBeVisible();
+  await expect(page).toHaveURL(from === "산에서 연 산길" ? /course=/ : /place=/);
+  const address = page.url();
+  expire();
+  const refuse = (route: Route) => route.fulfill({ status: 401 });
+  await page.route("**/v1/public/**", refuse);
+  // 새 자료를 묻게 한다. 움직이던 지도가 먼저 물었으면 이미 만료 화면이다.
+  await page.getByRole("button", { name: "지질명소", exact: true }).click({ timeout: 3000 }).catch(() => {});
+  await expect(page.getByText("로그인이 만료됐습니다")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (history.state as { ktBack?: { above: number } } | null)?.ktBack?.above ?? 0)).toBe(0);
+  await page.unroute("**/v1/public/**", refuse);
+  await login(page).click();
+  await approve.click();
+  await expect(detail).toBeVisible();
+  await expect(page).toHaveURL(address);
 });

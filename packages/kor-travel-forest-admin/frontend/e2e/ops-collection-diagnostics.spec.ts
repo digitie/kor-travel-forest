@@ -77,6 +77,18 @@ test("로그 권한이 없으면 수집 실패 진단을 노출하거나 요청�
   expect(events).toEqual([]);
 });
 
+test("안내를 연 채 뒤로 가면 안내만 닫힌다", async ({ page }) => {
+  await fixtures(page);
+  await page.goto("/");
+  await page.goto("/collections");
+  await page.getByRole("button", { name: "수집 주기와 보호 안내" }).click();
+  const popup = page.locator(".info-popup");
+  await expect(popup).toBeVisible();
+  await page.goBack();
+  await expect(popup).toHaveCount(0);
+  await expect(page).toHaveURL(/\/collections$/);
+});
+
 test("home and collection use the Ops BFF; failure details load only on selection", async ({ page }) => {
   await fixtures(page, ["dagster", "logs"]);
   const requested: string[] = [];

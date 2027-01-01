@@ -21,7 +21,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
       <body>
         {/* 라우터보다 먼저 연결돼야 뒤로 가기가 로그 상세를 닫는다. */}
         <BackDismissRoot />
-        <ConfirmDialogProvider>
+        <ConfirmDialogProvider backDismiss>
           <AdminShell>{children}</AdminShell>
         </ConfirmDialogProvider>
         <Toaster position="top-right" />

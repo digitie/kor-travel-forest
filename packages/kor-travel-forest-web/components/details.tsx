@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { CalendarCheckIcon, ChevronLeftIcon, NavigationIcon, Share2Icon } from "lucide-react";
 import { Button } from "@kor-travel/ui/button";
 import { DetailSheetBody, DetailSheetClose, DetailSheetHeader, DetailSheetTitle } from "@kor-travel/ui/detail-sheet";
@@ -16,9 +16,21 @@ import { BigProfile, SmallProfile } from "./profile";
 const BUTTON = "h-12 gap-2 rounded-full px-3.5 text-sm font-semibold [&_svg]:size-[18px]";
 const TONAL = `${BUTTON} border-transparent bg-surface-subtle hover:bg-surface-muted`;
 
-type Common = { deep: boolean; onBack: () => void; onClose: () => void };
+/** 상세마다 내려 읽던 자리. 위에 연 상세를 닫으면 그 자리로 돌아온다. */
+export type Reading = { tops: RefObject<Map<string, number>>; id: string };
+type Common = { reading: Reading; deep: boolean; onBack: () => void; onClose: () => void };
 
-function Head({ children, deep, onBack, onClose }: Common & { children: ReactNode }) {
+/** 공용 본문은 내용이 바뀌면 맨 위로 올린다. 그 뒤에 읽던 자리를 되살린다. */
+function Body({ reading: { tops, id }, children }: Pick<Common, "reading"> & { children: ReactNode }) {
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const top = tops.current.get(id);
+    if (top && body.current) body.current.scrollTop = top;
+  }, [tops, id]);
+  return <DetailSheetBody ref={body} onScroll={event => { tops.current.set(id, event.currentTarget.scrollTop); }}>{children}</DetailSheetBody>;
+}
+
+function Head({ children, deep, onBack, onClose }: Omit<Common, "reading"> & { children: ReactNode }) {
   return <DetailSheetHeader data-sheet-grab="">
     {deep ? <button type="button" className="back" aria-label="뒤로" onClick={onBack}><ChevronLeftIcon aria-hidden="true" /></button> : null}
     <div>{children}</div>
@@ -57,7 +69,7 @@ export function PlaceDetails({ place, onPlace, onShare, ...common }: Common & { 
       <span className="kt-map-tag">{place.label}</span>{place.retired_at ? <> <span className="kt-map-tag" data-closed>종료된 장소</span></> : null}
       <DetailSheetTitle>{place.name}</DetailSheetTitle>
     </Head>
-    <DetailSheetBody>
+    <Body reading={common.reading}>
       <div className="kt-map-actions">
         {booking ? <Button asChild className={BUTTON}><a href={booking} target="_blank" rel="noopener noreferrer"><CalendarCheckIcon aria-hidden="true" />{bookingName(booking)}</a></Button> : null}
         {place.latitude != null && place.longitude != null ? <Button asChild {...(booking ? { variant: "outline", className: TONAL } : { className: BUTTON })}><a href={directionsUrl(place.name, place.latitude, place.longitude)} target="_blank" rel="noopener noreferrer"><NavigationIcon aria-hidden="true" />길찾기</a></Button> : null}
@@ -69,7 +81,7 @@ export function PlaceDetails({ place, onPlace, onShare, ...common }: Common & { 
         <h3 className="kt-map-section">가까운 산길</h3>
         <MapRows>{place.nearby_trails.map(trail => <PlaceRow key={trail.id} place={trail} meters={trail.distance_meters} onSelect={onPlace} />)}</MapRows>
       </> : null}
-    </DetailSheetBody>
+    </Body>
     <Foot>{sourceText(place.source)}</Foot>
   </>;
 }
@@ -89,7 +101,7 @@ export function TrailDetails({ trail, sort, onSort, onCourse, ...common }: Commo
       <fieldset className="sorts"><legend className="sr-only">산길 순서</legend>{sortsOf(trail).map(({ value, name }) =>
         <label key={value}><input type="radio" name="sort" value={value} checked={sort === value} onChange={() => onSort(value)} />{name}</label>)}</fieldset>
     </Head>
-    <DetailSheetBody><CourseRows trail={trail} courses={sortCourses(trail, sort)} onCourse={onCourse} />{note ? <p className="note">{note}</p> : null}</DetailSheetBody>
+    <Body reading={common.reading}><CourseRows trail={trail} courses={sortCourses(trail, sort)} onCourse={onCourse} />{note ? <p className="note">{note}</p> : null}</Body>
     <Foot>{sourceText(trail.source)}</Foot>
   </>;
 }
@@ -105,7 +117,7 @@ export function CourseDetails({ trail, course, sort, onCourse, onShare, ...commo
       <DetailSheetTitle>{title}</DetailSheetTitle>
       <p className="kt-map-quiet">{courseSubtitle(trail, course)}</p>
     </Head>
-    <DetailSheetBody>
+    <Body reading={common.reading}>
       <dl className="numbers">{numbers.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       <BigProfile course={course} />
       <div className="kt-map-actions">
@@ -114,7 +126,7 @@ export function CourseDetails({ trail, course, sort, onCourse, onShare, ...commo
       </div>
       <p className="note" style={{ paddingTop: 0 }}>{[oldSourceNote(trail.source), courseWarning(trail, course)].filter(Boolean).join(" ")}</p>
       {others.length ? <><h3 className="kt-map-section">다른 길</h3><CourseRows trail={trail} courses={others} onCourse={onCourse} /></> : null}
-    </DetailSheetBody>
+    </Body>
     <Foot>{sourceText(trail.source)}</Foot>
   </>;
 }
@@ -122,12 +134,12 @@ export function CourseDetails({ trail, course, sort, onCourse, onShare, ...commo
 export function SourceDetails({ sources, ...common }: Common & { sources: SourceState[] }) {
   return <>
     <Head {...common}><DetailSheetTitle>자료 출처</DetailSheetTitle></Head>
-    <DetailSheetBody>
+    <Body reading={common.reading}>
       <ul className="sources">{sources.map(source => <li key={source.title}>
         <a href={source.url} target="_blank" rel="noopener noreferrer">{source.title}</a>
         <p className="kt-map-quiet">{source.attribution}{source.reference_date ? `, ${dateText(source.reference_date)} 기준` : ""}{source.collected_at ? `, ${dateText(source.collected_at)} 받음` : ""}</p>
       </li>)}</ul>
       <p className="note" style={{ paddingBottom: 18 }}>배경 지도는 국토교통부 공간정보 오픈플랫폼(브이월드)입니다. 내 위치는 이 기기에서만 쓰고 보내지 않습니다.</p>
-    </DetailSheetBody>
+    </Body>
   </>;
 }

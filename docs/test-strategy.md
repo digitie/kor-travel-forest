@@ -16,6 +16,7 @@
 
 - **Map과 같은 값**: 원천 식별자, 이름, 원본 dict, 해시를 Map 변환 코드가 만든 값과 비교한다(`test_recreation_forests.py`, `test_mountain_sources.py`).
   이 값이 바뀌면 Map의 `feature_id`가 바뀐다.
+- **뒤로 가기**: [뒤로 가기 표](design/back-navigation.md)가 기준이고 `packages/kor-travel-forest-web/e2e/back.spec.ts`가 확인한다. 새 화면이나 창, 지도를 옮기는 기능을 더하는 PR은 둘을 함께 고친다.
 - **줄어든 집합 거절**: 일부만 받은 결과로 기존 항목을 내리지 않는다.
 - **503 계약**: 낡았거나 없는 집합을 200으로 주지 않는다.
 - **스키마**: 빈 DB에서 적용한 결과가 모델과 같다(`alembic check`).
