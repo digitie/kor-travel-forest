@@ -33,7 +33,7 @@ export type Seen = { bounds: string; zoom: number; center: { longitude: number; 
 export type Camera = { turn: number } & ({ spot: Spot } | { center: [number, number]; minZoom: number; byHand?: boolean } | { bounds: [number, number, number, number] });
 
 /** 되돌릴 자리를 적을 때 쓴다. `now`는 지금 자리(옮기는 중이면 닿을 자리), `to`는 그곳으로 옮겼을 때의 자리다. */
-export type MapControl = { now: () => Spot; to: (center: [number, number], minZoom: number) => Spot };
+export type MapControl = { now: () => Spot; to: (center: [number, number], minZoom: number) => Spot; focus: () => void };
 
 /** 지도에서 시트에 가리지 않은 부분. 목록의 수와 지도에 보이는 수가 여기서 같아진다. */
 function seen(map: MapLibreMap, bottom: number, left: number, byHand: boolean): Seen {
@@ -78,6 +78,7 @@ function MapLink({ listInset, coverInset, sideInset, camera, control, onSeen }: 
     control.current = {
       now: () => { const { lng, lat } = map.getCenter(); return heading.current ?? { center: [lng, lat], zoom: map.getZoom() }; },
       to: (center, minZoom) => shifted(center, Math.max(map.getZoom(), minZoom), sideInset / 2, -coverInset / 2),
+      focus: () => map.getCanvas().focus({ preventScroll: true }),
     };
     return () => { control.current = null; };
   }, [map, control, sideInset, coverInset]);

@@ -29,10 +29,10 @@ export function near(a: Spot, b: Spot): boolean {
 const lastIndex = (list: readonly Step[], test: (step: Step, index: number) => unknown) => list.reduce((found, step, index) => test(step, index) ? index : found, -1);
 export const topView = (list: readonly Step[]): Step | undefined => list[lastIndex(list, step => step.view)];
 
-/** 지금 보이는 고르기 창. 그 위에 상세를 열면 감췄다가 상세를 닫으면 다시 보인다. */
-export function openPicker(list: readonly Step[]) {
+/** 지금 보이는 고르기 창. 그 위에 상세를 열거나 검색하면 감췄다가 닫으면 다시 보인다. */
+export function openPicker({ list, search }: Pick<Steps, "list" | "search">) {
   const at = lastIndex(list, step => step.picker);
-  return at >= 0 && !list.slice(at).some(step => step.view) ? list[at] : undefined;
+  return at >= 0 && (search === null || list[at].id > search) && !list.slice(at).some(step => step.view) ? list[at] : undefined;
 }
 
 /** 검색을 시작한 뒤의 첫 단계. 검색하지 않으면 처음이다. */
@@ -45,15 +45,13 @@ function searchBase({ list, search }: Steps) {
 /** 겹쳐 연 상세의 시작. 검색 결과나 고르기 창에서 열었으면 그 앞의 것은 남긴다. */
 function layerBase(state: Steps) {
   const picker = lastIndex(state.list, step => step.picker);
-  return Math.max(searchBase(state), picker >= 0 && !openPicker(state.list) ? picker + 1 : 0);
+  return Math.max(searchBase(state), picker >= 0 && !openPicker(state) ? picker + 1 : 0);
 }
 export const isDeep = (state: Steps) => state.list.slice(layerBase(state)).filter(step => step.view).length > 1;
 
-/** 뒤의 단계를 걷고 새 단계를 놓는다. 걷은 단계가 돌아갈 자리를 갖고 있었으면 새 단계가 이어받는다. */
-function replaceFrom(state: Steps, at: number, step: Omit<Step, "id" | "back">, now: Spot | null): Steps {
-  const back = state.list.slice(at).map(item => item.back).find(isSpot) ?? now ?? "aim";
-  return add(state, state.list.slice(0, at), { ...step, back });
-}
+/** `from`부터의 고르기 창을 걷는다. 앱이 옮긴 자리는 남긴다. 창이 지도를 옮겼으면 그것도 옮긴 자리다. */
+const withoutPickers = (list: readonly Step[], from: number) =>
+  list.flatMap((step, index) => index < from || !step.picker ? [step] : isSpot(step.back) ? [{ id: step.id, back: step.back }] : []);
 
 /** 보던 산이나 산길의 바로 위. 지도에서 연 장소는 여기에 하나만 둔다. 산을 보지 않으면 맨 아래다. */
 function placeBase(state: Steps) {
@@ -63,10 +61,10 @@ function placeBase(state: Steps) {
 
 /** 상세를 연다. `from`부터 보던 상세가 있으면 바꾸고, `over`이면 그 위에 겹친다. 바꾼 상세는 하나로 보아 처음 열기 전 자리로 닫힌다. */
 export function openView(state: Steps, view: View, now: Spot | null, { minZoom = 0, over = false, from = searchBase(state) } = {}): Steps {
-  const picker = openPicker(state.list);
-  const found = over ? picker ? state.list.indexOf(picker) : -1 : state.list.findIndex((step, index) => index >= from && (step.view || step.picker));
-  const next = replaceFrom(state, found < 0 ? state.list.length : found, { view }, now);
-  return { ...next, ask: asking(state, { minZoom }) };
+  const picker = openPicker(state), base = over ? picker ? state.list.indexOf(picker) : state.list.length : from;
+  const found = state.list.findIndex((step, index) => index >= base && step.view), at = found < 0 ? state.list.length : found;
+  const back = state.list.slice(at).map(step => step.back).find(isSpot) ?? now ?? "aim";
+  return { ...add(state, withoutPickers(state.list.slice(0, at), base), { view, back }), ask: asking(state, { minZoom }) };
 }
 
 /** 지도 표식을 눌렀다. 산이나 산길을 보는 중이면 그 위의 장소만 바꾸고, 뒤로 가면 산으로 돌아온다. */
@@ -106,9 +104,11 @@ export function moveTo(state: Steps, center: [number, number], minZoom: number, 
 
 /** 겹친 장소 고르기 창을 연다. `move`이면 창이 상세 카드에 가리지 않게 지도도 옮긴다. */
 export function pickFrom(state: Steps, picker: Picker, now: Spot | null, move: boolean): Steps {
-  const shown = openPicker(state.list), at = shown ? state.list.indexOf(shown) : state.list.length;
-  if (move) return { ...replaceFrom(state, at, { picker }, now), ask: asking(state, { center: picker.center, minZoom: 0 }) };
-  return add(state, state.list.slice(0, at), { picker, back: state.list.slice(at).map(step => step.back).find(isSpot) ?? "stay" });
+  const shown = openPicker(state), last = state.list.at(-1), again = shown && shown === last;
+  const list = again ? state.list.slice(0, -1) : withoutPickers(state.list, shown ? state.list.indexOf(shown) : state.list.length);
+  const kept = again && isSpot(shown.back) ? shown.back : null;
+  if (move) return { ...add(state, list, { picker, back: kept ?? now ?? "aim" }), ask: asking(state, { center: picker.center, minZoom: 0 }) };
+  return add(state, list, { picker, back: kept ?? "stay" });
 }
 
 /** 단계를 거두고 지도를 되돌리는 한 곳. 상세를 연 뒤 손으로 옮겼어도 열기 직전으로 간다. */

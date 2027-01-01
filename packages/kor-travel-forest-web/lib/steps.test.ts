@@ -83,8 +83,8 @@ describe("고르기 창", () => {
   const open = steps.pickFrom(steps.start, picker, at(127), false);
   it("고른 상세를 닫으면 창으로 돌아온다", () => {
     const picked = steps.openPicked(open, place("석굴"), at(127));
-    expect(steps.openPicker(picked.list)).toBeUndefined();
-    expect(steps.openPicker(back(picked).list)).toBe(open.list[0]);
+    expect(steps.openPicker(picked)).toBeUndefined();
+    expect(steps.openPicker(back(picked))).toBe(open.list[0]);
     expect(steps.isDeep(picked)).toBe(false);
   });
   it("장소를 보다가 연 창에서 고르면 장소를 바꾸고 한 번에 닫는다", () => {
@@ -94,6 +94,22 @@ describe("고르기 창", () => {
       expect(shown(state)).toEqual([name]);
     }
     expect(back(state)).toMatchObject({ list: [], ask: { spot: at(126) } });
+  });
+  it("검색하면 감췄다가 검색을 닫으면 다시 보인다", () => {
+    const found = steps.openView(steps.search(open), place("가"), at(128));
+    expect(shown(found)).toEqual(["고르기", "가"]);
+    for (const state of [steps.search(open), found, back(found)]) expect(steps.openPicker(state)).toBeUndefined();
+    expect(steps.openPicker(steps.endSearch(back(found)))).toBe(open.list[0]);
+  });
+  it("다시 열거나 다른 곳을 열어도 그사이 옮긴 자리는 남긴다", () => {
+    const moved = steps.moveTo(open, [129, 36], 11, at(127), at(129, 11));
+    const again = steps.pickFrom(moved, picker, at(129, 11), false);
+    expect(shown(again)).toEqual(["자리", "고르기"]);
+    expect(back(again).ask).toBe(moved.ask);
+    expect(back(back(again)).ask.spot).toEqual(at(127));
+    const view = steps.openMarker(moved, place("가"), at(129, 11));
+    expect(shown(view)).toEqual(["자리", "가"]);
+    expect(back(view).ask.spot).toEqual(at(129, 11));
   });
   it("다른 곳을 열면 닫히고, 지도를 옮기며 열었으면 되돌린다", () => {
     expect(shown(steps.openMarker(open, place("가"), at(127)))).toEqual(["가"]);

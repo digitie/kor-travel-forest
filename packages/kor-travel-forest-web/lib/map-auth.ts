@@ -2,7 +2,7 @@
 
 import { createMapAuthClient, createWebProof } from "@kor-travel/ui/login-client";
 
-import { addressQuery, usedAddress } from "./address";
+import { addressQuery, keepAddress, usedAddress } from "./address";
 
 const auth = createMapAuthClient("forest");
 const PENDING = "forest.map-login";
@@ -77,7 +77,9 @@ function change(next: Session) {
   for (const listener of listeners) listener();
 }
 export function closeSession(reason: "expired" | "unavailable") {
-  if (state === "active") change(reason);
+  if (state !== "active") return;
+  keepAddress();
+  change(reason);
 }
 
 export async function refreshSession() {
@@ -128,7 +130,9 @@ export function subscribe(listener: () => void) {
     void refreshSession();
   }
   const hide = (event: PageTransitionEvent) => {
-    if (event.persisted && state !== "leaving" && state !== "logout-failed") change("checking");
+    if (!event.persisted || state === "leaving" || state === "logout-failed") return;
+    if (state === "active") keepAddress();
+    change("checking");
   };
   const show = (event: PageTransitionEvent) => {
     if (event.persisted && state === "checking") void refreshSession();

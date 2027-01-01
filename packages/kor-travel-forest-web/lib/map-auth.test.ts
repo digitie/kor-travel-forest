@@ -97,3 +97,44 @@ it("세션 응답의 실패나 불완전한 성공은 지도를 열지 않는다
   await expect(checkSession()).resolves.toBe("unavailable");
   await expect(checkSession()).resolves.toBe("unavailable");
 });
+
+it("새로 고침 뒤 남은 뒤로 가기 기록을 치우며 주소가 바뀌어도 처음 주소로 돌아온다", async () => {
+  history.replaceState({ ktBack: { above: 2 } }, "", pending.path);
+  vi.resetModules();
+  vi.stubGlobal("fetch", send);
+  const fresh = await import("./map-auth"), address = await import("./address");
+  history.replaceState({}, "", "/"); // 공용 BackDismissRoot가 상세를 열기 전 주소로 돌아간 것과 같다.
+  send.mockImplementation(async () => Response.json({ authorize_url: target }));
+  await fresh.startLogin(true);
+  expect(JSON.parse(sessionStorage.getItem(slot)!).path).toBe(pending.path);
+  // 지도가 주소를 쓴 뒤에는 주소창을 따른다.
+  address.usedAddress();
+  history.replaceState({}, "", "/?place=other");
+  await fresh.startLogin(true);
+  expect(JSON.parse(sessionStorage.getItem(slot)!).path).toBe("/?place=other");
+});
+
+it("남은 기록이 없으면 로그인할 때의 주소를 저장한다", async () => {
+  vi.resetModules();
+  vi.stubGlobal("fetch", send);
+  const fresh = await import("./map-auth");
+  history.replaceState({}, "", "/?place=other");
+  send.mockResolvedValue(Response.json({ authorize_url: target }));
+  await fresh.startLogin(true);
+  expect(JSON.parse(sessionStorage.getItem(slot)!).path).toBe("/?place=other");
+});
+
+it("만료되면 지도가 내려가며 주소를 바꾸기 전의 주소를 저장한다", async () => {
+  vi.resetModules();
+  vi.stubGlobal("fetch", send);
+  const fresh = await import("./map-auth");
+  send.mockResolvedValueOnce(Response.json(data));
+  await fresh.refreshSession();
+  expect(fresh.snapshot()).toBe("active");
+  history.replaceState({}, "", pending.path);
+  fresh.closeSession("expired");
+  history.replaceState({}, "", "/");
+  send.mockResolvedValueOnce(Response.json({ authorize_url: target }));
+  await fresh.startLogin(true);
+  expect(JSON.parse(sessionStorage.getItem(slot)!).path).toBe(pending.path);
+});
