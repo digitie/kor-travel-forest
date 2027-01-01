@@ -101,6 +101,16 @@ describe("고르기 창", () => {
     for (const state of [steps.search(open), found, back(found)]) expect(steps.openPicker(state)).toBeUndefined();
     expect(steps.openPicker(steps.endSearch(back(found)))).toBe(open.list[0]);
   });
+  it("검색이 덮은 창과 같은 묶음을 다시 누르면 쌓지 않고 다시 보인다", () => {
+    const again = steps.pickFrom(steps.search(open), { ...picker }, at(127), false);
+    expect(shown(again)).toEqual(["고르기"]);
+    expect(steps.openPicker(again)).toBe(again.list[0]);
+    expect(shown(back(steps.endSearch(again)))).toEqual([]);
+    const moved = steps.moveTo(steps.search(open), [129, 36], 11, at(127), at(129, 11));
+    expect(shown(steps.pickFrom(moved, picker, at(129, 11), false))).toEqual(["자리", "고르기"]);
+    const other = steps.pickFrom(steps.search(open), { ...picker, center: [129, 36] }, at(127), false);
+    expect(shown(other)).toEqual(["고르기", "고르기"]);
+  });
   it("다시 열거나 다른 곳을 열어도 그사이 옮긴 자리는 남긴다", () => {
     const moved = steps.moveTo(open, [129, 36], 11, at(127), at(129, 11));
     const again = steps.pickFrom(moved, picker, at(129, 11), false);

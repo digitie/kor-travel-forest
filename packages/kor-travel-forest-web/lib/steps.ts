@@ -102,9 +102,15 @@ export function moveTo(state: Steps, center: [number, number], minZoom: number, 
   return { ...next, ask: asking(state, { center, minZoom }) };
 }
 
+/** 새 창으로 바꿀 고르기 창. 보이는 창이거나, 검색이 덮은 같은 묶음의 창이다. 둘을 남기면 뒤로 가도 같은 창이 보인다. */
+function replacedPicker(state: Steps, { center }: Picker) {
+  const covered = openPicker({ list: state.list, search: null });
+  return openPicker(state) ?? (covered?.picker?.center.every((value, index) => value === center[index]) ? covered : undefined);
+}
+
 /** 겹친 장소 고르기 창을 연다. `move`이면 창이 상세 카드에 가리지 않게 지도도 옮긴다. */
 export function pickFrom(state: Steps, picker: Picker, now: Spot | null, move: boolean): Steps {
-  const shown = openPicker(state), last = state.list.at(-1), again = shown && shown === last;
+  const shown = replacedPicker(state, picker), last = state.list.at(-1), again = shown && shown === last;
   const list = again ? state.list.slice(0, -1) : withoutPickers(state.list, shown ? state.list.indexOf(shown) : state.list.length);
   const kept = again && isSpot(shown.back) ? shown.back : null;
   if (move) return { ...add(state, list, { picker, back: kept ?? now ?? "aim" }), ask: asking(state, { center: picker.center, minZoom: 0 }) };

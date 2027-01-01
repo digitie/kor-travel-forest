@@ -230,6 +230,25 @@ for (const [name, size] of SIZES) test.describe(name, () => {
     await expectLeft(page);
   });
 
+  for (const how of ["Backspace", "지우기 단추"]) test(`고르기 창을 연 채 쓴 검색을 ${how}로 지워도 이어서 쓸 수 있다`, async ({ page }) => {
+    await mock(page);
+    await open(page);
+    await page.getByRole("button", { name: "2곳 묶음, 눌러 고르기" }).click();
+    await expect(picker(page).getByRole("button", { name: "석굴" })).toBeFocused();
+    const box = page.getByRole("searchbox");
+    await box.click();
+    await page.keyboard.insertText("가");
+    await expect(picker(page)).toHaveCount(0);
+    if (how === "Backspace") await page.keyboard.press("Backspace");
+    else await page.getByRole("button", { name: "검색 지우기" }).click();
+    await expect(picker(page)).toBeVisible();
+    await page.waitForTimeout(300); // 창이 초점을 가져갈 시간을 준다.
+    await expect(box).toBeFocused();
+    await page.keyboard.insertText("가평");
+    await expect(box).toHaveValue("가평");
+    await expect(results(page).getByRole("button", { name: /가평숲자연휴양림/ })).toBeVisible();
+  });
+
   test("고르기 창, 내 위치, 다시 고르기 창은 하나씩 돌아간다", async ({ page, context }) => {
     await context.grantPermissions(["geolocation"]);
     await context.setGeolocation({ longitude: 128.05, latitude: 36.02 });
@@ -558,6 +577,27 @@ test("자료 출처를 겹친 채 새로 고치면 아래 상세가 열린다", 
   await place(page).click();
   await page.goBack();
   await expect(sheet(page)).toHaveCount(0);
+  await page.goBack();
+  await expectLeft(page);
+});
+
+test("검색이 덮은 고르기 창과 같은 묶음을 다시 눌러도 창은 하나다", async ({ page }) => {
+  await page.setViewportSize(PC);
+  await mock(page);
+  await openAfter(page);
+  const bunch = page.getByRole("button", { name: "2곳 묶음, 눌러 고르기" });
+  await bunch.click();
+  await expect(picker(page)).toBeVisible();
+  await page.getByRole("searchbox").fill("가평");
+  await expect(picker(page)).toHaveCount(0);
+  await bunch.click();
+  await expect(picker(page)).toBeVisible();
+  await page.getByRole("button", { name: "검색 지우기" }).click();
+  await expect(results(page)).toHaveCount(0);
+  await expect(picker(page)).toBeVisible();
+  await expect.poll(() => records(page)).toBe(1);
+  await page.goBack();
+  await expect(picker(page)).toHaveCount(0);
   await page.goBack();
   await expectLeft(page);
 });

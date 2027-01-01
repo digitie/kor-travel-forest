@@ -250,10 +250,19 @@ export default function ForestMap({ data, zoom, trail, course, chosen, me, listI
   const container = useRef<HTMLDivElement>(null);
   const names = useRef<HTMLDivElement>(null);
   const pickerId = picker?.id;
-  // 창을 열 때와 고른 상세를 닫고 돌아왔을 때 첫 이름으로 초점을 옮긴다.
+  // 창을 열 때와 고른 상세를 닫고 돌아왔을 때 첫 이름으로 초점을 옮긴다. 검색을 지워 다시 나타났으면 쓰던 검색칸에 둔다.
+  // 지도의 말풍선은 effect에서 열리며 스스로 초점을 가져간다. 그 전에 검색칸에 있었는지 보아 두고, 열린 뒤에 돌려준다.
+  const typing = useRef<HTMLInputElement | null>(null);
+  useLayoutEffect(() => {
+    if (pickerId === undefined) return;
+    typing.current = document.activeElement?.closest("input") ?? null;
+    const watch = ({ target }: FocusEvent) => { if (target instanceof HTMLInputElement) typing.current = target; };
+    document.addEventListener("focusin", watch);
+    return () => document.removeEventListener("focusin", watch);
+  }, [pickerId]);
   useEffect(() => {
     if (pickerId === undefined) return;
-    const frame = requestAnimationFrame(() => names.current?.querySelector("button")?.focus());
+    const frame = requestAnimationFrame(() => (typing.current?.isConnected ? typing.current : names.current?.querySelector("button"))?.focus());
     return () => cancelAnimationFrame(frame);
   }, [pickerId]);
 
