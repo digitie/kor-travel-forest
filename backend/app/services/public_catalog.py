@@ -89,6 +89,8 @@ MIN_ZOOMS = {"knps_restrooms": RESTROOM_MIN_ZOOM, SCENERY: 10.0, VIEWPOINTS: 10.
 MAX_FACILITY_SPAN = 0.5
 #: 이름이 같은 국립공원과 산이 이보다 멀면 다른 산이다.
 SAME_MOUNTAIN_METERS = 20_000.0
+#: 이름이 같은 경관자원이나 조망점이 이 안에 다시 있으면 같은 곳이다.
+SAME_SPOT_METERS = 50.0
 PARK_LABEL = "국립공원"
 #: 이름이 다르지만 같은 곳인 산 → 국립공원.
 PARK_MOUNTAINS = {"변산": "변산반도"}
@@ -352,10 +354,16 @@ def _trails(rows: Iterable[Any]) -> list[Trail]:
     return list(trails.values())
 
 
-def _without_repeated_peaks(places: Iterable[Place]) -> Iterator[Place]:
-    """같은 봉우리를 여러 번 조사한 것은 하나만 낸다. `duplicate_of`가 같은 지점을 가리키면 같은 봉우리다."""
+def _without_repeats(places: Iterable[Place]) -> Iterator[Place]:
+    """같은 곳은 하나만 낸다. 여러 번 조사한 봉우리는 `duplicate_of`가 같은 지점을 가리키고, 경관자원과 조망점은 같은 이름이 바로 옆에 다시 적혀 있다."""
     seen: set[str] = set()
+    spots: dict[tuple[str, str], list[Place]] = defaultdict(list)
     for place in places:
+        if place.row.source in (SCENERY, VIEWPOINTS):
+            near = spots[place.row.source, "".join(place.name.split())]
+            if any(distance(place, other) <= SAME_SPOT_METERS for other in near):
+                continue
+            near.append(place)
         if place.row.source == PEAKS:
             same = (place.row.attributes_json.get("duplicate_of") or {}).get("source_entity_id") or place.row.source_entity_id
             if same in seen:
@@ -368,7 +376,7 @@ def build_catalog(
     signature: tuple[Any, ...], rows: Sequence[Any], attached: Iterable[Any] = (),
 ) -> Catalog:
     found = [place for _row, place in _readable((row for row in rows if row.source in PLACE_DATASETS and is_public(row)), place_of)]
-    places = list(_without_repeated_peaks(without_repeated_forests(found)))
+    places = list(_without_repeats(without_repeated_forests(found)))
     mapped = [place for place in places if place.longitude is not None and place.row.source != TRAILS]
     unmapped = [place for place in places if place.longitude is None or place.row.source == TRAILS]
     trails = _trails(row for row in rows if row.source == COURSES)

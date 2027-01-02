@@ -66,6 +66,8 @@ ROWS = [
         "operating_period": "2025-03~2025-11", "how_to_join": "전화/방문"}),
     lambda: feature(KIDS, "k2", "가람 유아숲체험원", None, None, address="경기도 가평군 가람리 산12", attributes_json={}),
     lambda: feature("knps_scenic_resources", "n1", "가람폭포", 37.63, 127.03, attributes_json={"park_name": "북한산", "resource_type": "폭포"}),
+    lambda: feature("knps_scenic_resources", "n5", "가람 폭포", 37.6302, 127.0301, attributes_json={"park_name": "북한산"}),
+    lambda: feature("knps_scenic_resources", "n6", "가람폭포", 37.64, 127.03, attributes_json={"park_name": "북한산"}),
     lambda: feature("knps_scenic_resources", "n2", "지질명소와 같은 바위", 37.63, 127.03, attributes_json={
         "park_name": "북한산", "duplicate_of": {"dataset": "knps_geosites", "source_entity_id": "1"}}),
     lambda: peak("k1", "백운대", "same", description="해발 836m"),
@@ -127,6 +129,8 @@ def test_crowded_kinds_wait_for_the_zoom_and_say_so(client):
     # 같은 봉우리와 지질명소와 같은 경관자원은 한 번만 나온다. 국립공원이 아닌 보호지역은 나오지 않는다.
     assert not {"백운대 정상", "지질명소와 같은 바위", "가람 습지보호지역"} & set(shown)
     assert sum(near["counts"].values()) == len(near["items"])
+    # 같은 이름이 바로 옆에 다시 적힌 것은 하나만, 1km 떨어진 것은 따로 나온다.
+    assert sorted((item["name"], item["latitude"]) for item in near["items"] if item["icon"] == "scenery") == [("가람폭포", 37.63), ("가람폭포", 37.64)]
 
 
 def test_trail_facilities_come_out_only_up_close(client):
