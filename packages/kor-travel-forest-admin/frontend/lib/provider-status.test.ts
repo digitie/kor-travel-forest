@@ -1,12 +1,21 @@
 import {expect, test} from "vitest";
-import {needsProviderAttention, providerErrorMessage, providerStatusLabel} from "./provider-status";
+import {needsProviderAttention, neverCollected, providerErrorMessage, providerStatusLabel} from "./provider-status";
 
-test.each(["failed", "upstream_error", "not_collected", "shared_job_failed", "shared_job_upstream_error", "shared_job_not_collected"])("%s는 오류 코드가 없어도 확인이 필요하다", (status) => {
+test.each(["failed", "upstream_error", "shared_job_failed", "shared_job_upstream_error"])("%s는 오류 코드가 없어도 확인이 필요하다", (status) => {
   expect(needsProviderAttention({enabled: true, status, error_code: null})).toBe(true);
 });
 test("정상과 비활성은 확인 필요 집계에서 제외한다", () => {
   expect(needsProviderAttention({enabled: true, status: "shared_job_success", error_code: null})).toBe(false);
   expect(needsProviderAttention({enabled: false, status: "shared_job_not_collected", error_code: null})).toBe(false);
+});
+
+test.each(["not_collected", "shared_job_not_collected"])("한 번도 받지 않은 자료(%s)는 확인할 일과 따로 센다", (status) => {
+  expect(needsProviderAttention({enabled: true, status, error_code: null})).toBe(false);
+  expect(neverCollected({enabled: true, status, error_code: null})).toBe(true);
+  expect(neverCollected({enabled: false, status, error_code: null})).toBe(false);
+  // 첫 수집이 실패했으면 확인할 일이다.
+  expect(needsProviderAttention({enabled: true, status, error_code: "PROVIDER_AUTH"})).toBe(true);
+  expect(neverCollected({enabled: true, status, error_code: "PROVIDER_AUTH"})).toBe(false);
 });
 
 test("축소 거부는 원인 미상 실패와 다른 문구로 저장하지 않았음을 알린다", () => {

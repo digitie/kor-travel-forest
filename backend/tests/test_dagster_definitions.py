@@ -18,6 +18,18 @@ JOBS = {
     "park_trail_collection_job", "protected_area_collection_job", "mountain_trail_collection_job",
     "dulle_trail_collection_job", "landslide_forecast_collection_job",
 }
+#: 2027년에 더한 보강 자료. 재시도 센서를 두지 않는다.
+ADDED_JOBS = {
+    "trail_control_collection_job", "visit_course_collection_job", "trail_section_collection_job",
+    "camp_shelter_collection_job", "visitor_office_collection_job", "park_overview_collection_job",
+    "reservation_unit_collection_job", "scenic_resource_collection_job", "viewpoint_collection_job",
+    "recreation_detail_collection_job", "arboretum_detail_collection_job", "healing_forest_collection_job",
+    "barrier_free_trail_collection_job", "garden_collection_job", "kid_forest_collection_job",
+    "renowned_forest_collection_job", "ecotour_place_collection_job", "top_mountain_collection_job",
+    "trail_grade_collection_job", "mountain_info_collection_job", "dulle_section_collection_job",
+    "trail_facility_collection_job", "mountain_peak_collection_job",
+}
+ALL_JOBS = JOBS | ADDED_JOBS
 
 
 def test_native_disabled_retry_sensors_target_only_idempotent_jobs():
@@ -34,8 +46,8 @@ def test_native_disabled_retry_sensors_target_only_idempotent_jobs():
 
 
 def test_dagster_definitions_register_every_collection_domain() -> None:
-    assert {definitions.get_job_def(name).name for name in JOBS} == JOBS
-    assert {job.name for job in definitions.jobs} == JOBS
+    assert {definitions.get_job_def(name).name for name in ALL_JOBS} == ALL_JOBS
+    assert {job.name for job in definitions.jobs} == ALL_JOBS
 
 
 def test_every_schedule_starts_stopped_and_code_server_never_migrates() -> None:
@@ -55,7 +67,7 @@ def test_schedule_and_sensor_names_are_fixed_for_deployment() -> None:
     """Manager는 배포 전후의 일정·센서 이름이 같은지 본다. 여기를 바꾸는 배포는 일반 교체 명령으로 할 수 없다(docs/runbooks/deployment.md)."""
     repository = definitions.get_repository_def()
     assert {item.name: item.default_status.name for item in repository.schedule_defs} == {
-        f"{job}_schedule": "STOPPED" for job in JOBS}
+        f"{job}_schedule": "STOPPED" for job in ALL_JOBS}
     assert {item.name: item.default_status.name for item in repository.sensor_defs} == {
         "forest_worker_recovery": "RUNNING",
         **{f"forest_infra_retry_{job}": "RUNNING" for job in JOBS},
@@ -111,7 +123,8 @@ def test_collection_lifecycle_stays_in_one_event_loop(monkeypatch) -> None:
         assert session is None
         return {"status": "success", "run_id": 7, "received": 5, "stored": 4, "added": 1, "changed": 2, "retired": 3}
 
-    async def run_with_session(_settings, action, *args, **kwargs):
+    async def run_with_session(_settings, action, *args, max_runtime_seconds, **kwargs):
+        assert max_runtime_seconds == dagster_definitions.MAX_RUNTIME_SECONDS
         calls.append(id(asyncio.get_running_loop()))
         return await action(None, *args, **kwargs)
 

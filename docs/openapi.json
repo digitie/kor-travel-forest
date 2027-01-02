@@ -995,6 +995,27 @@
               }
             ],
             "title": "Subset"
+          },
+          "supplements": {
+            "default": [],
+            "description": "이 장소에 붙인 보강 자료. 통제는 지금 것, 때를 모르는 것, 계획, 최근 이력 순이다",
+            "items": {
+              "$ref": "#/components/schemas/ExportPlaceSupplement"
+            },
+            "title": "Supplements",
+            "type": "array"
+          },
+          "supplements_total": {
+            "default": 0,
+            "description": "붙인 보강 자료의 전체 수. `supplements`의 수보다 크면 나머지를 잘랐다",
+            "title": "Supplements Total",
+            "type": "integer"
+          },
+          "supplements_truncated": {
+            "default": false,
+            "description": "지난 통제 이력이 많아 오래된 것을 잘랐다. 지난 것이 아닌 통제와 다른 자료는 자르지 않는다",
+            "title": "Supplements Truncated",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1179,6 +1200,150 @@
         "title": "ExportPlacePhoto",
         "type": "object"
       },
+      "ExportPlaceSupplement": {
+        "description": "다른 자료가 이 장소에 대해 알려 주는 것. 그 자료의 출처와 주의를 함께 보여 준다.",
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "attributes": {
+            "additionalProperties": true,
+            "description": "자료별 값. 값이 없으면 null이다",
+            "title": "Attributes",
+            "type": "object"
+          },
+          "attribution": {
+            "description": "화면에 적을 출처",
+            "title": "Attribution",
+            "type": "string"
+          },
+          "caution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "값과 함께 보여 줄 주의",
+            "title": "Caution"
+          },
+          "changed_at": {
+            "format": "date-time",
+            "title": "Changed At",
+            "type": "string"
+          },
+          "collected_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "이 자료를 제공기관에서 마지막으로 받은 시각. 화면에 함께 보여 주어 오래된 값을 지금 값으로 읽지 않게 한다",
+            "title": "Collected At"
+          },
+          "dataset": {
+            "title": "Dataset",
+            "type": "string"
+          },
+          "homepage_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Homepage Url"
+          },
+          "match": {
+            "description": "붙인 근거. `name` 이름이 같음, `section` 이 길의 일부 구간, `park` 이 국립공원 전체의 자료, `trail_unknown` 이 국립공원의 탐방로인데 어느 탐방로인지 확인 안 됨(`name`에 구간이 적혀 있다), `kept` 장소의 이름이 바뀌어 지금 규칙으로는 붙지 않는 이전의 짝",
+            "title": "Match",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "phone_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Number"
+          },
+          "reference_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "자료가 말하는 날",
+            "title": "Reference Date"
+          },
+          "source_url": {
+            "title": "Source Url",
+            "type": "string"
+          },
+          "timing": {
+            "anyOf": [
+              {
+                "enum": [
+                  "current",
+                  "unknown",
+                  "planned",
+                  "past"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "통제 자료에 적힌 날짜로 본 때. `current`는 적힌 기간에 오늘이 들거나, 올린 지 30일이 안 됐거나, 끝을 적지 않았거나 읽지 못한 것이다. `unknown`은 날짜를 읽지 못한 것이다. 조회할 때 계산하므로 이것이 바뀌어도 `revision`은 오르지 않는다. 지금 통제하는지, 열렸는지를 뜻하지 않는다. 다른 자료는 null이다",
+            "title": "Timing"
+          },
+          "title": {
+            "description": "자료 이름",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset",
+          "title",
+          "name",
+          "match",
+          "attributes",
+          "attribution",
+          "source_url",
+          "collected_at",
+          "changed_at"
+        ],
+        "title": "ExportPlaceSupplement",
+        "type": "object"
+      },
       "ExportSourceDataset": {
         "description": "원천 데이터셋의 고정 정보. `provider`·`dataset`·`entity_type`은 kor-travel-map이 쓰는 값과 같다.",
         "properties": {
@@ -1191,6 +1356,18 @@
             "title": "Category",
             "type": "string"
           },
+          "caution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "값과 함께 보여 줄 주의. 탐방로 통제는 지금의 통제 여부가 아니라는 말이 들어 있다",
+            "title": "Caution"
+          },
           "dataset": {
             "title": "Dataset",
             "type": "string"
@@ -1200,11 +1377,13 @@
             "type": "string"
           },
           "kind": {
+            "description": "`supplement`는 다른 장소에 붙이는 자료다. 장소 번호가 없다",
             "enum": [
               "place",
               "route",
               "area",
-              "notice"
+              "notice",
+              "supplement"
             ],
             "title": "Kind",
             "type": "string"

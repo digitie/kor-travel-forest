@@ -59,7 +59,7 @@ async def run(path: Path | None, apply: bool, *, renamed: bool = False, move: Se
                 await (session.commit() if apply else session.rollback())
                 return {"applied": apply, "moved": count}
             if path is None:
-                report: dict[str, object] = {key: await assign_place_ids(session, key, now) for key in DATASETS}
+                report: dict[str, object] = {key: await assign_place_ids(session, key, now) for key, dataset in DATASETS.items() if dataset.supplement is None}
                 await session.commit()
                 return report
             counts, unmatched = await import_map_places(session, read_places(path), now)

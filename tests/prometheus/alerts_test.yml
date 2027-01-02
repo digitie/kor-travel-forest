@@ -246,6 +246,30 @@ tests:
         alertname: KorTravelForestSourceStateUnknown
         exp_alerts: []
 
+  # 탐방로 통제는 50시간을 넘긴 채 한 시간 이어지면 알린다. 한 번도 받지 않은 자료는 지표가 없어 알리지 않는다.
+  - interval: 1m
+    input_series:
+      - series: forest_source_last_success_age_seconds{job="kor-travel-forest-backend",source="knps_trail_controls"}
+        values: 180000+60x70
+      - series: forest_source_last_success_age_seconds{job="kor-travel-forest-backend",source="krmount_points"}
+        values: 0+60x70
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: KorTravelForestTrailControlStale
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: KorTravelForestTrailControlStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: knps_trail_controls
+            exp_annotations:
+              summary: National park trail controls are out of date
+              description: "Trail controls last succeeded 2d 3h 1m 0s ago; they are collected daily. Check that the schedule is on, then the last run of trail_control_collection_job. Exports stop at 3 days."
+      - eval_time: 61m
+        alertname: KorTravelForestSourceStale
+        exp_alerts: []
+
   # 산사태 예보는 한 달 기준을 쓰지 않는다. 시험은 1970년 1월 1일(4시간마다 받는 달)에 시작한다.
   - interval: 1m
     input_series:
@@ -314,3 +338,205 @@ tests:
       - eval_time: 40m
         alertname: KorTravelForestSourceStateUnknown
         exp_alerts: []
+
+  # 국립공원 이름이 바뀌어 통제의 짝이 모두 사라진다. 지표에서 표가 없어져도 0으로 보고 알린다. 하루 뒤의 한 시간 동안은 아직 울리지 않는다.
+  - interval: 5m
+    input_series:
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="name"}
+        values: 100x36 _x300
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="trail_unknown"}
+        values: 80x36 _x300
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="park"}
+        values: 20x36 _x300
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_visit_courses",match="name"}
+        values: 50x330
+    alert_rule_test:
+      - eval_time: 10h
+        alertname: KorTravelForestTrailControlLinksDropped
+        exp_alerts: []
+      - eval_time: 24h30m
+        alertname: KorTravelForestTrailControlLinksDropped
+        exp_alerts: []
+      - eval_time: 25h30m
+        alertname: KorTravelForestTrailControlLinksDropped
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Many national park trail controls are no longer shown
+              description: "0 trail controls are attached to a park or trail now, down more than 20% from 1 or 7 days ago. The collection itself succeeded. Compare the last runs of trail_control_collection_job and protected_area_collection_job, and check whether park names or the source changed."
+      - eval_time: 25h30m
+        alertname: KorTravelForestTrailControlTrailsLost
+        exp_alerts: []
+
+  # 20%까지는 알리지 않고, 넘으면 지금 붙은 수를 알린다.
+  - interval: 5m
+    input_series:
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="name"}
+        values: 200x36 160x263 150x40
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_visit_courses",match="name"}
+        values: 50x330
+    alert_rule_test:
+      - eval_time: 24h50m
+        alertname: KorTravelForestTrailControlLinksDropped
+        exp_alerts: []
+      - eval_time: 26h10m
+        alertname: KorTravelForestTrailControlLinksDropped
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Many national park trail controls are no longer shown
+              description: "150 trail controls are attached to a park or trail now, down more than 20% from 1 or 7 days ago. The collection itself succeeded. Compare the last runs of trail_control_collection_job and protected_area_collection_job, and check whether park names or the source changed."
+      - eval_time: 26h10m
+        alertname: KorTravelForestTrailControlTrailsLost
+        exp_alerts: []
+
+  # 탐방로 이름이 바뀌어 통제가 국립공원에만 붙는다. 합은 그대로라 앞의 경보는 울리지 않는다. 전에 `trail_unknown`이 하나도 없던 때도 잡는다.
+  - interval: 5m
+    input_series:
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="name"}
+        values: 200x36 120x300
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="trail_unknown"}
+        values: _x36 80x300
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_visit_courses",match="name"}
+        values: 50x330
+    alert_rule_test:
+      - eval_time: 24h30m
+        alertname: KorTravelForestTrailControlTrailsLost
+        exp_alerts: []
+      - eval_time: 25h30m
+        alertname: KorTravelForestTrailControlTrailsLost
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Many trail controls lost their trail
+              description: "120 trail controls match a trail by name now, down more than 20% from 1 or 7 days ago, and many moved to trail_unknown (shown only on the park). Check whether trail names changed in knps_trails or knps_trail_controls, then fix the name rule."
+      - eval_time: 25h30m
+        alertname: KorTravelForestTrailControlLinksDropped
+        exp_alerts: []
+
+  # `name`이 모두 `trail_unknown`이 되어 표가 없어진 때도 잡는다.
+  - interval: 5m
+    input_series:
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="name"}
+        values: 150x36 _x300
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="trail_unknown"}
+        values: 50x36 200x300
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_visit_courses",match="name"}
+        values: 50x330
+    alert_rule_test:
+      - eval_time: 25h30m
+        alertname: KorTravelForestTrailControlTrailsLost
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Many trail controls lost their trail
+              description: "0 trail controls match a trail by name now, down more than 20% from 1 or 7 days ago, and many moved to trail_unknown (shown only on the park). Check whether trail names changed in knps_trails or knps_trail_controls, then fix the name rule."
+      - eval_time: 25h30m
+        alertname: KorTravelForestTrailControlLinksDropped
+        exp_alerts: []
+
+  # 이름으로 붙은 것이 더 정확한 구간으로 바뀌고 새 통제가 조금 늘어난 것은 알리지 않는다.
+  - interval: 5m
+    input_series:
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="name"}
+        values: 200x36 120x300
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="trail_unknown"}
+        values: 20x36 40x300
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="section"}
+        values: _x36 70x300
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_visit_courses",match="name"}
+        values: 50x330
+    alert_rule_test:
+      - eval_time: 25h30m
+        alertname: KorTravelForestTrailControlLinksDropped
+        exp_alerts: []
+      - eval_time: 25h30m
+        alertname: KorTravelForestTrailControlTrailsLost
+        exp_alerts: []
+
+  # 첫 수집 직후에는 견줄 값이 없다. 다른 자료가 먼저 있어도 알리지 않는다.
+  - interval: 5m
+    input_series:
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="name"}
+        values: _x36 100x300
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="trail_unknown"}
+        values: _x36 20x300
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_visit_courses",match="name"}
+        values: 50x330
+    alert_rule_test:
+      - eval_time: 4h30m
+        alertname: KorTravelForestTrailControlLinksDropped
+        exp_alerts: []
+      - eval_time: 25h30m
+        alertname: KorTravelForestTrailControlLinksDropped
+        exp_alerts: []
+      - eval_time: 25h30m
+        alertname: KorTravelForestTrailControlTrailsLost
+        exp_alerts: []
+
+  # 재시작하거나 읽지 못해 지표가 모두 없으면 알리지 않는다. 다시 나온 뒤에도, 견줄 때가 그 빈 시간이어도 알리지 않는다.
+  - interval: 5m
+    input_series:
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="name"}
+        values: 200x12 _x24 200x250 _x15 200x20
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="trail_unknown"}
+        values: 20x12 _x24 20x250 _x15 20x20
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_visit_courses",match="name"}
+        values: 50x12 _x24 50x250 _x15 50x20
+    alert_rule_test:
+      - eval_time: 24h30m
+        alertname: KorTravelForestTrailControlLinksDropped
+        exp_alerts: []
+      - eval_time: 25h10m
+        alertname: KorTravelForestTrailControlLinksDropped
+        exp_alerts: []
+      - eval_time: 25h10m
+        alertname: KorTravelForestTrailControlTrailsLost
+        exp_alerts: []
+      - eval_time: 26h30m
+        alertname: KorTravelForestTrailControlLinksDropped
+        exp_alerts: []
+      - eval_time: 26h30m
+        alertname: KorTravelForestTrailControlTrailsLost
+        exp_alerts: []
+
+  # 다른 job이나 다른 자료의 짝이 준 것은 알리지 않는다.
+  - interval: 5m
+    input_series:
+      - series: forest_source_links{job="other",source="knps_trail_controls",match="name"}
+        values: 200x36 10x300
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="name"}
+        values: 200x330
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_visit_courses",match="name"}
+        values: 50x36 1x300
+    alert_rule_test:
+      - eval_time: 25h30m
+        alertname: KorTravelForestTrailControlLinksDropped
+        exp_alerts: []
+      - eval_time: 25h30m
+        alertname: KorTravelForestTrailControlTrailsLost
+        exp_alerts: []
+
+  # 날마다 조금씩 준다. 하루 전과는 차이가 작지만 이레 전과 견주어 알린다.
+  - interval: 5m
+    input_series:
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="name"}
+        values: 200x287 190x287 180x287 171x287 162x287 154x287 146x287 139x60
+      - series: forest_source_links{job="kor-travel-forest-backend",source="knps_visit_courses",match="name"}
+        values: 50x2100
+    alert_rule_test:
+      - eval_time: 150h
+        alertname: KorTravelForestTrailControlLinksDropped
+        exp_alerts: []
+      - eval_time: 170h
+        alertname: KorTravelForestTrailControlLinksDropped
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Many national park trail controls are no longer shown
+              description: "139 trail controls are attached to a park or trail now, down more than 20% from 1 or 7 days ago. The collection itself succeeded. Compare the last runs of trail_control_collection_job and protected_area_collection_job, and check whether park names or the source changed."

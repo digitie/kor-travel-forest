@@ -42,7 +42,7 @@ from app.services.landslide_forecasts import (
 from app.services.place_ids import MapPlace, import_map_places
 from app.services.provider_status import provider_status
 from app.services.source_feature_types import FetchContext, Fetched
-from app.services.source_features import DATASETS, SourceFeatureCollectionService
+from app.services.source_features import ADDED_DATASETS, DATASETS, SourceFeatureCollectionService
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "forest_trails.json").read_text(encoding="utf-8"))
 SELECT = {"mountain_trails": select_mountain_trails, "dulle_trails": select_dulle_trails}
@@ -522,5 +522,6 @@ def test_a_missing_key_fails_only_the_collections_that_need_it(test_settings, ke
     error, states = asyncio.run(body())
     assert failure_code(error) == "PROVIDER_AUTH" and rerun_delay(error) is None
     needed = {name for name, spec in DATASETS.items() if spec.needs_service_key}
-    assert needed == {"krmount_points", "krforest_landslide_forecast_issues"} and states[key] == ("disabled", "provider_auth")
+    assert needed == {"krmount_points", "krforest_landslide_forecast_issues"} | {
+        dataset.key for dataset in ADDED_DATASETS if dataset.needs_service_key} and states[key] == ("disabled", "provider_auth")
     assert {status for name, (status, _code) in states.items() if name not in needed} == {"not_collected"}

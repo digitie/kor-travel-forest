@@ -9,6 +9,11 @@ import { dateTime } from "@/lib/forest-request";
 export const FACILITY_DATASETS = [
   "krforest_arboretums", "krforest_welfare", "knps_visitor_centers", "knps_shelters", "knps_campgrounds", "knps_restrooms", "knps_geosites",
   "knps_trails", "knps_protected_areas", "krforest_mountain_trails", "krforest_dulle_trails", "krforest_landslide_forecast_issues",
+  "knps_trail_controls", "knps_visit_courses", "knps_trail_sections", "knps_camp_shelters", "knps_visitor_offices", "knps_park_overviews",
+  "knps_reservation_units", "knps_scenic_resources", "knps_viewpoints", "krforest_recreation_details", "krforest_arboretum_details",
+  "krforest_healing_forests", "krforest_barrier_free_trails", "krforest_gardens", "krforest_kid_forests", "krforest_renowned_forests",
+  "krforest_ecotour_places", "krforest_top_mountains", "krforest_trail_grades", "krforest_mountain_infos", "krforest_dulle_sections",
+  "krmount_trail_facilities", "krmount_peaks",
 ] as const;
 export const SOURCE_FEATURE_DATASETS = ["krforest_recreation_forests", "krmount_courses", "krmount_points", ...FACILITY_DATASETS] as const;
 export type SourceFeatureDataset = (typeof SOURCE_FEATURE_DATASETS)[number];
@@ -40,6 +45,29 @@ export const SOURCE_FEATURE_VIEWS: Record<SourceFeatureDataset, DatasetView> = {
   krforest_mountain_trails: { noun: "등산로", unit: "개", searchLabel: "산·노선 이름 검색", marker: { markerIcon: "mountain", markerColor: "P-05" }, serverFilter: { by: "region", first: "서울특별시" }, route: true },
   krforest_dulle_trails: { noun: "지리산 둘레길", unit: "개", searchLabel: "이름 검색", marker: { markerIcon: "mountain", markerColor: "P-05" }, route: true },
   krforest_landslide_forecast_issues: { noun: "산사태 예보", unit: "개", searchLabel: "시군구 이름 검색", marker: { markerIcon: "warning", markerColor: "P-15" } },
+  knps_trail_controls: { noun: "국립공원 탐방로 통제 이력·공지", unit: "개", searchLabel: "이름 검색", marker: { markerIcon: "mountain", markerColor: "P-06" } },
+  knps_visit_courses: { noun: "국립공원 탐방코스", unit: "개", searchLabel: "이름 검색", marker: { markerIcon: "mountain", markerColor: "P-06" } },
+  knps_trail_sections: { noun: "국립공원 탐방로 구간", unit: "개", searchLabel: "이름 검색", marker: { markerIcon: "mountain", markerColor: "P-06" } },
+  knps_camp_shelters: { noun: "국립공원 야영장·대피소 현황", unit: "곳", searchLabel: "이름 검색", marker: { markerIcon: "campsite", markerColor: "P-06" } },
+  knps_visitor_offices: { noun: "국립공원 탐방안내소 현황", unit: "곳", searchLabel: "이름 검색", marker: { markerIcon: "information", markerColor: "P-06" } },
+  knps_park_overviews: { noun: "국립공원 개요", unit: "곳", searchLabel: "이름 검색", marker: { markerIcon: "park", markerColor: "P-06" } },
+  knps_reservation_units: { noun: "국립공원 예약시설", unit: "곳", searchLabel: "이름 검색", marker: { markerIcon: "campsite", markerColor: "P-06" } },
+  knps_scenic_resources: { noun: "국립공원 경관자원", unit: "곳", searchLabel: "이름 검색", marker: { markerIcon: "mountain", markerColor: "P-06" } },
+  knps_viewpoints: { noun: "국립공원 조망점", unit: "곳", searchLabel: "이름 검색", marker: { markerIcon: "mountain", markerColor: "P-06" } },
+  krforest_recreation_details: { noun: "국립자연휴양림 시설·예약 정책", unit: "개", searchLabel: "이름 검색", marker: { markerIcon: "park", markerColor: "P-05" } },
+  krforest_arboretum_details: { noun: "수목원 관람정보", unit: "곳", searchLabel: "이름 검색", marker: { markerIcon: "garden", markerColor: "P-05" } },
+  krforest_healing_forests: { noun: "치유의숲", unit: "곳", searchLabel: "이름 검색", marker: { markerIcon: "park", markerColor: "P-05" } },
+  krforest_barrier_free_trails: { noun: "무장애나눔길", unit: "개", searchLabel: "이름 검색", marker: { markerIcon: "mountain", markerColor: "P-05" }, route: true },
+  krforest_gardens: { noun: "정원", unit: "곳", searchLabel: "이름 검색", marker: { markerIcon: "garden", markerColor: "P-05" } },
+  krforest_kid_forests: { noun: "유아숲체험원", unit: "곳", searchLabel: "이름 검색", marker: { markerIcon: "park", markerColor: "P-05" } },
+  krforest_renowned_forests: { noun: "국유림 명품숲", unit: "곳", searchLabel: "이름 검색", marker: { markerIcon: "park", markerColor: "P-05" } },
+  krforest_ecotour_places: { noun: "생태관광지", unit: "곳", searchLabel: "이름 검색", marker: { markerIcon: "park", markerColor: "P-05" } },
+  krforest_top_mountains: { noun: "100대 명산 소개", unit: "개", searchLabel: "이름 검색", marker: { markerIcon: "mountain", markerColor: "P-05" } },
+  krforest_trail_grades: { noun: "국가숲길 이용등급", unit: "개", searchLabel: "이름 검색", marker: { markerIcon: "mountain", markerColor: "P-05" } },
+  krforest_mountain_infos: { noun: "산 정보", unit: "개", searchLabel: "이름 검색", marker: { markerIcon: "mountain", markerColor: "P-05" }, serverFilter: { by: "region", first: "서울특별시" } },
+  krforest_dulle_sections: { noun: "둘레길 구간 소개", unit: "개", searchLabel: "이름 검색", marker: { markerIcon: "mountain", markerColor: "P-05" } },
+  krmount_trail_facilities: { noun: "숲길 편의·안내시설", unit: "곳", searchLabel: "이름 검색", marker: { markerIcon: "information", markerColor: "P-06" }, serverFilter: { by: "subset", first: "15125108" } },
+  krmount_peaks: { noun: "100대 명산 봉우리", unit: "곳", searchLabel: "이름 검색", marker: { markerIcon: "mountain", markerColor: "P-06" } },
 };
 
 export type SourceFeature = {

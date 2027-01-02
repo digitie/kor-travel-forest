@@ -24,7 +24,7 @@ import { DataTable } from "@/components/ui/data-table";
 import { activeRunCounts, JOB_LABELS, statusLabel, type DagsterOverview } from "@/lib/dagster";
 import { dagsterLocationUrl } from "@/lib/dagster-scope";
 import { opsHref } from "@/lib/ops-console-client";
-import { needsProviderAttention } from "@/lib/provider-status";
+import { needsProviderAttention, neverCollected } from "@/lib/provider-status";
 import { dateTime, forestGet } from "@/lib/forest-request";
 import { useDagsterDiagnostics } from "./use-dagster-diagnostics";
 import { HomeOpsMenu, useOpsAccess } from "./ops-navigation";
@@ -186,7 +186,7 @@ function OperationsMetrics({ activeProviders, providers, attention, activeRuns, 
   return (<Card size="sm">
       <CardContent>
         <StatStrip size="lg" ariaLabel="운영 요약" className={HOME_STAT_COLUMNS} items={[
-          { key: "sources", label: "활성 수집 소스", value: activeProviders?.length, unit: "개", href: "/collections", caption: providers ? `전체 ${providers.items.length}개 소스 · 확인 필요 ${attention?.length ?? 0}개` : pendingCaption("수집 상태", loading), testId: "home-stat-sources" },
+          { key: "sources", label: "활성 수집 소스", value: activeProviders?.length, unit: "개", href: "/collections", caption: providers ? `전체 ${providers.items.length}개 소스 · 확인 필요 ${attention?.length ?? 0}개 · 아직 받지 않음 ${providers.items.filter(neverCollected).length}개` : pendingCaption("수집 상태", loading), testId: "home-stat-sources" },
           ...(canDagster ? [
             { key: "pipeline", label: "실행 중", value: activeRuns.running, unit: "건", href: opsHref("dagster"), caption: pipelineCaption(activeRuns, dagster, runningSchedules, loading), testId: "home-stat-pipeline" },
             { key: "failures", label: "최근 실행 실패", value: failedRuns, unit: "건", href: canFailures ? opsHref("failures") : undefined, caption: dagster ? `조회한 최근 ${recentRuns.length}건 기준` : pendingCaption("최근 실행", loading), tone: failedRuns ? "destructive" as const : "neutral" as const, testId: "home-stat-failures" },
@@ -217,7 +217,7 @@ function RecentOperations({ recentRuns, dagster, loading }: Pick<SummaryProps, "
 
 
 function ProviderAttention({ attention, providers, loading }: Pick<SummaryProps, "attention" | "providers" | "loading">) {
-  return (<SectionCard title="확인이 필요한 수집" description="실패와 수집 이력 부재를 구분해 확인합니다.">
+  return (<SectionCard title="확인이 필요한 수집" description="수집에 실패했거나 값이 비어 들어온 자료입니다. 아직 받지 않은 자료는 위에 따로 셉니다.">
             {attention?.length ? <ul className="divide-y divide-border">{attention.map((item) => <li className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0" key={item.source}>
               <div className="flex flex-wrap items-center gap-2">
                 <strong className="text-sm font-medium text-text-primary">{item.name}</strong>

@@ -1,6 +1,8 @@
 version = 1
 alert_prefix = "KorTravelForest"
 jobs = ["kor-travel-forest-backend"]
+# 붙은 근거(`match`)는 backend/app/services/*_supplements.py가 정한 몇 가지뿐이다.
+by_labels = ["match"]
 traffic_counters = ["forest_http_requests_total"]
 preinitialized_counters = ["forest_metrics_errors_total"]
 

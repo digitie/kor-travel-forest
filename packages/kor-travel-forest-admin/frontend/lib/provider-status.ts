@@ -3,7 +3,12 @@ import { REASONS } from "./dagster-failure-diagnostics";
 /** 공용 Dagster에서 수행한 같은 상태도 동일하게 집계한다. */
 export function needsProviderAttention(item: {enabled: boolean; status: string; error_code?: string | null}) {
   const status = item.status.replace(/^shared_job_/, "");
-  return item.enabled && Boolean(item.error_code || ["failed", "upstream_error", "not_collected"].includes(status));
+  return item.enabled && Boolean(item.error_code || ["failed", "upstream_error"].includes(status));
+}
+
+/** 한 번도 받지 않은 자료. 새 자료는 일정을 켜기 전까지 이 상태가 정상이라 확인할 일과 따로 센다. 받다가 실패한 것은 확인할 일이다. */
+export function neverCollected(item: {enabled: boolean; status: string; error_code?: string | null}) {
+  return item.enabled && !item.error_code && item.status.replace(/^shared_job_/, "") === "not_collected";
 }
 
 /** 필드 채움률 저하(수집·저장은 성공, 원천 필드가 비어 들어옴). 실패가 아니라 "품질 확인"이고 경고 톤이다. */

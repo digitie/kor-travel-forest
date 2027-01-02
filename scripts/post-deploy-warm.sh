@@ -59,7 +59,7 @@ if running "${backend}"; then
     0) log "export smoke passed" ;;
     3) warn "export smoke: configuration mismatch (404 with a configured token, or a token shorter than 32 characters) — check FOREST_SERVICE_EXPORT_TOKEN, SERVICE_EXPORT_ALLOWED_CLIENTS_CSV and router settings" ;;
     4) warn "export smoke skipped: no service export token in the backend container (exports are intentionally closed)" ;;
-    5) warn "export smoke: some exports are not available (see the problem code per route: source not current or disabled) — not a deploy failure" ;;
+    5) warn "export smoke: some exports are not available (see the problem code per route). EXPORT_NO_HISTORY on a route listed here means the backend sees no data that should already exist: check that it is connected to the right database (DATABASE_URL, volume). Other codes (source not current or disabled) are not a deploy failure" ;;
     1) warn "export smoke: a route timed out or was unreachable; check the port and the backend container" ;;
     *) warn "export smoke did not complete (exit ${smoke_status})" ;;
   esac

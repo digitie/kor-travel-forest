@@ -41,7 +41,7 @@
 | `SOURCE_FEATURE_EMPTY`, `SOURCE_FEATURE_SHRINK_REFUSED` | 0건, 이유 없는 대량 부재 | 아니요 |
 | `SOURCE_FEATURE_CHANGE_REFUSED` | 원천 식별자가 다른 장소를 가리키거나 위치 값이 사라짐 | 아니요 |
 | `FIELD_COMPLETENESS_BLOCKED` | 필드 채움률 검사가 저장을 막음 | 아니요 |
-| `RUN_WORKER_LOST` | 수집 프로세스가 죽음 | 센서 `forest_infra_retry_<작업>`이 한 번 |
+| `RUN_WORKER_LOST` | 수집 프로세스가 죽음 | 센서 `forest_infra_retry_<작업>`이 한 번. [보강 자료](added-sources.md#키와-일정)에는 센서가 없다 |
 | `COLLECTION_FAILED` | 그 밖 | 아니요 |
 
 자료 여럿이 함께 실패하면 사람이 고쳐야 하는 코드를 대표로 적는다.

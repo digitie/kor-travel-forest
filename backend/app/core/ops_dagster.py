@@ -32,6 +32,14 @@ LAUNCHABLE = frozenset({
     "shelter_collection_job", "campground_collection_job", "restroom_collection_job", "geosite_collection_job",
     "park_trail_collection_job", "protected_area_collection_job", "mountain_trail_collection_job",
     "dulle_trail_collection_job", "landslide_forecast_collection_job",
+    "trail_control_collection_job", "visit_course_collection_job", "trail_section_collection_job",
+    "camp_shelter_collection_job", "visitor_office_collection_job", "park_overview_collection_job",
+    "reservation_unit_collection_job", "scenic_resource_collection_job", "viewpoint_collection_job",
+    "recreation_detail_collection_job", "arboretum_detail_collection_job", "healing_forest_collection_job",
+    "barrier_free_trail_collection_job", "garden_collection_job", "kid_forest_collection_job",
+    "renowned_forest_collection_job", "ecotour_place_collection_job", "top_mountain_collection_job",
+    "trail_grade_collection_job", "mountain_info_collection_job", "dulle_section_collection_job",
+    "trail_facility_collection_job", "mountain_peak_collection_job",
 })
 SOURCE_RUN_TAG = "kortravel/operator-source-run"
 SUBMISSION_TAG = "kortravel/ops-submission"

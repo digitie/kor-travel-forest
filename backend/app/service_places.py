@@ -21,20 +21,24 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.geo_query import Bounds, bounds_query, point_query
-from app.core.time_utils import serialize_utc
-from app.models import PlaceId, PlaceList, PlaceListItem, SourceFeature
+from app.core.time_utils import now_utc, serialize_utc
+from app.models import ForestCollectionState, PlaceId, PlaceList, PlaceListItem, SourceFeature, SourceFeatureSupplement
 from app.schemas import (ExportListedPlace, ExportPlace, ExportPlaceBatch, ExportPlaceBatchItem, ExportPlaceDetail, ExportPlaceList,
-                         ExportPlaceListDetail)
+                         ExportPlaceListDetail, ExportPlaceSupplement)
 from app.service_exports import begin_snapshot, bounded, end_snapshot
 from app.services.containing_areas import ContainingAreas
+from app.services.park_supplements import CONTROLS, control_time
 from app.services.place_extras import Extras, read_extras
 from app.services.same_forests import STANDARD, SameForestIndex, SameForests, borrowed
+from app.services.source_feature_types import KST
 from app.services.source_features import DATASETS
 from app.services.source_geometry import in_korea, to_geojson
 
 MAX_PLACES = 500
 MAX_BATCH = 100
 MAX_SEARCH = 50
+#: 장소 하나에 함께 주는 보강 자료. 국립공원에는 여러 해의 통제 이력이 붙는다. 지금 것과 계획은 이 수를 넘어도 자르지 않는다.
+MAX_SUPPLEMENTS = 200
 Datasets = Annotated[list[str] | None, Query(description="데이터셋 이름. 여러 번 쓸 수 있고, 없으면 전체다", max_length=20)]
 
 _COLUMNS = (
@@ -119,12 +123,48 @@ async def _list(session: AsyncSession, rows: Sequence[Any], limit: int, same: Sa
     return ExportPlaceList(items=[ExportPlace(**_place(row, extras, same)) for row in rows[:limit]], truncated=len(rows) > limit)
 
 
+async def _supplements(session: AsyncSession, ids: Sequence[int]) -> tuple[list[ExportPlaceSupplement], int]:
+    """장소에 붙인 보강 자료와 전체 수. 숨긴 기록에 붙은 것도 대표가 함께 준다.
+
+    국립공원에는 여러 해의 통제 이력이 붙는다. 많으면 지난 통제 이력만 오래된 것부터 자른다.
+    """
+    rows = (await session.execute(select(
+        SourceFeature.id, SourceFeature.source, SourceFeature.name, SourceFeature.address, SourceFeature.phone_number, SourceFeature.homepage_url,
+        SourceFeature.attributes_json, SourceFeature.changed_at, SourceFeatureSupplement.match,
+    ).join(SourceFeatureSupplement, SourceFeatureSupplement.supplement_id == SourceFeature.id).where(
+        SourceFeatureSupplement.target_id.in_(ids), SourceFeature.retired_at.is_(None),
+        SourceFeature.source.in_([key for key, dataset in DATASETS.items() if dataset.supplement])))).all()
+    collected = {state.source: serialize_utc(state.last_applied_at) for state in await session.scalars(select(ForestCollectionState).where(
+        ForestCollectionState.source.in_({row.source for row in rows}))) if state.last_applied_at} if rows else {}
+    order = {key: index for index, key in enumerate(DATASETS)}
+    unique = list({row.id: row for row in rows}.values())
+    now = now_utc().astimezone(KST).replace(tzinfo=None)
+    times = {row.id: control_time(row.attributes_json, now) for row in unique if row.source == CONTROLS}
+
+    def place_in_list(row: Any) -> tuple[Any, ...]:
+        when = times[row.id].order if row.id in times else (0, -(row.attributes_json.get("reference_year") or 0))
+        return order[row.source], *when, row.name, row.id
+
+    ordered = sorted(unique, key=place_in_list)
+    past = [row.id for row in ordered if row.id in times and times[row.id].timing == "past"]
+    dropped = set(past[max(MAX_SUPPLEMENTS - (len(ordered) - len(past)), 0):])
+    return [ExportPlaceSupplement(
+        dataset=row.source, title=spec.title, name=row.name, match=row.match, address=row.address, phone_number=row.phone_number,
+        homepage_url=row.homepage_url, attributes=row.attributes_json, attribution=spec.attribution, source_url=spec.source_url,
+        reference_date=row.attributes_json.get("reference_date") or spec.reference_date, caution=spec.supplement.caution,
+        timing=times[row.id].timing if row.id in times else None,
+        collected_at=collected.get(row.source), changed_at=serialize_utc(row.changed_at))
+        for row in ordered if row.id not in dropped and (spec := DATASETS[row.source])], len(ordered)
+
+
 def _datasets(names: list[str] | None) -> list[str]:
     """모르는 이름은 빈 결과가 아니라 오류다. 이름을 잘못 쓴 것을 자료가 없는 것으로 읽지 않게 한다."""
-    if names and (unknown := sorted(set(names) - DATASETS.keys())):
+    places = {key for key, dataset in DATASETS.items() if dataset.supplement is None}
+    if names and (unknown := sorted(set(names) - places)):
         raise HTTPException(422, f"모르는 데이터셋입니다: {', '.join(unknown)[:200]}")
-    # 등록에서 뺀 데이터셋의 행이 DB에 남아 있어도 내지 않는다. 산사태 예보는 장소가 아니라 이름을 대야 나온다.
-    return names or [key for key, dataset in DATASETS.items() if dataset.kind != "notice"]
+    # 등록에서 뺀 데이터셋의 행이 DB에 남아 있어도 내지 않는다. 산사태 예보는 장소가 아니고, 새로 더한 자료는 아직 화면에 내기로 정하지 않았다.
+    # 둘 다 이름을 대야 나온다.
+    return names or [key for key, dataset in DATASETS.items() if key in places and dataset.kind != "notice" and dataset.listed]
 
 
 def _bounds(bounds: Annotated[Bounds, Depends(bounds_query)]) -> Bounds:
@@ -260,8 +300,11 @@ def build_service_place_router(
         shape = await session.scalar(select(SourceFeature.geometry_wkb).where(SourceFeature.id == row.id)) if geometry else None
         same = await forests.get(session)
         extras = await _extras(session, [row.id], same)
+        supplements, total = await _supplements(session, [row.id, *(site.id for site in same.repeated.get(row.id, ()))])
         await end_snapshot(session)
-        return ExportPlaceDetail(**_place(row, extras, same), aliases=list(aliases), geometry=to_geojson(shape) if shape else None)
+        return ExportPlaceDetail(
+            **_place(row, extras, same), aliases=list(aliases), geometry=to_geojson(shape) if shape else None,
+            supplements=supplements, supplements_total=total, supplements_truncated=total > len(supplements))
 
     return router
 

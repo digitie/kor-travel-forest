@@ -28,7 +28,7 @@ def test_schedule_and_resource_contract(name):
     assert job.tags == {
         "kortravelcommon/project": "forest",
         "kortravelcommon/job": f"forest/{name}",
-        "dagster/max_runtime": "14400",
+        "dagster/max_runtime": "3600" if name == "trail_facility_collection_job" else "14400",
         "dagster/max_retries": "1",
         "dagster/retry_on_asset_or_op_failure": "false",
         "kortravelforest/run_group": "reference",

@@ -615,11 +615,13 @@ test("상세를 연 채 확대해도 고른 곳이 그 자리에 있다", async 
   await open(page);
   await row(page, "가평숲자연휴양림").click();
   await expect.poll(() => longitude(page)).toBeCloseTo(127.4, 1);
+  await expect.poll(() => onMap(page, map => map.isMoving())).toBe(false);
   const pin = page.locator('.maplibregl-marker[aria-label^="가평숲자연휴양림"]'), before = await box(pin);
   for (const level of [1, 2, 3]) {
     const zoom = await onMap(page, map => map.getZoom());
     await page.getByRole("button", { name: "확대", exact: true }).click();
-    await expect.poll(() => onMap(page, map => map.getZoom()), `${level}번째`).toBeCloseTo(zoom + 1, 2);
+    // 움직이는 중의 값을 다음 차례의 기준으로 쓰면 그만큼 어긋난다. 멈춘 뒤의 값만 본다.
+    await expect.poll(() => onMap(page, map => map.isMoving() ? 0 : map.getZoom()), `${level}번째`).toBeCloseTo(zoom + 1, 2);
   }
   const after = await box(pin);
   expect(Math.abs(after.x - before.x)).toBeLessThan(8);
@@ -785,5 +787,9 @@ for (const [width, height] of [[390, 844], [1024, 768], [1440, 900]]) test(`${wi
     expect((await box(page.locator(".maplibregl-ctrl-scale"))).y - locate.y - locate.height).toBeGreaterThanOrEqual(8);
   }
   await row(page, "가평숲자연휴양림").click();
-  for (const target of [sheet(page).getByRole("button", { name: "닫기" }), ...await sheet(page).locator(".kt-map-actions > *").all()]) expect(Math.round((await box(target)).height)).toBeGreaterThanOrEqual(48);
+  // 불러오는 동안의 창에도 닫기가 있다. 상세로 바뀌면 그 단추가 사라지고 길찾기·공유가 생기므로 다 뜬 뒤에 잰다.
+  await expect(sheet(page).getByRole("heading", { name: "가평숲자연휴양림" })).toBeVisible();
+  const actions = await sheet(page).locator(".kt-map-actions > *").all();
+  expect(actions.length).toBeGreaterThan(0);
+  for (const target of [sheet(page).getByRole("button", { name: "닫기" }), ...actions]) expect(Math.round((await box(target)).height)).toBeGreaterThanOrEqual(48);
 });

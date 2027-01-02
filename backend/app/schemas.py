@@ -111,11 +111,12 @@ class ExportSourceDataset(BaseModel):
     title: str
     provider: str
     entity_type: str
-    kind: Literal["place", "route", "area", "notice"]
+    kind: Literal["place", "route", "area", "notice", "supplement"] = Field(description="`supplement`는 다른 장소에 붙이는 자료다. 장소 번호가 없다")
     category: str = Field(description="kor-travel-map 분류 코드")
     attribution: str
     source_url: str
     reference_date: str | None = Field(default=None, description="자료가 말하는 날. 화면에 출처와 함께 적는다. 항목마다 다르거나 계속 바뀌는 자료는 비어 있다")
+    caution: str | None = Field(default=None, description="값과 함께 보여 줄 주의. 탐방로 통제는 지금의 통제 여부가 아니라는 말이 들어 있다")
     subsets: dict[str, str] = Field(description="자료 번호와 이름. 자료가 하나뿐이면 비어 있다")
 
 
@@ -202,7 +203,34 @@ class ExportPlace(BaseModel):
     retired_at: datetime | None = Field(default=None, description="원천에서 사라진 것을 확인한 시각. 나머지 값은 마지막으로 받은 내용이다")
 
 
+class ExportPlaceSupplement(BaseModel):
+    """다른 자료가 이 장소에 대해 알려 주는 것. 그 자료의 출처와 주의를 함께 보여 준다."""
+
+    dataset: str
+    title: str = Field(description="자료 이름")
+    name: str
+    match: str = Field(description="붙인 근거. `name` 이름이 같음, `section` 이 길의 일부 구간, `park` 이 국립공원 전체의 자료, "
+                       "`trail_unknown` 이 국립공원의 탐방로인데 어느 탐방로인지 확인 안 됨(`name`에 구간이 적혀 있다), "
+                       "`kept` 장소의 이름이 바뀌어 지금 규칙으로는 붙지 않는 이전의 짝")
+    timing: Literal["current", "unknown", "planned", "past"] | None = Field(default=None, description="통제 자료에 적힌 날짜로 본 때. `current`는 적힌 기간에 "
+        "오늘이 들거나, 올린 지 30일이 안 됐거나, 끝을 적지 않았거나 읽지 못한 것이다. `unknown`은 날짜를 읽지 못한 것이다. 조회할 때 계산하므로 "
+        "이것이 바뀌어도 `revision`은 오르지 않는다. 지금 통제하는지, 열렸는지를 뜻하지 않는다. 다른 자료는 null이다")
+    address: str | None = None
+    phone_number: str | None = None
+    homepage_url: str | None = None
+    attributes: dict = Field(description="자료별 값. 값이 없으면 null이다")
+    attribution: str = Field(description="화면에 적을 출처")
+    source_url: str
+    reference_date: str | None = Field(default=None, description="자료가 말하는 날")
+    caution: str | None = Field(default=None, description="값과 함께 보여 줄 주의")
+    collected_at: datetime | None = Field(description="이 자료를 제공기관에서 마지막으로 받은 시각. 화면에 함께 보여 주어 오래된 값을 지금 값으로 읽지 않게 한다")
+    changed_at: datetime
+
+
 class ExportPlaceDetail(ExportPlace):
+    supplements: list[ExportPlaceSupplement] = Field(default=[], description="이 장소에 붙인 보강 자료. 통제는 지금 것, 때를 모르는 것, 계획, 최근 이력 순이다")
+    supplements_total: int = Field(default=0, description="붙인 보강 자료의 전체 수. `supplements`의 수보다 크면 나머지를 잘랐다")
+    supplements_truncated: bool = Field(default=False, description="지난 통제 이력이 많아 오래된 것을 잘랐다. 지난 것이 아닌 통제와 다른 자료는 자르지 않는다")
     aliases: list[UUID] = Field(description="같은 장소를 가리키는 다른 번호")
     geometry: ExportSourceGeometry | None = None
 

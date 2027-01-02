@@ -61,11 +61,11 @@ groups:
           summary: "Forest has not reported provider key status"
           description: "The backend is reachable but does not report key readability. Check the deployed backend version."
 
-      # 산사태 예보를 뺀 원천은 한 달에 한 번 받는다. 45일은 정기 수집 한 번과 2주의 여유다. 내보내기는 93일에 멈춘다
+      # 산사태 예보와 탐방로 통제를 뺀 원천은 한 달에 한 번 받는다. 45일은 정기 수집 한 번과 2주의 여유다. 내보내기는 93일에 멈춘다
       # (`forest_source_stale_threshold_seconds`). 한 번도 성공하지 않은 원천은 지표가 없어 보지 않는다.
       - alert: KorTravelForestSourceStale
         expr: |
-          max by (source) (forest_source_last_success_age_seconds{job="kor-travel-forest-backend",source!="krforest_landslide_forecast_issues"}) > 3888000
+          max by (source) (forest_source_last_success_age_seconds{job="kor-travel-forest-backend",source!~"krforest_landslide_forecast_issues|knps_trail_controls"}) > 3888000
         for: 1h
         keep_firing_for: 15m
         labels:
@@ -73,6 +73,75 @@ groups:
         annotations:
           summary: "A Forest dataset has not been refreshed for 45 days"
           description: "{{ $labels.source }} last succeeded {{ $value | humanizeDuration }} ago; it is collected monthly. Check that its schedule and forest_collection_rerun are on, then the last run of its job. Exports stop at 93 days."
+
+      # 탐방로 통제는 날마다 받는다. 하루를 놓친 것은 다음 날 메우고, 이틀 잇따라 놓치면 알린다. 내보내기는 3일에 멈춘다.
+      - alert: KorTravelForestTrailControlStale
+        expr: |
+          max by (source) (forest_source_last_success_age_seconds{job="kor-travel-forest-backend",source="knps_trail_controls"}) > 180000
+        for: 1h
+        keep_firing_for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "National park trail controls are out of date"
+          description: "Trail controls last succeeded {{ $value | humanizeDuration }} ago; they are collected daily. Check that the schedule is on, then the last run of trail_control_collection_job. Exports stop at 3 days."
+
+      # 탐방로 통제는 짝이 크게 줄어도 거절하지 않고 저장한다. 그래서 줄어든 것은 여기서 알린다. 하루 전과 이레 전의 같은 시각과 견준다. 이레 전은 날마다 조금씩
+      # 주는 것을 잡는다. 짝이 하나도 없으면 그 표는 지표에 없다. 다른 자료의 짝이 나오고 있을 때만 0으로 본다. 재시작해 지표가 모두 없거나 견줄 때의 값이 없으면 알리지 않는다.
+      - alert: KorTravelForestTrailControlLinksDropped
+        expr: |
+          (
+            (sum(max by (match) (forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls"})) or 0 * count(forest_source_links{job="kor-travel-forest-backend"}))
+            < 0.8 * sum(max by (match) (forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls"} offset 1d))
+          )
+          or
+          (
+            (sum(max by (match) (forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls"})) or 0 * count(forest_source_links{job="kor-travel-forest-backend"}))
+            < 0.8 * sum(max by (match) (forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls"} offset 7d))
+          )
+        for: 1h
+        keep_firing_for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Many national park trail controls are no longer shown"
+          description: "{{ $value }} trail controls are attached to a park or trail now, down more than 20% from 1 or 7 days ago. The collection itself succeeded. Compare the last runs of trail_control_collection_job and protected_area_collection_job, and check whether park names or the source changed."
+
+      # 통제는 그대로인데 탐방로를 찾지 못하게 된 때다. 준 것의 절반 이상이 `trail_unknown`으로 옮겨 갔을 때만 알린다.
+      - alert: KorTravelForestTrailControlTrailsLost
+        expr: |
+          (
+            (
+              (sum(max by (match) (forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="name"})) or 0 * count(forest_source_links{job="kor-travel-forest-backend"}))
+              < 0.8 * sum(max by (match) (forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="name"} offset 1d))
+            )
+            and on()
+            (
+              (sum(max by (match) (forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="trail_unknown"})) or 0 * count(forest_source_links{job="kor-travel-forest-backend"}))
+              - (sum(max by (match) (forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="trail_unknown"} offset 1d)) or 0 * count(forest_source_links{job="kor-travel-forest-backend"} offset 1d))
+              >= 0.5 * (sum(max by (match) (forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="name"} offset 1d)) - (sum(max by (match) (forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="name"})) or 0 * count(forest_source_links{job="kor-travel-forest-backend"})))
+            )
+          )
+          or
+          (
+            (
+              (sum(max by (match) (forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="name"})) or 0 * count(forest_source_links{job="kor-travel-forest-backend"}))
+              < 0.8 * sum(max by (match) (forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="name"} offset 7d))
+            )
+            and on()
+            (
+              (sum(max by (match) (forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="trail_unknown"})) or 0 * count(forest_source_links{job="kor-travel-forest-backend"}))
+              - (sum(max by (match) (forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="trail_unknown"} offset 7d)) or 0 * count(forest_source_links{job="kor-travel-forest-backend"} offset 7d))
+              >= 0.5 * (sum(max by (match) (forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="name"} offset 7d)) - (sum(max by (match) (forest_source_links{job="kor-travel-forest-backend",source="knps_trail_controls",match="name"})) or 0 * count(forest_source_links{job="kor-travel-forest-backend"})))
+            )
+          )
+        for: 1h
+        keep_firing_for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Many trail controls lost their trail"
+          description: "{{ $value }} trail controls match a trail by name now, down more than 20% from 1 or 7 days ago, and many moved to trail_unknown (shown only on the park). Check whether trail names changed in knps_trails or knps_trail_controls, then fix the name rule."
 
       # 산사태 예보는 한국 시각 5~10월에 매시간, 나머지 달에 4시간마다 받는다. 두 번 잇따라 놓치면 알린다. 내보내기는 3시간(나머지 달 12시간)에 멈춘다.
       # 5월 1일은 04:00부터 짧은 기준을 쓴다. 그 전까지는 앞 달의 주기로 받은 것이 정상이다.

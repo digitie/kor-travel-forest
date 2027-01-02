@@ -32,8 +32,8 @@ from krforest.models import LandslideForecastIssue
 from krforest.parser import parse_datetime
 
 from app.core.time_utils import now_utc
-from app.services.collection_failures import MissingServiceKeyError, SourceFileError
-from app.services.provider_files import sido_of
+from app.services.collection_failures import SourceFileError
+from app.services.provider_files import service_key, sido_of
 from app.services.provider_transport import ProviderTransport
 from app.services.source_feature_identity import make_payload_hash, normalize_korean_text
 from app.services.source_feature_types import FetchContext, Fetched, SelectContext, Selection, SourceFeatureRecord
@@ -69,9 +69,7 @@ class ForecastRows:
 
 
 async def fetch_landslide_forecasts(context: FetchContext, *, transport: httpx.AsyncBaseTransport | None = None) -> Fetched:
-    key = context.settings.data_go_kr_service_key
-    if not key:
-        raise MissingServiceKeyError(f"{context.source}: DATA_GO_KR_SERVICE_KEY를 쓸 수 없습니다(없거나 저장한 값을 읽지 못함)")
+    key = service_key(context)
     borrowed = ProviderTransport(transport)
     client = ForestClient(api_key=key, http_transport=borrowed)
     rows: list[LandslideForecastIssue] = []

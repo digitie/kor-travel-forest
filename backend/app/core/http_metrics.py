@@ -17,13 +17,13 @@ from kortravelcommon.prometheus_http import (
 from kortravelcommon.provider_keys.metrics import provider_keys_exposition
 from kortravelcommon.sync_freshness_metrics import collect_scrape_group
 from kortravelcommon.web.metrics_auth import bearer_metrics_dependency
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core import ops_live
 from app.core.admin_headers import ROLES_HEADER, SECRET_HEADER
 from app.core.config import Settings
 from app.core.time_utils import now_utc, serialize_utc
-from app.models import ForestCollectionState
+from app.models import ForestCollectionState, SourceFeature, SourceFeatureSupplement
 from app.service_exports import reference_stale_after
 from app.services.source_features import DATASETS
 
@@ -55,7 +55,18 @@ async def _source_gauges(session_factory, settings: Settings) -> list[str]:
     return lines
 
 
-_READS = {"source_freshness": _source_gauges}
+async def _link_gauges(session_factory, _settings: Settings) -> list[str]:
+    """보강 자료가 붙은 짝의 수. `name`이 줄고 `trail_unknown`이나 `kept`가 늘면 원천이나 장소의 이름이 바뀐 것이다."""
+    table = SourceFeatureSupplement
+    async with session_factory() as session:
+        rows = (await session.execute(select(SourceFeature.source, table.match, func.count()).join(
+            SourceFeature, SourceFeature.id == table.supplement_id).group_by(SourceFeature.source, table.match).order_by(
+            SourceFeature.source, table.match))).all()
+    return ["# TYPE forest_source_links gauge", *(
+        f'forest_source_links{{source="{escape_label_value(source)}",match="{escape_label_value(match)}"}} {count}' for source, match, count in rows)]
+
+
+_READS = {"source_freshness": _source_gauges, "source_links": _link_gauges}
 
 
 class HttpMetrics:

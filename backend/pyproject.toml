@@ -23,10 +23,10 @@ dependencies = [
   "httpx==0.29.0",
   "python-datagokr-api @ git+https://github.com/digitie/python-datagokr-api@15663cd1d3db64ddd52d0ba6776b4aeeb72a127e",
   # 수목원, 산림복지, 등산로, 둘레길, 산사태. SHP를 읽는다.
-  "python-krforest-api @ git+https://github.com/digitie/python-krforest-api@64890741fd8c323e9a5400ece5601ea5232a9cd4",
-  "python-krmount-api @ git+https://github.com/digitie/python-krmount-api@d55e39d1a2bada3ca7d7ef4b53c6d70952ddb613",
+  "python-krforest-api @ git+https://github.com/digitie/python-krforest-api@0db9a07ffe1a3d848133c81e993e983e2d511a43",
+  "python-krmount-api @ git+https://github.com/digitie/python-krmount-api@0c7d6cc209273acca42e499bf44c2a12df87c700",
   # 국립공원 시설, 지질명소, 탐방로, 경계. SHP를 읽으려면 geo extra가 필요하다.
-  "python-knps-api[geo] @ git+https://github.com/digitie/python-knps-api@0bb7a05604354f0147d70e648bada2a34f5459e8",
+  "python-knps-api[geo] @ git+https://github.com/digitie/python-knps-api@e1cfe40befb1338c63784adcc6b27e06be661864",
   "python-multipart>=0.0.32,<1.0",
   "pydantic==2.14.4",
   "pydantic-core==2.50.5",

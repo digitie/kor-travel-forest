@@ -15,9 +15,10 @@ backend 컨테이너 안에서만 실행한다.
 종료 코드(우선순위 순):
 3 = 설정 불일치 — 토큰이 설정됐는데 404, 또는 토큰이 32자보다 짧아 export가 닫혀 있다(토큰·허용 peer·라우터 확인).
 1 = 어느 경로든 시간 초과·연결 실패다(포트·기동 상태 확인).
-5 = 일부 경로가 2xx가 아니다 — 대개 원천이 아직 수집되지 않았거나 최신이 아니다(problem `code`로 구분), 배포 문제가 아니다.
+5 = 일부 경로가 2xx가 아니다 — 대개 원천이 최신이 아니다(problem `code`로 구분), 배포 문제가 아니다.
 4 = 토큰이 없어 건너뜀 — export가 의도적으로 닫혀 있다(이 확인은 하지 않았다).
-0 = 모두 2xx.
+0 = 모두 2xx이거나, 나머지가 한 번도 받지 않은 보강 자료(`ADDED_ROUTES`)다. 켜기 전까지 이 상태가 정상이라 `not_collected`로 따로 센다.
+    원래 있던 자료가 `EXPORT_NO_HISTORY`이면 5다. 빈 DB에 잘못 붙은 것일 수 있다.
 """
 from __future__ import annotations
 
@@ -35,7 +36,7 @@ TOKEN_HEADER = "x-kor-travel-forest-service-token"
 MIN_TOKEN_LENGTH = 32
 PREFIX = "/v1/service/exports"
 #: 현재 집합 경로(limit=1).
-ROUTES = (
+_BASE_ROUTES = (
     "/source-features/krforest_recreation_forests?limit=1",
     "/source-features/krforest_arboretums?limit=1",
     "/source-features/krforest_welfare?limit=1",
@@ -52,7 +53,36 @@ ROUTES = (
     "/source-features/krforest_dulle_trails?limit=1",
     "/source-features/krforest_landslide_forecast_issues?limit=1",
 )
+#: 2027년에 더한 보강 자료. 켜기 전까지 받은 적이 없는 것이 정상이다(`ADDED_DATASETS`, 시험이 대조한다).
+ADDED_ROUTES = (
+    "/source-features/knps_trail_controls?limit=1",
+    "/source-features/knps_visit_courses?limit=1",
+    "/source-features/knps_trail_sections?limit=1",
+    "/source-features/knps_camp_shelters?limit=1",
+    "/source-features/knps_visitor_offices?limit=1",
+    "/source-features/knps_park_overviews?limit=1",
+    "/source-features/knps_reservation_units?limit=1",
+    "/source-features/knps_scenic_resources?limit=1",
+    "/source-features/knps_viewpoints?limit=1",
+    "/source-features/krforest_recreation_details?limit=1",
+    "/source-features/krforest_arboretum_details?limit=1",
+    "/source-features/krforest_healing_forests?limit=1",
+    "/source-features/krforest_barrier_free_trails?limit=1",
+    "/source-features/krforest_gardens?limit=1",
+    "/source-features/krforest_kid_forests?limit=1",
+    "/source-features/krforest_renowned_forests?limit=1",
+    "/source-features/krforest_ecotour_places?limit=1",
+    "/source-features/krforest_top_mountains?limit=1",
+    "/source-features/krforest_trail_grades?limit=1",
+    "/source-features/krforest_mountain_infos?limit=1",
+    "/source-features/krforest_dulle_sections?limit=1",
+    "/source-features/krmount_trail_facilities?limit=1",
+    "/source-features/krmount_peaks?limit=1",
+)
+ROUTES = _BASE_ROUTES + ADDED_ROUTES
 EXIT_OK, EXIT_UNREACHABLE, EXIT_CONFIG, EXIT_SKIPPED, EXIT_UNAVAILABLE = 0, 1, 3, 4, 5
+#: 한 번도 받지 않은 자료의 problem code(`app.core.problems.ProblemCode.EXPORT_NO_HISTORY`).
+NO_HISTORY = "EXPORT_NO_HISTORY"
 _PROBLEM_CODE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
 _MAX_ERROR_BODY = 4096
 
@@ -104,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"export smoke: service export token is set but shorter than {MIN_TOKEN_LENGTH} characters; "
               "exports stay closed (404)", flush=True)
         return EXIT_CONFIG
-    counts = {"ok": 0, "not_found": 0, "unreachable": 0, "unavailable": 0}
+    counts = {"ok": 0, "not_found": 0, "unreachable": 0, "unavailable": 0, "not_collected": 0}
     for path in ROUTES:
         status, code, latency_ms = _call(args.host, args.port, path, token, args.timeout_seconds)
         suffix = f" {code}" if code else ""
@@ -115,6 +145,8 @@ def main(argv: list[str] | None = None) -> int:
             counts["not_found"] += 1
         elif not status.isdigit():
             counts["unreachable"] += 1
+        elif code == NO_HISTORY and path in ADDED_ROUTES:
+            counts["not_collected"] += 1
         else:
             counts["unavailable"] += 1
     del token
