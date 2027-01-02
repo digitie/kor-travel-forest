@@ -152,7 +152,9 @@ def test_one_list_comes_in_its_own_order_with_retired_places(client, place, tmp_
     assert [(row["position"], row["name"], row["place"]["name"], row["place"]["retired_at"] is None) for row in answer["items"]] == [
         (3, "첫째", "다른 수목원", True), (40, "둘째", "국립수목원", False)]
     assert answer["items"][1]["item_id"] == str(uuid5(LISTS["2025-2026"], str(place)))
-    assert answer["items"][0]["place"] == {key: value for key, value in client.get(f"{PATH}/{other}").json().items() if key not in ("aliases", "geometry")}
+    only_in_detail = {"aliases", "geometry", "supplements", "supplements_truncated"}
+    detail = client.get(f"{PATH}/{other}").json()
+    assert answer["items"][0]["place"] == {key: value for key, value in detail.items() if key not in only_in_detail}
     # 토큰이 틀렸거나 조회가 꺼진 404의 `code`는 없는 경로와 같다. 소비자는 이것으로 둘을 가른다.
     unknown = client.get(f"{PATH}/lists/{uuid4()}")
     assert (unknown.status_code, unknown.json()["code"]) == (404, "PLACE_LIST_NOT_FOUND")
