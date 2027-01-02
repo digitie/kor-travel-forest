@@ -86,7 +86,6 @@
   .forest section .note.lead { padding-top: 0; }
   .first-list { padding-top: 16px; border-top: 1px solid var(--kt-border); }
   .sources { margin: 0; padding: 0; list-style: none; }
-  .forest .sources .source-group { margin: 0; padding: 4px 0 10px; }
   .sources li:has(.source-group):not(:first-child) { margin-top: 14px; }
   .sources li { padding: 12px 18px; border-top: 1px solid var(--kt-border); }
   .sources a { color: var(--kt-brand); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
@@ -139,6 +138,7 @@
   .forest .kt-map-row:has([data-chosen]) { background: var(--kt-brand-tint); }
   .forest .kt-detail-sheet-close { width: 48px; height: 48px; margin: -4px -6px 0 0; border-radius: 50%; background: var(--kt-surface-subtle); }
   .forest :is(.kt-map-shell-head, .kt-detail-sheet-header, .kt-map-row, .course, .kt-map-facts, .kt-map-actions, .kt-map-section, .kt-map-state, .kt-map-shell-results > .kt-map-quiet, .search-failure, .sources li, .note, .numbers) { padding-inline: 20px; }
+  .forest .sources li > .source-group { padding: 4px 0 10px; }
   .forest .kt-map-shell-foot { padding-left: 20px; }
   .forest .big-profile { margin-inline: 20px; }
   .forest .back { width: 48px; height: 48px; }

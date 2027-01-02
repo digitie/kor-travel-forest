@@ -78,6 +78,8 @@ test("출처를 기관별로 묶는다", async ({ page }) => {
   await open(page);
   await page.getByRole("button", { name: "자료 출처 모두 보기" }).click();
   await expect(sheet(page).getByRole("heading", { level: 3 })).toHaveText(["산림청", "국립공원공단", "산림청과 산하 기관"]);
+  const left = async (role: "heading" | "link", name: string) => (await sheet(page).getByRole(role, { name, exact: true }).boundingBox())!.x;
+  expect(await left("heading", "국립공원공단")).toBe(await left("link", "국립공원 탐방로 통제"));
   await expect(sheet(page)).toContainText("브이월드의 주소 좌표를 씁니다.");
 });
 
