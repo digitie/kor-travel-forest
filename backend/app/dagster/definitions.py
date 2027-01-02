@@ -385,7 +385,12 @@ async def _collect(session: AsyncSession, settings: Settings, dataset: SourceDat
     """수집을 마친 뒤 좌표가 없는 곳의 위치를 찾는다. 수집의 성공은 이미 저장했다."""
     result = await SourceFeatureCollectionService(settings, dataset).collect(session)
     if dataset.key in ADDRESS_DATASETS:
-        result["positions"] = await locate_addresses(session, settings, dataset.key, run_id=result["run_id"])
+        try:
+            result["positions"] = await locate_addresses(session, settings, dataset.key, run_id=result["run_id"])
+        except Exception as exc:  # noqa: BLE001 — 위치를 찾지 못해도 받은 자료는 그대로다. 다음 실행이 이어 찾는다.
+            result["positions"] = {"stopped": type(exc).__name__}
+            logging.getLogger("app.services.address_positions").error(
+                "주소로 위치를 찾다가 멈췄습니다: source=%s %s", dataset.key, type(exc).__name__)
     return result
 
 

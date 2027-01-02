@@ -137,3 +137,29 @@ def test_collection_lifecycle_stays_in_one_event_loop(monkeypatch) -> None:
     [output] = [event for event in result.all_events if event.event_type_value == "STEP_OUTPUT"]
     assert {key: value.value for key, value in output.event_specific_data.metadata.items()} == {
         "status": "success", "collection_run_id": 7, "received": 5, "stored": 4, "added": 1, "changed": 2, "retired": 3}
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_a_collection_succeeds_even_when_positions_are_not_found(monkeypatch, broken) -> None:
+    """VWorld 키가 없거나 위치를 찾다가 멈춰도 수집은 성공이고, 이유가 실행 결과에 남는다."""
+    async def collect(self, session):
+        assert self.settings.vworld_api_key is None
+        return {"status": "success", "run_id": 7, "received": 5, "stored": 4, "added": 1, "changed": 2, "retired": 3}
+
+    async def locate(_session, settings, dataset, *, run_id):
+        assert (settings.vworld_api_key, dataset, run_id) == (None, "krforest_kid_forests", 7)
+        if broken:
+            raise RuntimeError("server-key-value")
+        return {"results": {"산 번지": 2, "아직 찾지 않음": 3}, "stopped": "VWorld 키가 없어 찾지 않았습니다"}
+
+    async def run_with_session(_settings, action, *args, max_runtime_seconds, **kwargs):
+        return await action(None, *args, **kwargs)
+
+    monkeypatch.setattr(dagster_definitions, "_settings", lambda _dataset: Settings())
+    monkeypatch.setattr(dagster_definitions, "_run_with_session", run_with_session)
+    monkeypatch.setattr(dagster_definitions, "locate_addresses", locate)
+    monkeypatch.setattr(SourceFeatureCollectionService, "collect", collect)
+    result = definitions.get_job_def("kid_forest_collection_job").execute_in_process()
+    [output] = [event for event in result.all_events if event.event_type_value == "STEP_OUTPUT"]
+    shown = output.event_specific_data.metadata["주소로 위치 찾기"].value
+    assert shown["stopped"] == ("RuntimeError" if broken else "VWorld 키가 없어 찾지 않았습니다")
