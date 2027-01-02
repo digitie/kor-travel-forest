@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { CENTER, FOREST, mock, SECOND, TRAIL } from "./fixtures";
-import { list, onMap, open, PHONE, row, sheet } from "./screen";
+import { CENTER, FOREST, mock, PLAIN, SECOND, TRAIL } from "./fixtures";
+import { expectLeft, expectMoved, expectSpot, list, onMap, open, openAfter, PHONE, press, records, row, sheet, spot } from "./screen";
 
 const PC = { width: 1440, height: 900 };
 const SIZES = [["휴대폰", PHONE], ["PC", PC]] as const;
@@ -9,32 +9,6 @@ const chip = (page: Page) => page.getByRole("button", { name: "이전 위치로"
 const picker = (page: Page) => page.getByRole("region", { name: "겹친 장소 고르기" });
 const results = (page: Page) => page.getByRole("region", { name: "검색 결과" });
 const place = (page: Page, name = "가평숲자연휴양림") => sheet(page).getByRole("heading", { name });
-
-/** 멈춘 지도의 자리. */
-async function spot(page: Page) {
-  await expect.poll(() => onMap(page, map => map.isMoving())).toBe(false);
-  return onMap(page, map => { const { lng, lat } = map.getCenter(); return { lng, lat, zoom: map.getZoom() }; });
-}
-async function expectSpot(page: Page, wanted: Awaited<ReturnType<typeof spot>>) {
-  await expect.poll(async () => { const at = await spot(page); return Math.max(Math.abs(at.lng - wanted.lng), Math.abs(at.lat - wanted.lat), Math.abs(at.zoom - wanted.zoom)); }).toBeLessThan(.001);
-}
-async function expectMoved(page: Page, from: Awaited<ReturnType<typeof spot>>) {
-  await expect.poll(async () => { const at = await spot(page); return Math.abs(at.lng - from.lng) + Math.abs(at.lat - from.lat) + Math.abs(at.zoom - from.zoom); }).toBeGreaterThan(.05);
-}
-/** 이 화면에서 연 창의 기록 수. 닫은 뒤 빈 기록이 남지 않았는지 본다. */
-const records = (page: Page) => page.evaluate(() => (history.state as { ktBack?: { above: number } } | null)?.ktBack?.above ?? 0);
-/** 앞 페이지를 하나 두고 지도를 연다. 열린 것이 없을 때의 뒤로 가기가 그리로 가야 한다. */
-async function openAfter(page: Page, query = "") {
-  await page.route("**/before", route => route.fulfill({ contentType: "text/html; charset=utf-8", body: "<title>앞 페이지</title>" }));
-  await page.goto("/before");
-  return open(page, query);
-}
-/** 지도 표식을 누른다. 시트에 가려도 키보드로는 누를 수 있다. */
-async function press(page: Page, name: string) {
-  await page.locator(`.maplibregl-marker[aria-label^="${name}"]`).focus();
-  await page.keyboard.press("Enter");
-}
-const expectLeft = (page: Page) => expect(page).toHaveTitle("앞 페이지");
 
 for (const [name, size] of SIZES) test.describe(name, () => {
   test.use({ viewport: size });
@@ -103,7 +77,7 @@ for (const [name, size] of SIZES) test.describe(name, () => {
     await mock(page);
     await page.route("**/v1/public/trails/**", route => route.fulfill({ json: { ...TRAIL, facilities: [hut] } }));
     await page.route("**/v1/public/places/5555*", route => route.fulfill({ json: { ...hut, label: "대피소",
-      address: null, phone_number: null, homepage_url: null, operating_status: null, facts: [], source: TRAIL.source, trail_id: null, retired_at: null, nearby_trails: [] } }));
+      address: null, phone_number: null, homepage_url: null, operating_status: null, facts: [], source: TRAIL.source, trail_id: null, retired_at: null, nearby_trails: [], ...PLAIN } }));
     await openAfter(page);
     const first = await spot(page);
     await row(page, "북한산").click();
@@ -315,7 +289,7 @@ for (const [name, size] of SIZES) test.describe(name, () => {
   test("겹친 장소 고르기 창은 뒤로 가기로 닫히고, 고른 상세를 닫으면 다시 열린다", async ({ page }) => {
     await mock(page);
     await page.route("**/v1/public/places/4444*", route => route.fulfill({ json: { id: "44444440-4444-4444-8444-444444444444", kind: "geosite", icon: "geosite", name: "석굴", label: "지질명소", longitude: 128, latitude: 36, caption: "",
-      address: null, phone_number: null, homepage_url: null, operating_status: null, facts: [], source: TRAIL.source, trail_id: null, retired_at: null, nearby_trails: [] } }));
+      address: null, phone_number: null, homepage_url: null, operating_status: null, facts: [], source: TRAIL.source, trail_id: null, retired_at: null, nearby_trails: [], ...PLAIN } }));
     await openAfter(page);
     const before = await spot(page), bunch = page.getByRole("button", { name: "2곳 묶음, 눌러 고르기" });
     await bunch.click();
@@ -608,7 +582,7 @@ test("산의 시설 고르기 창을 닫으면 초점이 지도로 간다", asyn
   await mock(page);
   await page.route("**/v1/public/trails/**", route => route.fulfill({ json: { ...TRAIL, facilities: [hut(0), hut(1)] } }));
   await page.route("**/v1/public/places/5555*", route => route.fulfill({ json: { ...hut(0), label: "대피소",
-    address: null, phone_number: null, homepage_url: null, operating_status: null, facts: [], source: TRAIL.source, trail_id: null, retired_at: null, nearby_trails: [] } }));
+    address: null, phone_number: null, homepage_url: null, operating_status: null, facts: [], source: TRAIL.source, trail_id: null, retired_at: null, nearby_trails: [], ...PLAIN } }));
   await open(page);
   await row(page, "북한산").click();
   await expect(place(page, "북한산 산길 2개")).toBeVisible();

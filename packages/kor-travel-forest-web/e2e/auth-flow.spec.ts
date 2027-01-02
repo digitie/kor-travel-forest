@@ -178,7 +178,7 @@ for (const from of ["검색 결과의 장소", "산에서 연 산길"]) test(`�
   const refuse = (route: Route) => route.fulfill({ status: 401 });
   await page.route("**/v1/public/**", refuse);
   // 새 자료를 묻게 한다. 움직이던 지도가 먼저 물었으면 이미 만료 화면이다.
-  await page.getByRole("button", { name: "지질명소", exact: true }).click({ timeout: 3000 }).catch(() => {});
+  await page.getByRole("button", { name: "볼거리", exact: true }).click({ timeout: 3000 }).catch(() => {});
   await expect(page.getByText("로그인이 만료됐습니다")).toBeVisible();
   await expect.poll(() => page.evaluate(() => (history.state as { ktBack?: { above: number } } | null)?.ktBack?.above ?? 0)).toBe(0);
   await page.unroute("**/v1/public/**", refuse);

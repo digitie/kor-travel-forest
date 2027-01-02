@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import type { Course, Trail } from "./api";
-import { bookingName, climb, countText, courseLine, courseSubtitle, courseTitle, courseWarning, directionsUrl, oldSourceNote, profilePath, scaleOf, sortCourses, sortsOf, sourceText } from "./format";
+import type { Control, Course, Hidden, Trail } from "./api";
+import { attachedSourceText, bookingName, climb, controlText, controlYears, countText, courseLine, courseSubtitle, courseTitle, courseWarning, directionsUrl, hiddenText, oldSourceNote, profilePath, scaleOf, sortCourses, sortsOf, sourceText } from "./format";
 import { queryOf, viewsFromQuery } from "./views";
 
 const course = (values: Partial<Course> = {}): Course => ({
   id: "1", label: "12번 길", start_name: null, length_meters: 5000, ascent_meters: 400, descent_meters: 380, highest_meters: 736, lowest_meters: 100,
-  profile: [100, 700, 120], is_loop: false, part_count: 1, lines: [[[127, 37], [127.1, 37.1]]], ...values });
+  profile: [100, 700, 120], is_loop: false, part_count: 1, lines: [[[127, 37], [127.1, 37.1]]], sections: [], ...values });
 const source = { title: "숲길 코스", attribution: "한국등산·트레킹지원센터", reference_date: null, url: "https://example.test" };
-const trail = (courses: Course[], facilities: Trail["facilities"] = []): Trail => ({ id: "북한산", name: "북한산", longitude: 127, latitude: 37, source, courses, facilities });
+const trail = (courses: Course[], facilities: Trail["facilities"] = []): Trail => ({ id: "북한산", name: "북한산", longitude: 127, latitude: 37, source, courses, facilities, sections: [], park: null });
 
 describe("산길 이름", () => {
   it("출발지가 있으면 출발지를, 없으면 산 이름과 번호를 적는다", () => {
@@ -59,7 +59,28 @@ it("안내 문구", () => {
   expect(oldSourceNote({ ...source, reference_date: "2022-01-12" }, new Date("2026-12-23"))).toBe("2022년 자료입니다. 지금과 다를 수 있습니다.");
   expect(oldSourceNote({ ...source, reference_date: "2026-11-10" }, new Date("2026-12-23"))).toBeNull();
   expect(sourceText(old)).toBe("출처 한국등산·트레킹지원센터, 2014년 12월 19일 기준");
-  expect(countText({ park: 2, trail: 1000 })).toBe("산길 1,000, 국립공원 시설 2");
+  expect(countText({ park: 2, trail: 1000 })).toBe("산길 1,000, 국립공원 2");
+});
+
+it("더 확대해야 나오는 종류", () => {
+  const hidden: Hidden[] = [{ kind: "trail", label: "봉우리", min_zoom: 11 }, { kind: "geosite", label: "조망점", min_zoom: 11 }, { kind: "restroom", label: "화장실", min_zoom: 11 }];
+  const map = { counts: { trail: 3, geosite: 2 }, truncated: false, items: [], clusters: [], hidden };
+  expect(hiddenText(map)).toBe("봉우리, 조망점, 화장실은 더 확대하면 나옵니다.");
+  expect(hiddenText({ ...map, hidden: hidden.slice(0, 1) })).toBe("봉우리는 더 확대하면 나옵니다.");
+  expect(hiddenText({ ...map, truncated: true })).toBe("화장실은 더 확대하면 나옵니다.");
+  expect(hiddenText({ ...map, hidden: [] })).toBeNull();
+});
+
+it("붙인 자료의 문구", () => {
+  const past = (line: string): Control => ({ timing: "past", name: "가 ~ 나", line, trail_unknown: false });
+  expect(controlYears([past("2025년, 7월 (3일), 호우"), past("낙석, 2023-11-15 ~ 2023-12-01"), past("기간은 별도 안내")])).toBe("2023년~2025년");
+  expect(controlYears([past("2025년, 7월")])).toBe("2025년");
+  expect(controlYears([past("기간은 별도 안내")])).toBeUndefined();
+  expect(controlText(7, "4.2km")).toBe("4.2km, 통제 공지와 이력 7건");
+  expect(controlText(0, "4.2km")).toBe("4.2km");
+  expect(controlText(null, "")).toBe("");
+  expect(attachedSourceText({ ...source, reference_date: "2026-05-31", collected_at: "2027-01-02T03:10:00Z" })).toBe("한국등산·트레킹지원센터, 2026년 5월 31일 기준, 2027년 1월 2일 받음");
+  expect(attachedSourceText({ ...source, collected_at: null })).toBe("한국등산·트레킹지원센터");
 });
 
 it("밖으로 나가는 링크", () => {

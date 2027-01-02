@@ -30,3 +30,29 @@ export async function open(page: Page, query = "") {
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
   return errors;
 }
+
+/** 멈춘 지도의 자리. */
+export async function spot(page: Page) {
+  await expect.poll(() => onMap(page, map => map.isMoving())).toBe(false);
+  return onMap(page, map => { const { lng, lat } = map.getCenter(); return { lng, lat, zoom: map.getZoom() }; });
+}
+export async function expectSpot(page: Page, wanted: Awaited<ReturnType<typeof spot>>) {
+  await expect.poll(async () => { const at = await spot(page); return Math.max(Math.abs(at.lng - wanted.lng), Math.abs(at.lat - wanted.lat), Math.abs(at.zoom - wanted.zoom)); }).toBeLessThan(.001);
+}
+export async function expectMoved(page: Page, from: Awaited<ReturnType<typeof spot>>) {
+  await expect.poll(async () => { const at = await spot(page); return Math.abs(at.lng - from.lng) + Math.abs(at.lat - from.lat) + Math.abs(at.zoom - from.zoom); }).toBeGreaterThan(.05);
+}
+/** 이 화면에서 연 창의 기록 수. 닫은 뒤 빈 기록이 남지 않았는지 본다. */
+export const records = (page: Page) => page.evaluate(() => (history.state as { ktBack?: { above: number } } | null)?.ktBack?.above ?? 0);
+/** 앞 페이지를 하나 두고 지도를 연다. 열린 것이 없을 때의 뒤로 가기가 그리로 가야 한다. */
+export async function openAfter(page: Page, query = "") {
+  await page.route("**/before", route => route.fulfill({ contentType: "text/html; charset=utf-8", body: "<title>앞 페이지</title>" }));
+  await page.goto("/before");
+  return open(page, query);
+}
+/** 지도 표식을 누른다. 시트에 가려도 키보드로는 누를 수 있다. */
+export async function press(page: Page, name: string) {
+  await page.locator(`.maplibregl-marker[aria-label^="${name}"]`).focus();
+  await page.keyboard.press("Enter");
+}
+export const expectLeft = (page: Page) => expect(page).toHaveTitle("앞 페이지");

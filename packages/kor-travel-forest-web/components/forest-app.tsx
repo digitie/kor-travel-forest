@@ -15,12 +15,14 @@ import { useMediaQuery } from "@kor-travel/ui/use-media-query";
 import { requestUserPosition } from "@kor-travel/ui/user-position";
 
 import { addressQuery, usedAddress } from "@/lib/address";
-import { ApiError, requestIdOf, useApi, type Course, type Kind, type Loaded, type MapData, type Place, type PlaceDetail, type SearchResult, type SourceState, type Trail } from "@/lib/api";
-import { boundsOf, byDistance, countText, courseTitle, DEFAULT_KINDS, KINDS, kindColor, RESTROOM_MIN_ZOOM, type Sort } from "@/lib/format";
+import { ApiError, requestIdOf, useApi, type Course, type Found, type Kind, type Loaded, type MapData, type Place, type PlaceDetail, type SearchResult, type SourceState, type Trail } from "@/lib/api";
+import { boundsOf, byDistance, countText, courseTitle, DEFAULT_KINDS, KINDS, hiddenText, kindColor, type Sort } from "@/lib/format";
 import { logout } from "@/lib/map-auth";
+import { isMountain } from "@/lib/spread";
 import * as steps from "@/lib/steps";
 import { queryOf, viewKey, viewsFromQuery, type View } from "@/lib/views";
 import { CourseDetails, Pending, PlaceDetails, SourceDetails, TrailDetails, type Reading } from "./details";
+import type { Folds } from "./sections";
 import type { Camera, MapControl, Seen } from "./forest-map";
 import { PlaceRow } from "./place-row";
 
@@ -41,7 +43,8 @@ function BackLayer({ onDismiss }: { onDismiss: () => void }) {
 /** 목록에서 옅은 바탕으로 표시할 곳. 산길 코스를 보는 동안에는 그 산이다. */
 const chosenOf = (view: View | undefined) => view?.type === "place" || view?.type === "trail" ? view.id : view?.type === "course" ? view.trail : null;
 
-const viewOf = (target: Place): View => target.kind === "trail" ? { type: "trail", id: target.id } : { type: "place", id: target.id };
+/** 산은 이름이 번호다. 봉우리와 무장애나눔길은 산길 단추에 들지만 장소로 연다. */
+const viewOf = (target: Found): View => isMountain(target) ? { type: "trail", id: target.id } : { type: "place", id: target.id };
 
 function nameOf(view: View | undefined, place: PlaceDetail | null, trail: Trail | null, course: Course | null): string | null {
   if (view?.type === "place") return place?.name ?? null;
@@ -76,26 +79,26 @@ function summaryOf(kinds: readonly Kind[], map: Loaded<MapData>, data: MapData |
 }
 
 type HomeProps = {
-  map: Loaded<MapData>; data: MapData | null; kinds: readonly Kind[]; seen: Seen | null; me: [number, number] | null; expanded: boolean; hidden: boolean; chosen: string | null;
+  map: Loaded<MapData>; data: MapData | null; kinds: readonly Kind[]; me: [number, number] | null; expanded: boolean; hidden: boolean; chosen: string | null;
   rows: ReturnType<typeof byDistance>; onExpand: (expanded: boolean) => void; onSelect: (place: Place) => void; onSources: () => void; onFrameChange: (height: number) => void;
 };
 
-function HomeHead({ map, data, kinds, seen }: Pick<HomeProps, "map" | "data" | "kinds" | "seen">) {
+function HomeHead({ map, data, kinds }: Pick<HomeProps, "map" | "data" | "kinds">) {
   const reported = requestIdOf(map.error);
-  const restroomHidden = kinds.includes("restroom") && seen !== null && seen.zoom < RESTROOM_MIN_ZOOM;
+  const hidden = data && !map.late ? hiddenText(data) : null;
   return <>
     <h2>이 화면{data && !map.late ? ` ${Object.values(data.counts).reduce((sum, count) => sum + (count ?? 0), 0).toLocaleString()}곳` : ""}</h2>
     <p className="kt-map-quiet" role="status">{summaryOf(kinds, map, data)}</p>
     {data?.truncated ? <p className="kt-map-quiet">확대하면 목록이 나옵니다.</p> : null}
-    {restroomHidden ? <p className="kt-map-quiet">화장실은 더 확대하면 나옵니다.</p> : null}
+    {hidden ? <p className="kt-map-quiet">{hidden}</p> : null}
     {reported ? <RequestIdNote id={reported} /> : null}
     {map.error ? <button type="button" className="kt-map-tag tap" onClick={map.retry}>다시 시도</button> : null}
   </>;
 }
 
-function HomeList({ map, data, kinds, seen, me, expanded, hidden, chosen, rows, onExpand, onSelect, onSources, onFrameChange }: HomeProps) {
+function HomeList({ map, data, kinds, me, expanded, hidden, chosen, rows, onExpand, onSelect, onSources, onFrameChange }: HomeProps) {
   return <MapListSheet label="이 화면의 장소" stale={map.late} onExpandedChange={onExpand} {...{ expanded, hidden, onFrameChange }}
-    head={<HomeHead {...{ map, data, kinds, seen }} />}
+    head={<HomeHead {...{ map, data, kinds }} />}
     foot={<><span>출처 산림청, 국립공원공단, 한국등산·트레킹지원센터 등</span><button type="button" aria-label="자료 출처 모두 보기" onClick={onSources}>모두 보기</button></>}>
     {/* 줄 수가 많아도 지도에 보이는 수만큼 모두 낸다. 화면 밖의 줄은 브라우저가 그리지 않는다. */}
     {rows.length ? <><p className="sr-only">{me ? "내 위치" : "지도 가운데"}에서 가까운 순서입니다.</p>
@@ -121,15 +124,15 @@ function SearchFailure({ found }: { found: Loaded<SearchResult> }) {
 
 type DetailsProps = {
   place: Loaded<PlaceDetail>; trail: Loaded<Trail>; course: Course | null; sources: Loaded<{ items: SourceState[] }>; sort: Sort;
-  reading: Reading; deep: boolean; onBack: () => void; onClose: () => void; onSort: (sort: Sort) => void; onCourse: (id: string) => void; onPlace: (place: Place) => void; onShare: (title: string) => void;
+  reading: Reading; folds: Folds; deep: boolean; onBack: () => void; onClose: () => void; onSort: (sort: Sort) => void; onCourse: (id: string) => void; onPlace: (place: Found) => void; onOpen: (view: View) => void; onShare: (title: string) => void;
 };
 
-function DetailContent({ view, place, trail, course, sources, sort, onSort, onCourse, onPlace, onShare, ...common }: DetailsProps & { view: View }) {
+function DetailContent({ view, place, trail, course, sources, sort, onSort, onCourse, onPlace, onOpen, onShare, ...common }: DetailsProps & { view: View }) {
   switch (view.type) {
     case "place":
-      return place.data ? <PlaceDetails {...common} place={place.data} onPlace={onPlace} onShare={onShare} /> : <Pending {...common} loaded={place} name="장소" />;
+      return place.data ? <PlaceDetails {...common} place={place.data} onPlace={onPlace} onOpen={onOpen} onShare={onShare} /> : <Pending {...common} loaded={place} name="장소" />;
     case "trail":
-      return trail.data ? <TrailDetails {...common} trail={trail.data} sort={sort} onSort={onSort} onCourse={onCourse} /> : <Pending {...common} loaded={trail} name={view.id} />;
+      return trail.data ? <TrailDetails {...common} trail={trail.data} sort={sort} onSort={onSort} onCourse={onCourse} onOpen={onOpen} /> : <Pending {...common} loaded={trail} name={view.id} />;
     case "course":
       return trail.data && course ? <CourseDetails {...common} trail={trail.data} course={course} sort={sort} onCourse={onCourse} onShare={onShare} />
         : <Pending {...common} loaded={trail.data ? { ...trail, error: new ApiError(404) } : trail} name={view.trail} />;
@@ -176,6 +179,8 @@ const DETAIL_CARD = 406;
 function cameraOf({ turn, minZoom, center, spot }: steps.Ask, view: View | undefined, place: PlaceDetail | null, trail: Trail | null, course: Course | null): Camera | null {
   if (spot) return { turn, spot };
   if (center) return { turn, center, minZoom, byHand: true };
+  // 선이 있는 장소는 지금 산길처럼 선 전체가 보이게 맞춘다.
+  if (view?.type === "place" && place?.lines.length) return { turn, bounds: boundsOf(place.lines) };
   if (view?.type === "place" && place?.longitude != null && place.latitude != null) return { turn, center: [place.longitude, place.latitude], minZoom };
   if (view?.type === "trail" && trail?.courses.length) return { turn, bounds: boundsOf(trail.courses.flatMap(item => item.lines)) };
   if (view?.type === "course" && course) return { turn, bounds: boundsOf(course.lines) };
@@ -237,6 +242,7 @@ function useMyLocation(view: View | undefined, say: (text: string) => void, onMo
   return { me, locating, locate };
 }
 
+const NO_LINES: [number, number][][] = [];
 const readingId = (step: number, view: View) => `${step}:${viewKey(view)}`;
 
 /** 지도 위에 겹쳐 연 것과 앱이 옮긴 지도의 앞 자리. 무엇을 어떻게 되돌릴지는 lib/steps.ts가 정한다. */
@@ -244,6 +250,7 @@ function useSteps() {
   const [state, setState] = useState(steps.start);
   const [sort, setSort] = useState<Sort>("start");
   const tops = useRef(new Map<string, number>());
+  const opened = useRef(new Set<string>());
   const control = useRef<MapControl | null>(null);
   const now = () => control.current?.now() ?? null;
   const view = steps.topView(state.list)?.view;
@@ -251,8 +258,9 @@ function useSteps() {
   // 주소로 받은 장소를 연다. 서버가 만든 첫 화면에는 주소가 없어 브라우저에서 읽는다.
   useLayoutEffect(() => { setState(steps.fromAddress(viewsFromQuery(addressQuery()))); usedAddress(); }, []);
 
-  const start = (target: Place, minZoom: number) => { const at = now(); setSort("start"); setState(last => steps.openView(last, viewOf(target), at, { minZoom })); };
-  const push = (target: Place) => { const at = now(); setState(last => steps.openView(last, viewOf(target), at, { over: true })); };
+  const start = (target: Found, minZoom: number) => { const at = now(); setSort("start"); setState(last => steps.openView(last, viewOf(target), at, { minZoom })); };
+  const onOpen = (next: View) => { const at = now(); setSort("start"); setState(last => steps.openLinked(last, next, at)); };
+  const push = (target: Found) => onOpen(viewOf(target));
   const onSelect = (target: Place) => { const at = now(); setState(last => steps.openMarker(last, viewOf(target), at)); };
   const onPick = (target: Place) => { const at = now(); setState(last => steps.openPicked(last, viewOf(target), at)); };
   const onCourse = (id: string) => {
@@ -274,7 +282,7 @@ function useSteps() {
     else if (picker) control.current?.focus();
     setState(last => steps.close(last, id));
   };
-  return { state, setState, view, tops, sort, setSort, control, start, push, onSelect, onPick, onCourse, onSources, onPicker, move, pop, drop };
+  return { state, setState, view, tops, opened, onOpen, sort, setSort, control, start, push, onSelect, onPick, onCourse, onSources, onPicker, move, pop, drop };
 }
 
 /** 상세가 없거나 검색칸에 있을 때의 Escape. 그 밖에는 공용 상세 패널이 받는다. 검색칸은 브라우저가 글자만 지우지 않게 막는다. */
@@ -368,7 +376,7 @@ export function ForestApp() {
   const [seen, setSeen] = useState<Seen | null>(null);
   const [notice, setNotice] = useState({ id: 0, text: "" });
   const say = useCallback((text: string) => setNotice(last => ({ id: last.id + 1, text })), []);
-  const { state, setState, view, tops, sort, setSort, control, start, push, onSelect, onPick, onCourse, onSources, onPicker, move, pop, drop } = useSteps();
+  const { state, setState, view, tops, opened, onOpen, sort, setSort, control, start, push, onSelect, onPick, onCourse, onSources, onPicker, move, pop, drop } = useSteps();
   // 뒤로 가기는 마지막에 연 것부터 닫는다.
   const { expanded, setExpanded } = useExpanded(wide);
   const { query, searchKey, searching, clearSearch, onQuery, found } = useSearch(setState);
@@ -394,19 +402,19 @@ export function ForestApp() {
     <MapShell className="forest" sheet={sheet} detailOpen={shown} panel={<>
       <TopBar {...{ query, searchKey, kinds, chips }} onQuery={onQuery} onClear={clearSearch} onKinds={setKinds}>{wide ? null : returnChip}</TopBar>
       <MapShellBody>
-        <HomeList {...{ kinds, seen, me, expanded, onFrameChange, onSources }} {...listed} hidden={listHidden} chosen={chosenOf(view)} onExpand={setExpanded} onSelect={target => { hold(); start(target, 0); }} />
+        <HomeList {...{ kinds, me, expanded, onFrameChange, onSources }} {...listed} hidden={listHidden} chosen={chosenOf(view)} onExpand={setExpanded} onSelect={target => { hold(); start(target, 0); }} />
         <MapSearchResults open={searching} hidden={covered} label="검색 결과" status={resultText(found, query)}>
           {found.error && query.length > 1 ? <SearchFailure found={found} /> : null}
           <MapRows>{found.data?.items.map(item => <PlaceRow key={item.id} place={item} chosen={item.id === chosenOf(view)} onSelect={target => { keepOpener(); start(target, 10.5); }} />)}</MapRows>
         </MapSearchResults>
         <DetailPanel view={view} wide={wide} shelved={shelved} onClose={pop}>
-          {view && top ? <DetailContent {...{ view, place, trail, course, sources, sort }} reading={{ tops, id: readingId(top.id, view) }}
-            deep={steps.isDeep(state)} onBack={pop} onClose={pop} onSort={setSort} onCourse={onCourse} onPlace={push} onShare={share} /> : null}
+          {view && top ? <DetailContent {...{ view, place, trail, course, sources, sort }} reading={{ tops, id: readingId(top.id, view) }} folds={{ opened, id: readingId(top.id, view) }}
+            deep={steps.isDeep(state)} onBack={pop} onClose={pop} onSort={setSort} onCourse={onCourse} onPlace={push} onOpen={onOpen} onShare={share} /> : null}
         </DetailPanel>
         <StepLayers list={state.list} onDrop={drop} />
       </MapShellBody>
     </>}>
-      <ForestMap data={data} zoom={seen?.zoom ?? 6} trail={trail.data} course={course} chosen={placeOf(place.data)} me={me}
+      <ForestMap data={data} zoom={seen?.zoom ?? 6} trail={trail.data} course={course} chosen={placeOf(place.data)} chosenLines={place.data?.lines ?? NO_LINES} me={me}
         listInset={sheet} coverInset={cover} {...{ sideInset, roomy, control, picker, onPicker, onPick }} onPickerClose={drop} camera={camera} onMove={move} onSeen={setSeen} onSelect={onSelect} onCourse={onCourse}>
         {wide ? returnChip : null}
         <button type="button" className="kt-map-shell-locate" aria-label="내 위치로" aria-busy={locating} onClick={locate}>
