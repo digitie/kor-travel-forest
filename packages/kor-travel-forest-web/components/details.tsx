@@ -88,8 +88,8 @@ function factsOf(place: PlaceDetail): [string, ReactNode][] {
 }
 
 /** 좌표가 어디서 왔는지. 원천이 준 좌표이면 적지 않는다. */
-const locationNote = ({ location_source, longitude, address }: PlaceDetail) => location_source === "address" ? "주소로 찾은 위치입니다."
-  : longitude !== null ? null : address ? "주소만 있는 자료라 지도에는 표시하지 않습니다." : "위치를 알 수 없어 지도에는 표시하지 않습니다.";
+const locationNote = ({ location_source, longitude }: PlaceDetail) => location_source === "address" ? "주소로 찾은 위치입니다."
+  : longitude !== null ? null : "위치를 알 수 없어 지도에는 표시하지 않습니다.";
 
 export function PlaceDetails({ place, onPlace, onOpen, onShare, ...common }: Common & { place: PlaceDetail; onPlace: (place: Found) => void; onOpen: (view: View) => void; onShare: (name: string) => void }) {
   const note = oldSourceNote(place.source), location = locationNote(place);
@@ -178,7 +178,7 @@ export function SourceDetails({ sources, ...common }: Common & { sources: Source
         <a href={source.url} target="_blank" rel="noopener noreferrer">{source.title}</a>
         <p className="kt-map-quiet">{source.attribution}{source.reference_date ? `, ${dateText(source.reference_date)} 기준` : ""}{source.collected_at ? `, ${dateText(source.collected_at)} 받음` : ""}</p>
       </li>)}</ul>
-      <p className="note" style={{ paddingBottom: 18 }}>배경 지도는 국토교통부 공간정보 오픈플랫폼(브이월드)입니다. 내 위치는 이 기기에서만 쓰고 보내지 않습니다.</p>
+      <p className="note" style={{ paddingBottom: 18 }}>배경 지도는 국토교통부 공간정보 오픈플랫폼(브이월드)입니다. "주소로 찾은 위치"라고 적은 곳은 브이월드의 주소 좌표를 씁니다. 내 위치는 이 기기에서만 쓰고 보내지 않습니다.</p>
     </Body>
   </>;
 }

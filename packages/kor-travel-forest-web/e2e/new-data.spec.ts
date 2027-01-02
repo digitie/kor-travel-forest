@@ -62,7 +62,7 @@ test("주소로 찾은 위치와 찾지 못한 위치를 다르게 적는다", a
   await expect(sheet(page).getByText("주소로 찾은 위치입니다.")).toBeVisible();
   await expect(sheet(page).getByRole("link", { name: "길찾기" })).toBeVisible();
   await open(page, `?place=${UNPLACED.id}`);
-  await expect(sheet(page).getByText("주소만 있는 자료라 지도에는 표시하지 않습니다.")).toBeVisible();
+  await expect(sheet(page).getByText("위치를 알 수 없어 지도에는 표시하지 않습니다.")).toBeVisible();
   await expect(sheet(page).getByRole("link", { name: "길찾기" })).toHaveCount(0);
 });
 
@@ -78,6 +78,7 @@ test("출처를 기관별로 묶는다", async ({ page }) => {
   await open(page);
   await page.getByRole("button", { name: "자료 출처 모두 보기" }).click();
   await expect(sheet(page).getByRole("heading", { level: 3 })).toHaveText(["산림청", "국립공원공단", "산림청과 산하 기관"]);
+  await expect(sheet(page)).toContainText("브이월드의 주소 좌표를 씁니다.");
 });
 
 for (const [name, size] of [["휴대폰", PHONE], ["PC", PC]] as const) test.describe(name, () => {
@@ -93,7 +94,6 @@ for (const [name, size] of [["휴대폰", PHONE], ["PC", PC]] as const) test.des
     const mountain = await spot(page);
     await line(page, /^가람산 국립공원/).click();
     await expect(heading(page, PARK.name)).toBeVisible();
-    await expectMoved(page, mountain).catch(() => undefined);
     await line(page, /^지난 이력 1건/).click();
     await scroll(page).evaluate(element => { element.scrollTop = 200; });
     await onMap(page, map => map.jumpTo({ center: [127.3, 37.4], zoom: 9 }));
