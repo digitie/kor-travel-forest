@@ -651,6 +651,21 @@ def test_lost_links_never_stop_new_controls(test_settings, run_db, caplog):
                 *[{**row, "eventId": f"x-{row['eventId']}", "displayName": "모르는 길~끝"} for row in controls], notice))
         assert again["status"] == "success" and again["retired"] == 20 and "source_feature_items_lost source=knps_trail_controls" in caplog.text
         assert await matches("knps_trail_controls") == {"park": 1, "trail_unknown": 20}
+        # 건수까지 절반 아래로 줄면 원천의 고장으로 본다. 있던 통제가 모두 사라져 "통제 없음"처럼 보이면 안 된다. 절반은 받는다.
+        before = await linked(session)
+        few = [{**notice, "eventId": f"few-{index}"} for index in range(11)]
+        with pytest.raises(ShrunkSourceFeatureSetError, match="직전 21건인데 10건만"):
+            await collect(session, test_settings, "knps_trail_controls", table(*few[:10]))
+        await session.rollback()
+        assert await linked(session) == before and await matches("knps_trail_controls") == {"park": 1, "trail_unknown": 20}
+        await collect(session, test_settings, "knps_trail_controls", table(*few))
+        # 정말 줄었으면 설정을 올려 한 번 받는다.
+        with pytest.raises(ShrunkSourceFeatureSetError):
+            await collect(session, test_settings, "knps_trail_controls", table(*few[:2]))
+        await session.rollback()
+        raised = test_settings.model_copy(update={"source_feature_max_absent_ratio": 0.9})
+        await collect(session, raised, "knps_trail_controls", table(*few[:2]))
+        assert await matches("knps_trail_controls") == {"park": 2}
         # 아무것도 오지 않은 것은 받은 것 자체가 이상한 것이라 거절한다.
         with pytest.raises(EmptySourceFeatureSetError):
             await collect(session, test_settings, "knps_trail_controls", table())

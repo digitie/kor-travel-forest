@@ -82,6 +82,8 @@ logger = logging.getLogger(__name__)
 
 #: 파일 하나를 받는 재시도. 월 1회 수집이라 길게 기다려도 되지만 한 실행 안에서 끝낸다.
 FETCH_RETRY_POLICY = RetryPolicy(max_attempts=4, base_seconds=15, cap_seconds=300, max_retry_after_seconds=600)
+#: `always_stored`인 자료의 건수가 한 번에 이 비율보다 많이 줄면 원천의 고장으로 본다. 번호가 모두 바뀐 것은 건수가 그대로라 걸리지 않는다.
+MAX_COUNT_DROP = 0.5
 #: 같은 곳으로 보는 거리. 이보다 멀리 옮겨 다른 식별자의 자리와 이름을 물려받으면 번호가 다시 매겨진 것이다.
 SAME_PLACE_M = 50.0
 #: 비면 지도에서 사라지는 값과 이름. 채움률 검사의 차단 설정과 관계없이 늘 확인한다.
@@ -574,7 +576,15 @@ async def replace_source_features(
     absent = active - present - kept
     unexplained = sorted(key for key in absent if not selection.explains_absent(key, present))
     explained = len(absent) - len(unexplained)
-    if len(unexplained) > allowed_losses(len(active), max_absent_ratio):
+    if dataset.supplement and dataset.supplement.always_stored:
+        drop = max(MAX_COUNT_DROP, max_absent_ratio)
+        if len(selection.records) < len(active) * (1 - drop):
+            raise ShrunkSourceFeatureSetError(
+                f"{label}: 직전 {len(active)}건인데 {len(selection.records)}건만 왔습니다(줄어도 되는 상한 {drop:.0%}). 직전 집합을 유지합니다")
+        if len(unexplained) > allowed_losses(len(active), max_absent_ratio):
+            logger.warning("source_feature_items_lost source=%s before=%d stored=%d lost=%d",
+                           dataset.key, len(active), len(selection.records), len(unexplained))
+    elif len(unexplained) > allowed_losses(len(active), max_absent_ratio):
         raise ShrunkSourceFeatureSetError(
             f"{label}: 직전 {len(active)}건 중 {len(unexplained)}건이 이유 없이 사라졌습니다"
             f"(상한 {max_absent_ratio:.0%}, {_some(unexplained)}). 직전 집합을 유지합니다")
@@ -670,8 +680,6 @@ class SourceFeatureCollectionService:
         self, session: AsyncSession, loaded: dict[str | None, tuple[Selection, Fetched]], collected_at: datetime,
     ) -> dict[str | None, dict[str, Any]]:
         """받은 자료를 모두 바꾼다. 하나라도 거절되면 올리고, 부른 쪽이 transaction을 되돌린다."""
-        ratio = self.settings.source_feature_max_absent_ratio
-        always_stored = self.dataset.supplement is not None and self.dataset.supplement.always_stored
         results: dict[str | None, dict[str, Any]] = {}
         refused: dict[str | None, Exception] = {}
         if linked_to(self.dataset.key, DATASETS):
@@ -680,13 +688,10 @@ class SourceFeatureCollectionService:
             try:
                 counts = await replace_source_features(
                     session, self.dataset, selection, collected_at, subset=subset,
-                    max_absent_ratio=1 if always_stored else ratio)
+                    max_absent_ratio=self.settings.source_feature_max_absent_ratio)
             except (ShrunkSourceFeatureSetError, EmptySourceFeatureSetError, ChangedSourceFeatureSetError) as exc:
                 refused[subset] = exc
                 continue
-            lost = counts["retired"] - counts["retired_explained"]
-            if always_stored and lost > allowed_losses(counts["stored"] - counts["added"] + lost, ratio):
-                logger.warning("source_feature_items_lost source=%s stored=%d lost=%d", self.dataset.key, counts["stored"], lost)
             results[subset] = {**counts, "excluded": dict(selection.excluded), "cleared": dict(selection.cleared),
                                **fetched.provenance}
         self._raise_if_incomplete(refused)
