@@ -45,7 +45,8 @@ fetch_arboretum_details = partial(fetch_krforest_table, key="15109934")
 fetch_healing_forests = partial(fetch_krforest_table, key="15107928")
 fetch_top_mountains = partial(fetch_krforest_table, key="15112801")
 fetch_trail_grades = partial(fetch_krforest_table, key="15110618")
-fetch_mountain_infos = partial(fetch_krforest_rows, name="mountain_information", key="mntnid")
+#: 이 원천은 쪽을 넘기는 동안 행의 순서를 지키지 않는다. 100행씩 받으면 받을 때마다 다른 행이 겹치고 빠져 끝내 온전히 받지 못한다. 그래서 API가 허용하는 가장 큰 쪽으로 받는다.
+fetch_mountain_infos = partial(fetch_krforest_rows, name="mountain_information", key="mntnid", page_size=1000)
 fetch_dulle_sections = partial(fetch_krforest_rows, name="dulle_trail_services", key="dullegilid")
 
 

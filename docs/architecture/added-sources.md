@@ -11,7 +11,7 @@
 
 | 데이터셋 | 자료 | 붙이는 곳 | 일정(매월) | 실제 응답 |
 |---|---|---|---|---|
-| `knps_trail_controls` | 탐방로 통제 이력·공지·계획 [15179686](https://www.data.go.kr/data/15179686/openapi.do) | 국립공원 탐방로, 없으면 국립공원 | **매일** 03:05 | 확인. 계획은 표본에 없었다 |
+| `knps_trail_controls` | 탐방로 통제 이력·공지·계획 [15179686](https://www.data.go.kr/data/15179686/openapi.do) | 국립공원 탐방로, 없으면 국립공원 | **매일** 03:05 | 전체 확인 |
 | `knps_visit_courses` | 탐방코스 [15179682](https://www.data.go.kr/data/15179682/openapi.do) | 국립공원 탐방로, 없으면 국립공원 | 5일 03:10 | 확인 |
 | `knps_trail_sections` | 탐방로 구간 [15179646](https://www.data.go.kr/data/15179646/openapi.do) | 국립공원 탐방로 | 5일 03:15 | 확인 |
 | `knps_camp_shelters` | 야영장·대피소 현황 [15179676](https://www.data.go.kr/data/15179676/openapi.do) | 국립공원 야영장, 대피소 | 5일 03:20 | 확인 |
@@ -23,7 +23,7 @@
 | `krforest_healing_forests` | 치유의숲 [15107928](https://www.data.go.kr/data/15107928/fileData.do) | 산림복지시설 | 6일 03:15 | 파일 확인 |
 | `krforest_top_mountains` | 100대 명산 소개 [15112801](https://www.data.go.kr/data/15112801/fileData.do) | 100대 명산 숲길 코스 | 18일 03:15 | 파일 확인 |
 | `krforest_trail_grades` | 국가숲길 이용등급 [15110618](https://www.data.go.kr/data/15110618/fileData.do) | 국가숲길 코스 | 18일 03:20 | 파일 확인 |
-| `krforest_mountain_infos` | 산 정보 [15158978](https://www.data.go.kr/data/15158978/openapi.do) | 산림청 등산로 | 18일 03:25 | 20행만 확인 |
+| `krforest_mountain_infos` | 산 정보 [15158978](https://www.data.go.kr/data/15158978/openapi.do) | 산림청 등산로 | 18일 03:25 | 전체 확인 |
 | `krforest_dulle_sections` | 둘레길 구간 [15158968](https://www.data.go.kr/data/15158968/openapi.do) | 국가숲길 코스(지리산둘레길) | 18일 03:45 | **미확인.** 명세와 지어낸 응답으로 시험했다 |
 
 ### 붙이는 규칙
@@ -89,7 +89,7 @@
 | `krforest_renowned_forests` | 국유림 명품숲 [15038042](https://www.data.go.kr/data/15038042/fileData.do) | 주소만 | 6일 03:35 | 파일 확인 |
 | `krforest_ecotour_places` | 생태관광지 [15135097](https://www.data.go.kr/data/15135097/fileData.do) | 좌표 | 6일 03:40 | 파일 확인 |
 | `krmount_trail_facilities` | 숲길 편의시설 [15125108](https://www.data.go.kr/data/15125108/openapi.do), 안내시설 [15125106](https://www.data.go.kr/data/15125106/openapi.do), 국가숲길 POI [15108060](https://www.data.go.kr/data/15108060/openapi.do) | 좌표 | 19일 07:10 | 10행씩만 확인 |
-| `krmount_peaks` | 100대 명산 봉우리 [15097953](https://www.data.go.kr/data/15097953/openapi.do) | 좌표 | 20일 03:15 | 960행 중 100행 확인 |
+| `krmount_peaks` | 100대 명산 봉우리 [15097953](https://www.data.go.kr/data/15097953/openapi.do) | 좌표 | 20일 03:15 | 전체 확인 |
 
 - 원천에 번호가 없는 경관자원과 유아숲체험원은 이름에 좌표나 주소를 붙여 번호를 만든다. 이름이 겹칠 때만 붙이면 같은 이름이 하나 늘 때 먼저 있던 곳의 번호까지 바뀐다.
 - 조망점 파일에는 영어 이름 안에서 줄이 바뀌어 둘로 갈라진 행이 있다. 앞뒤를 잇고, 이을 수 없는 조각은 빼고 `broken_line`으로 센다.
@@ -117,6 +117,8 @@
 목록 API에서 번호가 겹치면 쪽이 밀려 다른 행이 빠진 것일 수 있어 처음부터 다시 받는다. 이때 쪽 크기를 바꾼다. 늘 같은 자리에서
 밀린 것이면 겹치는 번호가 달라지기 때문이다. 다시 받아도 똑같이 겹치면 원천이 겹쳐 쓰는 것이다. 내용이 같으면 하나로 합치고, 다르면 번호에 꼬리표를
 붙여 모두 저장한다. 수는 실행 기록의 `repeated_same`과 `repeated_different`에 남는다.
+
+산 정보(15158978)는 쪽을 넘기는 동안 순서를 지키지 않는다. 100행씩 받으면 받을 때마다 다른 행이 겹치고 빠졌다. 그래서 API가 허용하는 가장 큰 1,000행씩 받는다.
 
 ## 키와 일정
 
