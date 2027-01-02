@@ -74,7 +74,8 @@ PinVi 서버가 쓴다. 인증과 시간 상한은 위와 같고 코드의 정�
 - 장소마다 `lists`(든 추천 명단), `photos`(관광사진과 출처), `map_place_ids`(같은 곳을 가리키는 Map의 다른 자료)를 함께 준다. 없으면 빈 목록이다. 정본은
   `backend/app/services/place_extras.json`이다([고치는 법](../runbooks/deployment.md#추천-명단과-사진)).
 - **보강 자료**: 상세의 `supplements`에 [붙인 자료](added-sources.md#붙이는-자료)를 출처(`attribution`), 기준일(`reference_date`), 받은 시각(`collected_at`), 주의(`caution`)와 함께 준다. 화면은 이 값을 함께
-  보여 준다. 많으면 자르고 `supplements_truncated`를 참으로 준다. 붙이는 자료를 `dataset`으로 물으면 422다. 새 장소 자료는 번호나 `dataset`으로 물을 때만 나온다.
+  보여 준다. 붙인 근거(`match`)가 `trail_unknown`이면 그 국립공원의 통제인데 어느 탐방로인지 확인되지 않은 것이다. 통제는 지금 것, 계획, 최근 이력
+  순이고(`timing`), 200건을 넘으면 오래된 통제 이력만 자른다. 전체 수는 `supplements_total`, 잘랐는지는 `supplements_truncated`다. 원본 목록도 `dataset.caution`에 주의를 준다. 붙이는 자료를 `dataset`으로 물으면 422다. 새 장소 자료는 번호나 `dataset`으로 물을 때만 나온다.
 - **명단 조회**(`lists/{list_id}`): 한 명단의 나머지 장소는 kor-travel-map에 있다. 명단 번호, 항목 번호(`item_id`), 순서(`position`)가 Map과 같아 소비자가 하나로 합칠 수 있다.
   숲·산 장소가 없는 명단은 404와 `code: PLACE_LIST_NOT_FOUND`다. `code`가 `ROUTE_NOT_FOUND`인 404는 조회가 꺼졌거나 토큰이 틀린 것이다. 명단을 아직 넣지
   않았으면 404가 아니라 503과 `code: PLACE_LISTS_NOT_LOADED`다. 소비자가 "숲·산 장소가 없다"로 읽지 않게 한다. 은퇴한 장소도 `retired_at`과 함께 준다.

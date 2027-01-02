@@ -15,9 +15,9 @@ backend 컨테이너 안에서만 실행한다.
 종료 코드(우선순위 순):
 3 = 설정 불일치 — 토큰이 설정됐는데 404, 또는 토큰이 32자보다 짧아 export가 닫혀 있다(토큰·허용 peer·라우터 확인).
 1 = 어느 경로든 시간 초과·연결 실패다(포트·기동 상태 확인).
-5 = 일부 경로가 2xx가 아니다 — 대개 원천이 아직 수집되지 않았거나 최신이 아니다(problem `code`로 구분), 배포 문제가 아니다.
+5 = 일부 경로가 2xx가 아니다 — 대개 원천이 최신이 아니다(problem `code`로 구분), 배포 문제가 아니다.
 4 = 토큰이 없어 건너뜀 — export가 의도적으로 닫혀 있다(이 확인은 하지 않았다).
-0 = 모두 2xx.
+0 = 모두 2xx이거나, 나머지가 한 번도 받지 않은 자료다(`EXPORT_NO_HISTORY`). 새 자료는 켜기 전까지 이 상태가 정상이라 `not_collected`로 따로 센다.
 """
 from __future__ import annotations
 
@@ -76,6 +76,8 @@ ROUTES = (
     "/source-features/krmount_peaks?limit=1",
 )
 EXIT_OK, EXIT_UNREACHABLE, EXIT_CONFIG, EXIT_SKIPPED, EXIT_UNAVAILABLE = 0, 1, 3, 4, 5
+#: 한 번도 받지 않은 자료의 problem code(`app.core.problems.ProblemCode.EXPORT_NO_HISTORY`).
+NO_HISTORY = "EXPORT_NO_HISTORY"
 _PROBLEM_CODE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
 _MAX_ERROR_BODY = 4096
 
@@ -127,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"export smoke: service export token is set but shorter than {MIN_TOKEN_LENGTH} characters; "
               "exports stay closed (404)", flush=True)
         return EXIT_CONFIG
-    counts = {"ok": 0, "not_found": 0, "unreachable": 0, "unavailable": 0}
+    counts = {"ok": 0, "not_found": 0, "unreachable": 0, "unavailable": 0, "not_collected": 0}
     for path in ROUTES:
         status, code, latency_ms = _call(args.host, args.port, path, token, args.timeout_seconds)
         suffix = f" {code}" if code else ""
@@ -138,6 +140,8 @@ def main(argv: list[str] | None = None) -> int:
             counts["not_found"] += 1
         elif not status.isdigit():
             counts["unreachable"] += 1
+        elif code == NO_HISTORY:
+            counts["not_collected"] += 1
         else:
             counts["unavailable"] += 1
     del token

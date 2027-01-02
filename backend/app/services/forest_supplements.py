@@ -6,11 +6,11 @@
 | 수목원 관람정보(15109934) | 수목원·휴양림 위치도 | 이름과 위치 |
 | 치유의숲(15107928) | 산림복지시설 | 이름 |
 | 100대 명산(15112801) | 숲길 코스의 100대 명산 | 산 이름 |
-| 산 정보(15158978) | 등산로 | 산 이름과 시도 |
+| 산 정보(15158978) | 등산로 | 산 이름과 시군구 |
 | 국가숲길 이용등급(15110618) | 숲길 코스의 국가숲길 | 숲길과 노선 이름 |
 | 둘레길 정보(15158968) | 숲길 코스의 지리산둘레길 | 구간의 시작과 끝 |
 
-이름이 같은 산이 많다. 산 정보는 한 시도에 같은 이름이 하나뿐이고 등산로도 산 하나만 가리킬 때만 붙인다.
+이름이 같은 산이 많다. 산 이름은 괄호를 남기고 견준다. `백운산(광양)`, `백운산(정선)`, `백운산(포천)`은 서로 다른 산이다.
 """
 
 from __future__ import annotations
@@ -26,8 +26,10 @@ from krforest import plain_text
 from app.services.mountain_courses import TOP_100_SUBSET
 from app.services.park_supplements import path_of
 from app.services.provider_files import fetch_krforest_rows, fetch_krforest_table, sido_of
+from app.services.source_feature_identity import normalize_korean_text, sido_name_from_code, sigungu_name_from_code
 from app.services.source_feature_types import FetchContext, Fetched, Link, LinkRow, SelectContext, Selection, SourceFeatureRecord, Supplement
-from app.services.source_rows import Table, grouped, match_by_name, number, plain_name, position, record, select_groups, select_rows, text
+from app.services.source_rows import (
+    Table, amount, grouped, match_by_name, number, plain_name, position, record, select_groups, select_rows, text)
 
 NATIONAL_TRAIL_SUBSET, DULLE_TRAIL = "15108080", "지리산둘레길"
 INTRODUCTIONS, FACILITIES, POLICIES = "15064415", "15064419", "15064416"
@@ -80,8 +82,8 @@ def _facility(rows: Sequence[Mapping[str, Any]], table: Table) -> SourceFeatureR
         "reference_date": table.reference_date, "detail_type": "facilities", "facility_count": len(rows),
         "facilities": [{
             "type": text(row, "상품구분"), "name": text(row, "상품명"), "area": text(row, "면적"),
-            "off_season_weekday_fee": number(row, "비수기주중단가"), "off_season_weekend_fee": number(row, "비수기주말단가"),
-            "peak_weekday_fee": number(row, "성수기주중단가"), "peak_weekend_fee": number(row, "성수기주말단가")} for row in rows],
+            "off_season_weekday_fee": amount(row, "비수기주중단가"), "off_season_weekend_fee": amount(row, "비수기주말단가"),
+            "peak_weekday_fee": amount(row, "성수기주중단가"), "peak_weekend_fee": amount(row, "성수기주말단가")} for row in rows],
     }, address=address, region_name=sido_of(address), homepage_url=text(first, "홈페이지주소"))
 
 
@@ -124,7 +126,7 @@ def visiting(row: Mapping[str, Any]) -> dict[str, Any]:
     """수목원(15109934)과 정원(15109947)의 관람정보. 2022년 값이라 행마다 적힌 기준일을 함께 낸다."""
     return {
         "reference_date": text(row, "데이터기준일자"), "fee_charged": _flag(row, "입장료여부"),
-        **{name: number(row, key) for name, key in {
+        **{name: amount(row, key) for name, key in {
             "adult_fee": "성인입장료", "teen_fee": "청소년입장료", "child_fee": "어린이입장료", "disabled_fee": "장애인입장료"}.items()},
         "fee_note": text(row, "기타입장료"), "open_days": text(row, "개관일"), "closed_days": text(row, "휴관일"),
         "seasonal_plants": {season: text(row, f"{label}대표수종") for season, label in {
@@ -199,28 +201,68 @@ def select_mountain_infos(table: Table, _context: SelectContext | None = None) -
     return select_rows(table.rows, build)
 
 
+def _mountain_key(name: str | None) -> str:
+    """띄어쓰기와 가운뎃점만 뺀 산 이름. 괄호 속 지명은 산을 가르는 말이라 남긴다."""
+    return re.sub(r"[\s·ㆍ]", "", normalize_korean_text(name) or "")
+
+
+#: 시군구를 적지 않아도 어디인지 아는 곳. 도는 넓어서 시군구가 있어야 한다.
+_CITIES = frozenset({"서울특별시", "부산광역시", "대구광역시", "인천광역시", "대전광역시", "울산광역시", "세종특별자치시"})
+
+
+def _districts(address: str | None) -> set[tuple[str, str | None]]:
+    """`강원도 춘천시 북산면ㆍ동면, 홍천군 두촌면` → (강원, 춘천시), (강원, 홍천군). 시군구가 없는 광역시는 (울산, 없음)이다."""
+    found: set[tuple[str, str | None]] = set()
+    region: str | None = None
+    for part in re.split(r"[,·ㆍ/]", address or ""):
+        words = part.split()
+        if name := sido_of(part.strip()):
+            region, words = name, words[1:]
+        town = next((word for word in words[:1] if re.fullmatch(r"\w+[시군구]", word)), None)
+        if region and (town or (region in _CITIES and not words)):
+            found.add((region, town))
+    return found
+
+
 def match_top_mountains(rows: Sequence[LinkRow], places: Sequence[LinkRow]) -> Iterator[Link]:
     courses: dict[str, list[int]] = defaultdict(list)
     for place in places:
         if place.source_entity_id.startswith(f"{TOP_100_SUBSET}:") and (mountain := place.attributes.get("mountain_name")):
-            courses[plain_name(mountain)].append(place.id)
+            courses[_mountain_key(mountain)].append(place.id)
     for row in rows:
-        yield from (Link(row.id, course, "name") for course in courses.get(plain_name(row.name), ()))
+        yield from (Link(row.id, course, "name") for course in courses.get(_mountain_key(row.name), ()))
 
 
 def match_mountain_infos(rows: Sequence[LinkRow], places: Sequence[LinkRow]) -> Iterator[Link]:
-    trails: dict[tuple[str, str | None], dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
+    """이름과 시군구가 모두 같은 산. 여러 시군구에 걸친 산은 하나가 맞으면 된다. 시군구를 모르면 붙이지 않는다.
+
+    등산로의 `mountain_code` 앞 다섯 자리가 시군구 코드다. 이름과 시군구가 같은 산이 어느 한쪽에라도 둘이면 붙이지 않는다.
+    """
+    trails: dict[tuple[str, str], list[int]] = defaultdict(list)
     for place in places:
         if mountain := place.attributes.get("mountain_name"):
-            trails[plain_name(mountain), place.region_name][str(place.attributes.get("mountain_code"))].append(place.id)
-    named: dict[tuple[str, str], list[int]] = defaultdict(list)
+            trails[_mountain_key(mountain), str(place.attributes.get("mountain_code"))].append(place.id)
+    spots = {key: (sido_name_from_code(key[1]), sigungu_name_from_code(key[1])) for key in trails}
+    named: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for key, (region, town) in spots.items():
+        if region and town:
+            named[key[0]].append(key)
+    districts = {row.id: _districts(row.address) for row in rows}
+
+    def same_spot(key: tuple[str, str], row: LinkRow) -> tuple[str | None, ...] | None:
+        """산 정보의 주소와 맞는 자리. 시군구까지, 시군구를 적지 않은 광역시면 시도까지다."""
+        region, town = spots[key]
+        return (region, town) if (region, town) in districts[row.id] else (region,) if (region, None) in districts[row.id] else None
+
+    sharing: dict[str, list[LinkRow]] = defaultdict(list)
     for row in rows:
-        for region in row.attributes.get("regions") or ():
-            named[plain_name(row.name), region].append(row.id)
-    for key, found in named.items():
-        mountains = trails.get(key, {})
-        if len(found) == len(mountains) == 1:
-            yield from (Link(found[0], trail, "name") for trail in next(iter(mountains.values())))
+        sharing[_mountain_key(row.name)].append(row)
+    for name, mountains in named.items():
+        for key in mountains:
+            claimed = [(row, spot) for row in sharing.get(name, ()) if (spot := same_spot(key, row))]
+            # 한 자리에 이름이 같은 산이 둘이면 어느 쪽인지 모른다.
+            if len(claimed) == 1 and sum(spots[other][:len(claimed[0][1])] == claimed[0][1] for other in mountains) == 1:
+                yield from (Link(claimed[0][0].id, trail, "name") for trail in trails[key])
 
 
 # 국가숲길 ------------------------------------------------------------------------------------------------------------
@@ -257,7 +299,8 @@ def _trail_grade(rows: Sequence[Mapping[str, Any]], reference_date: str | None) 
     return record(rows, f"{trail}::{route}" if trail and route else None, route, {
         "reference_date": reference_date, "trail_name": trail, "section_count": len(rows), "length_meters": round(sum(values("구간거리(m)"))),
         "uphill_grade_meters": meters_by("숲길이용등급(오르막길)"), "downhill_grade_meters": meters_by("숲길이용등급(내리막길)"),
-        "max_slope_percent": max(values("평균경사도(퍼센트)"), default=None), "min_altitude_m": min(values("최저해발고(m)"), default=None),
+        # 구간마다 잰 평균 가운데 가장 큰 것이다. 그 안의 짧은 급경사는 더 가파를 수 있다.
+        "max_section_average_slope_percent": max(values("평균경사도(퍼센트)"), default=None), "min_altitude_m": min(values("최저해발고(m)"), default=None),
         "max_altitude_m": max(values("최고해발고(m)"), default=None), "min_width_m": min(values("노면폭(m)"), default=None)})
 
 

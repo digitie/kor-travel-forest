@@ -62,6 +62,9 @@ MAX_RUNTIME_SECONDS = 14400
 #: 인프라 재시도(프로세스·launcher 장애)를 허용하는 멱등 job. 숲·산 수집은 원천 식별자로 upsert하고 한 transaction에서 끝난다.
 IDEMPOTENT_JOBS = frozenset(dataset.job_name for dataset in DATASETS.values())
 
+#: 상한을 줄인 작업. 한 번에 다 못 받는 수집이 매시간 도는 산사태 예보를 막지 않게 한다.
+_RUN_LIMITS = {dataset.job_name: int(dataset.run_limit.total_seconds()) for dataset in DATASETS.values() if dataset.run_limit}
+
 #: 필드 채움률 degraded 실행에 다는 태그(값 `degraded`). 수집 결과(SUCCESS)는 바꾸지 않는다 —
 #: 자료는 다 저장했으므로 "품질 확인"이다(관리 콘솔이 이 태그로 따로 보인다). 기본은 export를 막지 않는
 #: 경보다(`services/field_completeness.py`). 차단은 설정 `COLLECTION_FIELD_COMPLETENESS_BLOCKING=true`가 수집기 안에서 한다.
@@ -250,7 +253,7 @@ def _redact_op_errors(fn: Callable[..., Any]) -> Callable[..., Any]:
 def _recovery_policy(job_name: str) -> RecoveryPolicy:
     # provider 호출 실패는 자동 반복하지 않는다. 안전한 관측/기준 upsert만 인프라 재시도한다.
     idempotent = job_name in IDEMPOTENT_JOBS
-    return RecoveryPolicy(MAX_RUNTIME_SECONDS, idempotent=idempotent,
+    return RecoveryPolicy(_RUN_LIMITS.get(job_name, MAX_RUNTIME_SECONDS), idempotent=idempotent,
                           infrastructure_retries=1 if idempotent else 0)
 
 
@@ -477,7 +480,8 @@ def _source_feature_job(dataset: SourceDataset):
                 install_request_log_redaction(secrets)
                 service = SourceFeatureCollectionService(settings, dataset)
                 with forward_logs(PROGRESS_LOGGERS, context.log.log, secrets):
-                    result = _run_field_gated(lambda: asyncio.run(_run_with_session(settings, service.collect)))
+                    result = _run_field_gated(lambda: asyncio.run(_run_with_session(
+                        settings, service.collect, max_runtime_seconds=_RUN_LIMITS.get(context.job_name, MAX_RUNTIME_SECONDS))))
             except Exception as exc:
                 _plan_rerun(context, exc)
                 raise

@@ -59,6 +59,16 @@ test("운영 개요만 허용한 홈은 Dagster 진단과 파이프라인·실�
   expect(host.querySelector('[data-testid="home-stat-sources"]')?.textContent).toContain("1");
 });
 
+test("홈은 아직 받지 않은 자료를 확인할 일과 따로 센다", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ data: { capabilities: ["overview"] } })));
+  vi.mocked(forestGet).mockResolvedValue({ ...providers, items: [provider, { ...provider, source: "new", name: "새 자료", status: "not_collected" },
+    { ...provider, source: "broken", name: "고장 난 자료", status: "failed", error_code: "PROVIDER_AUTH" }] });
+  await act(async () => root.render(<OpsMenuProvider scope="/"><OperationsHome /></OpsMenuProvider>));
+  expect(host.querySelector('[data-testid="home-stat-sources"]')?.textContent).toContain("확인 필요 1개 · 아직 받지 않음 1개");
+  expect(host.textContent).toContain("고장 난 자료");
+  expect(host.textContent).not.toContain("새 자료");
+});
+
 test("수집 상태도 Dagster 권한이 없으면 제공기관만 표시한다", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ data: { capabilities: ["overview"] } })));
   vi.mocked(forestGet).mockResolvedValue(providers);

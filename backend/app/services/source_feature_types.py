@@ -162,6 +162,8 @@ class SourceDataset:
     busy_interval: timedelta | None = None
     #: `kind="supplement"`인 자료의 붙이는 규칙.
     supplement: Supplement | None = None
+    #: 실행 하나의 시간 상한. 비면 모든 작업의 상한(4시간)이다. 받은 쪽을 남기는 수집만 줄인다.
+    run_limit: timedelta | None = None
     #: 거짓이면 이름을 대야 장소 목록과 검색에 나온다. 새 자료를 화면에 낼지는 소유자가 정한다.
     listed: bool = True
 

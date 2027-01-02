@@ -75,6 +75,15 @@ class PartlyUnreadError(SourceFileError):
     """읽지 못한 행이 있다. 읽은 항목은 이미 반영했고, 없어 보이는 항목은 그대로 두었다."""
 
 
+#: 작은 집합에서 한 번에 사라져도 되는 수. 큰 집합은 설정의 비율로 본다.
+SMALL_SET_LOSSES = 2
+
+
+def allowed_losses(count: int, ratio: float) -> float:
+    """이유 없이 잃어도 되는 수. 작은 집합은 비율로 재면 하나만 줄어도 막히므로 `SMALL_SET_LOSSES`까지 둔다. 전부를 잃을 수는 없다."""
+    return max(count * ratio, min(SMALL_SET_LOSSES, count - 1))
+
+
 class ShrunkSourceFeatureSetError(RuntimeError):
     """이유를 모르는 부재가 상한을 넘었다. 직전 집합을 그대로 둔다."""
 

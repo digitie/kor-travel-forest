@@ -1,6 +1,6 @@
 """2027년에 더한 숲·산 보강 자료: 고르기, 이미 있는 장소에 붙이기, 저장과 내보내기.
 
-행은 2027-01-02에 받은 공개 파일과 응답의 일부 열이다. 둘레길 정보(15158968)와 봉우리(15097953)는 실제 응답을 보지 못해 명세로 만들었다.
+행은 2027-01-02에 받은 공개 파일과 응답의 일부 열이다. 둘레길 정보(15158968)는 실제 응답을 보지 못해 명세로 만들었다.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ import csv
 import io
 import json
 from dataclasses import replace
-from datetime import date
+from datetime import UTC, date, datetime
 
 import httpx
 import pytest
@@ -22,22 +22,24 @@ from krmount.records import parse_page
 from sqlalchemy import func, select
 
 from app.db.session import create_engine_and_session_factory, init_database
+from app import service_places
 from app.main import create_app
 from app.models import PlaceId, SourceFeature, SourceFeatureSupplement
 from app.services import added_places as added
 from app.services import forest_supplements as forest
 from app.services import park_supplements as park
-from app.services.collection_failures import MissingServiceKeyError
-from app.services.provider_files import fetch_knps_table, fetch_krforest_rows, fetch_krforest_table
+from app.services.collection_failures import MissingServiceKeyError, ShrunkSourceFeatureSetError, is_transient
+from app.services.provider_files import fetch_knps_rows, fetch_knps_table, fetch_krforest_rows, fetch_krforest_table
+from app.services.source_feature_identity import sigungu_name_from_code
 from app.services.source_feature_types import FetchContext, Fetched, LinkRow, SelectContext, Selection, SourceFeatureRecord, Supplement
 from app.services.source_features import ADDED_DATASETS, DATASETS, SourceFeatureCollectionService
 from app.services.source_geometry import to_geojson
-from app.services.source_rows import Table, match_by_name
+from app.services.source_rows import Table, amount, match_by_name, number
 from app.services.trail_points import PEAK_SUBSETS, AddedPoints, select_added_points
 
 TOKEN = "forest-test-token-Zq7Lw2Xc9Rb4Tn6Vm1"
 CONTROL = {
-    "eventId": "hist-0001", "parkName": "주왕산", "recordType": "이력", "referenceYear": 2025, "displayName": "왕거암~가메봉삼거리",
+    "eventId": "hist-0001", "parkName": "주왕산", "recordType": "통제이력", "referenceYear": 2025, "displayName": "왕거암~가메봉삼거리",
     "displayReason": "산불예방", "eventCategory": "산불", "periodBasis": "이력 통제월", "periodText": "11월~12월 (29일)"}
 COURSE = {"courseId": "c-1", "parkName": "주왕산", "courseName": "주왕산 1코스", "difficulty": "보통", "distanceKm": "2.5", "durationMinutes": 0}
 
@@ -68,12 +70,35 @@ def test_control_periods_stay_as_written():
     (control,) = found.records
     assert found.excluded == {"unnamed": 1, "duplicate_key": 1}
     assert control.attributes == {
-        "park_name": "주왕산", "record_type": "이력", "reference_year": 2025, "reason": "산불예방", "category": "산불",
+        "park_name": "주왕산", "record_type": "통제이력", "reference_year": 2025, "reason": "산불예방", "category": "산불",
         "period_basis": "이력 통제월", "period_text": "11월~12월 (29일)"}
     assert control.operating_status is None
     assert "지금의 통제 여부가 아니다" in park.TRAIL_CONTROLS.caution
     course = one(park.select_visit_courses, table(COURSE))
     assert (course.attributes["distance_km"], course.attributes["duration_minutes"]) == (2.5, None)
+
+
+def test_zero_counts_and_fees_are_values_not_unknowns():
+    """`주차장 0개`와 `장애인 0원`이 모르는 값이 되면 안 된다. 높이와 해의 0은 원천이 모른다는 표시다."""
+    assert (amount({"v": "0"}, "v"), amount({"v": 0}, "v"), amount({"v": ""}, "v"), amount({}, "v"), amount({"v": "-1"}, "v")) == (0, 0, None, None, None)
+    assert (number({"v": "0"}, "v"), number({"v": 0}, "v"), number({"v": "1,200"}, "v")) == (None, None, 1200)
+    overview = one(park.select_park_overviews, table({"parkId": "20", "parkName": "한라산", "year": 0, "scenicSites": 0, "parkingLots": 0, "trailSections": 7}))
+    assert [overview.attributes[key] for key in ("visitor_year", "scenic_site_count", "parking_lot_count", "trail_section_count")] == [None, 0, 0, 7]
+    unit = one(park.select_reservation_units, table({"국립공원명": "가야산", "시설명": "백운동 야영장", "상세유형": "하우스", "주중요금(원)": "0", "주말성수기요금(원)": ""}))
+    assert (unit.attributes["units"][0]["weekday_fee"], unit.attributes["units"][0]["peak_fee"]) == (0, None)
+
+
+@pytest.mark.parametrize(("kind", "year", "period", "timing", "at"), [
+    ("통제이력", 2025, "11월~12월 (29일)", "past", "2025-11-01"), ("통제이력", 2027, "1월~2월", "current", "2027-01-01"),
+    ("통제이력", 2026, "11월~2월", "current", "2026-11-01"), ("통제계획", 2027, "3월~4월", "planned", "2027-03-01"),
+    ("통제계획", 2026, "3월~4월", "past", "2026-03-01"), ("통제계획", 2027, "봄철", "planned", "2027-01-02"),
+    ("통제이력", 2014, "", "past", "2014-01-01"), ("공지", 2026, "추후 안내", "current", "2027-01-02"),
+    ("공지", 2026, "2026-08-31 · 적용 시작 2026-08-31 03:00", "past", "2026-08-31"), ("공지", 2026, "2026-12-20", "current", "2026-12-20"),
+    ("공지", 2026, "2026-11-15 ~ 2027-01-02", "current", "2026-11-15"), ("공지", 2026, "2026-11-15 ~ 2027-01-01", "past", "2026-11-15"),
+    ("공지", 2027, "2027-02-30", "current", "2027-01-02")])
+def test_written_dates_only_decide_the_order(kind, year, period, timing, at):
+    found = park.control_time({"record_type": kind, "reference_year": year, "period_text": period}, datetime(2027, 1, 2, 12))
+    assert (found.timing, str(found.at.date())) == (timing, at)
 
 
 def test_reservation_units_become_one_facility():
@@ -124,9 +149,24 @@ def test_scenic_resources_leave_out_temples_and_known_geosites():
         table(row, {**row, "경도": "128.5"}, {**row, "자원분류": "사찰"}, {**row, "경관자원": "칠성봉", "위도": "0"}), known))
     assert found.excluded["temple"] == 1 and found.received == 4
     assert [item.source_entity_id for item in found.records] == [
-        "가야산::폭포::용추 폭포::128.1,35.8", "가야산::폭포::용추 폭포::128.5,35.8", "가야산::폭포::칠성봉"]
+        "가야산::폭포::용추 폭포::128.10000,35.80000", "가야산::폭포::용추 폭포::128.50000,35.80000", "가야산::폭포::칠성봉::경상남도 합천군"]
     assert [(item.attributes["duplicate_of"] or {}).get("source_entity_id") for item in found.records] == ["가::용추폭포", None, None]
     assert found.records[2].latitude is None
+
+
+def test_one_more_place_of_the_same_name_keeps_the_older_numbers():
+    """이름이 겹칠 때만 좌표나 주소를 붙이면, 같은 이름이 하나 늘 때 먼저 있던 곳의 번호까지 바뀐다."""
+    def scenic(*rows):
+        return [item.source_entity_id for item in added.select_scenic_resources(added.ScenicTable(table(*rows), ())).records]
+
+    row = {"국립공원": "가야산", "자원분류": "폭포", "경관자원": "용추 폭포", "경도": "128.1", "위도": "35.8"}
+    assert scenic(row, {**row, "경도": "128.5"})[:1] == scenic(row) == scenic({**row, "경도": "128.100001"})
+    kid = {"시설명": "숲 유아숲체험원", "주소": "강원도 춘천시 1"}
+
+    def forests(*rows):
+        return [item.source_entity_id for item in added.select_kid_forests(table(*rows)).records]
+
+    assert forests(kid, {**kid, "주소": "강원도 춘천시 2"})[:1] == forests(kid) == forests({**kid, "주소": "강원특별자치도 춘천시 1"})
 
 
 def test_viewpoints_get_a_key_from_unbroken_columns():
@@ -134,6 +174,27 @@ def test_viewpoints_get_a_key_from_unbroken_columns():
            "명칭_한글(KOR_NM)": "장군봉 조망점", "조망방위각(VIEW_AZ)": "62", "경도(LONGITUDE)": "127.2005634", "위도(LATITUDE)": "36.35206979"}
     found = one(added.select_viewpoints, table(row))
     assert found.source_entity_id == "201:690:1" and found.attributes["park_name"] == "계룡산" and found.attributes["view_azimuth"] == 62
+
+
+VIEW_COLUMNS = ("OBJECTID", "ID_CD", "PO_CD", "CLASS_CD", "SEQNO", "명칭_한글(KOR_NM)", "ENG_NM", "조망길이(VIEW_LENG)", "조망방위각(VIEW_AZ)",
+                "고도(ELEVATION)", "경도(LONGITUDE)", "위도(LATITUDE)", "SYMBOL_CD", "SCENE_ID")
+
+
+def test_viewpoints_broken_over_two_lines_are_joined():
+    """영어 이름 안에서 줄이 바뀐 행은 다음 행의 둘째 칸부터가 나머지다. 숫자가 이름인 장소를 만들지 않는다."""
+    renamed = {"PO_CD": "공원사무소코드(PO_CD)", "CLASS_CD": "분류코드(CLASS_CD)", "SEQNO": "일련번호(SEQNO)"}
+
+    def row(*values):
+        return dict(zip((renamed.get(name, name) for name in VIEW_COLUMNS), (*values, *[""] * (len(VIEW_COLUMNS) - len(values))), strict=True))
+
+    whole = row("293", "1", "1702", "690", "1", "16나한상 조망점", "x", "500", "62", "300", "126.7", "34.76", "S", "9")
+    head, tail = row("294", "2", "1702", "690", "2", "미왕재 정상바위", "Miwangjae"), row("", "1000", "120", "560", "126.68", "34.75", "S", "10")
+    found = added.select_viewpoints(table(whole, head, tail))
+    assert [(item.name, item.latitude, item.attributes["view_azimuth"]) for item in found.records] == [("16나한상 조망점", 34.76, 62), ("미왕재 정상바위", 34.75, 120)]
+    assert (found.received, found.excluded["joined"], found.excluded["broken_line"]) == (3, 1, 0)
+    # 앞 조각이 없거나 이미 다 찬 행 뒤의 조각은 빼고 센다.
+    found = added.select_viewpoints(table(tail, whole, tail))
+    assert [item.name for item in found.records] == ["16나한상 조망점"] and found.excluded["broken_line"] == 2
 
 
 def trail_line(name: str, number: int, *points, region="강원") -> ForestSpatialFeature:
@@ -171,7 +232,7 @@ def test_address_only_places_keep_their_numbers():
     row = {"시설명": "숲 유아숲체험원", "주소": "서울특별시 노원구 1"}
     found = added.select_kid_forests(table(row, {**row, "주소": "서울특별시 중구 2"}, {**row, "주소": "인천광역시 3"}))
     assert [item.source_entity_id for item in found.records] == [
-        "서울특별시::숲 유아숲체험원::서울특별시 노원구 1", "서울특별시::숲 유아숲체험원::서울특별시 중구 2", "인천광역시::숲 유아숲체험원"]
+        "서울특별시::숲 유아숲체험원::노원구 1", "서울특별시::숲 유아숲체험원::중구 2", "인천광역시::숲 유아숲체험원::3"]
     renowned = one(added.select_renowned_forests, table({"명품숲 명": "가리산 잣나무숲", "개소": "강원 홍천군 화촌면", "면적(ha)": "3776"}))
     assert renowned.region_name == "강원특별자치도" and renowned.latitude is None
     tour = one(added.select_ecotour_places, table({"인덱스 키": "32", "제목": "삽슬봉", "첫번째 좌표": "38.26", "두번째 좌표": "127.26"}))
@@ -245,8 +306,10 @@ TRAILS = [
 def test_controls_attach_only_to_the_same_path_in_the_same_park():
     rows = [link_row(1, "c", "왕거암~가메봉삼거리", park_name="주왕산", record_type="이력"), link_row(2, "c", "B~C", park_name="주왕산", record_type="계획"),
             link_row(3, "c", "상의~왕거암", park_name="주왕산", record_type="이력"), link_row(4, "c", "왕거암", park_name="주왕산", record_type="이력"),
-            link_row(5, "c", "겨울철 산행 안내", park_name="주왕산", record_type="공지")]
-    assert links(park.match_trails, rows, PARKS + TRAILS) == {(1, 10, "name"), (1, 11, "section"), (2, 12, "section"), (5, 1, "park")}
+            link_row(5, "c", "겨울철 산행 안내", park_name="주왕산", record_type="공지"), link_row(6, "c", "가~나", park_name="없는산", record_type="통제이력")]
+    # 탐방로를 찾지 못한 통제는 국립공원에 붙인다. 어디에도 나오지 않으면 통제가 없는 길처럼 보인다.
+    assert links(park.match_trails, rows, PARKS + TRAILS) == {
+        (1, 10, "name"), (1, 11, "section"), (2, 12, "section"), (3, 1, "trail_unknown"), (4, 1, "trail_unknown"), (5, 1, "park")}
 
 
 def test_visit_course_falls_back_to_the_park():
@@ -276,19 +339,53 @@ def test_names_need_the_same_region_and_a_near_position():
               link_row(12, "a", "대관령자연휴양림", region="강원특별자치도"), link_row(13, "a", "한밭수목원", at=(37.36, 127.38)),
               link_row(14, "a", "두 곳"), link_row(15, "a", "두곳")]
     assert links(match_by_name, rows, places) == {(1, 10, "name"), (1, 11, "name")}
+    # 괄호 속 설명이 한쪽에만 있으면 시도와 거리로 가르고, 양쪽이 다르면 붙이지 않는다.
+    rows = [link_row(1, "s", "용추(함양)자연휴양림"), link_row(2, "s", "두타산(평창)자연휴양림")]
+    places = [link_row(10, "a", "용추(가평) 자연휴양림"), link_row(11, "a", "두타산 자연휴양림")]
+    assert links(match_by_name, rows, places) == {(2, 11, "name")}
 
 
-def test_same_mountain_name_in_one_region_is_not_guessed():
-    def trail(number, name, code, region):
-        return link_row(number, "krforest_mountain_trails", name, region=region, mountain_name=name, mountain_code=code)
+def test_mountains_of_one_name_are_told_apart_by_their_place_in_brackets():
+    names = ("백운산(광양)", "백운산(정선)", "백운산(포천)", "지리산", "지리산(통영)", "유달산 ")
+    rows = [link_row(number, "t", name) for number, name in enumerate(names, 1)]
+    courses = [link_row(number, "krmount_courses", "코스", key=f"15098177:{number}", mountain_name=name.replace(" ", ""))
+               for number, name in enumerate(names, 11)]
+    assert links(forest.match_top_mountains, rows, courses) == {(number, number + 10, "name") for number in range(1, 7)}
 
-    rows = [link_row(1, "m", "가덕산", regions=["경기도", "강원특별자치도"]), link_row(2, "m", "가야산", regions=["전남광주통합특별시"]),
-            link_row(3, "m", "가야산", regions=["전남광주통합특별시"]), link_row(4, "m", "가산", regions=["경상북도"])]
-    places = [trail(10, "가덕산", "4182", "경기도"), trail(11, "가덕산", "4182", "경기도"), trail(12, "가야산", "4617", "전남광주통합특별시"),
-              trail(13, "가산", "4785", "경상북도"), trail(14, "가산", "4711", "경상북도")]
-    assert links(forest.match_mountain_infos, rows, places) == {(1, 10, "name"), (1, 11, "name")}
-    top = [link_row(20, "krmount_courses", "a", key="15098177:a", mountain_name="가덕산"), link_row(21, "krmount_courses", "b", key="15098179:b", mountain_name="가덕산")]
-    assert links(forest.match_top_mountains, rows[:1], top) == {(1, 20, "name")}
+
+def info_row(number: int, name: str, address: str) -> LinkRow:
+    return replace(link_row(number, "m", name), address=address)
+
+
+def mountain_trail(number: int, name: str, code: str) -> LinkRow:
+    return link_row(number, "krforest_mountain_trails", name, mountain_name=name, mountain_code=code)
+
+
+def test_mountain_infos_need_the_same_town():
+    """가덕산은 실제 사례다. 가평과 춘천에 걸친 산의 소개가 이름이 같은 태백의 산에 붙었다."""
+    gadeok = info_row(1, "가덕산", "경기도 가평군 북면, 강원도 춘천시 서면")
+    assert links(forest.match_mountain_infos, [gadeok], [mountain_trail(10, "가덕산", "421900101")]) == set()
+    # 걸친 시군구 가운데 하나가 맞으면 붙인다. 강원과 전북은 옛 코드와 새 코드를 모두 읽는다.
+    for code in ("418200101", "421100101", "511100101"):
+        trails = [mountain_trail(10, "가덕산", code), mountain_trail(11, "가덕산", code), mountain_trail(12, "가덕산", "421900101")]
+        assert links(forest.match_mountain_infos, [gadeok], trails) == {(1, 10, "name"), (1, 11, "name")}
+    rows = [info_row(1, "가지산", "울산광역시, 경상남도 밀양시 산내면"), info_row(2, "가지산", "전라남도 장흥군 유치면"), info_row(3, "가마봉", "충청남도 공주시 반포면ㆍ계룡면"),
+            info_row(4, "가칠봉", "강원도 인제군 기린면"), info_row(5, "모악산", "전라북도 완주군"), info_row(6, "북산", "경상북도"), info_row(7, "가리산", "강원도 홍천군"),
+            info_row(8, "가야산", "전라남도 나주시"), info_row(9, "가야산", "전라남도 광양시"), info_row(10, "남산", "경상북도 경주시"), info_row(11, "남산", "경상북도 경주시")]
+    trails = [mountain_trail(number, name, code) for number, name, code in (
+        (20, "가지산", "482700101"), (21, "가지산", "468000101"), (22, "가마봉", "441500101"), (23, "가칠봉", "518100101"), (24, "모악산", "527100101"),
+        (25, "북산", "471300101"), (26, "가리산", "427200101"), (27, "가리산", "427200202"), (28, "가야산", "461700101"), (29, "가야산", "462300101"),
+        (30, "남산", "471300101"), (31, "가리산", "999990101"))]
+    assert links(forest.match_mountain_infos, rows, trails) == {
+        (1, 20, "name"), (2, 21, "name"), (3, 22, "name"), (4, 23, "name"), (5, 24, "name"), (8, 28, "name"), (9, 29, "name")}
+    ulsan = [mountain_trail(40, "가지산", "317100101")]
+    assert links(forest.match_mountain_infos, rows[:1], ulsan) == {(1, 40, "name")}
+    assert links(forest.match_mountain_infos, rows[:1], [*ulsan, mountain_trail(41, "가지산", "311400101")]) == set()
+
+
+def test_old_and_new_province_codes_name_the_same_town():
+    assert [sigungu_name_from_code(code) for code in ("421900101", "51190", "45710", "52710", "50110", "41281", "43111", "11500", "99999", "", None)] == [
+        "태백시", "태백시", "완주군", "완주군", "제주시", "고양시", "청주시", "강서구", None, None, None]
 
 
 def test_national_trail_names_written_two_ways_meet():
@@ -309,7 +406,7 @@ def test_trail_grade_rows_become_one_route():
            "평균경사도(퍼센트)": "21.5", "노면폭(m)": "1.8"}
     grade = one(forest.select_trail_grades, table(row, {**row, "숲길이용등급(오르막길)": "2"}, {**row, "노면폭(m)": ""}))
     assert grade.attributes["uphill_grade_meters"] == {"2": 500, "4": 1000} and grade.attributes["length_meters"] == 1500
-    assert (grade.attributes["max_slope_percent"], grade.attributes["min_width_m"], grade.attributes["section_count"]) == (21.5, 1.8, 3)
+    assert (grade.attributes["max_section_average_slope_percent"], grade.attributes["min_width_m"], grade.attributes["section_count"]) == (21.5, 1.8, 3)
     section = one(forest.select_dulle_sections, table({"dullegilid": "7", "dullegilsections": "가탄", "dullegilsectione": "송정", "dullegiltime": "6시간"}))
     assert section.name == "가탄~송정" and section.attributes["duration_text"] == "6시간"
 
@@ -348,23 +445,67 @@ def csv_bytes(headers, *rows) -> bytes:
     return buffer.getvalue().encode("cp949")
 
 
-def test_paged_rows_with_a_repeated_number_are_not_trusted(test_settings):
-    """한 행이 겹치고 다른 행이 빠지면 건수로는 알 수 없다."""
-    def page(*numbers: str) -> httpx.MockTransport:
-        items = "".join(f"<item><mntnid>{number}</mntnid><mntnnm>산</mntnnm></item>" for number in numbers)
-        return httpx.MockTransport(lambda _request: httpx.Response(200, text=(
-            "<response><header><resultCode>00</resultCode></header><body>"
-            f"<items>{items}</items><numOfRows>100</numOfRows><pageNo>1</pageNo><totalCount>2</totalCount></body></response>")))
+def krforest_page(rows) -> httpx.Response:
+    items = "".join(f"<item><mntnid>{key}</mntnid><mntnnm>{name}</mntnnm></item>" for key, name in rows)
+    return httpx.Response(200, text=(
+        "<response><header><resultCode>00</resultCode></header><body>"
+        f"<items>{items}</items><numOfRows>100</numOfRows><pageNo>1</pageNo><totalCount>{len(rows)}</totalCount></body></response>"))
 
+
+def knps_page(rows) -> httpx.Response:
+    return httpx.Response(200, json={"response": {"header": {"resultCode": "00", "resultMsg": "OK"}, "body": {
+        "numOfRows": 1000, "pageNo": 1, "totalCount": len(rows), "items": {"item": [
+            {**CONTROL, "parkId": "1", "eventId": key, "displayName": name} for key, name in rows]}}}})
+
+
+@pytest.mark.parametrize("provider", ["krforest", "knps"])
+def test_repeated_numbers_are_read_again_and_kept_when_they_stay(test_settings, provider):
+    """한 행이 겹치고 다른 행이 빠지면 건수로는 알 수 없다. 다시 받아도 그대로면 원천이 겹쳐 쓰는 것이다."""
     settings = test_settings.model_copy(update={"data_go_kr_service_key": "k" * 20})
+    source = {"krforest": "krforest_mountain_infos", "knps": "knps_trail_controls"}[provider]
+    select_rows = {"krforest": forest.select_mountain_infos, "knps": park.select_trail_controls}[provider]
 
-    async def read(transport):
-        return await fetch_krforest_rows(context_for(settings, "krforest_mountain_infos"), "mountain_information", "mntnid", transport=transport)
+    def read(*answers):
+        """답을 차례로 주고, 겹쳤다는 오류가 나면 수집의 재시도처럼 처음부터 다시 부른다."""
+        left, tries = list(answers), 0
 
-    assert len(asyncio.run(read(page("1", "2"))).items.rows) == 2
-    with pytest.raises(Exception) as caught:
-        asyncio.run(read(page("1", "1")))
+        async def again(call):
+            nonlocal tries
+            while True:
+                tries += 1
+                try:
+                    return await call()
+                except Exception as exc:  # noqa: BLE001
+                    assert exc.failure_kind == "page_mismatch" and is_transient(exc)
+                    if not left:
+                        raise
+
+        transport = httpx.MockTransport(lambda _request: (krforest_page if provider == "krforest" else knps_page)(left.pop(0)))
+        context = FetchContext(None, settings, source, None, again, asyncio.sleep)
+        fetched = asyncio.run(fetch_krforest_rows(context, "mountain_information", "mntnid", transport=transport) if provider == "krforest"
+                              else fetch_knps_rows(context, "trail_controls", transport=transport))
+        return fetched, tries
+
+    good, slipped = [("1", "가"), ("2", "나")], [("1", "가"), ("1", "가")]
+    fetched, tries = read(good)
+    assert tries == 1 and len(fetched.items.rows) == 2 and fetched.provenance == {"source_rows": 2}
+    # 쪽이 밀린 것이면 다시 받은 것이 온전하다.
+    fetched, tries = read(slipped, good)
+    assert tries == 2 and len(fetched.items.rows) == 2
+    with pytest.raises(Exception, match="번호가 겹치는") as caught:
+        read(slipped)
     assert caught.value.failure_kind == "page_mismatch"
+    # 다시 받아도 그대로면 같은 행은 합치고, 다른 행은 번호를 갈라 모두 남긴다.
+    twice = [("1", "가"), ("1", "가"), ("2", "나"), ("2", "다")]
+    fetched, tries = read(twice, twice)
+    assert tries == 2 and fetched.provenance == {"source_rows": 4, "repeated_same": 1, "repeated_different": 1}
+    chosen = select_rows(fetched.items)
+    assert sorted(item.name for item in chosen.records) == ["가", "나", "다"] and len({item.source_entity_id for item in chosen.records}) == 3
+    assert not any("_variant" in item.raw for item in chosen.records)
+    # 순서가 바뀌어도 번호는 같다.
+    turned, _tries = read(twice[::-1], twice[::-1])
+    assert {(item.source_entity_id, item.name) for item in select_rows(turned.items).records} == {
+        (item.source_entity_id, item.name) for item in chosen.records}
 
 
 @pytest.mark.parametrize("dataset", [dataset for dataset in ADDED_DATASETS if dataset.needs_service_key], ids=lambda dataset: dataset.key)
@@ -441,6 +582,96 @@ def test_links_follow_whichever_side_is_collected_last(test_settings, run_db):
     run_db(body)
 
 
+def test_links_do_not_shrink_without_notice(test_settings, run_db):
+    """짝이 크게 줄면 표기가 바뀐 것이다. 보강 자료는 거절하고, 장소 자료는 저장하되 이전 짝을 둔다."""
+    spots = [(f"{number}쉼터 ~ {number}봉", {"park_office_code": "1001", "detail_sections": []}) for number in range(10)]
+    controls = [{**CONTROL, "eventId": str(number), "displayName": f"{number}쉼터~{number}봉"} for number in range(10)]
+
+    async def body(session):
+        async def held():
+            return await linked(session)
+
+        await collect(session, test_settings, "knps_trails", **places(*spots))
+        await collect(session, test_settings, "knps_protected_areas", **places(("주왕산국립공원", {"area_kind": "national_park"})))
+        first = await collect(session, test_settings, "knps_visit_courses", table(*[
+            {**COURSE, "courseId": str(number), "parkName": "주왕산", "courseName": name} for number, (name, _values) in enumerate(spots)]))
+        await collect(session, test_settings, "knps_trail_controls", table(*controls))
+        before = await held()
+        assert first["supplements"]["knps_visit_courses"]["attached"] == 10 and len(before) == 20
+        # 보강 자료의 공원 이름이 통째로 바뀌면 이름이 그대로여도 짝이 모두 사라진다.
+        with pytest.raises(ShrunkSourceFeatureSetError, match="짝 10개 중 10개"):
+            await collect(session, test_settings, "knps_trail_controls", table(*[{**row, "parkName": "주왕산(경북)"} for row in controls]))
+        await session.rollback()
+        assert await held() == before
+        kept = await session.scalar(select(SourceFeature.attributes_json).where(SourceFeature.source == "knps_trail_controls").limit(1))
+        assert kept["park_name"] == "주왕산"
+        # 탐방로의 이름이 통째로 바뀐 것은 저장한다. 붙어 있던 통제와 코스는 그대로 둔다.
+        renamed = {"items": tuple(SourceFeatureRecord(name, f"길 {index}", {"n": name}, f"길 {index}", 36.0, 129.0, attributes={
+            **values, "park_office_code": "401"}) for index, (name, values) in enumerate(spots)),
+            "select": lambda items, _context: Selection(items, len(items)), "completeness_fields": ()}
+        after = await collect(session, test_settings, "knps_trails", **renamed)
+        assert after["supplements"]["knps_trail_controls"]["attached"] == 10
+        # 국립공원에라도 다시 붙을 수 있지만, 탐방로에 붙어 있던 것이 모두 떨어지는 것이라 이전 짝을 둔다.
+        assert after["supplements"]["knps_trail_controls"]["kept_links"] == after["supplements"]["knps_visit_courses"]["kept_links"] == 10
+        assert [match for *_names, match in await held()] == ["name"] * 20
+        # 그 뒤의 수집은 이름 규칙을 고칠 때까지 거절하고, 이전 내용을 그대로 둔다.
+        with pytest.raises(ShrunkSourceFeatureSetError):
+            await collect(session, test_settings, "knps_trail_controls", table(*controls))
+    run_db(body)
+
+
+def test_place_data_is_stored_even_when_its_links_would_vanish(test_settings, run_db):
+    """수목원 자료의 표기가 바뀌어 짝이 모두 사라질 상황이다. 장소는 저장하고 짝은 둔다."""
+    names = [f"{number}수목원" for number in range(10)]
+
+    async def body(session):
+        await collect(session, test_settings, "krforest_arboretums", **places(*[(name, {}) for name in names]))
+        items = tuple(SourceFeatureRecord(name, name, {"n": name}, name) for name in names)
+        as_given = {"select": lambda found, _context: Selection(found, len(found)), "completeness_fields": ()}
+        await collect(session, test_settings, "krforest_arboretum_details", items, **as_given)
+        assert len(await linked(session)) == 10
+        renamed = tuple(SourceFeatureRecord(name, f"{index}번 정원", {"n": name}, f"{index}번 정원", 36.0, 129.0) for index, name in enumerate(names))
+        result = await collect(session, test_settings, "krforest_arboretums", renamed, **as_given)
+        report = result["supplements"]["krforest_arboretum_details"]
+        assert (report["attached"], report["kept_links"]) == (10, 10) and len(await linked(session)) == 10
+        # 작은 변화는 그대로 반영한다.
+        await collect(session, test_settings, "krforest_arboretums", (*renamed[:0], *[
+            SourceFeatureRecord(name, name if index else "새 이름", {"n": name}, name if index else "새 이름", 36.0, 129.0) for index, name in enumerate(names)]),
+            **as_given)
+        assert len(await linked(session)) == 9
+    run_db(body)
+
+
+def test_many_past_controls_never_push_out_current_ones(test_settings, run_db, monkeypatch):
+    monkeypatch.setattr(service_places, "MAX_SUPPLEMENTS", 6)
+    monkeypatch.setattr(service_places, "now_utc", lambda: datetime(2027, 1, 2, 3, tzinfo=UTC))
+
+    def control(key, name, kind, year, period):
+        return {**CONTROL, "eventId": key, "displayName": name, "recordType": kind, "referenceYear": year, "periodText": period}
+
+    rows = [control(f"old-{year}", f"없는 길~{year}", "통제이력", year, "11월~12월 (31일)") for year in range(2010, 2022)]
+    rows += [control("open", "개방안내", "공지", 2026, "2026-08-31 · 적용 시작 2026-08-31 03:00"), control("close", "통제안내", "공지", 2026, "2026-08-30"),
+             control("plan-2", "나중 계획~끝", "통제계획", 2027, "3월~4월"), control("plan-1", "먼저 계획~끝", "통제계획", 2027, "2월"),
+             control("now", "새 공지", "공지", 2026, "2026-12-30"), control("now-2", "겨울 통제~끝", "통제이력", 2027, "1월~2월")]
+
+    async def body(session):
+        await collect(session, test_settings, "knps_protected_areas", **places(("주왕산국립공원", {"area_kind": "national_park"})))
+        await collect(session, test_settings, "knps_visit_courses", table(COURSE))
+        await collect(session, test_settings, "knps_trail_controls", table(*rows))
+        return await session.scalar(select(PlaceId.place_id))
+
+    number = run_db(body)
+    test_settings.forest_service_export_token = TOKEN
+    with TestClient(create_app(test_settings), client=("127.0.0.1", 50000)) as client:
+        detail = client.get(f"/v1/service/exports/places/{number}", headers={"X-Kor-Travel-Forest-Service-Token": TOKEN}).json()
+    found = [(item["name"], item["timing"]) for item in detail["supplements"] if item["dataset"] == "knps_trail_controls"]
+    assert found == [("겨울 통제~끝", "current"), ("새 공지", "current"), ("먼저 계획~끝", "planned"), ("나중 계획~끝", "planned"), ("개방안내", "past")]
+    assert [item["name"] for item in detail["supplements"] if item["dataset"] == "knps_visit_courses"] == ["주왕산 1코스"]
+    assert (detail["supplements_total"], detail["supplements_truncated"], len(detail["supplements"])) == (19, True, 6)
+    unknown = next(item for item in detail["supplements"] if item["name"] == "먼저 계획~끝")
+    assert unknown["match"] == "trail_unknown"
+
+
 def test_place_detail_carries_its_supplements(test_settings, run_db):
     async def body(session):
         await collect(session, test_settings, "knps_trails", **places(TRAIL))
@@ -461,7 +692,9 @@ def test_place_detail_carries_its_supplements(test_settings, run_db):
         assert (control["dataset"], control["match"], control["reference_date"]) == ("knps_trail_controls", "name", None)
         assert control["attributes"]["period_text"] == "11월~12월 (29일)" and "지금의 통제 여부가 아니다" in control["caution"]
         assert control["collected_at"] and control["collected_at"][:4] >= "2026"
-        assert control["attribution"] == "국립공원공단 국립공원 탐방로 통제" and detail["supplements_truncated"] is False
+        assert control["attribution"] == "국립공원공단 국립공원 탐방로 통제" and (detail["supplements_total"], detail["supplements_truncated"]) == (1, False)
+        raw = get("/source-features/knps_trail_controls", limit=1).json()
+        assert "지금의 통제 여부가 아니다" in raw["dataset"]["caution"] and control["timing"] == "past"
         # 새 장소는 이름을 대야 나온다. 보강 자료는 장소가 아니다.
         assert get("/places/search", q="유아숲").json()["items"] == []
         assert len(get("/places/search", q="유아숲", dataset="krforest_kid_forests").json()["items"]) == 1

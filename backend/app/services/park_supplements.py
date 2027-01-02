@@ -2,13 +2,14 @@
 
 | 자료 | 붙이는 곳 |
 |---|---|
-| 탐방로 통제(15179686), 탐방코스(15179682), 탐방로 구간(15179646) | 탐방로. 통제 공지와, 이름이 같은 탐방로가 없는 탐방코스는 국립공원 |
+| 탐방로 통제(15179686), 탐방코스(15179682), 탐방로 구간(15179646) | 탐방로. 통제 공지와, 탐방로를 찾지 못한 통제와 탐방코스는 국립공원 |
 | 야영장·대피소(15179676), 예약시설(15165126) | 야영장, 대피소 |
 | 탐방안내소(15179680) | 탐방안내소 |
 | 개요(15179630) | 국립공원 |
 
 **통제 자료는 지금의 통제 여부가 아니다.** 지난 해의 통제 이력, 공지, 계획이 섞여 있다. 통제 기간은 `11월~12월 (29일)` 같은 글이고 시작과 끝 날짜가
 없다. 그래서 날짜로 바꾸지 않고 글 그대로 `period_basis`(무엇을 적은 것인지)와 함께 낸다. `지금 열림`이나 `지금 통제 중`으로 읽히는 값은 만들지 않는다.
+적힌 날짜는 보여 줄 순서를 정할 때만 읽는다(`control_time`).
 
 **탐방로에 붙이는 규칙.** 같은 국립공원 안에서만 본다. 지점 이름을 `~`로 나눠 순서대로 견준다. 거꾸로 적은 것도 같은 길이다.
 
@@ -16,7 +17,7 @@
 - 코스 이름이나 상세구간 안에 이어진 그대로 들어 있으면 `section`. 가운데 지점이 하나라도 다르면 붙이지 않는다.
 
 탐방코스는 `문장대1코스`처럼 지점이 없는 이름이 많다. 이름이 같은 탐방로가 하나뿐일 때만 탐방로에 붙이고 나머지는 국립공원에 붙인다.
-통제 이력과 계획, 탐방로 구간은 탐방로를 찾지 못하면 붙이지 않고 수만 센다.
+통제 이력과 계획은 탐방로를 찾지 못하면 `trail_unknown`으로 국립공원에 붙인다. 탐방로 구간은 붙이지 않고 수만 센다.
 
 **시설에 붙이는 규칙.** 같은 국립공원, 같은 종류에서 이름이 같은 시설이 하나뿐일 때만 붙인다. 원천마다 `백무동`, `백무동 야영장`, `달궁자동차1`처럼 다르게 적어
 시설 종류와 `자동차`를 뺀 이름으로 견준다.
@@ -24,18 +25,21 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from datetime import datetime, timedelta
 from functools import partial
-from typing import Any
+from typing import Any, Literal, NamedTuple
 
 from app.services.provider_files import fetch_knps_rows, fetch_knps_table, sido_of
 from app.services.source_feature_types import Link, LinkRow, SelectContext, Selection, SourceFeatureRecord, Supplement
-from app.services.source_rows import Table, grouped, number, record, select_groups, select_rows, text
+from app.services.source_rows import Table, amount, grouped, number, record, select_groups, select_rows, text
 
 TRAILS, AREAS, CAMPGROUNDS, SHELTERS, CENTERS = (
     "knps_trails", "knps_protected_areas", "knps_campgrounds", "knps_shelters", "knps_visitor_centers")
+CONTROLS = "knps_trail_controls"
 NOTICE = "공지"
 #: 공원사무소 코드 → 국립공원. 뒷자리는 한 공원을 나눠 맡은 사무소다. 태백산과 팔공산은 시설과 탐방로 자료에 없다.
 PARK_BY_OFFICE = {
@@ -92,22 +96,23 @@ select_camp_shelters = _each("recordId", "facilityName", lambda row: {
 select_visitor_offices = _each("recordId", "facilityName", lambda row: {
     "reference_date": text(row, "asOf"), "facility_type": text(row, "facilityType"), "office": text(row, "office")}, address="address")
 #: 명소 수, 시설 수, 탐방객 수. 탐방객 통계는 `visitor_year`의 값이다.
-_OVERVIEW_NUMBERS = {
-    "area_km2": "areaKm2", "visitor_year": "year", "annual_visitors": "annualVisitors", "peak_month": "peakMonth", "quiet_month": "quietMonth",
-    "peak_daily_visitors": "peakAvgDailyVisitors", "quiet_daily_visitors": "quietAvgDailyVisitors", "scenic_site_count": "scenicSites",
-    "trail_section_count": "trailSections", "trail_km": "trailKm", "nature_trail_count": "natureTrails", "parking_lot_count": "parkingLots",
+_OVERVIEW_NUMBERS = {"area_km2": "areaKm2", "visitor_year": "year", "peak_month": "peakMonth", "quiet_month": "quietMonth", "trail_km": "trailKm"}
+_OVERVIEW_COUNTS = {
+    "annual_visitors": "annualVisitors", "peak_daily_visitors": "peakAvgDailyVisitors", "quiet_daily_visitors": "quietAvgDailyVisitors",
+    "scenic_site_count": "scenicSites", "trail_section_count": "trailSections", "nature_trail_count": "natureTrails", "parking_lot_count": "parkingLots",
     "parking_space_count": "parkingSpaces", "visitor_center_count": "visitorInfoOffices", "support_center_count": "visitorSupportCenters",
     "restroom_count": "restrooms"}
 select_park_overviews = _each("parkId", "parkName", lambda row: {
     "reference_date": text(row, "asOf"), "designated_on": text(row, "designatedOn"), "designation_order": number(row, "designationOrder"),
-    "regions": (text(row, "regions") or "").split("|"), **{name: number(row, key) for name, key in _OVERVIEW_NUMBERS.items()}})
+    "regions": (text(row, "regions") or "").split("|"), **{name: number(row, key) for name, key in _OVERVIEW_NUMBERS.items()},
+    **{name: amount(row, key) for name, key in _OVERVIEW_COUNTS.items()}})
 
 
 def _reservation_unit(rows: Sequence[Mapping[str, Any]], reference_date: str | None) -> SourceFeatureRecord | None:
     """자리마다 한 행인 자료를 시설 하나로 모은다. 유형, 인원, 요금이 같은 자리는 수로 센다."""
     first = rows[0]
     park, name, address = (text(first, key) for key in ("국립공원명", "시설명", "주소"))
-    kinds = Counter((text(row, "상세유형"), number(row, "기준인원"), number(row, "주중요금(원)"), number(row, "주말성수기요금(원)")) for row in rows)
+    kinds = Counter((text(row, "상세유형"), number(row, "기준인원"), amount(row, "주중요금(원)"), amount(row, "주말성수기요금(원)")) for row in rows)
 
     def notes(key: str) -> list[str]:
         return list(dict.fromkeys(value for row in rows if (value := text(row, key))))
@@ -122,6 +127,64 @@ def _reservation_unit(rows: Sequence[Mapping[str, Any]], reference_date: str | N
 
 def select_reservation_units(table: Table, _context: SelectContext | None = None) -> Selection:
     return select_groups(grouped(table.rows, "국립공원명", "시설명"), lambda rows: _reservation_unit(rows, table.reference_date))
+
+
+# 통제의 때 -----------------------------------------------------------------------------------------------------------
+
+#: 끝나는 날을 적지 않은 공지는 올린 날부터 이만큼 지금의 것일 수 있다고 본다.
+OPEN_ENDED = timedelta(days=30)
+
+
+class ControlTime(NamedTuple):
+    """자료에 적힌 날짜로 본 때. 지금 통제하는지를 뜻하지 않는다."""
+
+    timing: Literal["current", "planned", "past"]
+    #: 순서를 정하는 시각. 지난 것과 지금 것은 늦을수록 앞이고, 계획은 이를수록 앞이다.
+    at: datetime
+
+    @property
+    def order(self) -> tuple[int, float]:
+        ahead = self.timing == "planned"
+        seconds = (self.at - datetime(1970, 1, 1)).total_seconds()
+        return ("current", "planned", "past").index(self.timing), seconds if ahead else -seconds
+
+
+def _written_moments(period: str) -> list[datetime]:
+    found = []
+    for year, month, day, hour, minute in re.findall(r"(\d{4})[-.](\d{1,2})[-.](\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?", period):
+        with contextlib.suppress(ValueError):
+            found.append(datetime(int(year), int(month), int(day), int(hour or 0), int(minute or 0)))
+    return found
+
+
+def _written_span(period: str, year: int | None) -> tuple[datetime, datetime | None] | None:
+    """적힌 기간의 처음과 끝. 끝을 적지 않았으면 끝이 없고, 읽을 수 없으면 None이다."""
+    if moments := _written_moments(period):
+        if len(moments) > 1 and re.search(r"[~∼～]|까지", period):
+            end = max(moments)
+            return min(moments), end if (end.hour, end.minute) != (0, 0) else end + timedelta(days=1)
+        # `2026-08-31 · 적용 시작 2026-08-31 03:00`처럼 올린 날과 시작을 함께 적는다. 늦은 쪽이 시작이다.
+        return max(moments), None
+    months = [int(month) for month in re.findall(r"(\d{1,2})월", period) if 1 <= int(month) <= 12]
+    if not months or not year:
+        return None
+    first, last = months[0], months[-1]
+    ends_in = year + (last < first) + (last == 12)
+    return datetime(year, first, 1), datetime(ends_in, last % 12 + 1, 1)
+
+
+def control_time(attributes: Mapping[str, Any], now: datetime) -> ControlTime:
+    """통제 자료 한 건의 때. `now`는 한국 시각이고 시간대가 없다. 날짜를 읽지 못한 공지와 계획은 지난 것으로 넘기지 않는다."""
+    year = attributes.get("reference_year")
+    kind, span = attributes.get("record_type") or "", _written_span(attributes.get("period_text") or "", year)
+    if span is None:
+        if "이력" in kind:
+            return ControlTime("past", datetime(year, 1, 1) if year else datetime(1970, 1, 1))
+        return ControlTime("current" if kind == NOTICE else "planned", now)
+    start, end = span
+    if start > now:
+        return ControlTime("planned", start)
+    return ControlTime("current" if now < (end or start + OPEN_ENDED) else "past", start)
 
 
 # 탐방로와 국립공원에 붙이기 ------------------------------------------------------------------------------------------
@@ -154,8 +217,8 @@ def _national_parks(places: Iterable[LinkRow]) -> dict[str, list[int]]:
     return found
 
 
-def _park_links(row: LinkRow, parks: Mapping[str, list[int]]) -> Iterator[Link]:
-    yield from (Link(row.id, place, "park") for place in parks.get(_park_name(row.attributes.get("park_name")), ()))
+def _park_links(row: LinkRow, parks: Mapping[str, list[int]], match: str = "park") -> Iterator[Link]:
+    yield from (Link(row.id, place, match) for place in parks.get(_park_name(row.attributes.get("park_name")), ()))
 
 
 def _trails(places: Iterable[LinkRow]) -> dict[str, list[LinkRow]]:
@@ -167,7 +230,10 @@ def _trails(places: Iterable[LinkRow]) -> dict[str, list[LinkRow]]:
 
 
 def match_trails(rows: Sequence[LinkRow], places: Sequence[LinkRow]) -> Iterator[Link]:
-    """통제 자료와 탐방로 구간. 공지는 탐방로를 짚지 않아 국립공원에 붙인다."""
+    """통제 자료와 탐방로 구간. 공지는 탐방로를 짚지 않아 국립공원에 붙인다.
+
+    통제 이력과 계획의 탐방로를 찾지 못해도 국립공원에 붙인다(`trail_unknown`). 아무 데도 나오지 않으면 통제가 없는 길처럼 보인다.
+    """
     parks = _national_parks(places)
     paths = {park: [(trail.id, path_of(trail.name), [path_of(section) for section in trail.attributes.get("detail_sections") or ()])
                     for trail in trails] for park, trails in _trails(places).items()}
@@ -175,15 +241,16 @@ def match_trails(rows: Sequence[LinkRow], places: Sequence[LinkRow]) -> Iterator
         if row.attributes.get("record_type") == NOTICE:
             yield from _park_links(row, parks)
             continue
-        path = path_of(row.name)
-        if len(path) < 2:
-            continue
+        path, found = path_of(row.name), False
         ways = (path, path[::-1])
-        for trail, name, sections in paths.get(_park_name(row.attributes.get("park_name")), ()):
-            if name in ways:
-                yield Link(row.id, trail, "name")
-            elif any(_within(way, whole) for way in ways for whole in (name, *sections)):
-                yield Link(row.id, trail, "section")
+        for trail, name, sections in paths.get(_park_name(row.attributes.get("park_name")), ()) if len(path) >= 2 else ():
+            match = "name" if name in ways else "section" if any(
+                _within(way, whole) for way in ways for whole in (name, *sections)) else None
+            if match:
+                found = True
+                yield Link(row.id, trail, match)
+        if not found:
+            yield from _park_links(row, parks, "trail_unknown")
 
 
 def match_visit_courses(rows: Sequence[LinkRow], places: Sequence[LinkRow]) -> Iterator[Link]:

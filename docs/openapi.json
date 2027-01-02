@@ -998,16 +998,22 @@
           },
           "supplements": {
             "default": [],
-            "description": "이 장소에 붙인 보강 자료. 해가 적힌 자료는 새로운 것이 앞이다",
+            "description": "이 장소에 붙인 보강 자료. 통제는 지금 것, 계획, 최근 이력 순이다",
             "items": {
               "$ref": "#/components/schemas/ExportPlaceSupplement"
             },
             "title": "Supplements",
             "type": "array"
           },
+          "supplements_total": {
+            "default": 0,
+            "description": "붙인 보강 자료의 전체 수. `supplements`의 수보다 크면 나머지를 잘랐다",
+            "title": "Supplements Total",
+            "type": "integer"
+          },
           "supplements_truncated": {
             "default": false,
-            "description": "보강 자료가 더 있는데 앞에서부터 잘랐다",
+            "description": "지난 통제 이력이 많아 오래된 것을 잘랐다. 지금 것과 계획, 다른 자료는 자르지 않는다",
             "title": "Supplements Truncated",
             "type": "boolean"
           }
@@ -1265,7 +1271,7 @@
             "title": "Homepage Url"
           },
           "match": {
-            "description": "붙인 근거. `name` 이름이 같음, `section` 이 길의 일부 구간, `park` 이 국립공원 전체의 자료",
+            "description": "붙인 근거. `name` 이름이 같음, `section` 이 길의 일부 구간, `park` 이 국립공원 전체의 자료, `trail_unknown` 이 국립공원의 탐방로인데 어느 탐방로인지 확인 안 됨(`name`에 구간이 적혀 있다)",
             "title": "Match",
             "type": "string"
           },
@@ -1300,6 +1306,23 @@
             "title": "Source Url",
             "type": "string"
           },
+          "timing": {
+            "anyOf": [
+              {
+                "enum": [
+                  "current",
+                  "planned",
+                  "past"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "통제 자료에 적힌 날짜로 본 때. `current`는 적힌 기간에 오늘이 들거나 올린 지 30일이 안 된 것이고, 날짜를 읽지 못한 공지도 여기에 둔다. 지금 통제하는지, 열렸는지를 뜻하지 않는다. 다른 자료는 null이다",
+            "title": "Timing"
+          },
           "title": {
             "description": "자료 이름",
             "title": "Title",
@@ -1331,6 +1354,18 @@
             "description": "kor-travel-map 분류 코드",
             "title": "Category",
             "type": "string"
+          },
+          "caution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "값과 함께 보여 줄 주의. 탐방로 통제는 지금의 통제 여부가 아니라는 말이 들어 있다",
+            "title": "Caution"
           },
           "dataset": {
             "title": "Dataset",

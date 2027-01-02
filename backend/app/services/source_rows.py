@@ -18,6 +18,8 @@ from app.services.source_geometry import in_korea
 
 #: 이름이 같아도 이보다 멀면 다른 곳이다. 수목원과 휴양림은 대표점을 잡는 자리가 자료마다 달라 넉넉히 둔다.
 SAME_FACILITY_M = 5000.0
+#: 원천이 번호 하나를 내용이 다른 여러 행에 쓸 때, 받는 쪽이 행에 붙여 둔 꼬리표. 원본에는 남기지 않는다.
+VARIANT = "_variant"
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,13 +39,19 @@ def text(row: Mapping[str, Any], key: str) -> str | None:
     return normalize_korean_text(str(value)) if value is not None else None
 
 
-def number(row: Mapping[str, Any], key: str) -> float | int | None:
-    """0보다 큰 수. 원천은 모르는 값을 0으로 적는다."""
+def amount(row: Mapping[str, Any], key: str) -> float | int | None:
+    """개수와 요금. 0도 값이다. `주차장 0개`와 `장애인 0원`은 모르는 것이 아니다."""
+    found = row.get(key)
     try:
-        value = float(str(row.get(key) or "").replace(",", ""))
+        value = float(str("" if found is None else found).replace(",", ""))
     except ValueError:
         return None
-    return None if not 0 < value < 1e12 else int(value) if value.is_integer() else value
+    return None if not 0 <= value < 1e12 else int(value) if value.is_integer() else value
+
+
+def number(row: Mapping[str, Any], key: str) -> float | int | None:
+    """0보다 큰 수. 높이, 길이, 해, 방위각처럼 원천이 모르는 값을 0으로 적는 열에 쓴다."""
+    return amount(row, key) or None
 
 
 def position(latitude: Any, longitude: Any) -> dict[str, float]:
@@ -60,7 +68,11 @@ def record(row: Mapping[str, Any] | Sequence[Mapping[str, Any]], key: str | None
     """번호나 이름이 없으면 항목을 만들지 않는다. 행 여러 개를 모은 항목은 행을 모두 `rows`에 남긴다."""
     if key is None or name is None:
         return None
-    raw = dict(row) if isinstance(row, Mapping) else {"rows": [dict(part) for part in row]}
+    if isinstance(row, Mapping):
+        raw = {column: value for column, value in row.items() if column != VARIANT}
+        key += row.get(VARIANT) or ""
+    else:
+        raw = {"rows": [dict(part) for part in row]}
     return SourceFeatureRecord(source_entity_id=key, name=name, attributes=attributes, raw=raw,
                                raw_payload_hash=make_payload_hash(raw), **values)
 
@@ -97,12 +109,44 @@ def grouped(rows: Iterable[Mapping[str, Any]], *keys: str) -> list[list[Mapping[
     return list(found.values())
 
 
+def settle_repeats(rows: Sequence[Mapping[str, Any]], key: str) -> tuple[tuple[Mapping[str, Any], ...], dict[str, int]]:
+    """원천이 정말로 같은 번호를 두 번 쓸 때. 내용까지 같으면 하나로 합치고, 다르면 꼬리표로 갈라 모두 남긴다.
+
+    꼬리표는 내용에서 만든다. 행의 순서가 바뀌어도 같은 번호가 나온다.
+    """
+    groups: dict[Any, dict[str, Mapping[str, Any]]] = defaultdict(dict)
+    for index, row in enumerate(rows):
+        groups[row.get(key) or ("", index)].setdefault(make_payload_hash(dict(row)), row)
+    settled: list[Mapping[str, Any]] = []
+    for variants in groups.values():
+        first, *others = sorted(variants)
+        settled.append(variants[first])
+        settled += [{**variants[digest], VARIANT: f"#{digest[:8]}"} for digest in others]
+    return tuple(settled), {"repeated_same": len(rows) - len(settled), "repeated_different": sum(len(found) - 1 for found in groups.values())}
+
+
+def place_key(*names: str | None, at: Mapping[str, float] | None = None, address: str | None = None) -> str | None:
+    """원천에 번호가 없는 곳의 번호. 이름과 좌표로 만들고, 좌표가 없으면 주소를 쓴다.
+
+    이름이 겹칠 때만 좌표를 붙이면, 같은 이름이 하나 늘 때 먼저 있던 곳의 번호까지 바뀐다. 그래서 늘 붙인다.
+    """
+    if not all(names):
+        return None
+    spot = f"{at['longitude']:.5f},{at['latitude']:.5f}" if at else address
+    return "::".join(part for part in (*names, spot) if part)
+
+
 # 이름으로 찾기 -------------------------------------------------------------------------------------------------------
 
 
 def plain_name(name: str | None) -> str:
     """띄어쓰기, 괄호 속 설명, 앞의 `국립`을 뺀 이름."""
     return re.sub(r"\s|[·ㆍ]|\([^)]*\)|^국립", "", normalize_korean_text(name) or "")
+
+
+def _qualifier(name: str | None) -> str:
+    """괄호 속 설명. `백운산(광양)`의 `광양`이다."""
+    return "".join(re.findall(r"\(([^)]*)\)", re.sub(r"\s", "", normalize_korean_text(name) or "")))
 
 
 def _apart(row: LinkRow, place: LinkRow, limit_m: float) -> bool:
@@ -112,7 +156,7 @@ def _apart(row: LinkRow, place: LinkRow, limit_m: float) -> bool:
 
 
 def match_by_name(rows: Sequence[LinkRow], places: Sequence[LinkRow]) -> Iterator[Link]:
-    """이름이 같은 장소. 시도가 다르거나 멀면 다른 곳이다. 한 자료 안에 후보가 둘 이상이면 붙이지 않는다."""
+    """이름이 같은 장소. 시도가 다르거나 멀거나 괄호 속 설명이 서로 다르면 다른 곳이다. 한 자료 안에 후보가 둘 이상이면 붙이지 않는다."""
     named: dict[tuple[str, str], list[LinkRow]] = defaultdict(list)
     for place in places:
         named[place.source, plain_name(place.name)].append(place)
@@ -121,6 +165,7 @@ def match_by_name(rows: Sequence[LinkRow], places: Sequence[LinkRow]) -> Iterato
         for source in sources:
             found = [place for place in named.get((source, plain_name(row.name)), ())
                      if not (row.region_name and place.region_name and row.region_name != place.region_name)
-                     and not _apart(row, place, SAME_FACILITY_M)]
+                     and not _apart(row, place, SAME_FACILITY_M)
+                     and len({_qualifier(row.name), _qualifier(place.name)} - {""}) < 2]
             if len(found) == 1:
                 yield Link(row.id, found[0].id, "name")

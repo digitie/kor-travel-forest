@@ -30,7 +30,7 @@ from app.services.provider_files import fetch_knps_table, fetch_krforest, fetch_
 from app.services.source_feature_identity import current_sido_name, haversine_meters
 from app.services.source_feature_types import FetchContext, Fetched, SelectContext, Selection, SourceFeatureRecord
 from app.services.source_geometry import encode_lines, in_korea, length_meters
-from app.services.source_rows import Table, number, plain_name, position, record, select_rows, text
+from app.services.source_rows import Table, amount, number, place_key, plain_name, position, record, select_rows, text
 
 TEMPLE = "사찰"
 #: 조성정보의 좌표가 길에서 이보다 멀면 다른 길이다.
@@ -88,16 +88,12 @@ def _same_place(name: str, where: Mapping[str, float], known: Iterable[KnownPlac
 def select_scenic_resources(source: ScenicTable, _context: SelectContext | None = None) -> Selection:
     table = source.table
     kept = [row for row in table.rows if text(row, "자원분류") != TEMPLE]
-    keys = Counter(_scenic_key(row) for row in kept)
 
     def build(row: Mapping[str, Any]) -> SourceFeatureRecord | None:
-        key, name, address = _scenic_key(row), text(row, "경관자원"), text(row, "자원주소")
+        park, kind, name, address = (text(row, key) for key in ("국립공원", "자원분류", "경관자원", "자원주소"))
         where = position(row.get("위도"), row.get("경도"))
-        if key and keys[key] > 1:
-            # 한 공원에 이름과 종류가 같은 곳이 있다. 좌표로 가른다.
-            key = f"{key}::{row.get('경도')},{row.get('위도')}"
-        return record(row, key, name, {
-            "reference_date": table.reference_date, "park_name": text(row, "국립공원"), "resource_type": text(row, "자원분류"),
+        return record(row, place_key(park, kind, name, at=where, address=address), name, {
+            "reference_date": table.reference_date, "park_name": park, "resource_type": kind,
             "top_100_scenery": text(row, "100대경관") == "Y", "duplicate_of": _same_place(name or "", where, source.known),
         }, address=address, region_name=sido_of(address), **where)
 
@@ -105,12 +101,33 @@ def select_scenic_resources(source: ScenicTable, _context: SelectContext | None 
     return Selection(chosen.records, len(table.rows), {**chosen.excluded, "temple": len(table.rows) - len(kept)})
 
 
-def _scenic_key(row: Mapping[str, Any]) -> str | None:
-    parts = [text(row, key) for key in ("국립공원", "자원분류", "경관자원")]
-    return "::".join(parts) if all(parts) else None  # type: ignore[arg-type]
+def _joined_lines(rows: Sequence[Mapping[str, Any]]) -> tuple[list[Mapping[str, Any]], int]:
+    """영어 이름 안에서 줄이 바뀌어 둘로 갈라진 행을 잇는다. 잇지 못한 조각의 수를 함께 준다.
+
+    앞 조각은 뒤쪽 칸이 비어 있고, 뒤 조각은 첫 칸(관리번호)이 비어 있으며 둘째 칸부터가 앞 조각의 다음 칸이다.
+    """
+    joined: list[Mapping[str, Any]] = []
+    broken = 0
+    for row in rows:
+        columns, values = list(row), [text(row, key) for key in row]
+        if values[0]:
+            joined.append(row)
+            continue
+        before = [text(joined[-1], key) for key in joined[-1]] if joined else []
+        filled = next((index + 1 for index in range(len(before) - 1, -1, -1) if before[index]), 0)
+        rest = [row[key] for key in columns[1:]]
+        room = len(columns) - filled
+        if joined and list(joined[-1]) == columns and 0 < filled and room > 1 and not any(text({"v": value}, "v") for value in rest[room:]):
+            joined[-1] = {**joined[-1], **dict(zip(columns[filled:], rest, strict=False))}
+        else:
+            broken += 1
+    return joined, broken
 
 
 def select_viewpoints(table: Table, _context: SelectContext | None = None) -> Selection:
+    rows, broken = _joined_lines(table.rows)
+    lines = len(table.rows) - len(rows) - broken
+
     def build(row: Mapping[str, Any]) -> SourceFeatureRecord | None:
         values = {match[1]: text(row, key) for key in row if (match := re.search(r"\(([A-Z_]+)\)$", key))}
         office, kind, serial = (values.get(name) for name in ("PO_CD", "CLASS_CD", "SEQNO"))
@@ -119,7 +136,8 @@ def select_viewpoints(table: Table, _context: SelectContext | None = None) -> Se
             "name_en": values.get("ENG_NM"), "view_length_m": number(values, "VIEW_LENG"), "view_azimuth": number(values, "VIEW_AZ"),
             "elevation": number(values, "ELEVATION")}, **position(values.get("LATITUDE"), values.get("LONGITUDE")))
 
-    return select_rows(table.rows, build)
+    chosen = select_rows(rows, build)
+    return Selection(chosen.records, len(table.rows), {**chosen.excluded, **({"joined": lines} if lines else {}), "broken_line": broken})
 
 
 # 무장애나눔길 --------------------------------------------------------------------------------------------------------
@@ -223,7 +241,7 @@ def select_gardens(table: Table, _context: SelectContext | None = None) -> Selec
         return record(row, text(row, "정원번호(ID)"), name, {
             "reference_date": table.reference_date, "garden_type": text(row, "정원구분"), "registered_on": text(row, "지정등록일자"),
             "operator": text(row, "조성(운영주체)"), "area_square_meters": number(row, "총면적(제곱미터)"),
-            "green_area_square_meters": number(row, "녹지면적(제곱미터)"), "plant_species_count": number(row, "식물종수"),
+            "green_area_square_meters": number(row, "녹지면적(제곱미터)"), "plant_species_count": amount(row, "식물종수"),
             "opening_hours": text(row, "운영시간"), "best_season": text(row, "관람 추천시기"), "fee_note": text(row, "이용요금"),
             "information_desk": text(row, "안내소"), "parking": text(row, "주차장"), "food": text(row, "식음시설"),
             "theme_gardens": text(row, "주요 테마정원 목록"),
@@ -235,17 +253,13 @@ def select_gardens(table: Table, _context: SelectContext | None = None) -> Selec
 
 
 def select_kid_forests(table: Table, _context: SelectContext | None = None) -> Selection:
-    """원천에 번호가 없다. 시도와 이름을 쓰고, 그래도 같은 곳은 주소로 가른다."""
-    def key_of(row: Mapping[str, Any]) -> str:
-        return f"{sido_of(text(row, '주소')) or '-'}::{text(row, '시설명')}"
-
-    keys = Counter(map(key_of, table.rows))
-
+    """원천에 번호가 없다. 시도, 이름, 시도를 뺀 주소로 번호를 만든다. 시도의 이름이 바뀌어도 번호는 그대로다."""
     def build(row: Mapping[str, Any]) -> SourceFeatureRecord | None:
-        key, address = key_of(row), text(row, "주소")
-        return record(row, f"{key}::{address}" if keys[key] > 1 else key, text(row, "시설명"), {
+        name, address = text(row, "시설명"), text(row, "주소")
+        region = sido_of(address)
+        return record(row, place_key(region or "-", name, address=(address or "").split(" ", 1)[-1] if region else address), name, {
             "reference_date": table.reference_date, "operating_period": text(row, "운영기간"), "how_to_join": text(row, "참여방법"),
-        }, address=address, region_name=sido_of(address), phone_number=text(row, "전화번호"))
+        }, address=address, region_name=region, phone_number=text(row, "전화번호"))
 
     return select_rows(table.rows, build)
 

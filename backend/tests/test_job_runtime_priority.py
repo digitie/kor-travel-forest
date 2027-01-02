@@ -12,9 +12,14 @@ from app.dagster import definitions as defs
 from app.dagster.recovery import OWNER_LEASE, OwnerLease
 from app.services.source_features import ADDED_DATASETS
 
-def test_every_collection_job_keeps_the_four_hour_cap_and_no_negative_priority() -> None:
+FACILITIES = "trail_facility_collection_job"
+
+
+def test_every_collection_job_keeps_its_cap_and_no_negative_priority() -> None:
+    """숲길 편의·안내시설만 한 시간이다. 매시간 도는 산사태 예보가 그보다 오래 기다리지 않는다."""
     jobs = {job.name: job.tags for job in defs.definitions.jobs}
-    assert {tags["dagster/max_runtime"] for tags in jobs.values()} == {str(defs.MAX_RUNTIME_SECONDS)}
+    assert {name: tags["dagster/max_runtime"] for name, tags in jobs.items() if tags["dagster/max_runtime"] != str(defs.MAX_RUNTIME_SECONDS)} == {
+        FACILITIES: "3600"}
     # 공용 큐에서 다른 앱(기본 0)보다 뒤로 미는 음수는 두지 않는다.
     assert all(int(tags.get("dagster/priority", "0")) >= 0 for tags in jobs.values())
 
@@ -25,7 +30,7 @@ def test_infrastructure_retry_runs_get_the_same_runtime_as_the_job() -> None:
     assert {sensor.name.removeprefix("forest_infra_retry_") for sensor in retry_sensors} == set(defs.IDEMPOTENT_JOBS) - {
         dataset.job_name for dataset in ADDED_DATASETS}
     for name in defs.IDEMPOTENT_JOBS:
-        assert defs._recovery_policy(name).max_runtime_seconds == defs.MAX_RUNTIME_SECONDS
+        assert defs._recovery_policy(name).max_runtime_seconds == (3600 if name == FACILITIES else defs.MAX_RUNTIME_SECONDS)
 
 
 class _Instance:

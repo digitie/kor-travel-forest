@@ -42,6 +42,7 @@ from app.services.collection_failures import (
     IncompleteSourceCollectionError,
     PartlyUnreadError,
     ShrunkSourceFeatureSetError,
+    allowed_losses,
     failure_code,
     is_transient,
 )
@@ -81,8 +82,6 @@ logger = logging.getLogger(__name__)
 
 #: 파일 하나를 받는 재시도. 월 1회 수집이라 길게 기다려도 되지만 한 실행 안에서 끝낸다.
 FETCH_RETRY_POLICY = RetryPolicy(max_attempts=4, base_seconds=15, cap_seconds=300, max_retry_after_seconds=600)
-#: 작은 집합에서 한 번에 사라져도 되는 수. 큰 집합은 설정의 비율로 본다.
-SMALL_SET_LOSSES = 2
 #: 같은 곳으로 보는 거리. 이보다 멀리 옮겨 다른 식별자의 자리와 이름을 물려받으면 번호가 다시 매겨진 것이다.
 SAME_PLACE_M = 50.0
 #: 비면 지도에서 사라지는 값과 이름. 채움률 검사의 차단 설정과 관계없이 늘 확인한다.
@@ -359,6 +358,8 @@ def _attached(rule: Supplement, entity_type: str, category: str) -> dict[str, An
 
 
 #: 국립공원 자료는 탐방로와 경계를 받은 뒤인 5일, 산림 자료는 6일, 숲길 자료는 숲길 코스와 등산로를 받은 뒤인 18~20일에 받는다.
+#: 숲길 편의·안내시설은 수백 번 나눠 받는다. 원천이 06:22쯤 자료를 새로 만들어 그 뒤에 시작하고, 한 번에 한 시간만 돈다. 공용 Dagster는 forest의
+#: 실행을 하나씩만 돌리므로 그보다 길면 산사태 예보가 늦는다. 다 못 받은 쪽은 자동 재실행이 이어 받는다.
 #: 탐방로 통제만 산불 기간과 날씨에 따라 바뀌어 날마다 받는다. 한 번 실패해도 다음 날 메운다.
 #: 새 장소는 `listed=False`다. 이름을 대고 물으면 나온다.
 ADDED_DATASETS = (
@@ -453,7 +454,7 @@ ADDED_DATASETS = (
         key="krmount_trail_facilities", title="숲길 편의·안내시설", provider="python-krmount-api", entity_type="trail_facility", kind="place",
         category="01000000", listed=False, attribution="한국등산·트레킹지원센터 숲길 편의시설·안내시설·국가숲길 POI", interval=_MONTH,
         completeness_fields=("latitude", "longitude"), fetch=fetch_added_points, select=select_added_points, subsets=FACILITY_SUBSETS,
-        needs_service_key=True, **_job("trail_facility", "15125108", "15 3 19 * *", page="openapi")),
+        needs_service_key=True, run_limit=timedelta(hours=1), **_job("trail_facility", "15125108", "10 7 19 * *", page="openapi")),
     SourceDataset(
         key="krmount_peaks", title="100대 명산 봉우리", provider="python-krmount-api", entity_type="mountain_peak", kind="place",
         category="01000000", listed=False, attribution="한국등산·트레킹지원센터 100대명산 봉우리 POI", interval=_MONTH,
@@ -485,11 +486,6 @@ def _values(record: SourceFeatureRecord) -> dict[str, Any]:
 
 def _batches(rows: Sequence[Any]) -> Iterator[Sequence[Any]]:
     return (rows[start:start + WRITE_BATCH] for start in range(0, len(rows), WRITE_BATCH))
-
-
-def _allowed_losses(count: int, ratio: float) -> float:
-    """이유 없이 잃어도 되는 수. 작은 집합은 비율로 재면 하나만 줄어도 막히므로 `SMALL_SET_LOSSES`까지 둔다. 전부를 잃을 수는 없다."""
-    return max(count * ratio, min(SMALL_SET_LOSSES, count - 1))
 
 
 def _some(keys: Iterable[str]) -> str:
@@ -544,7 +540,7 @@ def _refuse_lost_positions(
         had = [row.source_entity_id for row in active if row.source_entity_id in present
                and (row.has_geometry if name == "geometry_wkb" else getattr(row, name) is not None)]
         lost = sorted(key for key in had if getattr(present[key], name) is None)
-        if len(lost) > _allowed_losses(len(had), ratio):
+        if len(lost) > allowed_losses(len(had), ratio):
             raise ChangedSourceFeatureSetError(
                 f"{label}: {title} 값이 있던 {len(had)}건 중 {len(lost)}건이 비었습니다(상한 {ratio:.0%}, {_some(lost)}). 직전 집합을 유지합니다")
 
@@ -578,7 +574,7 @@ async def replace_source_features(
     absent = active - present - kept
     unexplained = sorted(key for key in absent if not selection.explains_absent(key, present))
     explained = len(absent) - len(unexplained)
-    if len(unexplained) > _allowed_losses(len(active), max_absent_ratio):
+    if len(unexplained) > allowed_losses(len(active), max_absent_ratio):
         raise ShrunkSourceFeatureSetError(
             f"{label}: 직전 {len(active)}건 중 {len(unexplained)}건이 이유 없이 사라졌습니다"
             f"(상한 {max_absent_ratio:.0%}, {_some(unexplained)}). 직전 집합을 유지합니다")
@@ -714,7 +710,8 @@ class SourceFeatureCollectionService:
             # 뒤에서 이 집합을 거절해도 다음 실행은 새로 받는다.
             await forget_saved_pages(session, dataset.key)
             results = await self._replace_all(session, loaded, collected_at)
-            links = await relink(session, dataset.key, collected_at, DATASETS)
+            links = await relink(
+                session, dataset.key, collected_at, DATASETS, max_lost_ratio=self.settings.source_feature_max_absent_ratio)
             # 자료를 받은 시각보다 새것으로 적지 않는다. 항목의 시각은 이 실행이 원천과 맞춰 본 시각이다.
             received_at = min([collected_at, *(item.received_at for _selection, item in loaded.values() if item.received_at)])
             totals = {name: sum(result[name] for result in results.values())

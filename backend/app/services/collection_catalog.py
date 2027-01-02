@@ -76,9 +76,10 @@ _ABOUT = {
     "krforest_trail_grades": _About("국가숲길 노선의 경사, 폭, 이용등급(2022년)", reason=_AFTER_TRAILS),
     "krforest_mountain_infos": _About("산의 높이, 소재지, 소개, 교통편", "실시간(포털 표시)", reason=_AFTER_TRAILS,
                                       apply_url="https://www.data.go.kr/data/15158978/openapi.do"),
-    "krforest_dulle_sections": _About("지리산둘레길 구간의 소개와 걸리는 시간", "실시간(포털 표시)", reason=_AFTER_TRAILS,
+    "krforest_dulle_sections": _About("지리산둘레길 구간의 소개와 걸리는 시간. 실제 응답 미확인(첫 수집 때 형식을 확인한다)", "실시간(포털 표시)", reason=_AFTER_TRAILS,
                                       apply_url="https://www.data.go.kr/data/15158968/openapi.do"),
-    "krmount_trail_facilities": _About("숲길의 화장실, 쉼터, 샘터, 들머리, 안내판", "실시간(포털 표시)", reason=_AFTER_TRAILS,
+    "krmount_trail_facilities": _About("숲길의 화장실, 쉼터, 샘터, 들머리, 안내판", "실시간(포털 표시)", reason=(
+        "월 1회만 받는다(소유자 결정). 원천이 06:22쯤 자료를 새로 만들어 그 뒤에 시작한다. 한 번에 한 시간만 받고 나머지는 6시간 뒤 이어 받는다."),
                                        apply_url="https://www.data.go.kr/data/15125108/openapi.do"),
     "krmount_peaks": _About("100대 명산 봉우리의 위치", "실시간(포털 표시)", reason=_AFTER_TRAILS,
                             apply_url="https://www.data.go.kr/data/15097953/openapi.do"),

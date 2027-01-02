@@ -28,9 +28,9 @@ from app.db.session import create_engine_and_session_factory, init_database
 from app.main import create_app
 from app.models import CollectionRun, ForestCollectionState, RawApiResponse, SourceFeature, SourceFetchPage
 from app.services import provider_transport, recreation_forests, trail_points
-from app.services.collection_failures import rerun_delay
+from app.services.collection_failures import RERUN_DELAY, rerun_delay
 from app.services.provider_transport import ProviderTransport
-from app.services.source_features import MOUNTAIN_COURSES, RECREATION_FORESTS, TRAIL_POINTS, SourceFeatureCollectionService
+from app.services.source_features import DATASETS, MOUNTAIN_COURSES, RECREATION_FORESTS, TRAIL_POINTS, SourceFeatureCollectionService
 from test_mountain_sources import FILES, KEY, ROWS, archive
 from test_recreation_forests import FIXTURE, HEADERS, TOKEN, forest
 from test_recreation_forests import ROWS as FORESTS
@@ -660,3 +660,76 @@ def test_run_deadline_is_recorded_and_pages_are_kept(dagster_module, network, mo
     async def body(session):
         assert (await state_of(session)).last_error_code == "RUN_DEADLINE_EXCEEDED" and await saved(session) == 3
     run_db(body)
+
+
+# 숲길 편의·안내시설은 한 시간씩 나눠 받는다. 사이에 산사태 예보가 돈다.
+
+FACILITIES = DATASETS["krmount_trail_facilities"]
+
+
+def test_long_collection_stops_at_its_own_limit_and_resumes(dagster_module, network, monkeypatch, schedule_running):
+    """첫 실행이 한 시간에 걸려 끝나면 6시간 뒤 실행이 받은 쪽의 다음부터 받는다."""
+    limits, blocked, now = [], [True], time.time()
+    data = [{"poiId": str(number), "frtrlId": "1", "frtrlNm": "길", "plcNm": f"쉼터 {number}", "plcTypeCd": "REST", "lat": 36.0 + number / 1000,
+             "lot": 128.0, "crtrDt": "2027-01-02 06:22:10"} for number in range(35)]
+    calls: list[tuple[str, int]] = []
+
+    async def handle(_transport, request):
+        params = request.url.params
+        page, size = int(params["pageNo"]), int(params["numOfRows"])
+        calls.append((request.url.path, page))
+        if page == 3 and blocked[0]:
+            await asyncio.sleep(30)
+        return ok(data[(page - 1) * size:page * size], page, len(data))
+
+    def deadline(seconds):
+        limits.append(seconds)
+        return 4 if blocked[0] else 60
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", lambda self, request: handle(self, request))
+    monkeypatch.setattr(dagster_module, "_run_deadline_seconds", deadline)
+    monkeypatch.setitem(trail_points.PAGE_SIZES, FACILITIES.key, PAGE)
+    schedule_running(dagster_module, True)
+    with DagsterInstance.ephemeral() as instance:
+        first = execute(dagster_module, instance, FACILITIES)
+        assert not first.success and limits == [3600]
+        assert instance.get_run_by_id(first.run_id).tags["dagster/max_runtime"] == "3600"
+        path = calls[0][0]
+        assert [page for name, page in calls if name == path] == [1, 2, 3]
+        monkeypatch.setattr(dagster_module.time, "time", lambda: now + 5.9 * 3600)
+        assert requests(dagster_module, instance) == []
+        monkeypatch.setattr(dagster_module.time, "time", lambda: now + 6.1 * 3600)
+        [request] = requests(dagster_module, instance)
+        calls.clear()
+        blocked[0] = False
+        monkeypatch.setattr(dagster_module.time, "time", lambda: now)
+        assert execute(dagster_module, instance, FACILITIES, tags=dict(request.tags)).success
+        assert [page for name, page in calls if name == path] == [3, 4]
+
+
+def test_landslide_forecasts_run_between_the_resumed_parts():
+    """forest의 실행은 하나씩만 돈다. 7월 19일에 시설 수집이 매번 상한까지 돌아도 산사태 예보는 두 시간을 넘겨 비지 않는다."""
+    minute, hour, *_rest = FACILITIES.cron.split()
+    landslide = DATASETS["krforest_landslide_forecast_issues"]
+    assert landslide.cron[0].split()[:2] == ["20", "*"]
+    limit = int(FACILITIES.run_limit.total_seconds() / 60)
+    for sensor_lag in range(11):
+        # 분 단위. 실패한 때부터 6시간 뒤, 센서가 도는 10분 안에 다시 시작한다.
+        free_at, due = 0, int(hour) * 60 + int(minute)
+        facility, forecasts = [], []
+        for now in range(0, 47 * 60):
+            waiting_forecast = len(forecasts) < (now - 20) // 60 + 1 if now >= 20 else False
+            if now < free_at:
+                continue
+            if len(facility) < 5 and now >= due:
+                facility.append(now)
+                free_at = now + limit
+                due = free_at + int(RERUN_DELAY.total_seconds() / 60) + sensor_lag
+            elif waiting_forecast:
+                # 밀린 것은 한 번만 돈다고 본다. 더 느슨한 가정이다.
+                forecasts += [now] * ((now - 20) // 60 + 1 - len(forecasts))
+                free_at = now + 1
+        gaps = [later - earlier for earlier, later in zip(forecasts, forecasts[1:], strict=False)]
+        assert len(facility) == 5 and max(gaps) <= 120
+        # 자료가 새로 만들어지는 이튿날 06:22 전에 네 번, 곧 네 시간을 쓴다.
+        assert sum(start + limit <= 24 * 60 + 6 * 60 + 22 for start in facility) >= 4
