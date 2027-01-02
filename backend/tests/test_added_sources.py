@@ -30,7 +30,7 @@ from app.services import added_places as added
 from app.services import forest_supplements as forest
 from app.services import park_supplements as park
 from app.services.collection_failures import EmptySourceFeatureSetError, MissingServiceKeyError, ShrunkSourceFeatureSetError, SourceFileError, is_transient
-from app.services.provider_files import fetch_knps_rows, fetch_knps_table, fetch_krforest_rows, fetch_krforest_table
+from app.services.provider_files import fetch_knps_rows, fetch_knps_table, fetch_krforest_table
 from app.services.source_feature_identity import sigungu_name_from_code
 from app.services.source_feature_types import FetchContext, Fetched, LinkRow, SelectContext, Selection, SourceFeatureRecord, Supplement
 from app.services.source_features import ADDED_DATASETS, DATASETS, SourceFeatureCollectionService
@@ -515,8 +515,10 @@ def test_repeated_numbers_are_read_again_and_kept_when_they_stay(test_settings, 
 
         transport = httpx.MockTransport(answer)
         context = FetchContext(None, settings, source, None, again, asyncio.sleep)
-        fetched = asyncio.run(fetch_krforest_rows(context, "mountain_information", "mntnid", transport=transport) if provider == "krforest"
+        fetched = asyncio.run(forest.fetch_mountain_infos(context, transport=transport) if provider == "krforest"
                               else fetch_knps_rows(context, "trail_controls", transport=transport))
+        # 산 정보는 순서를 지키지 않아 쪽이 적을수록 안전하다. 두 원천 모두 가장 큰 쪽으로 시작한다.
+        assert sizes[0] == 1000
         # 늘 같은 자리에서 밀리는 것과 가르려고 다시 받을 때마다 쪽 크기를 바꾼다.
         assert all(before != after for before, after in zip(sizes, sizes[1:], strict=False))
         return fetched, tries
