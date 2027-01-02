@@ -38,6 +38,21 @@ describe("상세", () => {
     expect(shown(back(deep))).toEqual(["가", "산"]);
     expect(back(back(back(deep)))).toMatchObject({ list: [], ask: { spot: at(127) } });
   });
+  it("국립공원과 탐방로를 오가도 상세가 쌓이지 않고, 열기 전 지도로 돌아간다", () => {
+    const park = steps.openLinked(steps.openView(steps.start, trail("산"), at(127)), place("공원"), at(128));
+    const route = steps.openLinked(park, place("탐방로"), at(129));
+    expect(shown(route)).toEqual(["산", "공원", "탐방로"]);
+    const again = steps.openLinked(steps.moveTo(route, [130, 36], 12, at(130), at(130, 12)), place("공원"), at(130, 12));
+    expect(shown(again)).toEqual(["산", "공원"]);
+    expect(again.ask.spot).toEqual(at(129));
+    expect(again.list[1].id).toBe(park.list[1].id);
+    expect(back(again).ask.spot).toEqual(at(128));
+    expect(steps.openLinked(again, place("공원"), at(129))).toBe(again);
+  });
+  it("검색이 덮은 상세와 같은 곳은 검색 결과 위에 새로 연다", () => {
+    const searching = steps.openView(steps.search(steps.openView(steps.start, place("공원"), at(127))), place("탐방로"), at(127));
+    expect(shown(steps.openLinked(searching, place("공원"), at(128)))).toEqual(["공원", "탐방로", "공원"]);
+  });
   it("다른 길로 바꿔도 산에서 연 자리를 지킨다", () => {
     const course = steps.openCourse(steps.openView(steps.start, trail("산"), at(127)), "하나", at(128));
     const other = steps.openCourse(course, "둘", at(129));

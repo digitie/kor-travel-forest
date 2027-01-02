@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     #: Dagster가 수집을 맡고 있는가. 켜져 있으면 관리 화면의 DB 복원을 거절한다(수집과 겹치지 않게).
     enable_scheduler: bool = False
     data_go_kr_service_key: str | None = None
+    #: 주소로 좌표를 찾는 서버용 VWorld 키. 지도 화면의 공개 키(`NEXT_PUBLIC_VWORLD_API_KEY`)와 다르다. 비면 찾지 않는다.
+    vworld_api_key: str | None = None
+    #: 키를 다른 앱과 함께 쓰므로 VWorld의 하루 한도보다 훨씬 낮게 둔다.
+    vworld_address_max_calls_per_day: int = Field(default=2000, ge=1, le=40_000)
+    vworld_address_interval_seconds: float = Field(default=1.0, ge=0.1, le=60)
+    vworld_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
     forest_admin_write_token: str | None = None
     #: 관리자 경로에서 관리 BFF의 역할 헤더(`X-Kor-Travel-Forest-Roles`)를 반드시 요구한다(`app/core/admin_roles.py`).
     #: 운영 overlay가 true로 둔다. false면 헤더가 없을 때 예전 단일 관리자(admin)로 본다. 형식이 틀린 헤더는 늘 403이다.

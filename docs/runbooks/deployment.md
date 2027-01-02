@@ -62,6 +62,7 @@ Dagster 화면은 공용 `https://dagster.digitie.mywire.org`다. forest 전용 
 | 이름 | 없으면 |
 |---|---|
 | `DATA_GO_KR_SERVICE_KEY` | 숲길 지점과 산사태 예보 수집만 실패한다. 기동과 다른 수집은 그대로다. 첫 배포에는 비워 둬도 된다. 화면에서 저장해도 된다 |
+| `VWORLD_API_KEY` | 좌표가 없는 정원, 유아숲체험원, 명품숲의 위치를 찾지 않는다. 그곳들은 검색에만 나온다. 수집은 성공한다. 서버 키이며 `NEXT_PUBLIC_VWORLD_API_KEY`와 다르다. 화면에서 저장해도 된다 |
 | `FOREST_ADMIN_WRITE_TOKEN` | 관리 화면의 조회와 실행이 모두 막힌다 |
 | `KOR_TRAVEL_FOREST_CREDENTIAL_ENCRYPTION_KEY` | 화면에서 제공자 키를 저장하지 못한다(503) |
 | `FOREST_SERVICE_EXPORT_TOKEN` | PinVi가 숲·산 장소를 읽지 못한다. 32자보다 짧거나 예시 값이면 백엔드가 뜨지 않는다. PinVi는 같은 서버의 `127.0.0.1:12402`로 이 토큰을 보내 읽는다. PinVi에도 같은 값을 넣고, 다른 서비스의 토큰과는 달라야 한다. gateway로는 읽지 않으므로 `FOREST_EXPORT_CONSUMER_CIDR`은 비워 둔다 |
@@ -289,6 +290,16 @@ q restore --state <절대 경로>                                          # 적
 "확인 필요"와 "아직 받지 않음"을 따로 센다. 통제의 `timing`은 조회할 때 계산하므로 날이 지나 바뀌어도 장소의 `revision`이 오르지 않는다.
 
 둘레길 구간(15158968)은 실제 응답을 본 적이 없다. 첫 실행이 `source_schema_drift`로 실패하면 라이브러리를 고친다.
+
+### 주소로 위치 찾기 켜기
+
+`0007_address_positions`를 배포한 뒤 `VWORLD_API_KEY`를 백엔드와 코드 서버에 넣는다. 관리 화면의 외부 API 키에 저장해도 된다.
+
+1. `garden_collection_job`, `renowned_forest_collection_job`, `kid_forest_collection_job`을 한 번씩 차례로 실행한다. 유아숲은 몇 분이 걸린다.
+2. 실행 결과의 "주소로 위치 찾기"에서 결과별 수를 본다. `stopped`가 있으면 그 이유를 고친 뒤 다시 실행한다. 이미 찾은 곳은 다시 묻지 않는다.
+3. 공개 지도에서 종류마다 한 곳을 열어 "주소로 찾은 위치"가 나오는지 본다. 지도에는 1분 안에 반영된다.
+
+그 뒤에는 월 1회 수집이 바뀐 주소만 다시 찾는다.
 
 ### 일정과 센서가 늘어나는 배포
 

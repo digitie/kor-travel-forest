@@ -9,6 +9,7 @@
 | `kor-travel-common[dagster,ops,secrets,service-login,web]` | 재시도, 오류 분류, Dagster 작업·센서, 운영 콘솔, 암호화, 공용 미들웨어, 숲·산 지도 로그인 |
 | `python-datagokr-api` | 자연휴양림 표준데이터 |
 | `python-krmount-api` | 숲길 GPX 코스와 숲길 지점 |
+| `python-vworld-api` | 주소로 위치 찾기 |
 | `dagster`, `dagster-postgres`, `dagster-webserver` | 수집 실행. **공용 Dagster 호스트와 같은 버전으로 고정한다** |
 
 - 공용 Dagster보다 높은 버전을 쓰면 모든 서비스의 Dagster 화면이 영향을 받는다. 올릴 때는 Manager와 함께 올린다.

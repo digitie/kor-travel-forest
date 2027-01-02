@@ -22,6 +22,13 @@ describe("산 표식 비켜 그리기", () => {
     expect(pair.get("한라산둘레길")).not.toEqual([0, 0]);
   });
 
+  it("봉우리와 무장애나눔길은 정확한 자리라 산길 단추에 들어도 옮기지 않는다", () => {
+    const peak = { ...place("trail", "가람봉", 127), icon: "peak" };
+    const offsets = trailOffsets([place("trail", "가람산", 127), peak], [], 9);
+    expect(offsets.has("가람봉")).toBe(false);
+    expect(offsets.get("가람산")).not.toEqual([0, 0]);
+  });
+
   it("이름을 덮는 표식도 피하고, 확대하면 제자리로 돌아온다", () => {
     const near = [place("trail", "대야산", 127, 37), place("forest", "숲", 127, 37 - degrees(24) * .8)];
     expect(trailOffsets(near, [], 9).get("대야산")).not.toEqual([0, 0]);

@@ -1,17 +1,15 @@
 import { directionsLinks } from "@kor-travel/ui/map-directions";
 
-import type { Course, Kind, Place, Source, Trail } from "./api";
+import type { AttachedSource, Control, Course, Kind, MapData, Place, Source, Trail } from "./api";
 
 export const KINDS: readonly { kind: Kind; name: string }[] = [
   { kind: "trail", name: "산길" },
-  { kind: "forest", name: "휴양림·수목원" },
-  { kind: "park", name: "국립공원 시설" },
-  { kind: "geosite", name: "지질명소" },
-  { kind: "restroom", name: "화장실" },
+  { kind: "forest", name: "숲·정원" },
+  { kind: "park", name: "국립공원" },
+  { kind: "geosite", name: "볼거리" },
+  { kind: "restroom", name: "편의시설" },
 ];
 export const DEFAULT_KINDS: readonly Kind[] = ["trail", "forest", "park", "geosite"];
-/** 화장실은 이 확대 단계부터 나온다(서버의 `RESTROOM_MIN_ZOOM`). */
-export const RESTROOM_MIN_ZOOM = 11;
 
 export const kindColor = (kind: Kind) => `var(--kind-${kind})`;
 
@@ -91,6 +89,33 @@ export const dateText = (value: string) => {
 };
 export const sourceText = (source: Source) =>
   `출처 ${source.attribution}${source.reference_date ? `, ${dateText(source.reference_date)} 기준` : ""}`;
+
+/** 상세의 칸마다 끝에 적는 출처. */
+export const attachedSourceText = (source: AttachedSource) =>
+  [source.attribution, source.reference_date && `${dateText(source.reference_date)} 기준`, source.collected_at && `${dateText(source.collected_at)} 받음`].filter(Boolean).join(", ");
+
+/** 통제 자료를 나누는 말. 지난 이력은 따로 접는다. 끝을 모르는 것도 있어 "통제 중"이라고 하지 않는다. */
+export const CONTROL_GROUPS: readonly { timing: Exclude<Control["timing"], "past">; name: string }[] = [
+  { timing: "current", name: "아직 끝나지 않았을 수 있음" }, { timing: "unknown", name: "날짜를 알 수 없음" }, { timing: "planned", name: "앞으로의 계획" },
+];
+/** 지난 이력에 적힌 첫 해와 마지막 해. 적힌 해가 없으면 비운다. */
+export function controlYears(items: readonly Control[]): string | undefined {
+  const years = items.flatMap(({ line }) => /(?<!\d)((?:19|20)\d{2})(?!\d)/.exec(line)?.slice(1).map(Number) ?? []);
+  if (!years.length) return undefined;
+  const first = Math.min(...years), last = Math.max(...years);
+  return first === last ? `${first}년` : `${first}년~${last}년`;
+}
+
+/** 더 확대해야 나오는 종류의 안내. 아직 목록도 없을 만큼 넓게 볼 때에는 지도에 하나도 없는 종류만 알린다. */
+export function hiddenText({ hidden, counts, truncated }: MapData): string | null {
+  const labels = hidden.filter(({ kind }) => !truncated || !counts[kind]).map(({ label }) => label);
+  if (!labels.length) return null;
+  const last = labels.at(-1)!.charCodeAt(labels.at(-1)!.length - 1) - 0xac00;
+  return `${labels.join(", ")}${last >= 0 && last % 28 ? "은" : "는"} 더 확대하면 나옵니다.`;
+}
+
+/** 줄에 적는 통제 자료의 수. 지난 이력까지 센다. 지금 막혔다는 뜻으로 읽히지 않게 "이력"을 함께 적는다. */
+export const controlText = (count: number | null, before: string) => [before, count ? `통제 공지와 이력 ${count.toLocaleString()}건` : ""].filter(Boolean).join(", ");
 
 /** 다섯 해가 넘은 자료는 출처 줄과 별도로 알린다. */
 /** 이만큼 지난 자료는 상세에 연도를 따로 적는다. */

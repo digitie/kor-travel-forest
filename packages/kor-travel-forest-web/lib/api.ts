@@ -9,22 +9,41 @@ export type Kind = "trail" | "forest" | "park" | "geosite" | "restroom";
 export type Place = { id: string; kind: Kind; icon: string; name: string; longitude: number; latitude: number; caption: string };
 export type MapItem = Place & { cluster: number | null };
 export type Cluster = { longitude: number; latitude: number; count: number; same_spot: boolean };
-export type MapData = { counts: Partial<Record<Kind, number>>; truncated: boolean; items: MapItem[]; clusters: Cluster[] };
+/** 켠 종류 가운데 더 확대해야 나오는 것. 화장실과 수가 많은 종류다. */
+export type Hidden = { kind: Kind; label: string; min_zoom: number };
+export type MapData = { counts: Partial<Record<Kind, number>>; truncated: boolean; items: MapItem[]; clusters: Cluster[]; hidden: Hidden[] };
 export type Source = { title: string; attribution: string; reference_date: string | null; url: string };
-export type SourceState = Source & { kinds: Kind[]; collected_at: string | null };
+export type SourceState = Source & { kinds: Kind[]; group: string; collected_at: string | null };
+/** 상세에 붙인 자료의 출처. 자료마다 기준일과 받은 날이 다르다. */
+export type AttachedSource = Source & { collected_at: string | null };
+export type Section = {
+  key: string; title: string; summary: string | null; text: string | null; facts: { label: string; value: string }[]; rows: { title: string; line: string | null; aside: string | null }[];
+  note: string | null; source: AttachedSource;
+};
+/** 통제 자료 한 건. `timing`은 적힌 날짜로 본 때이고 지금 통제하는지가 아니다. */
+export type Control = { timing: "current" | "unknown" | "planned" | "past"; name: string; line: string; trail_unknown: boolean };
+/** 받은 적이 없으면 상세의 `controls`가 null이고, 받았는데 없으면 `items`가 비어 있다. */
+export type Controls = { items: Control[]; total: number; truncated: boolean; park_only_count: number | null; source: AttachedSource };
+/** 산, 시설, 탐방로에서 국립공원으로 가는 줄. 확실히 그 공원일 때만 있다. `control_count`는 지난 이력까지 센 수이고, 통제 자료를 받은 적이 없으면 null이다. */
+export type ParkLink = { id: string; name: string; control_count: number | null };
+/** 국립공원 상세에서 여는 공단 탐방로. 지도에는 늘어놓지 않는다. */
+export type ParkTrail = { id: string; name: string; length_meters: number | null; control_count: number | null };
 export type PlaceDetail = {
   id: string; kind: Kind; icon: string; label: string; name: string; longitude: number | null; latitude: number | null;
   address: string | null; phone_number: string | null; homepage_url: string | null; operating_status: string | null;
   facts: { label: string; value: string }[]; source: Source; trail_id: string | null; retired_at: string | null;
-  nearby_trails: (Place & { distance_meters: number })[];
+  nearby_trails: (Place & { distance_meters: number })[]; location_source: "source" | "address" | null; lines: [number, number][][];
+  sections: Section[]; controls: Controls | null; park: ParkLink | null; trails: ParkTrail[];
 };
 export type Course = {
   id: string; label: string; start_name: string | null; length_meters: number; ascent_meters: number | null; descent_meters: number | null;
   highest_meters: number | null; lowest_meters: number | null; profile: number[] | null; is_loop: boolean; part_count: number;
-  lines: [number, number][][];
+  lines: [number, number][][]; sections: Section[];
 };
-export type Trail = { id: string; name: string; longitude: number; latitude: number; source: Source; courses: Course[]; facilities: Place[] };
-export type SearchResult = { items: Place[]; truncated: boolean };
+export type Trail = { id: string; name: string; longitude: number; latitude: number; source: Source; courses: Course[]; facilities: Place[]; sections: Section[]; park: ParkLink | null };
+/** 좌표를 찾지 못한 곳도 검색에는 나온다. */
+export type Found = { id: string; kind: Kind; icon: string; name: string; longitude: number | null; latitude: number | null; caption: string };
+export type SearchResult = { items: Found[]; truncated: boolean };
 
 /** 없는 장소(404)와 잠시 안 되는 것을 화면에서 가른다. */
 export class ApiError extends Error {

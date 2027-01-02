@@ -11,6 +11,8 @@ type Box = { left: number; right: number; top: number; bottom: number };
 
 /** 이름은 표식 가운데에서 16px 아래에 15px 높이로 적는다. 너비는 글자 수로 어림한다. */
 const nameBox = (x: number, y: number, name: string): Box => ({ left: x - name.length * 6.5, right: x + name.length * 6.5, top: y + 16, bottom: y + 31 });
+/** 산길들의 가운데에 둔 산 표식. 봉우리와 무장애나눔길도 산길 단추에 들지만 정확한 자리라 옮기지 않는다. */
+export const isMountain = ({ icon }: Pick<Place, "icon">) => icon === "trail";
 const between = (box: Box, mark: Mark) => Math.hypot(Math.max(box.left - mark.x, 0, mark.x - box.right), Math.max(box.top - mark.y, 0, mark.y - box.bottom)) - mark.radius;
 const apart = (a: Box, b: Box) => Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom);
 
@@ -34,10 +36,10 @@ const STEPS: [number, number][] = [[0, 0], ...[8, 16, 24, 32, 40, 48, 56, 64, 80
 export function trailOffsets(places: Place[], clusters: Cluster[], zoom: number): Map<string, [number, number]> {
   const at = pixels(zoom);
   const marks: Mark[] = [
-    ...places.filter(place => place.kind !== "trail").map(place => ({ ...at(place), radius: PIN / 2 })),
+    ...places.filter(place => !isMountain(place)).map(place => ({ ...at(place), radius: PIN / 2 })),
     ...clusters.map(cluster => ({ ...at(cluster), radius: mapClusterSize(cluster.count) / 2 }))];
   const names: Box[] = [], offsets = new Map<string, [number, number]>();
-  for (const trail of places.filter(place => place.kind === "trail").sort((a, b) => a.id < b.id ? -1 : 1)) {
+  for (const trail of places.filter(isMountain).sort((a, b) => a.id < b.id ? -1 : 1)) {
     const { x, y } = at(trail);
     const nearMarks = marks.filter(mark => Math.abs(mark.x - x) < NEAR && Math.abs(mark.y - y) < NEAR);
     const nearNames = names.filter(box => box.left < x + NEAR && box.right > x - NEAR && Math.abs(box.top - y) < NEAR);

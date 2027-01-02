@@ -13,7 +13,7 @@ import { NEUTRAL_TILE_DATA_URI, parseVWorldBrowserKey } from "@kor-travel/ui/vwo
 
 import type { Cluster, Course, MapData, Place, Trail } from "@/lib/api";
 import { KINDS, kindColor } from "@/lib/format";
-import { bunchFacilities, closer, MAX_ZOOM, picks, TRAIL_ZOOM, trailOffsets } from "@/lib/spread";
+import { bunchFacilities, closer, isMountain, MAX_ZOOM, picks, TRAIL_ZOOM, trailOffsets } from "@/lib/spread";
 import type { Picker, Spot, Step } from "@/lib/steps";
 import { KindIcon } from "./kind-icon";
 
@@ -171,11 +171,11 @@ const LAYERS = [
 ] as const;
 
 /** 산의 모든 길. 고른 길은 굵은 초록이다. 끊긴 조각은 원본대로 떨어져 보인다. */
-function TrailLines({ courses, chosen, onCourse }: { courses: Course[]; chosen: string | null; onCourse: (id: string) => void }) {
+function TrailLines({ courses, chosen, onCourse }: { courses: Pick<Course, "id" | "lines">[]; chosen: string | null; onCourse?: (id: string) => void }) {
   const map = useMap();
   const pick = useEffectEvent((event: maplibregl.MapLayerMouseEvent) => {
     const id = event.features?.[0]?.properties?.id;
-    if (typeof id === "string") onCourse(id);
+    if (typeof id === "string") onCourse?.(id);
   });
   const data = useMemo(() => ({ type: "FeatureCollection" as const, features: courses.map(course => ({
     type: "Feature" as const, properties: { id: course.id, chosen: course.id === chosen },
@@ -233,7 +233,7 @@ function Bunch({ cluster, index, pick, small = false, onOpen }: { cluster: Clust
 const CENTER: [number, number] = [127.75, 35.8];
 
 export type ForestMapProps = {
-  data: MapData | null; zoom: number; trail: Trail | null; course: Course | null; chosen: Place | null; me: [number, number] | null;
+  data: MapData | null; zoom: number; trail: Trail | null; course: Course | null; chosen: Place | null; chosenLines: [number, number][][]; me: [number, number] | null;
   /** 아래에서 목록 시트와 상세 시트가 가린 높이. */
   listInset: number; coverInset: number; camera: Camera | null;
   /** 목록 옆 상세 카드가 왼쪽에서 가린 폭. */
@@ -244,7 +244,7 @@ export type ForestMapProps = {
   onMove: (center: [number, number], minZoom: number) => void; onSeen: (seen: Seen) => void; onSelect: (place: Place) => void; onCourse: (id: string) => void; children?: ReactNode;
 };
 
-export default function ForestMap({ data, zoom, trail, course, chosen, me, listInset, coverInset, sideInset, roomy, camera, control, picker, onPicker, onPickerClose, onPick, onMove, onSeen, onSelect, onCourse, children }: ForestMapProps) {
+export default function ForestMap({ data, zoom, trail, course, chosen, chosenLines, me, listInset, coverInset, sideInset, roomy, camera, control, picker, onPicker, onPickerClose, onPick, onMove, onSeen, onSelect, onCourse, children }: ForestMapProps) {
   const basemap = useMapBasemap();
   const skipId = useId();
   const container = useRef<HTMLDivElement>(null);
@@ -274,6 +274,9 @@ export default function ForestMap({ data, zoom, trail, course, chosen, me, listI
     return trailOffsets(chosen ? [...single, chosen] : single, data.clusters, zoom);
   }, [named, data, chosen, zoom]);
 
+  // 공단 탐방로와 무장애나눔길처럼 선이 있는 장소. 고른 산길과 같은 선으로 그린다.
+  const chosenId = chosen?.id;
+  const route = useMemo(() => chosenId && chosenLines.length ? [{ id: chosenId, lines: chosenLines }] : [], [chosenId, chosenLines]);
   const facilities = useMemo(() => trail && bunchFacilities(trail.facilities, zoom), [trail, zoom]);
 
   const open = (cluster: Cluster, index: number, element: HTMLElement) => {
@@ -302,8 +305,9 @@ export default function ForestMap({ data, zoom, trail, course, chosen, me, listI
         {course ? <Marker lngLat={course.lines[0][0]} zIndex={5}><span className="start-mark"><span>출발</span></span></Marker> : null}
       </> : <>
         {data?.items.map(item => item.cluster === null && item.id !== chosen?.id
-          ? <Pin key={item.id} place={item} label={item.kind === "trail" && named} offset={offsets?.get(item.id)} onSelect={onSelect} /> : null)}
+          ? <Pin key={item.id} place={item} label={isMountain(item) && named} offset={offsets?.get(item.id)} onSelect={onSelect} /> : null)}
         {data?.clusters.map((cluster, index) => <Bunch key={`${cluster.longitude},${cluster.latitude}`} cluster={cluster} index={index} pick={picks(cluster, zoom)} onOpen={open} />)}
+        {chosen && route.length ? <TrailLines courses={route} chosen={chosen.id} /> : null}
         {chosen ? <Pin place={chosen} chosen /> : null}
       </>}
       {me ? <Marker lngLat={me} zIndex={2}><span className="me" role="img" aria-label="내 위치" /></Marker> : null}

@@ -1,10 +1,13 @@
 """공개 지도가 보여 주는 장소 목록. 수집이 끝난 자료를 한 번 읽어 메모리에 두고 모든 공개 요청이 함께 쓴다.
 
-자료는 한 달에 한 번 바뀌고 다 합쳐 2천 곳이 안 된다. 요청마다 DB를 읽지 않으므로 공개 요청이 몰려도 수집과 관리 화면이 쓰는 연결이
+자료는 거의 한 달에 한 번 바뀐다. 요청마다 DB를 읽지 않으므로 공개 요청이 몰려도 수집과 관리 화면이 쓰는 연결이
 줄지 않는다. 1분에 한 번 마지막 성공 시각을 보고 달라졌으면 다시 읽는다. 다시 읽지 못하면 갖고 있던 목록을 계속 쓴다.
 
 - 산길은 산이나 둘레길 이름 하나로 묶는다. 원천의 코스 이름이 번호뿐이라 낱개로는 고를 수 없다.
 - 휴양림은 두 자료에 함께 있다. 이름과 위치가 맞으면 표준데이터만 보여 준다(`same_forests.py`).
+- 숲길 시설은 6만 곳이 넘어 따로 둔다. 지도에 그릴 값만 칸으로 나눠 들고 있고 상세는 DB에서 읽는다. 자기 자료가 바뀔 때만 다시 읽는다.
+- 국립공원 탐방로와 위치를 모르는 곳은 지도에 없고 검색과 국립공원 상세에서 연다(`Catalog.unmapped`).
+- 상세에 붙는 자료(`ATTACHED`)도 함께 읽어 둔다. 화면의 문구는 `public_details.py`가 만든다.
 - 읽을 수 없는 행은 건너뛰고 수를 로그에 남긴다. 행 하나 때문에 지도 전체가 멈추지 않는다.
 """
 
@@ -15,18 +18,20 @@ import logging
 import math
 import re
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from time import monotonic
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.models import ForestCollectionState, PlaceId, SourceFeature
+from app.models import AddressPosition, ForestCollectionState, PlaceId, SourceFeature, SourceFeatureSupplement
 from app.service_exports import begin_snapshot
 from app.services.mountain_courses import COURSE_DATES, COURSE_SUBSETS, TOP_100_SUBSET
+from app.services.address_positions import is_placeholder
+from app.services.park_supplements import AREAS, TRAILS, office_park, park_key
 from app.services.same_forests import SITES, STANDARD, match_forests
 from app.services.source_feature_identity import haversine_meters
 from app.services.source_features import DATASETS
@@ -35,23 +40,60 @@ logger = logging.getLogger(__name__)
 
 Kind = Literal["trail", "forest", "park", "geosite", "restroom"]
 KINDS: tuple[Kind, ...] = ("trail", "forest", "park", "geosite", "restroom")
-#: 데이터셋 → 종류, 아이콘, 종류 이름. 여기에 없는 데이터셋은 공개하지 않는다.
+#: 숲길 시설과 봉우리.
+FACILITIES, PEAKS = "krmount_trail_facilities", "krmount_peaks"
+SCENERY, VIEWPOINTS = "knps_scenic_resources", "knps_viewpoints"
+GARDENS = "krforest_gardens"
+#: 데이터셋 → 종류, 아이콘, 종류 이름. 여기에 없는 데이터셋은 공개하지 않는다. 같은 기관끼리 이어 적는다(출처 화면의 순서).
 PLACE_DATASETS: dict[str, tuple[Kind, str, str]] = {
-    "krforest_recreation_forests": ("forest", "forest", "자연휴양림"),
-    "krforest_arboretums": ("forest", "garden", "수목원"),
-    "krforest_welfare": ("forest", "welfare", "산림복지시설"),
+    AREAS: ("park", "national", "국립공원"),
+    TRAILS: ("trail", "path", "국립공원 탐방로"),
     "knps_visitor_centers": ("park", "information", "탐방안내소"),
     "knps_shelters": ("park", "shelter", "대피소"),
     "knps_campgrounds": ("park", "campsite", "야영장"),
     "knps_geosites": ("geosite", "geosite", "지질명소"),
+    SCENERY: ("geosite", "scenery", "경관자원"),
+    VIEWPOINTS: ("geosite", "view", "조망점"),
     "knps_restrooms": ("restroom", "restroom", "화장실"),
+    "krforest_recreation_forests": ("forest", "forest", "자연휴양림"),
+    "krforest_arboretums": ("forest", "garden", "수목원"),
+    "krforest_welfare": ("forest", "welfare", "산림복지시설"),
+    GARDENS: ("forest", "flowers", "정원"),
+    "krforest_kid_forests": ("forest", "kids", "유아숲체험원"),
+    "krforest_renowned_forests": ("forest", "fine", "명품숲"),
+    "krforest_barrier_free_trails": ("trail", "access", "무장애나눔길"),
+    PEAKS: ("trail", "peak", "봉우리"),
+    FACILITIES: ("restroom", "sign", "숲길 시설"),
+    "krforest_ecotour_places": ("geosite", "eco", "생태관광지"),
 }
+#: 종류를 먼저 적는 장소. 이름만으로 무엇인지 알기 어렵다.
+LABELED = frozenset(key for key, (_kind, icon, _label) in PLACE_DATASETS.items() if icon in {
+    "national", "path", "scenery", "view", "flowers", "kids", "fine", "access", "peak", "sign", "eco"})
+#: 상세에만 붙는 자료. 상세에 보이지 않는 보강 자료는 넣지 않는다.
+ATTACHED = (
+    "knps_trail_controls", "knps_visit_courses", "knps_trail_sections", "knps_camp_shelters", "knps_park_overviews", "knps_reservation_units",
+    "krforest_recreation_details", "krforest_arboretum_details", "krforest_healing_forests", "krforest_top_mountains", "krforest_trail_grades")
+#: 숲길 시설의 종류 코드 가운데 뜻을 확인한 것. 원천에 설명이 없어, 그 코드가 붙은 이름의 열에 아홉이 같은 것을 가리킬 때만 적었다.
+FACILITY_TYPES = {"TOILET": "화장실", "SPRING": "약수터", "REST": "쉼터", "SIGN": "갈림길", "PEAK": "봉우리", "PHOTO": "포토존"}
+#: 지도에 내지 않는 숲길 시설. 음식점과 가게는 문을 닫았는지 알 수 없다.
+HIDDEN_FACILITIES = ("FOOD", "STORE")
 COURSES = "krmount_courses"
-PUBLIC_DATASETS = (*PLACE_DATASETS, COURSES)
+PUBLIC_DATASETS = (*PLACE_DATASETS, COURSES, *ATTACHED)
 #: 산길로 묶는 자료. 국가숲길에 있는 이름은 앞의 자료를 쓴다. 종주길과 전국 주요 봉우리는 넣지 않는다.
 TRAIL_SUBSETS = (TOP_100_SUBSET, "15108080", "15098179")
 #: 화장실은 600곳이라 이보다 넓게 보면 내지 않는다.
 RESTROOM_MIN_ZOOM = 11.0
+#: 수가 많아 이 단계부터 나오는 자료.
+MIN_ZOOMS = {"knps_restrooms": RESTROOM_MIN_ZOOM, SCENERY: 10.0, VIEWPOINTS: 10.0, PEAKS: 11.0, FACILITIES: 13.0}
+#: 숲길 시설을 내는 가장 넓은 범위(도). 확대 단계와 다르게 넓은 범위를 물어도 많은 행을 읽지 않는다.
+MAX_FACILITY_SPAN = 0.5
+#: 이름이 같은 국립공원과 산이 이보다 멀면 다른 산이다.
+SAME_MOUNTAIN_METERS = 20_000.0
+#: 이름이 같은 경관자원이나 조망점이 이 안에 다시 있으면 같은 곳이다.
+SAME_SPOT_METERS = 50.0
+PARK_LABEL = "국립공원"
+#: 이름이 다르지만 같은 곳인 산 → 국립공원.
+PARK_MOUNTAINS = {"변산": "변산반도"}
 #: 이 확대 단계부터 산을 묶지 않는다. 지도에서 산 이름이 사라지지 않게 한다. 산끼리는 여기서 겹치지 않는다.
 TRAIL_MIN_ZOOM = 9.0
 #: 지도를 가장 크게 확대한 단계. 웹의 MAX_ZOOM과 같다.
@@ -72,14 +114,45 @@ class Place:
     icon: str
     label: str
     name: str
-    longitude: float
-    latitude: float
+    #: 지도에 없는 곳은 비어 있다. `Catalog.places`에 든 곳은 언제나 값이 있다.
+    longitude: float | None
+    latitude: float | None
     caption: str
     row: Any = None
     #: 소문자로 바꾼 검색 대상. 이름, 주소, 지역.
     text: str = ""
     #: 이 휴양림에 합친 행. 목록에는 이 장소만 나온다.
     repeated: tuple[Any, ...] = ()
+    #: 어디인지 알 수 없는 곳. 검색에서 이름이 제대로 있는 곳보다 뒤에 둔다.
+    vague: bool = False
+    #: 좌표가 자료의 것인지, 주소로 찾은 것인지.
+    located: Literal["source", "address"] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Facility:
+    """숲길 시설. 수가 많고 확대했을 때만 보여 목록에 두지 않고 물을 때 읽는다."""
+
+    id: str
+    name: str
+    longitude: float
+    latitude: float
+    caption: str
+    kind: Kind = "restroom"
+    icon: str = "sign"
+
+
+@dataclass(frozen=True, slots=True)
+class Attached:
+    """상세에 붙는 보강 자료 한 건."""
+
+    id: int
+    source: str
+    subset: str | None
+    name: str
+    address: str | None
+    attributes: dict[str, Any]
+    match: str
 
 
 @dataclass(frozen=True)
@@ -106,6 +179,13 @@ class Catalog:
     #: 다시 읽을 때마다 하나씩 오른다. 응답을 갈무리해 둔 쪽이 옛것을 버리는 기준이다.
     version: int = 0
     places: tuple[Place, ...] = ()
+    #: 지도에 없고 검색과 상세에만 있는 곳.
+    unmapped: tuple[Place, ...] = ()
+    #: 붙일 곳의 `SourceFeature.id` → 보강 자료.
+    attached: dict[int, tuple[Attached, ...]] = field(default_factory=dict)
+    #: 국립공원 이름(`지리산`) → 장소와 그 공원의 탐방로.
+    parks: dict[str, Place] = field(default_factory=dict)
+    park_trails: dict[str, tuple[Place, ...]] = field(default_factory=dict)
     trails: dict[str, Trail] = field(default_factory=dict)
     by_id: dict[str, Place] = field(default_factory=dict)
     #: 코스 번호 → 산 이름.
@@ -142,9 +222,72 @@ def without_repeated_forests(places: Sequence[Place]) -> list[Place]:
     return kept
 
 
-def _place(row: Any) -> Place:
+def length_text(meters: float) -> str:
+    return kilometers(meters) if meters >= 1000 else f"{round(meters)}m"
+
+
+def peak_height(attributes: dict[str, Any]) -> int | None:
+    """봉우리의 높이. 설명에 적힌 `해발 1430m`를 먼저 쓴다. 높이 열은 조사할 때 기기로 잰 값이라 수십 m씩 다르다."""
+    written = re.search(r"(?<!\d)(\d{3,4}|\d,\d{3})(?:\.\d+)?\s*m", str(attributes.get("description") or ""), re.IGNORECASE)
+    value = written[1].replace(",", "") if written else attributes.get("altitude")
+    return round(float(value)) if value else None
+
+
+def park_of(row: Any) -> str | None:
+    """장소가 있는 국립공원의 이름(`지리산`). 자료에 적힌 공원이나 사무소로만 정한다."""
+    if row.source not in _IN_PARKS:
+        return None
+    return park_key(row.attributes_json.get("park_name")) or office_park(row.attributes_json)
+
+
+_IN_PARKS = frozenset(key for key in PLACE_DATASETS if key.startswith("knps_") and key not in {AREAS, "knps_geosites"})
+
+
+def _where(row: Any) -> str:
+    """새로 더한 장소의 둘째 줄에서 종류 다음에 적는 말."""
+    attributes = row.attributes_json
+    park = f"{name} 국립공원" if (name := park_of(row)) else None
+    if row.source == AREAS:
+        # 넓이는 적지 않는다. 경계 자료와 공원 개요의 값이 달라 상세와 어긋난다.
+        parts = [f"{year}년 지정" if (year := attributes.get("designated_year")) else None]
+    elif row.source == TRAILS:
+        parts = [park, length_text(attributes["length_meters"])]
+    elif row.source == PEAKS:
+        height = peak_height(attributes)
+        parts = [attributes.get("trail_name"), f"{height:,}m" if height else None]
+    elif row.source == "krforest_barrier_free_trails":
+        parts = [length_text(attributes["length_meters"])]
+    elif row.source == FACILITIES:
+        parts = [attributes.get("trail_name")]
+    else:
+        parts = [park or row.address]
+    return ", ".join(part for part in parts if part)
+
+
+def is_public(row: Any) -> bool:
+    """데이터셋은 공개해도 내지 않는 행. 국립공원이 아닌 보호지역, 지질명소와 같은 경관자원, 음식점과 가게다."""
+    attributes = row.attributes_json
+    if row.source == AREAS:
+        return attributes.get("area_kind") == "national_park"
+    if row.source == SCENERY:
+        return not attributes.get("duplicate_of")
+    return row.source != FACILITIES or attributes.get("place_type_code") not in HIDDEN_FACILITIES
+
+
+def place_of(row: Any) -> Place:
     kind, icon, label = PLACE_DATASETS[row.source]
     attributes = row.attributes_json
+    if row.source in LABELED:
+        if row.source == FACILITIES:
+            label = FACILITY_TYPES.get(attributes.get("place_type_code"), label)
+        located = "source" if row.longitude is not None else "address" if row.found_longitude is not None else None
+        longitude, latitude = (row.longitude, row.latitude) if located == "source" else (row.found_longitude, row.found_latitude)
+        where = _where(row)
+        return Place(
+            id=str(row.place_id), kind=kind, icon=icon, label=label, name=row.name, longitude=longitude, latitude=latitude,
+            caption=f"{label}, {where}" if where else label, row=row, located=located,
+            vague=row.source == GARDENS and is_placeholder(row.address),
+            text=f"{row.name} {where} {row.address or ''} {row.region_name or ''}".lower())
     if row.source == "krforest_arboretums" and attributes.get("category") == "휴양림":
         icon, label = "forest", "자연휴양림"
     elif row.source.startswith("knps_") and attributes.get("facility_type"):
@@ -152,7 +295,7 @@ def _place(row: Any) -> Place:
     where = row.address or (f"{attributes['geopark_name']} 지질공원" if attributes.get("geopark_name") else "")
     return Place(
         id=str(row.place_id), kind=kind, icon=icon, label=label, name=row.name, longitude=row.longitude, latitude=row.latitude,
-        caption=where, row=row, text=f"{row.name} {where} {row.region_name or ''}".lower())
+        caption=where, row=row, text=f"{row.name} {where} {row.region_name or ''}".lower(), located="source")
 
 
 _NUMBER = re.compile(r"_0*(\d+)$")
@@ -211,21 +354,73 @@ def _trails(rows: Iterable[Any]) -> list[Trail]:
     return list(trails.values())
 
 
-def build_catalog(signature: tuple[Any, ...], rows: Sequence[Any]) -> Catalog:
-    places = without_repeated_forests([place for _row, place in _readable((row for row in rows if row.source in PLACE_DATASETS), _place)])
+def _without_repeats(places: Iterable[Place]) -> Iterator[Place]:
+    """같은 곳은 하나만 낸다. 여러 번 조사한 봉우리는 `duplicate_of`가 같은 지점을 가리키고, 경관자원과 조망점은 같은 이름이 바로 옆에 다시 적혀 있다."""
+    seen: set[str] = set()
+    spots: dict[tuple[str, str], list[Place]] = defaultdict(list)
+    for place in places:
+        if place.row.source in (SCENERY, VIEWPOINTS):
+            near = spots[place.row.source, "".join(place.name.split())]
+            if any(distance(place, other) <= SAME_SPOT_METERS for other in near):
+                continue
+            near.append(place)
+        if place.row.source == PEAKS:
+            same = (place.row.attributes_json.get("duplicate_of") or {}).get("source_entity_id") or place.row.source_entity_id
+            if same in seen:
+                continue
+            seen.add(same)
+        yield place
+
+
+def build_catalog(
+    signature: tuple[Any, ...], rows: Sequence[Any], attached: Iterable[Any] = (),
+) -> Catalog:
+    found = [place for _row, place in _readable((row for row in rows if row.source in PLACE_DATASETS and is_public(row)), place_of)]
+    places = list(_without_repeats(without_repeated_forests(found)))
+    mapped = [place for place in places if place.longitude is not None and place.row.source != TRAILS]
+    unmapped = [place for place in places if place.longitude is None or place.row.source == TRAILS]
     trails = _trails(row for row in rows if row.source == COURSES)
-    shown = (*(trail.place for trail in trails), *places)
+    shown = (*(trail.place for trail in trails), *mapped)
+    links: dict[int, list[Attached]] = defaultdict(list)
+    for row in attached:
+        links[row.target_id].append(Attached(row.id, row.source, row.subset, row.name, row.address, row.attributes_json, row.match))
+    park_trails: dict[str, list[Place]] = defaultdict(list)
+    for place in unmapped:
+        if place.row.source == TRAILS and (park := park_of(place.row)):
+            park_trails[park].append(place)
     return Catalog(
-        signature=signature, places=shown, trails={trail.place.id: trail for trail in trails},
-        by_id={place.id: place for place in shown},
-        course_trails={course.place_id: trail.place.id for trail in trails for course in trail.courses})
+        signature=signature, places=shown, unmapped=tuple(unmapped), trails={trail.place.id: trail for trail in trails},
+        by_id={place.id: place for place in (*shown, *unmapped)},
+        course_trails={course.place_id: trail.place.id for trail in trails for course in trail.courses},
+        attached={target: tuple(items) for target, items in links.items()},
+        parks={park_key(place.name): place for place in mapped if place.row.source == AREAS},
+        park_trails={park: tuple(sorted(items, key=lambda place: place.name)) for park, items in park_trails.items()})
+
+
+def mountain_park(catalog: Catalog, trail: Trail) -> Place | None:
+    """산의 국립공원. 이름이 같고 가까울 때만 잇는다. 같은 이름의 산이 다른 곳에도 있다."""
+    park = catalog.parks.get(PARK_MOUNTAINS.get(trail.place.name, trail.place.name))
+    return park if park and distance(trail.place, park) <= SAME_MOUNTAIN_METERS else None
+
+
+def hidden_datasets(kinds: Iterable[Kind], zoom: float, span: float = 0.0) -> list[str]:
+    """물은 종류 가운데 이 단계에서는 내지 않는 자료."""
+    wanted = set(kinds)
+    return [key for key, least in MIN_ZOOMS.items() if PLACE_DATASETS[key][0] in wanted and (
+        zoom < least or (key == FACILITIES and span > MAX_FACILITY_SPAN))]
+
+
+def shows_facilities(bbox: tuple[float, float, float, float], kinds: Iterable[Kind], zoom: float) -> bool:
+    west, south, east, north = bbox
+    return PLACE_DATASETS[FACILITIES][0] in kinds and FACILITIES not in hidden_datasets(kinds, zoom, max(east - west, north - south))
 
 
 def in_view(catalog: Catalog, bbox: tuple[float, float, float, float], kinds: Iterable[Kind], zoom: float) -> list[Place]:
     west, south, east, north = bbox
-    wanted = {kind for kind in kinds if kind != "restroom" or zoom >= RESTROOM_MIN_ZOOM}
-    return [place for place in catalog.places if place.kind in wanted
-            and west <= place.longitude <= east and south <= place.latitude <= north]
+    wanted, hidden = set(kinds), {PLACE_DATASETS[key][1] for key in hidden_datasets(kinds, zoom)}
+    return [
+        place for place in catalog.places if place.kind in wanted and place.icon not in hidden
+        and west <= place.longitude <= east and south <= place.latitude <= north]
 
 
 def _pixel(longitude: float, latitude: float, scale: float) -> tuple[float, float]:
@@ -233,7 +428,7 @@ def _pixel(longitude: float, latitude: float, scale: float) -> tuple[float, floa
     return (longitude + 180) / 360 * scale, (0.5 - math.log((1 + sine) / (1 - sine)) / (4 * math.pi)) * scale
 
 
-def clusters_of(places: Sequence[Place], zoom: float, limit: int | None = None) -> list[Cluster]:
+def clusters_of(places: Sequence[Place | Facility], zoom: float, limit: int | None = None) -> list[Cluster]:
     """화면에서 겹칠 만큼 가까운 곳을 묶는다. 둘 이상인 것만 돌려준다.
 
     먼저 확대 단계마다 고정된 64px 칸으로 나눠 지도를 조금 옮겨도 묶음이 바뀌지 않게 한다. 칸의 경계에서 맞닿은 묶음은 큰 쪽에 합친다.
@@ -245,7 +440,7 @@ def clusters_of(places: Sequence[Place], zoom: float, limit: int | None = None) 
     return clusters
 
 
-def stays_together(members: Sequence[Place]) -> bool:
+def stays_together(members: Sequence[Place | Facility]) -> bool:
     """끝까지 확대해도 한 묶음으로 남는가. 그러면 누를 때 확대하지 않고 고르는 목록을 연다."""
     longitudes, latitudes = [place.longitude for place in members], [place.latitude for place in members]
     if max(longitudes) - min(longitudes) > 0.001 or max(latitudes) - min(latitudes) > 0.001:
@@ -253,12 +448,12 @@ def stays_together(members: Sequence[Place]) -> bool:
     return [len(cluster.members) for cluster in clusters_of(members, MAX_ZOOM)] == [len(members)]
 
 
-def _grouped(places: Sequence[Place], zoom: float, pixels: float, keep_trails: bool) -> list[Cluster]:
+def _grouped(places: Sequence[Place | Facility], zoom: float, pixels: float, keep_trails: bool) -> list[Cluster]:
     scale = 512 * 2 ** (math.floor(zoom * 2) / 2)
     points = [_pixel(place.longitude, place.latitude, scale) for place in places]
     cells: dict[tuple[int, int], list[int]] = defaultdict(list)
     for index, (x, y) in enumerate(points):
-        if keep_trails and places[index].kind == "trail":
+        if keep_trails and places[index].icon == "trail":
             continue
         cells[int(x // pixels), int(y // pixels)].append(index)
 
@@ -289,10 +484,10 @@ def search(catalog: Catalog, word: str, kinds: Iterable[Kind], limit: int) -> li
     def rank(place: Place) -> tuple[Any, ...]:
         name = place.name.lower()
         names = [name, *(row.name.lower() for row in place.repeated)]
-        return (not any(each.startswith(word) for each in names), not any(word in each for each in names),
+        return (place.vague, not any(each.startswith(word) for each in names), not any(word in each for each in names),
                 KINDS.index(place.kind), len(name), name)
 
-    return sorted((place for place in catalog.places if place.kind in wanted and word in place.text), key=rank)[:limit]
+    return sorted((place for place in (*catalog.places, *catalog.unmapped) if place.kind in wanted and word in place.text), key=rank)[:limit]
 
 
 def nearest(place: Place | Course, candidates: Iterable[Place], limit: int, within: float = math.inf) -> list[tuple[Place, float]]:
@@ -311,25 +506,32 @@ class CatalogUnavailableError(RuntimeError):
 
 
 class PublicCatalog:
-    """목록 하나를 나눠 쓴다. 다시 읽는 일은 한 번에 하나만 하고, 그동안 다른 요청은 갖고 있던 목록을 쓴다."""
+    """목록 하나를 나눠 쓴다. 다시 읽는 일은 한 번에 하나만 뒤에서 하고, 그동안 모든 요청은 갖고 있던 목록을 쓴다."""
 
     def __init__(self) -> None:
         self._catalog: Catalog | None = None
         self._loaded_at = 0.0
         self._check_at = 0.0
         self._lock = asyncio.Lock()
+        self._renewing: asyncio.Task[None] | None = None
 
     async def get(self, sessions: async_sessionmaker[AsyncSession]) -> Catalog:
-        waiting = monotonic() < self._check_at
-        if self._catalog is not None and (waiting or self._lock.locked()):
+        if self._catalog is not None:
+            if monotonic() >= self._check_at and (self._renewing is None or self._renewing.done()):
+                self._renewing = asyncio.create_task(self._renew(sessions))
             return self._catalog
-        if waiting:
+        # 아직 읽은 목록이 없을 때만 기다린다.
+        await self._renew(sessions)
+        if self._catalog is None:
             raise CatalogUnavailableError
+        return self._catalog
+
+    async def _renew(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+        if monotonic() < self._check_at:
+            return
         async with self._lock:
-            if monotonic() < self._check_at:
-                if self._catalog is None:  # 방금 실패했다. 줄 서 있던 요청이 차례로 다시 읽지 않는다.
-                    raise CatalogUnavailableError
-                return self._catalog
+            if monotonic() < self._check_at:  # 앞 요청이 방금 읽었거나 실패했다. 줄 서 있던 요청이 차례로 다시 읽지 않는다.
+                return
             try:
                 async with asyncio.timeout(LOAD_SECONDS):
                     await self._refresh(sessions)
@@ -337,55 +539,96 @@ class PublicCatalog:
             except Exception as exc:
                 self._check_at = monotonic() + RETRY_SECONDS
                 logger.warning("공개 목록을 읽지 못했습니다: %s", type(exc).__name__)
-                if self._catalog is None:
-                    raise CatalogUnavailableError from exc
-            return self._catalog
 
     async def _refresh(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         async with sessions() as session:
             await begin_snapshot(session)
-            states = (await session.execute(select(ForestCollectionState.source, ForestCollectionState.last_success_at).where(
+            states = (await session.execute(select(
+                ForestCollectionState.source, ForestCollectionState.last_success_at, ForestCollectionState.last_partial_at).where(
                 ForestCollectionState.source.in_(PUBLIC_DATASETS)).order_by(ForestCollectionState.source))).all()
-            signature = tuple(map(tuple, states))
+            located = (await session.execute(select(func.count(), func.max(AddressPosition.checked_at)))).one()
+            signature = (*map(tuple, states), tuple(located))
             fresh = monotonic() - self._loaded_at < MAX_AGE_SECONDS
             if self._catalog is not None and self._catalog.signature == signature and fresh:
                 return
-            rows = (await session.execute(select(
-                PlaceId.place_id, SourceFeature.id, SourceFeature.source, SourceFeature.source_entity_id, SourceFeature.subset,
-                SourceFeature.name, SourceFeature.latitude, SourceFeature.longitude, SourceFeature.region_name, SourceFeature.address,
-                SourceFeature.phone_number, SourceFeature.homepage_url, SourceFeature.operating_status,
-                SourceFeature.attributes_json, SourceFeature.retired_at,
-            ).join(PlaceId, PlaceId.source_feature_id == SourceFeature.id).where(
-                PlaceId.is_primary.is_(True), SourceFeature.latitude.is_not(None),
+            rows = (await session.execute(_places().where(
+                PlaceId.is_primary.is_(True),
                 # 은퇴한 휴양림은 보이지 않는다. 옛 기록을 대표에 잇는 데만 쓴다.
                 SourceFeature.retired_at.is_(None) | SourceFeature.source.in_((STANDARD, SITES)),
-                SourceFeature.source.in_(PLACE_DATASETS) | (
+                SourceFeature.source.in_([key for key in PLACE_DATASETS if key != FACILITIES]) | (
                     (SourceFeature.source == COURSES) & SourceFeature.subset.in_(TRAIL_SUBSETS)),
+                SourceFeature.latitude.is_not(None) | SourceFeature.source.in_(LABELED),
+                # 국립공원이 아닌 보호지역은 읽지 않는다.
+                or_(SourceFeature.source != AREAS, SourceFeature.attributes_json["area_kind"].as_string() == "national_park"),
             ).order_by(SourceFeature.id))).all()
-        catalog = await asyncio.to_thread(build_catalog, signature, rows)
-        self._catalog = replace(catalog, last_success=dict(signature), version=self._catalog.version + 1 if self._catalog else 1)
+            attached = (await session.execute(select(
+                SourceFeatureSupplement.target_id, SourceFeatureSupplement.match, SourceFeature.id, SourceFeature.source, SourceFeature.subset,
+                SourceFeature.name, SourceFeature.address, SourceFeature.attributes_json,
+            ).join(SourceFeature, SourceFeature.id == SourceFeatureSupplement.supplement_id).where(
+                SourceFeature.source.in_(ATTACHED), SourceFeature.retired_at.is_(None)).order_by(SourceFeature.id))).all()
+        catalog = await asyncio.to_thread(build_catalog, signature, rows, attached)
+        self._catalog = replace(catalog, last_success={state.source: state.last_success_at for state in states},
+                                version=self._catalog.version + 1 if self._catalog else 1)
         self._loaded_at = monotonic()
 
 
+def _places() -> Any:
+    """장소의 행. 좌표가 없는 곳은 주소로 찾은 좌표를 함께 준다."""
+    return select(
+        PlaceId.place_id, SourceFeature.id, SourceFeature.source, SourceFeature.source_entity_id, SourceFeature.subset,
+        SourceFeature.name, SourceFeature.latitude, SourceFeature.longitude, SourceFeature.region_name, SourceFeature.address,
+        SourceFeature.phone_number, SourceFeature.homepage_url, SourceFeature.operating_status,
+        SourceFeature.attributes_json, SourceFeature.retired_at,
+        AddressPosition.latitude.label("found_latitude"), AddressPosition.longitude.label("found_longitude"),
+    ).join(PlaceId, PlaceId.source_feature_id == SourceFeature.id).outerjoin(AddressPosition, and_(
+        # 주소가 바뀌었는데 아직 다시 찾지 못했으면 옛 주소의 좌표를 쓰지 않는다.
+        AddressPosition.source_feature_id == SourceFeature.id, AddressPosition.address == SourceFeature.address))
+
+
+async def facilities_in(session: AsyncSession, bbox: tuple[float, float, float, float]) -> list[Facility]:
+    """화면 안의 숲길 시설. 위치 인덱스로 그 범위의 행만 읽는다."""
+    west, south, east, north = bbox
+    attributes = SourceFeature.attributes_json
+    code = attributes["place_type_code"].as_string()
+    rows = await session.execute(select(
+        PlaceId.place_id, SourceFeature.name, SourceFeature.longitude, SourceFeature.latitude, code.label("code"),
+        attributes["trail_name"].as_string().label("trail_name"),
+    ).join(PlaceId, PlaceId.source_feature_id == SourceFeature.id).where(
+        PlaceId.is_primary.is_(True), SourceFeature.source == FACILITIES, SourceFeature.retired_at.is_(None),
+        SourceFeature.latitude.between(south, north), SourceFeature.longitude.between(west, east),
+        or_(code.is_(None), code.not_in(HIDDEN_FACILITIES)),
+    ).order_by(SourceFeature.id))
+    found = []
+    for row in rows:
+        label = FACILITY_TYPES.get(row.code, PLACE_DATASETS[FACILITIES][2])
+        found.append(Facility(str(row.place_id), row.name, row.longitude, row.latitude, f"{label}, {row.trail_name}" if row.trail_name else label))
+    return found
+
+
 async def find_stored(session: AsyncSession, place_id: UUID) -> Any | None:
-    """목록에 없는 번호. 옛 번호이거나 은퇴한 장소다. 공개하지 않는 데이터셋과 코스는 찾지 못한 것으로 답한다.
+    """목록에 없는 번호. 옛 번호이거나, 은퇴한 장소이거나, 숲길 시설이다. 공개하지 않는 데이터셋과 행, 코스는 찾지 못한 것으로 답한다.
 
     코스의 식별자는 자료 번호로 시작한다. Map에서 넘어와 은퇴한 코스는 `subset`이 비어 있어 식별자로 가린다.
     """
     public_course = or_(*(SourceFeature.source_entity_id.startswith(f"{subset}:") for subset in TRAIL_SUBSETS))
     asked = select(PlaceId.source_feature_id).where(PlaceId.place_id == place_id).scalar_subquery()
-    return (await session.execute(select(
-        PlaceId.place_id, SourceFeature.id, SourceFeature.source, SourceFeature.subset, SourceFeature.name, SourceFeature.latitude,
-        SourceFeature.longitude, SourceFeature.region_name, SourceFeature.address, SourceFeature.phone_number,
-        SourceFeature.homepage_url, SourceFeature.operating_status, SourceFeature.attributes_json, SourceFeature.retired_at,
-    ).join(PlaceId, PlaceId.source_feature_id == SourceFeature.id).where(
+    row = (await session.execute(_places().where(
         SourceFeature.id == asked, PlaceId.is_primary.is_(True),
         SourceFeature.source.in_(PLACE_DATASETS) | ((SourceFeature.source == COURSES) & public_course)))).first()
+    return row if row is None or row.source == COURSES or is_public(row) else None
 
 
 async def course_geometries(session: AsyncSession, ids: Sequence[int]) -> dict[int, bytes]:
     return {row.id: row.geometry_wkb for row in await session.execute(
         select(SourceFeature.id, SourceFeature.geometry_wkb).where(SourceFeature.id.in_(ids)))}
+
+
+def agency(attribution: str) -> str:
+    """출처 화면에서 묶는 기관 이름."""
+    first = attribution.split()[0]
+    if first.startswith("공공데이터포털"):
+        return "지방자치단체"
+    return "산림청과 산하 기관" if first in {"산림청", "한국산림복지진흥원", "한국수목원정원관리원"} else first
 
 
 def dataset_source(key: str, subset: str | None = None) -> dict[str, Any]:

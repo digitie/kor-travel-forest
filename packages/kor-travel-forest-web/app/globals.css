@@ -53,7 +53,40 @@
   .big-profile { position: relative; margin: 0 18px 14px; }
   .big-profile svg { display: block; width: 100%; height: 96px; }
   .big-profile span { position: absolute; top: 0; left: 0; color: var(--kt-text-secondary); font-size: .75rem; }
+  /* 상세에 붙인 자료. 줄의 모양은 산길 목록과 같다. */
+  .fold { display: grid; align-items: center; gap: 2px 10px; box-sizing: border-box; width: 100%; padding: 11px 20px; border-top: 1px solid var(--kt-border); text-align: left; }
+  .fold { grid-template-columns: minmax(0, 1fr) 20px; min-height: 56px; }
+  .fold > span { grid-column: 1; }
+  .fold svg { grid-area: 1 / 2 / span 2; width: 20px; height: 20px; color: var(--kt-text-secondary); }
+  .fold:not(:has(> span)) svg { grid-row: 1; }
+  .fold[data-state="open"] svg { rotate: 180deg; }
+  .folded { padding-bottom: 14px; }
+  .folded .kt-map-facts { padding-top: 4px; }
+  .kt-map-shell .fold:focus-visible { outline-offset: -3px; }
+  @media (hover: hover) { .fold:hover { background: var(--kt-surface-page); } }
+  /* 앞에 점이 없는 줄. */
+  .forest .plain .kt-map-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .forest .plain .kt-map-row-line { grid-column: 1 / 3; }
+  .go { align-self: center; width: 20px; height: 20px; color: var(--kt-text-secondary); }
+  .intro { padding: 0 20px; }
+  .intro p { margin: 0; font-size: .9375rem; white-space: pre-line; }
+  .intro p[data-clamp] { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+  .intro button, .more { min-height: 48px; color: var(--kt-brand); font-size: .875rem; font-weight: 600; text-align: left; }
+  .more { display: block; width: 100%; padding-inline: 20px; border-top: 1px solid var(--kt-border); }
+  .source-line { margin: 0; padding: 8px 20px 10px; color: var(--kt-text-secondary); font-size: .75rem; }
+  .outlink { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; margin-inline: 20px; color: var(--kt-brand); font-size: .875rem; font-weight: 600; }
+  .outlink svg { width: 16px; height: 16px; }
+  .control-group { margin: 0; padding: 12px 20px 6px; border-top: 1px solid var(--kt-border); color: var(--kt-text-secondary); font-size: .875rem; font-weight: 600; }
+  .control-group span { color: var(--kt-text-primary); }
+  .controls { margin: 0; padding: 0 20px 6px; list-style: none; }
+  .controls li { display: grid; justify-items: start; gap: 2px; padding-block: 6px 8px; }
+  .controls strong { font-size: .9375rem; font-weight: 600; }
+  .controls .kt-map-tag { margin: 2px 0 0; }
+  .forest section .note { padding-top: 10px; }
+  .forest section .note.lead { padding-top: 0; }
+  .first-list { padding-top: 16px; border-top: 1px solid var(--kt-border); }
   .sources { margin: 0; padding: 0; list-style: none; }
+  .sources li:has(.source-group):not(:first-child) { margin-top: 14px; }
   .sources li { padding: 12px 18px; border-top: 1px solid var(--kt-border); }
   .sources a { color: var(--kt-brand); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 
@@ -94,7 +127,8 @@
   .forest .kt-map-shell-brand { font-size: 1rem; }
   .forest .kt-map-shell-chips { gap: 12px 8px; }
   .forest .kt-map-shell-chip::after { inset: -7px 0; }
-  .forest :is(.kt-map-shell-head h2, .kt-map-row strong, .course strong) { font-size: 1rem; }
+  .forest :is(.kt-map-shell-head h2, .kt-map-row strong, .course strong, .fold strong) { font-size: 1rem; }
+  .fold strong { font-weight: 600; }
   .forest .kt-map-row { position: relative; min-height: 64px; }
   .forest :is(.kt-map-quiet, .kt-map-facts, .note) { font-size: .875rem; }
   .forest .sources a { position: relative; z-index: 1; }
@@ -104,6 +138,7 @@
   .forest .kt-map-row:has([data-chosen]) { background: var(--kt-brand-tint); }
   .forest .kt-detail-sheet-close { width: 48px; height: 48px; margin: -4px -6px 0 0; border-radius: 50%; background: var(--kt-surface-subtle); }
   .forest :is(.kt-map-shell-head, .kt-detail-sheet-header, .kt-map-row, .course, .kt-map-facts, .kt-map-actions, .kt-map-section, .kt-map-state, .kt-map-shell-results > .kt-map-quiet, .search-failure, .sources li, .note, .numbers) { padding-inline: 20px; }
+  .forest .sources li > .source-group { padding: 4px 0 10px; }
   .forest .kt-map-shell-foot { padding-left: 20px; }
   .forest .big-profile { margin-inline: 20px; }
   .forest .back { width: 48px; height: 48px; }

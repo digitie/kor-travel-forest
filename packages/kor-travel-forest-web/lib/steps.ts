@@ -1,5 +1,5 @@
 import type { MapItem } from "./api";
-import type { View } from "./views";
+import { viewKey, type View } from "./views";
 
 /** 지도의 가운데와 확대. */
 export type Spot = { center: [number, number]; zoom: number };
@@ -74,6 +74,14 @@ export const openMarker = (state: Steps, view: View, now: Spot | null) => openVi
 export function openPicked(state: Steps, view: View, now: Spot | null): Steps {
   if (state.list.slice(placeBase(state)).some(step => step.view)) return openMarker(state, view, now);
   return { ...add(state, state.list, { view, back: now ?? "aim" }), ask: asking(state, {}) };
+}
+
+/** 상세 안의 줄에서 다른 상세를 연다. 겹친 상세 가운데 이미 있는 곳이면 새로 쌓지 않고 그 위를 거둬 돌아간다. 국립공원과 탐방로가 서로를 가리키기 때문이다. */
+export function openLinked(state: Steps, view: View, now: Spot | null): Steps {
+  const found = lastIndex(state.list, (step, index) => index >= layerBase(state) && step.view && viewKey(step.view) === viewKey(view));
+  if (found < 0) return openView(state, view, now, { over: true });
+  const above = state.list.slice(found + 1), opened = above.find(step => step.view);
+  return opened ? close(state, opened.id) : state;
 }
 
 /** 자료 출처. 지도를 옮기지 않지만, 연 뒤에 옮긴 지도는 다른 상세처럼 닫을 때 되돌린다. */

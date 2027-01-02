@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import gzip
 import json
+import time
 from collections import Counter
 from datetime import timedelta
+from pathlib import Path
 from uuid import uuid4
 
 from conftest import MAP_HEADERS
@@ -163,7 +165,7 @@ def test_clusters_do_not_depend_on_small_moves():
 
 
 def test_mountains_keep_their_names_from_the_region_zoom():
-    places = [public_catalog.Place(str(i), kind, "", "", str(i), 127 + i * 0.001, 37, "") for i, kind in enumerate(("trail", "forest", "park", "trail"))]
+    places = [public_catalog.Place(str(i), kind, kind, "", str(i), 127 + i * 0.001, 37, "") for i, kind in enumerate(("trail", "forest", "park", "trail"))]
     nation, region = public_catalog.clusters_of(places, 8.9), public_catalog.clusters_of(places, public_catalog.TRAIL_MIN_ZOOM)
     assert [sorted(cluster.members) for cluster in nation] == [[0, 1, 2, 3]] and [sorted(cluster.members) for cluster in region] == [[1, 2]]
 
@@ -250,6 +252,14 @@ def test_unchanged_answers_are_not_sent_twice(client):
     assert len(gzip.compress(json.dumps(first.json()).encode())) < 60_000
 
 
+def eventually(read, expected):
+    """목록은 뒤에서 다시 읽는다. 바뀐 답이 나올 때까지 다시 묻는다."""
+    deadline = time.monotonic() + 10
+    while (found := read()) != expected and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert found == expected
+
+
 def test_a_new_collection_is_picked_up_and_a_failed_read_keeps_the_old_list(client, monkeypatch):
     names = lambda: {item["name"] for item in client.get("/v1/public/map", params={"bbox": AREA, "zoom": 15}).json()["items"]}  # noqa: E731
     assert "먼숲자연휴양림" in names()
@@ -262,12 +272,17 @@ def test_a_new_collection_is_picked_up_and_a_failed_read_keeps_the_old_list(clie
     clock = public_catalog.monotonic()
     monkeypatch.setattr(public_catalog, "monotonic", lambda: clock + 61)
     with monkeypatch.context() as broken:
+        failed = []
+
         async def fail(_session):
+            failed.append(1)
             raise OSError
         broken.setattr(public_catalog, "begin_snapshot", fail)
         assert "먼숲자연휴양림" in names()
+        eventually(lambda: bool(failed), True)
+        assert "먼숲자연휴양림" in names()
     monkeypatch.setattr(public_catalog, "monotonic", lambda: clock + 122)
-    assert "먼숲자연휴양림" not in names()
+    eventually(lambda: "먼숲자연휴양림" in names(), False)
 
 
 def test_no_list_or_too_many_requests_is_a_plain_answer(test_settings, monkeypatch):
@@ -304,6 +319,36 @@ def test_waiting_requests_fail_together_after_one_slow_read(monkeypatch):
         return [*first, *await asyncio.gather(store.get(Session), return_exceptions=True)]
     answers = asyncio.run(asyncio.wait_for(main(), 5))
     assert len(calls) == 1 and {type(answer) for answer in answers} == {public_catalog.CatalogUnavailableError}
+
+
+def test_requests_keep_the_old_list_while_it_is_read_again(monkeypatch):
+    """수집이 끝나 다시 읽는 동안 기다리는 요청이 없고, 다시 읽는 일은 하나만 돈다. 실패하면 옛 목록을 계속 쓴다."""
+    calls, gate = [], asyncio.Event()
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_error):
+            return None
+
+    async def slow(_session):
+        calls.append(1)
+        await gate.wait()
+        raise OSError
+
+    monkeypatch.setattr(public_catalog, "begin_snapshot", slow)
+
+    async def main():
+        store = public_catalog.PublicCatalog()
+        store._catalog = old = public_catalog.Catalog(signature=())
+        found = [await asyncio.wait_for(store.get(Session), 1) for _ in range(3)]
+        await asyncio.sleep(0)
+        found += await asyncio.gather(*(asyncio.wait_for(store.get(Session), 1) for _ in range(5)))
+        gate.set()
+        await store._renewing
+        return [item is old for item in (*found, await store.get(Session))]
+    assert all(asyncio.run(main())) and len(calls) == 1
 
 
 def test_public_reads_take_turns(monkeypatch):
@@ -372,3 +417,12 @@ def test_elevation_profile_ignores_gps_noise_and_gaps():
 ])
 def test_only_usable_homepages_are_published(value, shown):
     assert public_api._homepage(value) == (value.strip() if shown else None)
+
+
+def test_the_written_examples_match_the_contract():
+    """웹이 보고 만드는 예시 응답이 실제 모델과 어긋나지 않는다."""
+    written = json.loads((Path(__file__).resolve().parents[2] / "docs/design/2027-01-02-public-new-data-examples.json").read_text(encoding="utf-8"))
+    for name, example in written.items():
+        model = {"map": public_api.PublicMap, "search": public_api.PublicSearchResult, "places": public_api.PublicPlaceDetail,
+                 "trails": public_api.PublicTrail, "sources": public_api.PublicSourceList}[name.split("/")[3]]
+        assert model.model_validate(example).model_dump(mode="json") == example, name

@@ -22,17 +22,17 @@ for (const width of [320, 375, 390, 768, 1024, 1440]) test(`${width}px에서 넘
 });
 
 test("목록의 수와 지도의 수가 같고, 종류를 모두 끄면 아무것도 없다", async ({ page }) => {
-  const asked = await mock(page);
+  const asked = await mock(page, (data, url) => ({ ...data, hidden: url.searchParams.getAll("kinds").includes("restroom") ? [{ kind: "restroom", label: "화장실", min_zoom: 11 }] : [] }));
   await open(page);
-  await expect(list(page).getByRole("status")).toHaveText("산길 1, 휴양림·수목원 1, 국립공원 시설 1, 지질명소 2");
+  await expect(list(page).getByRole("status")).toHaveText("산길 1, 숲·정원 1, 국립공원 1, 볼거리 2");
   await expect(markers(page)).toHaveCount(PLACES.length - 1); // 둘은 한 묶음이다.
   await expect(page.getByRole("button", { name: "2곳 묶음, 눌러 고르기" })).toBeVisible();
-  for (const name of ["산길", "휴양림·수목원", "국립공원 시설", "지질명소"]) await page.getByRole("button", { name, exact: true }).click();
+  for (const name of ["산길", "숲·정원", "국립공원", "볼거리"]) await page.getByRole("button", { name, exact: true }).click();
   await expect(markers(page)).toHaveCount(0);
   await expect(list(page).getByRole("listitem")).toHaveCount(0);
   await expect(list(page).getByRole("status")).toHaveText("종류를 골라 주세요.");
   const count = asked.filter(url => url.pathname.endsWith("/map")).length;
-  await page.getByRole("button", { name: "화장실", exact: true }).click();
+  await page.getByRole("button", { name: "편의시설", exact: true }).click();
   await expect(list(page).getByText("화장실은 더 확대하면 나옵니다.")).toBeVisible();
   await expect.poll(() => asked.filter(url => url.pathname.endsWith("/map")).length).toBe(count + 1);
   expect(asked.at(-1)!.searchParams.getAll("kinds")).toEqual(["restroom"]);
@@ -277,7 +277,7 @@ test("산길 화면의 겹친 시설은 묶고, 누르면 확대해 풀린다", 
   const bunch = page.getByRole("button", { name: "3곳 묶음, 눌러 확대" });
   await expect(bunch.locator(".kt-map-mark-shape")).toHaveCSS("width", "22px");
   await bunch.click();
-  await expect(page.getByRole("button", { name: /^대피소\d, 국립공원 시설$/ })).toHaveCount(3);
+  await expect(page.getByRole("button", { name: /^대피소\d, 국립공원$/ })).toHaveCount(3);
 });
 
 test("받은 주소로 같은 화면을 연다", async ({ page }) => {
