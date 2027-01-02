@@ -95,7 +95,10 @@ for (const [name, size] of [["휴대폰", PHONE], ["PC", PC]] as const) test.des
     await line(page, /^가람산 국립공원/).click();
     await expect(heading(page, PARK.name)).toBeVisible();
     await line(page, /^지난 이력 1건/).click();
-    await scroll(page).evaluate(element => { element.scrollTop = 200; });
+    await expect(sheet(page).getByText("2025년, 11월~12월 (29일), 탐방로 정비")).toBeVisible();
+    // 누르려고 화면을 내리는 만큼까지 읽던 자리로 본다.
+    await line(page, /^솔고개 ~ 가람봉/).scrollIntoViewIfNeeded();
+    const top = await scroll(page).evaluate(element => element.scrollTop);
     await onMap(page, map => map.jumpTo({ center: [127.3, 37.4], zoom: 9 }));
     const park = await spot(page);
     await line(page, /^솔고개 ~ 가람봉/).click();
@@ -106,7 +109,7 @@ for (const [name, size] of [["휴대폰", PHONE], ["PC", PC]] as const) test.des
     await expectSpot(page, park);
     // 펼쳐 둔 줄과 읽던 자리가 그대로다.
     await expect(line(page, /^지난 이력 1건/)).toHaveAttribute("aria-expanded", "true");
-    await expect.poll(() => scroll(page).evaluate(element => element.scrollTop)).toBe(200);
+    await expect.poll(() => scroll(page).evaluate(element => element.scrollTop)).toBe(top);
     await close(page);
     await expect(sheet(page)).toContainText("산길 1개");
     await expectSpot(page, mountain);
