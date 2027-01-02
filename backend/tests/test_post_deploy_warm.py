@@ -222,6 +222,7 @@ def test_wrapper_runs_the_smoke_in_the_backend(tmp_path: Path):
     ({"FAKE_SMOKE_EXIT": "1"}, "a route timed out or was unreachable"),
     ({"FAKE_SMOKE_EXIT": "4"}, "export smoke skipped"),
     ({"FAKE_SMOKE_EXIT": "5"}, "some exports are not available"),
+    ({"FAKE_SMOKE_EXIT": "5"}, "check that it is connected to the right database"),
     ({"FAKE_STOPPED": "kor-travel-forest-backend-1"}, "export smoke skipped"),
 ])
 def test_wrapper_never_fails_the_deploy(tmp_path: Path, env: dict[str, str], warning: str):

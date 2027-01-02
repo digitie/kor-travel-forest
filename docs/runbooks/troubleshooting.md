@@ -36,6 +36,8 @@ Map의 값과 같은지, `SERVICE_EXPORT_ALLOWED_CLIENTS_CSV`에 접속 주소�
 
 보강 자료를 받다가 거절되면 위의 문구가 남는다. 탐방로나 수목원 같은 장소 자료를 받았을 때와 탐방로 통제는 수집이 성공하고, 실행 기록의 `supplements`에 `lost_links`가, 로그에 `source_feature_links_lost`가
 남는다. 지표 `forest_source_links`에서 `name`이 줄고 `trail_unknown`이나 `kept`가 는다.
+탐방로 통제가 하루 전이나 이레 전보다 20% 넘게 줄면 경보가 온다. `KorTravelForestTrailControlLinksDropped`는 붙은 수의 합이 준 것이다. 국립공원 이름이 바뀌어 통제가 상세에서 사라졌을 수 있으니
+먼저 본다. `KorTravelForestTrailControlTrailsLost`는 탐방로를 찾지 못해 국립공원에만 나오는 것이다. 규칙을 고쳐 다시 받으면 풀리고, 원천이 정말 줄인 것이면 이레 뒤 풀린다.
 
 1. 실행 기록의 `matches`와 `unattached`를 직전 실행과 견준다. 어느 쪽의 이름이 바뀌었는지 원천 두 곳에서 몇 건을 직접 본다.
 2. 띄어쓰기나 괄호처럼 적는 법이 바뀐 것이면 붙이는 규칙(`*_supplements.py`)을 고친다. 설정으로 넘기지 않는다.

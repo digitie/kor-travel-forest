@@ -264,11 +264,18 @@ q restore --state <절대 경로>                                          # 적
 [숲·산 보강 자료](../architecture/added-sources.md)는 기존 자료를 모두 받은 뒤에 켠다.
 
 1. 키가 필요한 자료는 공공데이터포털에서 활용 승인이 났는지 먼저 본다. 승인 전에 실행하면 키 오류로 실패한다.
-2. 탐방로 통제는 경보 `KorTravelForestTrailControlStale`이 Manager의 경보 사본에 반영된 뒤에 켠다. forest의 경보 파일만 고쳐서는 울리지 않는다.
+2. 탐방로 통제는 경보 `KorTravelForestTrailControlStale`, `KorTravelForestTrailControlLinksDropped`, `KorTravelForestTrailControlTrailsLost`가 Manager의 경보 사본에 반영된 뒤에 켠다. forest의 경보 파일만 고쳐서는 울리지 않는다.
 3. 작업을 하나씩 한 번 실행한다. 순서는 아래 이름 목록과 같다.
 4. 켜기 전에 아래를 본다.
    - **탐방로 통제**: 첫 실행에서 `repeated_same`이 없거나 0이다. 이튿날 한 번 더 실행해 `eventId`가 그대로인지 본다. `added`와 `retired`가 거의 0이면 그대로다. 둘 다 전체 수에 가까우면 원천이
-     번호를 날마다 새로 매기는 것이므로 켜지 말고 번호 규칙을 고친다.
+     번호를 날마다 새로 매기는 것이므로 켜지 말고 번호 규칙을 고친다. **이 확인이 끝나기 전에는 일정을 켜지 않는다.**
+     첫 전체 수집 뒤에 기간(`periodText`)을 적는 법을 모두 뽑아 본다. 읽지 못하는 것이 있으면 `park_supplements.py`의 `control_time`과 시험에 더한다.
+
+     ```sql
+     SELECT attributes_json->>'record_type' AS kind, regexp_replace(attributes_json->>'period_text', '[0-9]', '9', 'g') AS written,
+            count(*), min(attributes_json->>'period_text') AS example
+     FROM source_features WHERE source = 'knps_trail_controls' AND retired_at IS NULL GROUP BY 1, 2 ORDER BY 3 DESC;
+     ```
    - **숲길 시설**: 세 자료(`subsets`)에 모두 `generated_at`이 있다. 없으면 쪽 사이에 자료가 바뀐 것을 알 수 없다. 이어 돌린 실행의 시간을 더해 네 시간 안이다. 넘으면 이튿날 06:22 전에 다 받지 못한다.
 5. 실행 기록의 `supplements`에서 `attached`와 `unattached`를 본다. 모두 `unattached`이면 켜지 말고 이름 규칙을 고친다.
 6. 성공한 작업의 일정은 **그날 바로** 켠다. 탐방로 통제는 이튿날 확인한 뒤 바로 켠다. 한 번 받은 자료는 일정이 꺼져 있어도 오래되면 경보가 온다. 탐방로 통제는 이틀, 나머지는 45일이다.
@@ -312,7 +319,7 @@ Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 �
 아직 하지 않았다.
 
 1. 첫 배포를 끝내고 [배포 기록](#스키마) PR을 병합한다. 그 뒤에 이 PR을 병합한다. 기록이 먼저 없으면 CI가 막는다.
-2. Manager에서 늘어나는 이름을 허용하는 변경(Manager #777)을 먼저 병합하고 설치한다. 이름은 `backend/tests/test_dagster_definitions.py`의 목록과
+2. Manager에서 늘어나는 이름을 허용하는 변경(숲·산 이전은 Manager #777, 보강 자료는 Manager #805)을 먼저 병합하고 설치한다. 둘 다 필요하다. 이름은 `backend/tests/test_dagster_definitions.py`의 목록과
    글자까지 같아야 한다. 이 변경이 없으면 여기서 멈춘다.
 3. 새 이미지를 만든다. DB 백업은 따로 뜨지 않는다([운영 백업](../architecture/backup-restore.md#운영-백업)).
    백엔드의 환경 값(지표 토큰 등)도 함께 바꿀 때는 앱 폴더를 새 커밋으로 바꾸기 전에 `.env.prod`를 고치고 지금 이미지로 백엔드를 한 번 다시 만든다.
@@ -381,7 +388,7 @@ Manager는 허용하는 이름을 코드에 적어 둔다. 그래서 이름이 �
 4. 토큰 없는 내보내기 요청이 거절되는가. 바깥 주소로 확인한다.
 5. 내보내기 응답: `./scripts/post-deploy-warm.sh`. Manager 명령이 마지막에 부른다.
 
-`post-deploy-warm.sh`는 내보내기 세 개를 한 번씩 불러 본다. 배포를 실패시키지 않으므로 종료 코드는 늘 0이고, 문제는 `WARN` 줄로 남는다.
+`post-deploy-warm.sh`는 내보내기를 한 번씩 불러 본다. 배포를 실패시키지 않으므로 종료 코드는 늘 0이고, 문제는 `WARN` 줄로 남는다.
 
 | 줄의 뜻 | 할 일 |
 |---|---|

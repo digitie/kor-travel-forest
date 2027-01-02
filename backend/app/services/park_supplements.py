@@ -135,9 +135,13 @@ def select_reservation_units(table: Table, _context: SelectContext | None = None
 OPEN_ENDED = timedelta(days=30)
 
 
-_RANGE = re.compile(r"[~∼～]|부터")
-#: `2026-08-31 03:00`이나 해를 뺀 `02-28`.
-_WRITTEN_DATE = re.compile(r"(?<!\d)(?:(\d{4,})[-.])?(\d{1,2})[-.](\d{1,2})(?!\d)(?:\s+(\d{1,2}):(\d{2}))?")
+_RANGE = re.compile(r"[~∼～]|\s[-–—]\s|부터|종료\s*(?:일시|일|시각)?\s*[:：]?\s*(?=\d)")
+#: `2026-08-31 03:00`, 띄어 쓴 `2027. 1. 5`, 해를 뺀 `02-28`.
+_DATE = r"(?<!\d)(?:(\d{4,})\s*(?:[-/]|\.\s*))?(\d{1,2})\s*(?:[-/]|\.\s*)(\d{1,2})(?!\d)(?:\.?\s+(\d{1,2}):(\d{2}))?"
+_WRITTEN_DATE = re.compile(_DATE)
+#: `2026-09-05까지`나 `12월 통제 종료`. 바로 앞의 날짜가 끝이다.
+_UNTIL = re.compile(rf"(?:{_DATE}|\d{{1,2}}월(?:\s*\d{{1,2}}일)?)\s*(?:까지|(?:통제\s*)?종료)")
+_ONLY_TIME = re.compile(r"\s*(\d{1,2}):(\d{2})\s*(?:까지|종료)?\s*")
 
 
 class ControlTime(NamedTuple):
@@ -173,20 +177,23 @@ def _begins(text: str, year: Any) -> datetime:
     if dates := _dates(text, year):
         return max(dates)
     # `11월~12월`이나 `12~2월`의 앞쪽이다.
-    return datetime(_year(year), _months(r"(?<!\d)(\d{1,2})(?:월|\s*$)", text)[0], 1)
+    return datetime(_year(year), _months(r"(?<!\d)(\d{1,2})월|^\s*(\d{1,2})\s*$", text)[0], 1)
 
 
 def _ends(text: str, year: Any) -> datetime:
     """이 시각부터는 지난 것이다. 시각을 적지 않은 날은 그날까지, 달만 적었으면 그 달의 끝까지다."""
     if dates := _dates(text, year):
         end = max(dates)
-        return end if (end.hour, end.minute) != (0, 0) else end + timedelta(days=1)
+        # `2026-08-10 09:00 ~ 18:00`이 남았으면 시각은 하루 가운데의 것이다. 그날까지로 본다.
+        if (end.hour, end.minute) != (0, 0) and not _RANGE.search(text):
+            return end
+        return datetime(end.year, end.month, end.day) + timedelta(days=1)
     year, month = _year(year), _months(r"(?<!\d)(\d{1,2})월", text)[-1]
     return datetime(year + (month == 12), month % 12 + 1, 1)
 
 
 def _months(pattern: str, text: str) -> list[int]:
-    months = [int(month) for month in re.findall(pattern, text)]
+    months = [int(next(filter(None, found.groups()))) for found in re.finditer(pattern, text)]
     if not months or not all(1 <= month <= 12 for month in months):
         raise ValueError("날짜가 없습니다")
     return months
@@ -201,18 +208,25 @@ def _read(parse: Callable[[str, Any], datetime], text: str, year: Any) -> dateti
 def _written_span(period: str, year: Any) -> tuple[datetime | None, datetime | None, bool]:
     """적힌 기간의 처음, 끝, 기간으로 적었는지. 읽지 못한 것은 None이다."""
     begin, *rest = _RANGE.split(period, maxsplit=1)
-    if not rest and "까지" in period:
-        # `2026-09-05까지`는 끝이고, `별도 안내 시까지`는 끝을 적지 않은 것이다.
-        until = re.search(r"(?:\d[\d.-]*(?:\s+\d{1,2}:\d{2})?|\d{1,2}월(?:\s*\d{1,2}일)?)\s*까지", period)
+    if not rest and ("까지" in period or "종료" in period):
+        # `2026-09-05까지`는 끝이고, `별도 안내 시까지`나 `적용 종료 미정`은 끝을 적지 않은 것이다.
+        until = _UNTIL.search(period)
         begin, rest = (period[:until.start()], [until[0]]) if until else (period, [""])
     start = _read(_begins, begin, year)
     if not rest:
         # 달 하나만 적었으면 그 달의 끝까지다.
         return start, None if _WRITTEN_DATE.search(period) else _read(_ends, period, year), False
+    if start and (clock := _ONLY_TIME.fullmatch(rest[0])):
+        # `2026-08-31 09:00 ~ 18:00`의 끝은 시작한 날의 시각이다. `22:00 ~ 06:00`이면 이튿날이다.
+        hours, minutes = int(clock[1]), int(clock[2])
+        if hours > 24 or minutes > 59:
+            return start, None, True
+        end = datetime(start.year, start.month, start.day) + timedelta(hours=hours, minutes=minutes)
+        return start, end if end > start else end + timedelta(days=1), True
     end = _read(_ends, rest[0], start.year if start else year)
     if start and end and end <= start:
         # `2026-12-01 ~ 02-28`의 끝은 다음 해다. 해를 적고도 앞서면 잘못 적은 것이다.
-        end = None if re.search(r"\d{4,}[-.]", rest[0]) else _read(_ends, rest[0], start.year + 1)
+        end = None if re.search(r"\d{4,}\s*[-./]", rest[0]) else _read(_ends, rest[0], start.year + 1)
     return start, end, True
 
 
@@ -233,7 +247,7 @@ def control_time(attributes: Mapping[str, Any], now: datetime) -> ControlTime:
         return ControlTime("current" if now < (end or at + OPEN_ENDED) else "past", at)
     if ranged:
         return ControlTime("current", at)
-    old = not period and "이력" in (attributes.get("record_type") or "") and year and year < now.year - 1
+    old = not period and "이력" in str(attributes.get("record_type") or "") and year and year < now.year - 1
     return ControlTime("past" if old else "unknown", at)
 
 
