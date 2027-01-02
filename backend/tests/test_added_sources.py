@@ -186,7 +186,49 @@ def test_added_trail_points_name_the_same_point_of_the_older_source():
     first, second = select_added_points(AddedPoints(list(parse_page(body, 1)[0]), {"0000084988": same}), SelectContext("15125108")).records
     assert first.attributes == {"trail_id": "5383010002", "trail_name": "가라산", "place_type_code": "SPRING", "description": None,
                                 "altitude": 530.09, "duplicate_of": same}
-    assert second.attributes["duplicate_of"] is None and list(PEAK_SUBSETS) == ["15097953"]
+    assert second.attributes["duplicate_of"] is None
+
+
+def peaks(*rows, known=None):
+    items = [{"frtrlId": trail, "orgnPlaceTpeCd": "PEAK", "orgnPlaceTpeNm": "봉우리", "crtrDt": "2027-01-02 02:22:10", "dscrtCn": None, "poiId": poi,
+              "frtrlNm": mountain, "placeNm": name, "lat": lat, "lot": lot, "aslAltide": altitude}
+             for poi, trail, mountain, name, lat, lot, altitude in rows]
+    body = json.dumps({"header": {"resultCode": "0", "resultMsg": "NORMAL_SERVICE"}, "body": {
+        "numOfRows": 100, "pageNo": 1, "totalCount": len(items), "items": {"item": items}}}).encode()
+    found = select_added_points(AddedPoints(list(parse_page(body, 1)[0]), known or {}), SelectContext(*PEAK_SUBSETS))
+    return {record.source_entity_id.split(":")[1]: record for record in found.records}
+
+
+GOLD, GUEM = ("0000000014", "금오산"), ("0000000015", "금정산")
+
+
+def test_repeated_surveys_of_one_peak_point_to_one_and_keep_every_number():
+    """실제 응답(2027-01-02)의 값이다. 같은 봉우리가 조사마다 새 번호로 온다."""
+    found = peaks(
+        ("0000004279", *GOLD, "금오산 현월봉", 36.091648, 128.300079, 975.44), ("0000004280", *GOLD, "금오산 현월봉", 36.09182, 128.300217, 983.321),
+        ("0000004953", *GOLD, "현월봉", 36.091862, 128.299957, 981.372), ("0000004970", *GOLD, "현월봉 정상", 36.091846, 128.300095, 976.098),
+        ("0000004274", *GOLD, "금오산 황금봉", 36.102818, 128.344757, 293.822), ("0000004283", *GOLD, "황금봉", 36.103302, 128.344803, 311.213),
+        ("0000005172", *GUEM, "갑오봉", 35.295647, 129.060226, 0.0), ("0000007205", *GUEM, "갑오봉", 35.295628, 129.060226, 744.0),
+        ("0000007007", *GUEM, "철계단봉", 35.301567, 129.053848, 748.0), ("0000007195", *GUEM, "철계다봉", 35.301567, 129.053848, 748.0))
+    target = {poi: (record.attributes["duplicate_of"] or {}).get("source_entity_id", "").split(":")[1:2] for poi, record in found.items()}
+    assert len(found) == 10 and target == {
+        "0000004279": [], "0000004280": ["0000004279"], "0000004953": ["0000004279"], "0000004970": ["0000004279"], "0000004274": [],
+        "0000004283": ["0000004274"],
+        # 높이 0은 재지 않은 것이라 대표로 쓰지 않는다. 이름이 다르면 자리가 같아도 묶지 않는다.
+        "0000005172": ["0000007205"], "0000007205": [], "0000007007": [], "0000007195": []}
+    assert found["0000005172"].attributes["altitude"] is None and found["0000007205"].attributes["place_type_code"] == "PEAK"
+
+
+def test_same_name_far_away_or_on_another_mountain_is_another_peak():
+    found = peaks(("1", *GOLD, "장군봉", 36.0, 128.0, 500.0), ("2", *GOLD, "장군봉", 36.001, 128.0, 500.0), ("3", *GUEM, "장군봉", 36.0, 128.0, 500.0),
+                  ("4", *GOLD, "금오산", 36.0, 128.0, 500.0), ("5", *GOLD, "정상", 36.0, 128.0, 500.0))
+    assert [record.attributes["duplicate_of"] for record in found.values()] == [None] * 5
+
+
+def test_repeated_peaks_follow_the_older_source():
+    older = {"dataset": "krmount_points", "source_entity_id": "15097947:2:x", "name": "고당봉"}
+    found = peaks(("1", *GUEM, "고당봉", 35.280174, 129.050659, 817.0), ("2", *GUEM, "금정산 고당봉", 35.28019, 129.050705, 821.383), known={"2": older})
+    assert [record.attributes["duplicate_of"] for record in found.values()] == [older, older]
 
 
 # 붙이기 --------------------------------------------------------------------------------------------------------------

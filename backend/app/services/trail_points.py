@@ -9,14 +9,17 @@ Map과 같다. 페이지 검사, 파싱, 이어받기 위치는 `python-krmount-
 
 **나중에 더한 네 자료**(편의시설, 안내시설, 국가숲길, 100대 명산 봉우리)는 같은 곳을 먼저 받던 두 자료에도 담고 있다. 지점 번호(`poiId`)가 같으면
 `duplicate_of`에 상대를 적는다. 제공처가 100행에도 28초를 넘길 때가 있어 쪽을 작게 나눈다. 전체 6만여 행을 300여 번에 받는다.
+
+봉우리는 조사할 때마다 새 번호로 들어와 같은 봉우리가 여러 번 있다. 지우거나 덮어쓰지 않고 대표 하나를 `duplicate_of`로 가리킨다(`_repeated_peaks`).
 """
 
 from __future__ import annotations
 
 import json
 import logging
-from collections import Counter
-from collections.abc import Mapping
+import re
+from collections import Counter, defaultdict
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from time import monotonic
@@ -33,7 +36,7 @@ from app.models import SourceFeature, SourceFetchPage
 from app.services.collection_failures import MissingServiceKeyError, is_transient
 from app.services.fetch_pages import forget_saved_pages
 from app.services.provider_transport import ProviderTransport
-from app.services.source_feature_identity import make_payload_hash
+from app.services.source_feature_identity import haversine_meters, make_payload_hash
 from app.services.source_feature_types import FetchContext, Fetched, SelectContext, Selection, SourceFeatureRecord
 from app.services.source_geometry import in_korea
 
@@ -45,9 +48,11 @@ PAGE_SIZE = 1000
 FACILITY_SUBSETS = {"15125108": "숲길 편의시설", "15125106": "숲길 안내시설", "15108060": "국가숲길"}
 PEAK_SUBSETS = {"15097953": "100대 명산 봉우리"}
 #: 자료마다 다른 쪽 크기.
-PAGE_SIZES = {"krmount_trail_facilities": 200, "krmount_peaks": 200}
+PAGE_SIZES = {"krmount_trail_facilities": 200, "krmount_peaks": 50}
 #: 같은 지점이 있는지 볼 자료.
 _LISTED_BEFORE = {"krmount_trail_facilities": ("krmount_points",), "krmount_peaks": ("krmount_points", "krmount_trail_facilities")}
+#: 같은 봉우리로 보는 거리. 2027-01-02 표본에서 같은 산의 이름이 같은 점은 가장 먼 것이 54m였다.
+SAME_PEAK_M = 100
 #: 페이지 하나의 재시도. 30초부터 늘려 약 15분을 기다린다. 제공기관의 `Retry-After`가 더 길면 그만큼 기다리고, 상한보다 길면
 #: 이번 실행을 끝낸다. 그래도 안 되면 몇 시간 뒤 실행이 이어 받는다.
 PAGE_RETRY_POLICY = RetryPolicy(max_attempts=6, base_seconds=30, cap_seconds=600, max_retry_after_seconds=900)
@@ -108,7 +113,11 @@ async def _load_page(context: FetchContext, client: MountClient, after: RecordPa
         started, outcome = monotonic(), "ok"
         pages = client.iter_pages(str(context.subset), after=after, page_size=_page_size(context))
         try:
-            return await anext(pages)
+            page = await anext(pages)
+            # 원천이 가끔 한 줄만 준다. 그대로 받으면 빠진 줄을 마지막 쪽에서야 알게 되어 처음부터 다시 받아야 한다. 그 쪽만 다시 부른다.
+            if page.received < page.total and len(page.records) < _page_size(context):
+                raise MountError(f"{_page_size(context)}행이어야 하는 쪽이 {len(page.records)}행만 왔습니다", page=page.number, retryable=True)
+            return page
         except MountError as exc:
             outcome = str(exc.status_code or exc.result_code or "failed")
             raise
@@ -246,11 +255,56 @@ async def fetch_added_points(context: FetchContext, *, transport: httpx.AsyncBas
     return replace(fetched, items=AddedPoints(fetched.items, known))
 
 
+def _peak_name(point: SourceFeatureRecord) -> str:
+    """띄어쓰기, 앞의 산 이름, 뒤의 `정상`·`정상석`을 뺀 이름. 빼고 나서 남는 것이 없으면 그대로 둔다."""
+    name = re.sub(r"[\s()]", "", point.name)
+    name = re.sub(r"(?<=.)정상석?$", "", name)
+    return name.removeprefix(re.sub(r"\s", "", point.attributes["trail_name"] or "")) or name
+
+
+def _repeated_peaks(points: Sequence[SourceFeatureRecord], known: Mapping[str, Mapping[str, str]]) -> dict[str, Mapping[str, str]]:
+    """같은 봉우리를 여러 번 조사한 지점 → 대표. 같은 산에서 이름이 같고 대표와 가까운 것만이다. 이름이 다르면 자리가 같아도 묶지 않는다.
+
+    대표는 높이가 적힌 것 가운데 지점 번호가 가장 앞선 것이다. 그중 하나라도 먼저 받던 자료에 있으면 모두 그 지점을 가리킨다.
+    """
+    groups: defaultdict[tuple[str | None, str], list[list[SourceFeatureRecord]]] = defaultdict(list)
+    for point in sorted(points, key=lambda item: (not item.attributes["altitude"], item.source_entity_id)):
+        same_name = groups[point.attributes["trail_id"], _peak_name(point)]
+        near = next((group for group in same_name if haversine_meters(
+            (group[0].latitude, group[0].longitude), (point.latitude, point.longitude)) <= SAME_PEAK_M), None)
+        if near is None:
+            same_name.append([point])
+        else:
+            near.append(point)
+    found: dict[str, Mapping[str, str]] = {}
+    for group in (group for same_name in groups.values() for group in same_name):
+        older = next((known[key] for item in group if (key := _poi_id(item)) in known), None)
+        first = group[0]
+        target = older or {"dataset": "krmount_peaks", "source_entity_id": first.source_entity_id, "name": first.name}
+        found.update({item.source_entity_id: target for item in group if older or item is not first})
+    return found
+
+
+def _poi_id(point: SourceFeatureRecord) -> str:
+    return point.source_entity_id.split(":")[1]
+
+
 def select_added_points(points: AddedPoints, context: SelectContext) -> Selection:
-    """종류는 코드 그대로 낸다. 원천이 코드의 이름을 주지 않는다."""
+    """종류는 코드 그대로 낸다. 봉우리 자료는 종류와 설명의 필드 이름이 다르다."""
     chosen = select_points(points.records, context)
-    return replace(chosen, records=tuple(replace(point, attributes={
-        "trail_id": point.attributes["trail_id"], "trail_name": point.attributes["trail_name"],
-        "place_type_code": point.raw["record"].get("plcTypeCd"), "description": point.raw["record"].get("explnCn") or None,
-        "altitude": point.raw["record"].get("aslAltide"), "duplicate_of": points.known.get(point.source_entity_id.split(":")[1]),
-    }) for point in chosen.records))
+    peaks = context.subset in PEAK_SUBSETS
+    repeated = _repeated_peaks(chosen.records, points.known) if peaks else {}
+
+    def added(point: SourceFeatureRecord) -> SourceFeatureRecord:
+        row = point.raw["record"]
+        # 봉우리의 높이 0은 재지 않은 것이다.
+        altitude = row.get("aslAltide")
+        return replace(point, attributes={
+            "trail_id": point.attributes["trail_id"], "trail_name": point.attributes["trail_name"],
+            "place_type_code": row.get("plcTypeCd") or row.get("orgnPlaceTpeCd"),
+            "description": row.get("explnCn") or row.get("dscrtCn") or None, "altitude": altitude or None if peaks else altitude,
+            "duplicate_of": repeated.get(point.source_entity_id) if peaks else points.known.get(_poi_id(point)),
+        })
+
+    records = tuple(added(point) for point in chosen.records)
+    return replace(chosen, records=records)

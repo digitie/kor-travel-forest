@@ -193,8 +193,8 @@ def test_one_failed_file_changes_nothing(test_settings, run_db):
 class Provider(httpx.AsyncBaseTransport):
     """페이지 응답을 흉내 낸다. `broken`에 든 페이지는 정해진 횟수만큼 504를 낸다."""
 
-    def __init__(self, rows, broken=None):
-        self.rows, self.broken, self.calls = rows, dict(broken or {}), []
+    def __init__(self, rows, broken=None, short=None):
+        self.rows, self.broken, self.short, self.calls = rows, dict(broken or {}), dict(short or {}), []
 
     async def handle_async_request(self, request):
         page, size = int(request.url.params["pageNo"]), int(request.url.params["numOfRows"])
@@ -202,7 +202,11 @@ class Provider(httpx.AsyncBaseTransport):
         if self.broken.get(page, 0) > 0:
             self.broken[page] -= 1
             return httpx.Response(504, text=f"key={KEY}")
-        return httpx.Response(200, content=payload(self.rows[(page - 1) * size:page * size], page, len(self.rows)))
+        rows = self.rows[(page - 1) * size:page * size]
+        if self.short.get(page, 0) > 0:
+            self.short[page] -= 1
+            rows = rows[:1]
+        return httpx.Response(200, content=payload(rows, page, len(self.rows)))
 
 
 def points(settings, provider, waits=None):
@@ -245,6 +249,21 @@ def test_gateway_timeout_resumes_from_the_failed_page(test_settings, run_db, mon
         assert (await points(test_settings, fresh).collect(session))["changed"] == 0 and fresh.calls == [1, 2, 3, 4]
     run_db(body)
     assert "page=3 result=504 attempt=6" in caplog.text and KEY not in caplog.text
+
+
+def test_short_page_is_asked_again_and_never_stored(test_settings, run_db, monkeypatch):
+    """원천이 100행을 물어도 한 행만 줄 때가 있다. 그 쪽만 다시 부르고, 끝내 안 오면 앞의 자료를 그대로 둔다."""
+    monkeypatch.setattr(trail_points, "PAGE_SIZE", 10)
+
+    async def body(session):
+        flaky = Provider(many(35), short={1: 1, 4: 2})
+        assert (await points(test_settings, flaky).collect(session))["stored"] == 35
+        assert flaky.calls == [1, 1, 2, 3, 4, 4, 4]
+        with pytest.raises(trail_points.TrailPointPageError, match="2페이지: 10행이어야 하는 쪽이 1행만"):
+            await points(test_settings, Provider(many(20), short={2: 99})).collect(session)
+        assert await session.scalar(select(func.count()).select_from(SourceFetchPage)) == 1
+        assert await session.scalar(select(func.count()).select_from(SourceFeature).where(SourceFeature.retired_at.is_(None))) == 35
+    run_db(body)
 
 
 def test_changed_total_discards_saved_pages(test_settings, run_db, monkeypatch):
