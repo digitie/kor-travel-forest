@@ -53,6 +53,11 @@ KOREA = (123.0, 32.0, 133.0, 39.5)
 START_METERS, LOOP_METERS, FACILITY_MARGIN = 400.0, 300.0, 0.005
 
 
+ICONS = ("trail(산길), access(무장애나눔길), peak(봉우리), path(국립공원 탐방로), forest(자연휴양림), garden(수목원), welfare(산림복지시설), flowers(정원), kids(유아숲체험원), "
+         "fine(명품숲), national(국립공원), information(탐방안내소), shelter(대피소), campsite(야영장), geosite(지질명소), scenery(경관자원), "
+         "view(조망점), eco(생태관광지), restroom(화장실), sign(숲길 시설)")
+
+
 class PublicSource(BaseModel):
     title: str
     attribution: str = Field(description="화면에 적을 출처")
@@ -60,9 +65,13 @@ class PublicSource(BaseModel):
     url: str
 
 
-class PublicSourceState(PublicSource):
-    kinds: list[Kind]
+class PublicCollectedSource(PublicSource):
     collected_at: datetime | None = Field(description="마지막으로 받은 시각")
+
+
+class PublicSourceState(PublicCollectedSource):
+    kinds: list[Kind]
+    group: str = Field(description="기관 이름. 같은 기관의 자료는 이어서 온다")
 
 
 class PublicSourceList(BaseModel):
@@ -70,13 +79,18 @@ class PublicSourceList(BaseModel):
 
 
 class PublicPlace(BaseModel):
-    id: str = Field(description="장소 번호. 산길(`kind=trail`)은 산이나 둘레길 이름이고 `/v1/public/trails/{id}`로 연다")
+    id: str = Field(description="`icon`이 `trail`이면 산이나 둘레길 이름이고 `/v1/public/trails/{id}`로 연다. 나머지는 장소 번호이고 `/v1/public/places/{id}`로 연다")
     kind: Kind
-    icon: str
+    icon: str = Field(description=ICONS)
     name: str
     longitude: float
     latitude: float
-    caption: str = Field(description="목록 둘째 줄. 주소나 산길 수")
+    caption: str = Field(description="목록 둘째 줄. 주소나 산길 수. 새로 더한 장소는 종류를 먼저 적는다")
+
+
+class PublicSearchItem(PublicPlace):
+    longitude: float | None = Field(description="주소로도 위치를 정확히 찾지 못한 곳은 비어 있다")
+    latitude: float | None
 
 
 class PublicMapItem(PublicPlace):
@@ -90,11 +104,18 @@ class PublicCluster(BaseModel):
     same_spot: bool = Field(description="끝까지 확대해도 풀리지 않는다")
 
 
+class PublicHidden(BaseModel):
+    kind: Kind
+    label: str = Field(description="`경관자원` 같은 이름")
+    min_zoom: float = Field(description="이 단계부터 나온다")
+
+
 class PublicMap(BaseModel):
     counts: dict[Kind, int] = Field(description="범위 안의 종류별 수. 묶음과 낱개를 합친 수와 같다")
     truncated: bool = Field(description=f"{MAX_ITEMS}곳이 넘어 묶인 장소를 `items`에서 뺐다. 목록을 보려면 확대한다")
     items: list[PublicMapItem]
     clusters: list[PublicCluster]
+    hidden: list[PublicHidden] = Field(description="물은 종류 가운데 더 확대해야 나오는 것. 범위 안에 실제로 있는지는 보지 않는다")
 
 
 class PublicFact(BaseModel):
@@ -104,6 +125,56 @@ class PublicFact(BaseModel):
 
 class PublicNearby(PublicPlace):
     distance_meters: int
+
+
+class PublicRow(BaseModel):
+    title: str
+    line: str | None = Field(description="둘째 줄")
+    aside: str | None = Field(default=None, description="오른쪽에 적는 값. 거리나 요금이다")
+
+
+class PublicSection(BaseModel):
+    """상세에 붙는 자료 한 칸. 값은 화면에 그대로 적을 수 있게 다듬었다. 배열의 순서가 화면의 순서다."""
+
+    key: Literal["guide", "units", "season", "courses", "segments", "grade", "overview", "introduction"]
+    title: str
+    summary: str | None = Field(default=None, description="접었을 때 제목 아래에 적는 한 줄")
+    text: str | None = Field(default=None, description="소개 글. 문단은 줄바꿈으로 나눈다")
+    facts: list[PublicFact] = []
+    rows: list[PublicRow] = []
+    note: str | None = Field(default=None, description="주의 문구")
+    source: PublicCollectedSource
+
+
+class PublicControl(BaseModel):
+    timing: Literal["current", "unknown", "planned", "past"] = Field(
+        description="적힌 날짜로 나눈 때. `current`는 아직 끝나지 않았을 수 있는 것이다. 지금 통제하는지는 뜻하지 않는다")
+    name: str
+    line: str = Field(description="사유와 적힌 기간. 기간은 원천의 글 그대로다")
+    trail_unknown: bool = Field(description="탐방로를 짚은 통제인데 어느 탐방로인지 찾지 못했다")
+
+
+class PublicControls(BaseModel):
+    """탐방로 통제 공지와 이력. 지금의 통제 여부가 아니다."""
+
+    items: list[PublicControl] = Field(description="아직 끝나지 않았을 수 있는 것, 날짜를 알 수 없는 것, 계획, 지난 이력 순서다")
+    total: int
+    truncated: bool = Field(description="지난 이력을 오래된 것부터 뺐다")
+    park_only_count: int | None = Field(description="탐방로에만 있다. 어느 탐방로인지 알 수 없어 국립공원에만 붙은 것의 수. 지난 이력은 세지 않는다")
+    source: PublicCollectedSource
+
+
+class PublicPark(BaseModel):
+    id: str
+    name: str
+    control_count: int | None = Field(description="국립공원에 붙은 통제 공지와 이력의 수. 통제 자료를 받은 적이 없으면 비어 있다")
+
+
+class PublicParkTrail(BaseModel):
+    id: str
+    name: str
+    length_meters: int | None
+    control_count: int | None
 
 
 class PublicPlaceDetail(BaseModel):
@@ -123,6 +194,13 @@ class PublicPlaceDetail(BaseModel):
     trail_id: str | None = Field(default=None, description="산길 코스의 번호로 물었을 때 그 산. `/v1/public/trails/{trail_id}`")
     retired_at: datetime | None = Field(default=None, description="원천에서 사라진 것을 확인한 시각. 나머지 값은 마지막 내용이다")
     nearby_trails: list[PublicNearby] = Field(description="직선거리 20km 안의 산길. 가까운 순서로 5개까지이고 없으면 비어 있다")
+    location_source: Literal["source", "address"] | None = Field(
+        description="위치의 출처. `address`는 자료에 좌표가 없어 주소로 찾은 것이다. 비어 있으면 위치를 모르고 지도에도 없다")
+    sections: list[PublicSection]
+    controls: PublicControls | None = Field(description="국립공원과 국립공원 탐방로에만 있다. 통제 자료를 받은 적이 없으면 비어 있다")
+    park: PublicPark | None = Field(description="이 장소가 있는 국립공원. 확실할 때만 있다")
+    trails: list[PublicParkTrail] = Field(description="국립공원의 탐방로 전체. 다른 장소는 비어 있다")
+    lines: list[list[tuple[float, float]]] = Field(description="길의 선. 조각마다 하나이고 경도, 위도 순서다. 선이 없는 장소는 비어 있다")
 
 
 class PublicCourse(BaseModel):
@@ -138,6 +216,7 @@ class PublicCourse(BaseModel):
     is_loop: bool = Field(description="시작점과 끝점이 300m 안이다")
     part_count: int = Field(description="원본 기록이 끊긴 조각 수. 2 이상이면 화면에 알린다")
     lines: list[list[tuple[float, float]]] = Field(description="조각마다 하나. 경도, 위도")
+    sections: list[PublicSection]
 
 
 class PublicTrail(BaseModel):
@@ -148,10 +227,12 @@ class PublicTrail(BaseModel):
     source: PublicSource
     courses: list[PublicCourse]
     facilities: list[PublicPlace] = Field(description="산길 둘레의 탐방안내소와 대피소")
+    sections: list[PublicSection] = Field(description="산 소개")
+    park: PublicPark | None = Field(description="이 산의 국립공원. 확실할 때만 있다")
 
 
 class PublicSearchResult(BaseModel):
-    items: list[PublicPlace]
+    items: list[PublicSearchItem]
     truncated: bool
 
 
@@ -255,7 +336,8 @@ def render_map(catalog: Catalog, bbox: tuple[float, float, float, float], kinds:
         items=[PublicMapItem(**_public(place), cluster=member.get(index)) for index, place in enumerate(places)
                if not (truncated and index in member)],
         clusters=[PublicCluster(longitude=round(cluster.longitude, 5), latitude=round(cluster.latitude, 5),
-                                count=len(cluster.members), same_spot=catalogs.stays_together([places[i] for i in cluster.members])) for cluster in clusters])
+                                count=len(cluster.members), same_spot=catalogs.stays_together([places[i] for i in cluster.members])) for cluster in clusters],
+        hidden=[])
 
 
 def _source(row: Any) -> PublicSource:
@@ -286,7 +368,8 @@ def render_place(catalog: Catalog, row: Any, place: Place | None) -> PublicPlace
         address=row.address, phone_number=phone, homepage_url=homepage,
         operating_status=row.operating_status, facts=facts, source=_source(row),
         trail_id=trail_id, retired_at=serialize_utc(row.retired_at) if row.retired_at else None,
-        nearby_trails=[PublicNearby(**_public(other), distance_meters=round(meters)) for other, meters in near])
+        nearby_trails=[PublicNearby(**_public(other), distance_meters=round(meters)) for other, meters in near],
+        location_source=None if row.longitude is None else "source", sections=[], controls=None, park=None, trails=[], lines=[])
 
 
 def _lines(data: bytes, tolerance: float) -> list[list[tuple[float, float]]]:
@@ -323,14 +406,14 @@ def render_trail(catalog: Catalog, trail: catalogs.Trail, geometries: dict[int, 
             descent_meters=values.get("descent_meters"), highest_meters=None if highest is None else round(highest),
             lowest_meters=None if lowest is None else round(lowest), profile=values.get("elevation_profile"),
             is_loop=haversine_meters((start[1], start[0]), (end[1], end[0])) <= LOOP_METERS,
-            part_count=values["part_count"], lines=lines))
+            part_count=values["part_count"], lines=lines, sections=[]))
     margin = FACILITY_MARGIN
     around = [place for place in catalog.places if place.icon in {"information", "shelter"}
               and west - margin <= place.longitude <= east + margin and south - margin <= place.latitude <= north + margin]
     return PublicTrail(
         id=trail.place.id, name=trail.place.name, longitude=round(trail.place.longitude, 5), latitude=round(trail.place.latitude, 5),
         source=PublicSource(**catalogs.dataset_source(catalogs.COURSES, trail.subset)), courses=courses,
-        facilities=[PublicPlace(**_public(place)) for place in around])
+        facilities=[PublicPlace(**_public(place)) for place in around], sections=[], park=None)
 
 
 def _packed(model: BaseModel) -> tuple[bytes, str]:
@@ -415,14 +498,14 @@ def build_public_router(
             raise HTTPException(422, "검색어는 두 글자 이상입니다.")
         found = catalogs.search(catalog, word, kinds or DEFAULT_KINDS, MAX_SEARCH + 1)
         return _respond(request, _packed(PublicSearchResult(
-            items=[PublicPlace(**_public(place)) for place in found[:MAX_SEARCH]], truncated=len(found) > MAX_SEARCH)))
+            items=[PublicSearchItem(**_public(place)) for place in found[:MAX_SEARCH]], truncated=len(found) > MAX_SEARCH)))
 
     @router.head("/sources", include_in_schema=False)
     @router.get("/sources", response_model=PublicSourceList)
     async def public_sources(request: Request, catalog: Catalog = Depends(current)) -> Response:
         """지도에 쓴 자료의 출처, 기준일, 받은 시각."""
         return _respond(request, _packed(PublicSourceList(items=[PublicSourceState(
-            **catalogs.dataset_source(key, subset), kinds=["trail" if key == catalogs.COURSES else catalogs.PLACE_DATASETS[key][0]],
+            **catalogs.dataset_source(key, subset), group=DATASETS[key].attribution.split()[0], kinds=["trail" if key == catalogs.COURSES else catalogs.PLACE_DATASETS[key][0]],
             collected_at=serialize_utc(when) if (when := catalog.last_success.get(key)) else None)
             for key, subset in [*((key, None) for key in catalogs.PLACE_DATASETS), *((catalogs.COURSES, item) for item in catalogs.TRAIL_SUBSETS)]])))
 

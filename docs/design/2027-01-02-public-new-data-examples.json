@@ -1,0 +1,754 @@
+{
+  "GET /v1/public/map": {
+    "counts": {
+      "trail": 2,
+      "park": 1,
+      "geosite": 1
+    },
+    "truncated": false,
+    "items": [
+      {
+        "id": "가람산",
+        "kind": "trail",
+        "icon": "trail",
+        "name": "가람산",
+        "longitude": 127.0,
+        "latitude": 37.6,
+        "caption": "산길 4개, 2.1km~9.8km",
+        "cluster": null
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "kind": "trail",
+        "icon": "access",
+        "name": "새솔 무장애나눔길",
+        "longitude": 127.05,
+        "latitude": 37.61,
+        "caption": "무장애나눔길, 1.2km",
+        "cluster": null
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "kind": "park",
+        "icon": "national",
+        "name": "가람산 국립공원",
+        "longitude": 127.02,
+        "latitude": 37.63,
+        "caption": "국립공원, 면적 82.4km²",
+        "cluster": null
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "kind": "geosite",
+        "icon": "eco",
+        "name": "안개늪",
+        "longitude": 127.09,
+        "latitude": 37.66,
+        "caption": "생태관광지",
+        "cluster": null
+      }
+    ],
+    "clusters": [],
+    "hidden": [
+      {
+        "kind": "trail",
+        "label": "봉우리",
+        "min_zoom": 11
+      },
+      {
+        "kind": "geosite",
+        "label": "경관자원",
+        "min_zoom": 11
+      },
+      {
+        "kind": "geosite",
+        "label": "조망점",
+        "min_zoom": 11
+      }
+    ]
+  },
+  "GET /v1/public/search": {
+    "items": [
+      {
+        "id": "00000000-0000-4000-8000-000000000004",
+        "kind": "trail",
+        "icon": "path",
+        "name": "솔고개 ~ 가람봉",
+        "longitude": 127.01,
+        "latitude": 37.61,
+        "caption": "국립공원 탐방로, 가람산국립공원, 4.2km"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000005",
+        "kind": "forest",
+        "icon": "kids",
+        "name": "새솔 유아숲체험원",
+        "longitude": 127.04,
+        "latitude": 37.58,
+        "caption": "유아숲체험원, 시안도 가람군 새솔로 14"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000006",
+        "kind": "forest",
+        "icon": "fine",
+        "name": "새솔재 잣나무숲",
+        "longitude": null,
+        "latitude": null,
+        "caption": "명품숲, 시안도 가람군 산12"
+      }
+    ],
+    "truncated": false
+  },
+  "GET /v1/public/places/{국립공원}": {
+    "address": null,
+    "phone_number": null,
+    "homepage_url": null,
+    "operating_status": null,
+    "facts": [
+      {
+        "label": "지역",
+        "value": "시안도 가람군, 솔뫼시"
+      },
+      {
+        "label": "면적",
+        "value": "82.4km²"
+      },
+      {
+        "label": "지정",
+        "value": "1983년 4월 2일"
+      }
+    ],
+    "trail_id": null,
+    "retired_at": null,
+    "nearby_trails": [],
+    "location_source": "source",
+    "sections": [
+      {
+        "key": "courses",
+        "title": "추천 탐방코스",
+        "summary": null,
+        "text": null,
+        "facts": [],
+        "rows": [
+          {
+            "title": "가람봉 코스",
+            "line": "어려움, 4시간 30분",
+            "aside": "8.4km"
+          },
+          {
+            "title": "물레골 자연관찰로",
+            "line": "쉬움, 50분",
+            "aside": "1.6km"
+          }
+        ],
+        "note": null,
+        "source": {
+          "title": "국립공원 탐방코스",
+          "attribution": "국립공원공단 국립공원 탐방코스",
+          "reference_date": null,
+          "url": "https://www.data.go.kr/data/15179682/openapi.do",
+          "collected_at": "2027-01-02T03:10:00Z"
+        }
+      },
+      {
+        "key": "overview",
+        "title": "공원 개요",
+        "summary": null,
+        "text": null,
+        "facts": [
+          {
+            "label": "한 해 탐방객",
+            "value": "1,240,000명 (2025년)"
+          },
+          {
+            "label": "붐비는 달",
+            "value": "10월"
+          },
+          {
+            "label": "한산한 달",
+            "value": "1월"
+          },
+          {
+            "label": "시설",
+            "value": "탐방안내소 3곳, 화장실 28곳, 주차장 7곳"
+          }
+        ],
+        "rows": [],
+        "note": null,
+        "source": {
+          "title": "국립공원 개요",
+          "attribution": "국립공원공단 국립공원 개요",
+          "reference_date": "2025-12-31",
+          "url": "https://www.data.go.kr/data/15179630/openapi.do",
+          "collected_at": "2027-01-02T03:10:00Z"
+        }
+      }
+    ],
+    "controls": {
+      "items": [
+        {
+          "timing": "current",
+          "name": "폭설에 따른 탐방로 통제 안내",
+          "line": "공지, 2026-12-30",
+          "trail_unknown": false
+        },
+        {
+          "timing": "current",
+          "name": "옛절터 ~ 물레골",
+          "line": "낙석 정비, 2026-11-15 ~ 2027-03-31",
+          "trail_unknown": true
+        },
+        {
+          "timing": "planned",
+          "name": "물레골 ~ 안개재",
+          "line": "생태 보호, 2027-03-02 ~ 2027-04-30",
+          "trail_unknown": true
+        },
+        {
+          "timing": "past",
+          "name": "솔고개 ~ 가람봉",
+          "line": "2025년, 11월~12월 (29일), 탐방로 정비",
+          "trail_unknown": true
+        }
+      ],
+      "total": 4,
+      "truncated": false,
+      "park_only_count": null,
+      "source": {
+        "title": "국립공원 탐방로 통제",
+        "attribution": "국립공원공단 국립공원 탐방로 통제",
+        "reference_date": null,
+        "url": "https://www.data.go.kr/data/15179686/openapi.do",
+        "collected_at": "2027-01-02T03:10:00Z"
+      }
+    },
+    "park": null,
+    "trails": [
+      {
+        "id": "00000000-0000-4000-8000-000000000004",
+        "name": "솔고개 ~ 가람봉",
+        "length_meters": 4200,
+        "control_count": 7
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000007",
+        "name": "샘터골 ~ 가람재",
+        "length_meters": 3100,
+        "control_count": 0
+      }
+    ],
+    "lines": [],
+    "id": "00000000-0000-4000-8000-000000000002",
+    "kind": "park",
+    "icon": "national",
+    "label": "국립공원",
+    "name": "가람산 국립공원",
+    "longitude": 127.02,
+    "latitude": 37.63,
+    "source": {
+      "title": "국립공원과 보호지역 경계",
+      "attribution": "국립공원공단 한국보호지역",
+      "reference_date": "2016-12-31",
+      "url": "https://www.data.go.kr/data/15127921/fileData.do"
+    }
+  },
+  "GET /v1/public/places/{국립공원 탐방로}": {
+    "address": null,
+    "phone_number": null,
+    "homepage_url": null,
+    "operating_status": null,
+    "facts": [
+      {
+        "label": "길이",
+        "value": "4.2km"
+      }
+    ],
+    "trail_id": null,
+    "retired_at": null,
+    "nearby_trails": [],
+    "location_source": "source",
+    "sections": [
+      {
+        "key": "courses",
+        "title": "추천 탐방코스",
+        "summary": null,
+        "text": null,
+        "facts": [
+          {
+            "label": "난이도",
+            "value": "어려움"
+          },
+          {
+            "label": "시간",
+            "value": "2시간 20분"
+          },
+          {
+            "label": "거리",
+            "value": "4.2km, 편도"
+          },
+          {
+            "label": "교통",
+            "value": "솔고개 정류장에서 걸어서 10분"
+          }
+        ],
+        "rows": [],
+        "note": null,
+        "source": {
+          "title": "국립공원 탐방코스",
+          "attribution": "국립공원공단 국립공원 탐방코스",
+          "reference_date": null,
+          "url": "https://www.data.go.kr/data/15179682/openapi.do",
+          "collected_at": "2027-01-02T03:10:00Z"
+        }
+      },
+      {
+        "key": "segments",
+        "title": "구간",
+        "summary": null,
+        "text": null,
+        "facts": [],
+        "rows": [
+          {
+            "title": "솔고개 ~ 옛샘",
+            "line": "너비 1.2~2.0m",
+            "aside": "1.8km"
+          },
+          {
+            "title": "옛샘 ~ 가람봉",
+            "line": "너비 0.8~1.5m",
+            "aside": "2.4km"
+          }
+        ],
+        "note": null,
+        "source": {
+          "title": "국립공원 탐방로 구간",
+          "attribution": "국립공원공단 국립공원 탐방로 구간",
+          "reference_date": "2025-12-31",
+          "url": "https://www.data.go.kr/data/15179646/openapi.do",
+          "collected_at": "2027-01-02T03:10:00Z"
+        }
+      }
+    ],
+    "controls": {
+      "items": [
+        {
+          "timing": "current",
+          "name": "솔고개 ~ 가람봉",
+          "line": "낙석 정비, 2026-12-01 ~ 2027-02-28",
+          "trail_unknown": false
+        },
+        {
+          "timing": "unknown",
+          "name": "옛샘 ~ 가람봉",
+          "line": "탐방로 정비, 기간은 별도 안내",
+          "trail_unknown": false
+        },
+        {
+          "timing": "past",
+          "name": "솔고개 ~ 가람봉",
+          "line": "2025년, 7월 (3일), 호우",
+          "trail_unknown": false
+        }
+      ],
+      "total": 3,
+      "truncated": false,
+      "park_only_count": 4,
+      "source": {
+        "title": "국립공원 탐방로 통제",
+        "attribution": "국립공원공단 국립공원 탐방로 통제",
+        "reference_date": null,
+        "url": "https://www.data.go.kr/data/15179686/openapi.do",
+        "collected_at": "2027-01-02T03:10:00Z"
+      }
+    },
+    "park": {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "가람산 국립공원",
+      "control_count": 10
+    },
+    "trails": [],
+    "lines": [
+      [
+        [
+          127.01,
+          37.61
+        ],
+        [
+          127.015,
+          37.615
+        ],
+        [
+          127.02,
+          37.62
+        ]
+      ]
+    ],
+    "id": "00000000-0000-4000-8000-000000000004",
+    "kind": "trail",
+    "icon": "path",
+    "label": "국립공원 탐방로",
+    "name": "솔고개 ~ 가람봉",
+    "longitude": 127.01,
+    "latitude": 37.61,
+    "source": {
+      "title": "국립공원 탐방로",
+      "attribution": "국립공원공단 국립공원 탐방로",
+      "reference_date": "2017-09-28",
+      "url": "https://www.data.go.kr/data/15003467/fileData.do"
+    }
+  },
+  "GET /v1/public/places/{자연휴양림}": {
+    "address": "시안도 가람군 새솔로 12",
+    "phone_number": "000-000-0000",
+    "homepage_url": null,
+    "operating_status": null,
+    "facts": [
+      {
+        "label": "입장료",
+        "value": "1,000원"
+      },
+      {
+        "label": "숙박",
+        "value": "가능, 하루 180명까지"
+      },
+      {
+        "label": "시설",
+        "value": "숲속의집, 야영장, 산책로"
+      }
+    ],
+    "trail_id": null,
+    "retired_at": null,
+    "nearby_trails": [
+      {
+        "id": "가람산",
+        "kind": "trail",
+        "icon": "trail",
+        "name": "가람산",
+        "longitude": 127.0,
+        "latitude": 37.6,
+        "caption": "산길 4개, 2.1km~9.8km",
+        "distance_meters": 5200
+      }
+    ],
+    "location_source": "source",
+    "sections": [
+      {
+        "key": "guide",
+        "title": "이용 안내",
+        "summary": null,
+        "text": null,
+        "facts": [
+          {
+            "label": "운영 시간",
+            "value": "09:00~18:00"
+          },
+          {
+            "label": "예약 기간",
+            "value": "2월 이용분은 1월 4일~1월 8일 신청"
+          }
+        ],
+        "rows": [],
+        "note": "요금은 기준일의 값이라 지금과 다를 수 있습니다.",
+        "source": {
+          "title": "국립자연휴양림 시설과 예약 정책",
+          "attribution": "산림청 국립자연휴양림관리소 국립자연휴양림 홍보·시설·예약 정책",
+          "reference_date": "2026-05-31",
+          "url": "https://www.data.go.kr/data/15064419/fileData.do",
+          "collected_at": "2027-01-02T03:10:00Z"
+        }
+      },
+      {
+        "key": "units",
+        "title": "객실과 야영 자리",
+        "summary": null,
+        "text": null,
+        "facts": [],
+        "rows": [
+          {
+            "title": "숲속의집, 39m²",
+            "line": "8곳, 비수기 주중 60,000원",
+            "aside": "성수기 110,000원"
+          },
+          {
+            "title": "야영데크",
+            "line": "24곳, 비수기 주중 14,000원",
+            "aside": "성수기 16,500원"
+          }
+        ],
+        "note": null,
+        "source": {
+          "title": "국립자연휴양림 시설과 예약 정책",
+          "attribution": "산림청 국립자연휴양림관리소 국립자연휴양림 홍보·시설·예약 정책",
+          "reference_date": "2026-05-31",
+          "url": "https://www.data.go.kr/data/15064419/fileData.do",
+          "collected_at": "2027-01-02T03:10:00Z"
+        }
+      },
+      {
+        "key": "introduction",
+        "title": "소개",
+        "summary": null,
+        "text": "잣나무와 낙엽송이 섞인 숲에 자리 잡은 휴양림입니다.\n계곡을 따라 산책로가 이어집니다.",
+        "facts": [],
+        "rows": [],
+        "note": null,
+        "source": {
+          "title": "국립자연휴양림 시설과 예약 정책",
+          "attribution": "산림청 국립자연휴양림관리소 국립자연휴양림 홍보·시설·예약 정책",
+          "reference_date": "2026-05-31",
+          "url": "https://www.data.go.kr/data/15064419/fileData.do",
+          "collected_at": "2027-01-02T03:10:00Z"
+        }
+      }
+    ],
+    "controls": null,
+    "park": null,
+    "trails": [],
+    "lines": [],
+    "id": "00000000-0000-4000-8000-000000000008",
+    "kind": "forest",
+    "icon": "forest",
+    "label": "자연휴양림",
+    "name": "새솔자연휴양림",
+    "longitude": 127.03,
+    "latitude": 37.57,
+    "source": {
+      "title": "자연휴양림",
+      "attribution": "산림청 휴양림표준데이터",
+      "reference_date": "2026-06-30",
+      "url": "https://www.data.go.kr/data/15013111/standard.do"
+    }
+  },
+  "GET /v1/public/places/{주소로 찾은 유아숲}": {
+    "address": "시안도 가람군 새솔로 14",
+    "phone_number": "000-000-0003",
+    "homepage_url": null,
+    "operating_status": null,
+    "facts": [
+      {
+        "label": "여는 때",
+        "value": "3월~11월"
+      },
+      {
+        "label": "참여 방법",
+        "value": "전화로 미리 신청"
+      }
+    ],
+    "trail_id": null,
+    "retired_at": null,
+    "nearby_trails": [
+      {
+        "id": "가람산",
+        "kind": "trail",
+        "icon": "trail",
+        "name": "가람산",
+        "longitude": 127.0,
+        "latitude": 37.6,
+        "caption": "산길 4개, 2.1km~9.8km",
+        "distance_meters": 5200
+      }
+    ],
+    "location_source": "address",
+    "sections": [],
+    "controls": null,
+    "park": null,
+    "trails": [],
+    "lines": [],
+    "id": "00000000-0000-4000-8000-000000000005",
+    "kind": "forest",
+    "icon": "kids",
+    "label": "유아숲체험원",
+    "name": "새솔 유아숲체험원",
+    "longitude": 127.04,
+    "latitude": 37.58,
+    "source": {
+      "title": "유아숲체험원",
+      "attribution": "산림청 유아숲체험원 현황",
+      "reference_date": "2026-08-31",
+      "url": "https://www.data.go.kr/data/15081674/fileData.do"
+    }
+  },
+  "GET /v1/public/places/{위치를 모르는 명품숲}": {
+    "address": "시안도 가람군 산12",
+    "phone_number": null,
+    "homepage_url": null,
+    "operating_status": null,
+    "facts": [
+      {
+        "label": "선정",
+        "value": "2021년"
+      },
+      {
+        "label": "넓이",
+        "value": "120ha"
+      },
+      {
+        "label": "차로 갈 때",
+        "value": "시안도 가람군 새솔로 20"
+      }
+    ],
+    "trail_id": null,
+    "retired_at": null,
+    "nearby_trails": [],
+    "location_source": null,
+    "sections": [],
+    "controls": null,
+    "park": null,
+    "trails": [],
+    "lines": [],
+    "id": "00000000-0000-4000-8000-000000000006",
+    "kind": "forest",
+    "icon": "fine",
+    "label": "명품숲",
+    "name": "새솔재 잣나무숲",
+    "longitude": null,
+    "latitude": null,
+    "source": {
+      "title": "국유림 명품숲",
+      "attribution": "산림청 국유림 명품숲 선정 현황",
+      "reference_date": "2024-12-31",
+      "url": "https://www.data.go.kr/data/15038042/fileData.do"
+    }
+  },
+  "GET /v1/public/trails/{산}": {
+    "id": "가람산",
+    "name": "가람산",
+    "longitude": 127.0,
+    "latitude": 37.6,
+    "source": {
+      "title": "100대 명산 숲길",
+      "attribution": "한국등산·트레킹지원센터 100대 명산 숲길",
+      "reference_date": "2022-12-31",
+      "url": "https://www.data.go.kr/data/15098177/fileData.do"
+    },
+    "courses": [
+      {
+        "id": "00000000-0000-4000-8000-000000000009",
+        "label": "1번 길",
+        "start_name": null,
+        "length_meters": 2100,
+        "ascent_meters": 118,
+        "descent_meters": 90,
+        "highest_meters": 420,
+        "lowest_meters": 300,
+        "profile": [
+          300,
+          340,
+          420,
+          390
+        ],
+        "is_loop": false,
+        "part_count": 1,
+        "lines": [
+          [
+            [
+              127.0,
+              37.6
+            ],
+            [
+              127.01,
+              37.61
+            ]
+          ]
+        ],
+        "sections": [
+          {
+            "key": "grade",
+            "title": "이용등급",
+            "summary": null,
+            "text": null,
+            "facts": [
+              {
+                "label": "오르막",
+                "value": "1등급 3.1km, 2등급 1.9km"
+              },
+              {
+                "label": "너비",
+                "value": "가장 좁은 곳 1.2m"
+              }
+            ],
+            "rows": [],
+            "note": "등급의 뜻은 자료에 적혀 있지 않아 숫자만 보여 줍니다.",
+            "source": {
+              "title": "국가숲길 이용등급",
+              "attribution": "산림청 국가숲길 이용등급",
+              "reference_date": "2023-12-31",
+              "url": "https://www.data.go.kr/data/15110618/fileData.do",
+              "collected_at": "2027-01-02T03:10:00Z"
+            }
+          }
+        ]
+      }
+    ],
+    "facilities": [
+      {
+        "id": "00000000-0000-4000-8000-000000000010",
+        "kind": "park",
+        "icon": "information",
+        "name": "가람산탐방안내소",
+        "longitude": 127.0,
+        "latitude": 37.601,
+        "caption": ""
+      }
+    ],
+    "sections": [
+      {
+        "key": "introduction",
+        "title": "가람산 소개",
+        "summary": "높이 812m, 100대 명산",
+        "text": "세 갈래 계곡과 바위 능선이 어우러진 산입니다.",
+        "facts": [
+          {
+            "label": "높이",
+            "value": "812m"
+          },
+          {
+            "label": "있는 곳",
+            "value": "시안도 가람군, 솔뫼시"
+          }
+        ],
+        "rows": [],
+        "note": "버스 편은 바뀌었을 수 있습니다.",
+        "source": {
+          "title": "100대 명산 소개",
+          "attribution": "산림청 국립자연휴양림관리소 숲나들e 숲길 100대 명산 정보",
+          "reference_date": "2024-08-31",
+          "url": "https://www.data.go.kr/data/15112801/fileData.do",
+          "collected_at": "2027-01-02T03:10:00Z"
+        }
+      }
+    ],
+    "park": {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "가람산 국립공원",
+      "control_count": 10
+    }
+  },
+  "GET /v1/public/sources": {
+    "items": [
+      {
+        "title": "국립공원 탐방로 통제",
+        "attribution": "국립공원공단 국립공원 탐방로 통제",
+        "reference_date": null,
+        "url": "https://www.data.go.kr/data/15179686/openapi.do",
+        "collected_at": "2027-01-02T03:10:00Z",
+        "kinds": [
+          "park",
+          "trail"
+        ],
+        "group": "국립공원공단"
+      },
+      {
+        "title": "국립자연휴양림 시설과 예약 정책",
+        "attribution": "산림청 국립자연휴양림관리소 국립자연휴양림 홍보·시설·예약 정책",
+        "reference_date": "2026-05-31",
+        "url": "https://www.data.go.kr/data/15064419/fileData.do",
+        "collected_at": "2027-01-02T03:10:00Z",
+        "kinds": [
+          "forest"
+        ],
+        "group": "산림청과 산하 기관"
+      }
+    ]
+  }
+}

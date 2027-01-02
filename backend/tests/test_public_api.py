@@ -7,6 +7,7 @@ import gzip
 import json
 from collections import Counter
 from datetime import timedelta
+from pathlib import Path
 from uuid import uuid4
 
 from conftest import MAP_HEADERS
@@ -372,3 +373,12 @@ def test_elevation_profile_ignores_gps_noise_and_gaps():
 ])
 def test_only_usable_homepages_are_published(value, shown):
     assert public_api._homepage(value) == (value.strip() if shown else None)
+
+
+def test_the_written_examples_match_the_contract():
+    """웹이 보고 만드는 예시 응답이 실제 모델과 어긋나지 않는다."""
+    written = json.loads((Path(__file__).resolve().parents[2] / "docs/design/2027-01-02-public-new-data-examples.json").read_text(encoding="utf-8"))
+    for name, example in written.items():
+        model = {"map": public_api.PublicMap, "search": public_api.PublicSearchResult, "places": public_api.PublicPlaceDetail,
+                 "trails": public_api.PublicTrail, "sources": public_api.PublicSourceList}[name.split("/")[3]]
+        assert model.model_validate(example).model_dump(mode="json") == example, name
