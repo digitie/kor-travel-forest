@@ -17,7 +17,8 @@ backend 컨테이너 안에서만 실행한다.
 1 = 어느 경로든 시간 초과·연결 실패다(포트·기동 상태 확인).
 5 = 일부 경로가 2xx가 아니다 — 대개 원천이 최신이 아니다(problem `code`로 구분), 배포 문제가 아니다.
 4 = 토큰이 없어 건너뜀 — export가 의도적으로 닫혀 있다(이 확인은 하지 않았다).
-0 = 모두 2xx이거나, 나머지가 한 번도 받지 않은 자료다(`EXPORT_NO_HISTORY`). 새 자료는 켜기 전까지 이 상태가 정상이라 `not_collected`로 따로 센다.
+0 = 모두 2xx이거나, 나머지가 한 번도 받지 않은 보강 자료(`ADDED_ROUTES`)다. 켜기 전까지 이 상태가 정상이라 `not_collected`로 따로 센다.
+    원래 있던 자료가 `EXPORT_NO_HISTORY`이면 5다. 빈 DB에 잘못 붙은 것일 수 있다.
 """
 from __future__ import annotations
 
@@ -35,7 +36,7 @@ TOKEN_HEADER = "x-kor-travel-forest-service-token"
 MIN_TOKEN_LENGTH = 32
 PREFIX = "/v1/service/exports"
 #: 현재 집합 경로(limit=1).
-ROUTES = (
+_BASE_ROUTES = (
     "/source-features/krforest_recreation_forests?limit=1",
     "/source-features/krforest_arboretums?limit=1",
     "/source-features/krforest_welfare?limit=1",
@@ -51,6 +52,9 @@ ROUTES = (
     "/source-features/krforest_mountain_trails?limit=1",
     "/source-features/krforest_dulle_trails?limit=1",
     "/source-features/krforest_landslide_forecast_issues?limit=1",
+)
+#: 2027년에 더한 보강 자료. 켜기 전까지 받은 적이 없는 것이 정상이다(`ADDED_DATASETS`, 시험이 대조한다).
+ADDED_ROUTES = (
     "/source-features/knps_trail_controls?limit=1",
     "/source-features/knps_visit_courses?limit=1",
     "/source-features/knps_trail_sections?limit=1",
@@ -75,6 +79,7 @@ ROUTES = (
     "/source-features/krmount_trail_facilities?limit=1",
     "/source-features/krmount_peaks?limit=1",
 )
+ROUTES = _BASE_ROUTES + ADDED_ROUTES
 EXIT_OK, EXIT_UNREACHABLE, EXIT_CONFIG, EXIT_SKIPPED, EXIT_UNAVAILABLE = 0, 1, 3, 4, 5
 #: 한 번도 받지 않은 자료의 problem code(`app.core.problems.ProblemCode.EXPORT_NO_HISTORY`).
 NO_HISTORY = "EXPORT_NO_HISTORY"
@@ -140,7 +145,7 @@ def main(argv: list[str] | None = None) -> int:
             counts["not_found"] += 1
         elif not status.isdigit():
             counts["unreachable"] += 1
-        elif code == NO_HISTORY:
+        elif code == NO_HISTORY and path in ADDED_ROUTES:
             counts["not_collected"] += 1
         else:
             counts["unavailable"] += 1

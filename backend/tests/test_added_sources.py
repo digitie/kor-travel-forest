@@ -9,6 +9,7 @@ import asyncio
 import csv
 import io
 import json
+from collections import Counter
 from dataclasses import replace
 from datetime import UTC, date, datetime
 
@@ -28,7 +29,7 @@ from app.models import PlaceId, SourceFeature, SourceFeatureSupplement
 from app.services import added_places as added
 from app.services import forest_supplements as forest
 from app.services import park_supplements as park
-from app.services.collection_failures import MissingServiceKeyError, ShrunkSourceFeatureSetError, is_transient
+from app.services.collection_failures import EmptySourceFeatureSetError, MissingServiceKeyError, ShrunkSourceFeatureSetError, SourceFileError, is_transient
 from app.services.provider_files import fetch_knps_rows, fetch_knps_table, fetch_krforest_rows, fetch_krforest_table
 from app.services.source_feature_identity import sigungu_name_from_code
 from app.services.source_feature_types import FetchContext, Fetched, LinkRow, SelectContext, Selection, SourceFeatureRecord, Supplement
@@ -90,15 +91,30 @@ def test_zero_counts_and_fees_are_values_not_unknowns():
 
 @pytest.mark.parametrize(("kind", "year", "period", "timing", "at"), [
     ("통제이력", 2025, "11월~12월 (29일)", "past", "2025-11-01"), ("통제이력", 2027, "1월~2월", "current", "2027-01-01"),
-    ("통제이력", 2026, "11월~2월", "current", "2026-11-01"), ("통제계획", 2027, "3월~4월", "planned", "2027-03-01"),
-    ("통제계획", 2026, "3월~4월", "past", "2026-03-01"), ("통제계획", 2027, "봄철", "planned", "2027-01-02"),
-    ("통제이력", 2014, "", "past", "2014-01-01"), ("공지", 2026, "추후 안내", "current", "2027-01-02"),
+    ("통제이력", 2026, "11월~2월", "current", "2026-11-01"), ("통제이력", 2026, "12~2월", "current", "2026-12-01"),
+    ("통제이력", 2026, "11월 (30일)", "past", "2026-11-01"), ("통제계획", 2027, "3월~4월", "planned", "2027-03-01"),
+    ("통제계획", 2026, "3월~4월", "past", "2026-03-01"), ("통제계획", 2027, "봄철", "unknown", "2027-01-01"),
+    ("통제이력", 2014, "", "past", "2014-01-01"), ("통제이력", 2026, "", "unknown", "2026-01-01"), ("공지", 2026, "추후 안내", "unknown", "2026-01-01"),
     ("공지", 2026, "2026-08-31 · 적용 시작 2026-08-31 03:00", "past", "2026-08-31"), ("공지", 2026, "2026-12-20", "current", "2026-12-20"),
     ("공지", 2026, "2026-11-15 ~ 2027-01-02", "current", "2026-11-15"), ("공지", 2026, "2026-11-15 ~ 2027-01-01", "past", "2026-11-15"),
-    ("공지", 2027, "2027-02-30", "current", "2027-01-02")])
+    ("공지", 2026, "2026-08-31 · 2026-09-05까지", "past", "2026-08-31"), ("공지", 2026, "12월까지", "past", "2027-01-01"),
+    ("공지", 2026, "2026-12-30 09:00 ~ 2027-01-01 24:00", "past", "2026-12-30"), ("공지", 2026, "2026-12-30 ~ 2027-01-02 24:00", "current", "2026-12-30"),
+    # 끝에 해가 없으면 시작으로 정하고, 앞서면 다음 해다.
+    ("공지", 2026, "2026-12-01 ~ 02-28", "current", "2026-12-01"), ("공지", 2025, "2025-12-01 ~ 02-28", "past", "2025-12-01"),
+    ("공지", 2026, "2026-10-01 ~ 11-15", "past", "2026-10-01"), ("공지", 2026, "2026-10-01 ~ 11월", "past", "2026-10-01"),
+    # 기간인데 끝이 없거나 읽지 못하면 지난 것으로 넘기지 않는다.
+    ("공지", 2026, "2026-08-09 ~ 별도 안내 시까지", "current", "2026-08-09"), ("공지", 2026, "2026-08-09 · 별도 안내 시까지", "current", "2026-08-09"),
+    ("공지", 2025, "별도 안내 시까지", "current", "2025-01-01"), ("공지", 2026, "2026-08-09 ~", "current", "2026-08-09"),
+    ("공지", 2026, "2026-03-01 ~ 2026-02-30", "current", "2026-03-01"), ("공지", 2026, "2026-03-01 ~ 2026-02-01", "current", "2026-03-01"),
+    ("공지", 2027, "2027-03-01 ~ 별도 안내 시까지", "planned", "2027-03-01"), ("통제이력", 2026, "2026-11-15 ~ 9999-12-31", "current", "2026-11-15"),
+    # 이상한 값 하나로 상세 전체가 멈추지 않는다.
+    ("공지", 2027, "2027-02-30", "unknown", "2027-01-01"), ("공지", 2026, "9999-12-31", "unknown", "2026-01-01"),
+    ("통제이력", 202511, "11월~12월 (29일)", "current", "1970-01-01"), ("통제이력", 20255, "11월~12월", "current", "1970-01-01"),
+    ("통제이력", 2025.5, "11월~12월", "current", "1970-01-01"), ("통제이력", 202511, "11월", "unknown", "1970-01-01"),
+    ("통제이력", "2025", "", "unknown", "1970-01-01"), ("통제이력", None, "13월~14월", "current", "1970-01-01"), ("통제이력", 2100, "12월", "planned", "2100-12-01")])
 def test_written_dates_only_decide_the_order(kind, year, period, timing, at):
     found = park.control_time({"record_type": kind, "reference_year": year, "period_text": period}, datetime(2027, 1, 2, 12))
-    assert (found.timing, str(found.at.date())) == (timing, at)
+    assert (found.timing, str(found.at.date())) == (timing, at) and found.order
 
 
 def test_reservation_units_become_one_facility():
@@ -467,7 +483,7 @@ def test_repeated_numbers_are_read_again_and_kept_when_they_stay(test_settings, 
 
     def read(*answers):
         """답을 차례로 주고, 겹쳤다는 오류가 나면 수집의 재시도처럼 처음부터 다시 부른다."""
-        left, tries = list(answers), 0
+        left, tries, sizes = list(answers), 0, []
 
         async def again(call):
             nonlocal tries
@@ -480,10 +496,16 @@ def test_repeated_numbers_are_read_again_and_kept_when_they_stay(test_settings, 
                     if not left:
                         raise
 
-        transport = httpx.MockTransport(lambda _request: (krforest_page if provider == "krforest" else knps_page)(left.pop(0)))
+        def answer(request):
+            sizes.append(int(request.url.params["numOfRows"]))
+            return (krforest_page if provider == "krforest" else knps_page)(left.pop(0))
+
+        transport = httpx.MockTransport(answer)
         context = FetchContext(None, settings, source, None, again, asyncio.sleep)
         fetched = asyncio.run(fetch_krforest_rows(context, "mountain_information", "mntnid", transport=transport) if provider == "krforest"
                               else fetch_knps_rows(context, "trail_controls", transport=transport))
+        # 늘 같은 자리에서 밀리는 것과 가르려고 다시 받을 때마다 쪽 크기를 바꾼다.
+        assert all(before != after for before, after in zip(sizes, sizes[1:], strict=False))
         return fetched, tries
 
     good, slipped = [("1", "가"), ("2", "나")], [("1", "가"), ("1", "가")]
@@ -582,41 +604,78 @@ def test_links_follow_whichever_side_is_collected_last(test_settings, run_db):
     run_db(body)
 
 
-def test_links_do_not_shrink_without_notice(test_settings, run_db):
-    """짝이 크게 줄면 표기가 바뀐 것이다. 보강 자료는 거절하고, 장소 자료는 저장하되 이전 짝을 둔다."""
-    spots = [(f"{number}쉼터 ~ {number}봉", {"park_office_code": "1001", "detail_sections": []}) for number in range(10)]
-    controls = [{**CONTROL, "eventId": str(number), "displayName": f"{number}쉼터~{number}봉"} for number in range(10)]
+def park_trails(*names, office="1001"):
+    records = tuple(SourceFeatureRecord(f"길 {index}", name, {"n": name}, name, 36.0, 129.0, attributes={
+        "park_office_code": office, "detail_sections": []}) for index, name in enumerate(names))
+    return {"items": records, "select": lambda items, _context: Selection(items, len(items)), "completeness_fields": ()}
+
+
+def test_lost_links_never_stop_new_controls(test_settings, run_db, caplog):
+    """탐방로 20개 가운데 3개의 이름이 바뀐 뒤 전면 통제 공지가 온다. 사람이 풀 때까지 기다리면 안 된다."""
+    names = [f"{number}쉼터 ~ {number}봉" for number in range(20)]
+    renamed = [f"새 {name}" if index < 3 else name for index, name in enumerate(names)]
+    controls = [{**CONTROL, "eventId": str(index), "displayName": name.replace(" ", "")} for index, name in enumerate(names)]
+    courses = [{**COURSE, "courseId": str(index), "courseName": name} for index, name in enumerate(names)]
+    notice = {**CONTROL, "eventId": "new", "recordType": "공지", "displayName": "호우로 전면 통제", "periodText": "2027-01-02"}
 
     async def body(session):
-        async def held():
-            return await linked(session)
+        async def matches(source):
+            session.expire_all()
+            return Counter((await session.scalars(select(SourceFeatureSupplement.match).join(
+                SourceFeature, SourceFeature.id == SourceFeatureSupplement.supplement_id).where(SourceFeature.source == source))).all())
 
-        await collect(session, test_settings, "knps_trails", **places(*spots))
         await collect(session, test_settings, "knps_protected_areas", **places(("주왕산국립공원", {"area_kind": "national_park"})))
-        first = await collect(session, test_settings, "knps_visit_courses", table(*[
-            {**COURSE, "courseId": str(number), "parkName": "주왕산", "courseName": name} for number, (name, _values) in enumerate(spots)]))
+        await collect(session, test_settings, "knps_trails", **park_trails(*names))
+        await collect(session, test_settings, "knps_visit_courses", table(*courses))
         await collect(session, test_settings, "knps_trail_controls", table(*controls))
-        before = await held()
-        assert first["supplements"]["knps_visit_courses"]["attached"] == 10 and len(before) == 20
-        # 보강 자료의 공원 이름이 통째로 바뀌면 이름이 그대로여도 짝이 모두 사라진다.
+        assert await matches("knps_trail_controls") == await matches("knps_visit_courses") == {"name": 20}
+        with caplog.at_level("WARNING"):
+            report = (await collect(session, test_settings, "knps_trails", **park_trails(*renamed)))["supplements"]
+        # 통제는 이전 짝을 두지 않고 국립공원으로 내린다. 다른 자료는 이전 짝임을 적어 남긴다.
+        assert await matches("knps_trail_controls") == {"name": 17, "trail_unknown": 3}
+        assert await matches("knps_visit_courses") == {"name": 17, "kept": 3}
+        assert report["knps_trail_controls"]["lost_links"] == report["knps_visit_courses"]["lost_links"] == 3
+        assert "source_feature_links_lost source=knps_trail_controls collected=knps_trails links=20 lost=3 kept=False" in caplog.text
+        # 새 공지가 바로 들어온다.
+        stored = await collect(session, test_settings, "knps_trail_controls", table(*controls, notice))
+        assert stored["status"] == "success" and ("호우로 전면 통제", "주왕산국립공원", "park") in await linked(session)
+        # 남긴 짝은 탐방로를 다시 받아도 남고, 비교의 기준이 아니라서 코스를 받으면 막히지 않고 사라진다.
+        await collect(session, test_settings, "knps_trails", **park_trails(*renamed))
+        assert await matches("knps_visit_courses") == {"name": 17, "kept": 3}
+        await collect(session, test_settings, "knps_visit_courses", table(*courses))
+        assert await matches("knps_visit_courses") == {"name": 17, "park": 3}
+        # 통제의 표기나 번호가 통째로 바뀌어도 저장하고 알린다.
+        caplog.clear()
+        with caplog.at_level("WARNING"):
+            again = await collect(session, test_settings, "knps_trail_controls", table(
+                *[{**row, "eventId": f"x-{row['eventId']}", "displayName": "모르는 길~끝"} for row in controls], notice))
+        assert again["status"] == "success" and again["retired"] == 20 and "source_feature_items_lost source=knps_trail_controls" in caplog.text
+        assert await matches("knps_trail_controls") == {"park": 1, "trail_unknown": 20}
+        # 아무것도 오지 않은 것은 받은 것 자체가 이상한 것이라 거절한다.
+        with pytest.raises(EmptySourceFeatureSetError):
+            await collect(session, test_settings, "knps_trail_controls", table())
+    run_db(body)
+
+
+def test_other_supplements_are_refused_when_their_links_vanish(test_settings, run_db):
+    names = [f"{number}쉼터 ~ {number}봉" for number in range(10)]
+    courses = [{**COURSE, "courseId": str(index), "courseName": name} for index, name in enumerate(names)]
+
+    async def body(session):
+        await collect(session, test_settings, "knps_protected_areas", **places(("주왕산국립공원", {"area_kind": "national_park"})))
+        await collect(session, test_settings, "knps_trails", **park_trails(*names))
+        await collect(session, test_settings, "knps_visit_courses", table(*courses))
+        before = await linked(session)
+        # 국립공원에는 여전히 붙지만, 탐방로에 붙어 있던 것이 모두 떨어진다.
+        wrong = table(*[{**row, "courseName": f"코스 {index}"} for index, row in enumerate(courses)])
         with pytest.raises(ShrunkSourceFeatureSetError, match="짝 10개 중 10개"):
-            await collect(session, test_settings, "knps_trail_controls", table(*[{**row, "parkName": "주왕산(경북)"} for row in controls]))
+            await collect(session, test_settings, "knps_visit_courses", wrong)
         await session.rollback()
-        assert await held() == before
-        kept = await session.scalar(select(SourceFeature.attributes_json).where(SourceFeature.source == "knps_trail_controls").limit(1))
-        assert kept["park_name"] == "주왕산"
-        # 탐방로의 이름이 통째로 바뀐 것은 저장한다. 붙어 있던 통제와 코스는 그대로 둔다.
-        renamed = {"items": tuple(SourceFeatureRecord(name, f"길 {index}", {"n": name}, f"길 {index}", 36.0, 129.0, attributes={
-            **values, "park_office_code": "401"}) for index, (name, values) in enumerate(spots)),
-            "select": lambda items, _context: Selection(items, len(items)), "completeness_fields": ()}
-        after = await collect(session, test_settings, "knps_trails", **renamed)
-        assert after["supplements"]["knps_trail_controls"]["attached"] == 10
-        # 국립공원에라도 다시 붙을 수 있지만, 탐방로에 붙어 있던 것이 모두 떨어지는 것이라 이전 짝을 둔다.
-        assert after["supplements"]["knps_trail_controls"]["kept_links"] == after["supplements"]["knps_visit_courses"]["kept_links"] == 10
-        assert [match for *_names, match in await held()] == ["name"] * 20
-        # 그 뒤의 수집은 이름 규칙을 고칠 때까지 거절하고, 이전 내용을 그대로 둔다.
-        with pytest.raises(ShrunkSourceFeatureSetError):
-            await collect(session, test_settings, "knps_trail_controls", table(*controls))
+        assert await linked(session) == before and len(before) == 10
+        # 정말 바뀐 것이면 설정을 올려 한 번 받는다.
+        raised = test_settings.model_copy(update={"source_feature_max_absent_ratio": 1.0})
+        await collect(session, raised, "knps_visit_courses", wrong)
+        assert {match for *_names, match in await linked(session)} == {"park"}
     run_db(body)
 
 
@@ -633,17 +692,17 @@ def test_place_data_is_stored_even_when_its_links_would_vanish(test_settings, ru
         renamed = tuple(SourceFeatureRecord(name, f"{index}번 정원", {"n": name}, f"{index}번 정원", 36.0, 129.0) for index, name in enumerate(names))
         result = await collect(session, test_settings, "krforest_arboretums", renamed, **as_given)
         report = result["supplements"]["krforest_arboretum_details"]
-        assert (report["attached"], report["kept_links"]) == (10, 10) and len(await linked(session)) == 10
-        # 작은 변화는 그대로 반영한다.
+        assert (report["attached"], report["lost_links"], report["matches"]) == (10, 10, {"kept": 10}) and len(await linked(session)) == 10
+        # 이름이 돌아오면 `name`으로 바뀐다. 작은 변화는 그대로 반영한다.
         await collect(session, test_settings, "krforest_arboretums", (*renamed[:0], *[
             SourceFeatureRecord(name, name if index else "새 이름", {"n": name}, name if index else "새 이름", 36.0, 129.0) for index, name in enumerate(names)]),
             **as_given)
-        assert len(await linked(session)) == 9
+        assert Counter(match for *_names, match in await linked(session)) == {"name": 9, "kept": 1}
     run_db(body)
 
 
 def test_many_past_controls_never_push_out_current_ones(test_settings, run_db, monkeypatch):
-    monkeypatch.setattr(service_places, "MAX_SUPPLEMENTS", 6)
+    monkeypatch.setattr(service_places, "MAX_SUPPLEMENTS", 7)
     monkeypatch.setattr(service_places, "now_utc", lambda: datetime(2027, 1, 2, 3, tzinfo=UTC))
 
     def control(key, name, kind, year, period):
@@ -652,7 +711,7 @@ def test_many_past_controls_never_push_out_current_ones(test_settings, run_db, m
     rows = [control(f"old-{year}", f"없는 길~{year}", "통제이력", year, "11월~12월 (31일)") for year in range(2010, 2022)]
     rows += [control("open", "개방안내", "공지", 2026, "2026-08-31 · 적용 시작 2026-08-31 03:00"), control("close", "통제안내", "공지", 2026, "2026-08-30"),
              control("plan-2", "나중 계획~끝", "통제계획", 2027, "3월~4월"), control("plan-1", "먼저 계획~끝", "통제계획", 2027, "2월"),
-             control("now", "새 공지", "공지", 2026, "2026-12-30"), control("now-2", "겨울 통제~끝", "통제이력", 2027, "1월~2월")]
+             control("odd", "이상한 해", "공지", 202511, "9999-12-31"), control("now", "새 공지", "공지", 2026, "2026-12-30"), control("now-2", "겨울 통제~끝", "통제이력", 2027, "1월~2월")]
 
     async def body(session):
         await collect(session, test_settings, "knps_protected_areas", **places(("주왕산국립공원", {"area_kind": "national_park"})))
@@ -665,9 +724,10 @@ def test_many_past_controls_never_push_out_current_ones(test_settings, run_db, m
     with TestClient(create_app(test_settings), client=("127.0.0.1", 50000)) as client:
         detail = client.get(f"/v1/service/exports/places/{number}", headers={"X-Kor-Travel-Forest-Service-Token": TOKEN}).json()
     found = [(item["name"], item["timing"]) for item in detail["supplements"] if item["dataset"] == "knps_trail_controls"]
-    assert found == [("겨울 통제~끝", "current"), ("새 공지", "current"), ("먼저 계획~끝", "planned"), ("나중 계획~끝", "planned"), ("개방안내", "past")]
+    assert found == [("겨울 통제~끝", "current"), ("새 공지", "current"), ("이상한 해", "unknown"), ("먼저 계획~끝", "planned"),
+                     ("나중 계획~끝", "planned"), ("개방안내", "past")]
     assert [item["name"] for item in detail["supplements"] if item["dataset"] == "knps_visit_courses"] == ["주왕산 1코스"]
-    assert (detail["supplements_total"], detail["supplements_truncated"], len(detail["supplements"])) == (19, True, 6)
+    assert (detail["supplements_total"], detail["supplements_truncated"], len(detail["supplements"])) == (20, True, 7)
     unknown = next(item for item in detail["supplements"] if item["name"] == "먼저 계획~끝")
     assert unknown["match"] == "trail_unknown"
 
@@ -717,6 +777,27 @@ def test_every_added_dataset_is_documented():
         assert f"`{dataset.key}`" in document and (dataset.supplement or not dataset.listed)
         numbers = dataset.subsets or {dataset.source_url.split("/")[4]: ""}
         assert all(number in document for number in numbers), dataset.key
+
+
+def test_an_oversized_trail_archive_stops_while_downloading(test_settings, monkeypatch):
+    """표 파일은 라이브러리가, 도형 ZIP은 여기서 막는다. 끝까지 받아 메모리를 채우지 않는다."""
+    sent = []
+
+    async def chunks():
+        for _ in range(100):
+            sent.append(1000)
+            yield b"PK" + b"x" * 998
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if "selectFileDataDownload" in request.url.path:
+            return httpx.Response(200, json={"status": True, "atchFileId": "FILE_000000000000001", "dataSetFileDetailInfo": {
+                "publicDataPk": request.url.params["publicDataPk"], "dataNm": "자료_20250421"}})
+        return httpx.Response(200, content=chunks(), headers={"content-type": "application/octet-stream"})
+
+    monkeypatch.setattr(added, "MAX_DOWNLOAD_BYTES", 5000)
+    with pytest.raises(SourceFileError, match="5000바이트보다"):
+        asyncio.run(added.fetch_barrier_free_trails(context_for(test_settings, "krforest_barrier_free_trails"), transport=httpx.MockTransport(answer)))
+    assert sum(sent) < 10000
 
 
 def test_table_files_are_read_through_the_portal(test_settings):

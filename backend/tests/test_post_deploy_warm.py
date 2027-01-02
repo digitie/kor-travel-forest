@@ -123,12 +123,14 @@ def test_smoke_separates_unavailable_sources_by_problem_code(server, monkeypatch
     lines = out.out.strip().splitlines()
     assert any(line.startswith("GET /v1/service/exports/source-features/sample 503 EXPORT_NO_HISTORY ") for line in lines)
     assert any(line.startswith("GET /v1/service/exports/source-features/other 503 ") and "EXPORT" not in line for line in lines)
-    assert lines[-1].endswith(" unavailable=1 not_collected=1")
+    # 원래 있던 자료를 한 번도 받지 않은 것은 빈 DB에 잘못 붙은 것일 수 있다.
+    assert lines[-1].endswith(" unavailable=2 not_collected=0")
     assert "private-canary" not in out.out  # problem detail·본문은 출력하지 않는다
 
 
 def test_smoke_counts_never_collected_sources_apart(server, monkeypatch, capsys):
     """새 자료를 켜기 전에는 이 상태가 정상이다. 오래된 자료의 경고를 가리지 않게 종료 코드를 바꾸지 않는다."""
+    monkeypatch.setattr(export_smoke, "ADDED_ROUTES", ("/source-features/sample?limit=1",))
     _Handler.statuses = {"/v1/service/exports/source-features/sample": 503}
     _Handler.bodies = {"/v1/service/exports/source-features/sample": b'{"status":503,"code":"EXPORT_NO_HISTORY"}'}
     code, out = _smoke(server, monkeypatch, capsys)
@@ -136,6 +138,12 @@ def test_smoke_counts_never_collected_sources_apart(server, monkeypatch, capsys)
     _Handler.bodies = {"/v1/service/exports/source-features/sample": b'{"status":503,"code":"EXPORT_NOT_CURRENT"}'}
     code, out = _smoke(server, monkeypatch, capsys)
     assert code == export_smoke.EXIT_UNAVAILABLE and out.out.strip().endswith("unavailable=1 not_collected=0")
+
+
+def test_smoke_knows_which_sources_are_new():
+    from app.services.source_features import ADDED_DATASETS
+
+    assert export_smoke.ADDED_ROUTES == tuple(f"/source-features/{dataset.key}?limit=1" for dataset in ADDED_DATASETS)
 
 
 def test_smoke_skips_without_token(server, monkeypatch, capsys):

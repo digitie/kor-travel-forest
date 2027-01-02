@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
+import httpx
 from krforest.models import ForestSpatialFeature
 from sqlalchemy import select
 
@@ -26,7 +27,7 @@ from app.models import SourceFeature
 from app.services.forest_supplements import visited_address, visiting
 from app.services.park_supplements import PARK_BY_OFFICE
 from app.services.place_ids import SAME_NAME_DISTANCE_M, name_key
-from app.services.provider_files import fetch_knps_table, fetch_krforest, fetch_krforest_table, sido_of
+from app.services.provider_files import MAX_DOWNLOAD_BYTES, fetch_knps_table, fetch_krforest, fetch_krforest_table, sido_of
 from app.services.source_feature_identity import current_sido_name, haversine_meters
 from app.services.source_feature_types import FetchContext, Fetched, SelectContext, Selection, SourceFeatureRecord
 from app.services.source_geometry import encode_lines, in_korea, length_meters
@@ -151,15 +152,15 @@ class BarrierFreeTrails:
     reference_date: str | None = None
 
 
-async def fetch_barrier_free_trails(context: FetchContext) -> Fetched:
+async def fetch_barrier_free_trails(context: FetchContext, *, transport: httpx.AsyncBaseTransport | None = None) -> Fetched:
     files: list[Any] = []
 
     async def read(client: Any) -> Sequence[ForestSpatialFeature]:
         files[:] = [await client.files.current_file("15163314")]
         return await client.travel.barrier_free_trail_features(file=files[0])
 
-    lines = (await fetch_krforest(context, read)).items
-    works = await fetch_krforest_table(context, "15063418")
+    lines = (await fetch_krforest(context, read, transport=transport, max_bytes=MAX_DOWNLOAD_BYTES)).items
+    works = await fetch_krforest_table(context, "15063418", transport=transport)
     return Fetched(BarrierFreeTrails(tuple(lines), works.items, files[0].reference_date), {
         "file_id": files[0].file_id, "file_title": files[0].title, "file_rows": len(lines), "others": {"15063418": dict(works.provenance)}})
 

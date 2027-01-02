@@ -9,7 +9,7 @@
 
 **통제 자료는 지금의 통제 여부가 아니다.** 지난 해의 통제 이력, 공지, 계획이 섞여 있다. 통제 기간은 `11월~12월 (29일)` 같은 글이고 시작과 끝 날짜가
 없다. 그래서 날짜로 바꾸지 않고 글 그대로 `period_basis`(무엇을 적은 것인지)와 함께 낸다. `지금 열림`이나 `지금 통제 중`으로 읽히는 값은 만들지 않는다.
-적힌 날짜는 보여 줄 순서를 정할 때만 읽는다(`control_time`).
+적힌 날짜는 보여 줄 순서를 정할 때만 읽는다(`control_time`). 새 통제가 막히지 않게, 짝이나 항목이 크게 줄어도 저장하고 알리기만 한다(`always_stored`).
 
 **탐방로에 붙이는 규칙.** 같은 국립공원 안에서만 본다. 지점 이름을 `~`로 나눠 순서대로 견준다. 거꾸로 적은 것도 같은 길이다.
 
@@ -135,56 +135,106 @@ def select_reservation_units(table: Table, _context: SelectContext | None = None
 OPEN_ENDED = timedelta(days=30)
 
 
+_RANGE = re.compile(r"[~∼～]|부터")
+#: `2026-08-31 03:00`이나 해를 뺀 `02-28`.
+_WRITTEN_DATE = re.compile(r"(?<!\d)(?:(\d{4,})[-.])?(\d{1,2})[-.](\d{1,2})(?!\d)(?:\s+(\d{1,2}):(\d{2}))?")
+
+
 class ControlTime(NamedTuple):
     """자료에 적힌 날짜로 본 때. 지금 통제하는지를 뜻하지 않는다."""
 
-    timing: Literal["current", "planned", "past"]
-    #: 순서를 정하는 시각. 지난 것과 지금 것은 늦을수록 앞이고, 계획은 이를수록 앞이다.
+    timing: Literal["current", "unknown", "planned", "past"]
+    #: 순서를 정하는 시각. 계획은 이를수록 앞이고 나머지는 늦을수록 앞이다.
     at: datetime
 
     @property
     def order(self) -> tuple[int, float]:
         ahead = self.timing == "planned"
         seconds = (self.at - datetime(1970, 1, 1)).total_seconds()
-        return ("current", "planned", "past").index(self.timing), seconds if ahead else -seconds
+        return ("current", "unknown", "planned", "past").index(self.timing), seconds if ahead else -seconds
 
 
-def _written_moments(period: str) -> list[datetime]:
-    found = []
-    for year, month, day, hour, minute in re.findall(r"(\d{4})[-.](\d{1,2})[-.](\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?", period):
-        with contextlib.suppress(ValueError):
-            found.append(datetime(int(year), int(month), int(day), int(hour or 0), int(minute or 0)))
-    return found
+def _year(value: Any) -> int:
+    """1900~2100의 정수만 해로 본다. 원천이 `202511`이나 `2025.5`를 적어도 한 행 때문에 상세 전체가 멈추면 안 된다."""
+    if not isinstance(value, int) or not 1900 <= value <= 2100:
+        raise ValueError("해를 읽지 못했습니다")
+    return value
 
 
-def _written_span(period: str, year: int | None) -> tuple[datetime, datetime | None] | None:
-    """적힌 기간의 처음과 끝. 끝을 적지 않았으면 끝이 없고, 읽을 수 없으면 None이다."""
-    if moments := _written_moments(period):
-        if len(moments) > 1 and re.search(r"[~∼～]|까지", period):
-            end = max(moments)
-            return min(moments), end if (end.hour, end.minute) != (0, 0) else end + timedelta(days=1)
-        # `2026-08-31 · 적용 시작 2026-08-31 03:00`처럼 올린 날과 시작을 함께 적는다. 늦은 쪽이 시작이다.
-        return max(moments), None
-    months = [int(month) for month in re.findall(r"(\d{1,2})월", period) if 1 <= int(month) <= 12]
-    if not months or not year:
-        return None
-    first, last = months[0], months[-1]
-    ends_in = year + (last < first) + (last == 12)
-    return datetime(year, first, 1), datetime(ends_in, last % 12 + 1, 1)
+def _dates(text: str, year: Any) -> list[datetime]:
+    """적힌 날짜들. 해가 없으면 `year`의 것으로 본다. 하나라도 읽지 못하면 ValueError다. `24:00`은 그날의 끝이다."""
+    return [datetime(_year(int(found[1]) if found[1] else year), int(found[2]), int(found[3]),
+                     *((23, 59) if found[4] == "24" else (int(found[4] or 0), int(found[5] or 0))))
+            for found in _WRITTEN_DATE.finditer(text)]
+
+
+def _begins(text: str, year: Any) -> datetime:
+    """`2026-08-31 · 적용 시작 2026-08-31 03:00`처럼 올린 날과 시작을 함께 적는다. 늦은 쪽이 시작이다."""
+    if dates := _dates(text, year):
+        return max(dates)
+    # `11월~12월`이나 `12~2월`의 앞쪽이다.
+    return datetime(_year(year), _months(r"(?<!\d)(\d{1,2})(?:월|\s*$)", text)[0], 1)
+
+
+def _ends(text: str, year: Any) -> datetime:
+    """이 시각부터는 지난 것이다. 시각을 적지 않은 날은 그날까지, 달만 적었으면 그 달의 끝까지다."""
+    if dates := _dates(text, year):
+        end = max(dates)
+        return end if (end.hour, end.minute) != (0, 0) else end + timedelta(days=1)
+    year, month = _year(year), _months(r"(?<!\d)(\d{1,2})월", text)[-1]
+    return datetime(year + (month == 12), month % 12 + 1, 1)
+
+
+def _months(pattern: str, text: str) -> list[int]:
+    months = [int(month) for month in re.findall(pattern, text)]
+    if not months or not all(1 <= month <= 12 for month in months):
+        raise ValueError("날짜가 없습니다")
+    return months
+
+
+def _read(parse: Callable[[str, Any], datetime], text: str, year: Any) -> datetime | None:
+    with contextlib.suppress(ValueError, OverflowError):
+        return parse(text, year)
+    return None
+
+
+def _written_span(period: str, year: Any) -> tuple[datetime | None, datetime | None, bool]:
+    """적힌 기간의 처음, 끝, 기간으로 적었는지. 읽지 못한 것은 None이다."""
+    begin, *rest = _RANGE.split(period, maxsplit=1)
+    if not rest and "까지" in period:
+        # `2026-09-05까지`는 끝이고, `별도 안내 시까지`는 끝을 적지 않은 것이다.
+        until = re.search(r"(?:\d[\d.-]*(?:\s+\d{1,2}:\d{2})?|\d{1,2}월(?:\s*\d{1,2}일)?)\s*까지", period)
+        begin, rest = (period[:until.start()], [until[0]]) if until else (period, [""])
+    start = _read(_begins, begin, year)
+    if not rest:
+        # 달 하나만 적었으면 그 달의 끝까지다.
+        return start, None if _WRITTEN_DATE.search(period) else _read(_ends, period, year), False
+    end = _read(_ends, rest[0], start.year if start else year)
+    if start and end and end <= start:
+        # `2026-12-01 ~ 02-28`의 끝은 다음 해다. 해를 적고도 앞서면 잘못 적은 것이다.
+        end = None if re.search(r"\d{4,}[-.]", rest[0]) else _read(_ends, rest[0], start.year + 1)
+    return start, end, True
 
 
 def control_time(attributes: Mapping[str, Any], now: datetime) -> ControlTime:
-    """통제 자료 한 건의 때. `now`는 한국 시각이고 시간대가 없다. 날짜를 읽지 못한 공지와 계획은 지난 것으로 넘기지 않는다."""
-    year = attributes.get("reference_year")
-    kind, span = attributes.get("record_type") or "", _written_span(attributes.get("period_text") or "", year)
-    if span is None:
-        if "이력" in kind:
-            return ControlTime("past", datetime(year, 1, 1) if year else datetime(1970, 1, 1))
-        return ControlTime("current" if kind == NOTICE else "planned", now)
-    start, end = span
-    if start > now:
-        return ControlTime("planned", start)
-    return ControlTime("current" if now < (end or start + OPEN_ENDED) else "past", start)
+    """통제 자료 한 건의 때. `now`는 한국 시각이고 시간대가 없다. 어떤 값이 와도 예외를 내지 않는다.
+
+    모르는 것을 지난 것으로 넘기지 않는다. 기간인데 끝이 없거나 읽지 못하면 `current`, 날짜를 아예 읽지 못하면 `unknown`이다. 기간을 비운 이력만 해를 보고
+    지난 것으로 넘긴다.
+    """
+    period, year = str(attributes.get("period_text") or ""), None
+    with contextlib.suppress(ValueError):
+        year = _year(attributes.get("reference_year"))
+    start, end, ranged = _written_span(period, year)
+    at = start or end or datetime(year or 1970, 1, 1)
+    if start and start > now:
+        return ControlTime("planned", at)
+    if end or (start and not ranged):
+        return ControlTime("current" if now < (end or at + OPEN_ENDED) else "past", at)
+    if ranged:
+        return ControlTime("current", at)
+    old = not period and "이력" in (attributes.get("record_type") or "") and year and year < now.year - 1
+    return ControlTime("past" if old else "unknown", at)
 
 
 # 탐방로와 국립공원에 붙이기 ------------------------------------------------------------------------------------------
@@ -316,7 +366,8 @@ def match_facilities(rows: Sequence[LinkRow], places: Sequence[LinkRow]) -> Iter
 
 TRAIL_CONTROLS = Supplement(
     (TRAILS, AREAS), match_trails,
-    "지난 통제 이력, 공지, 계획을 모은 자료이며 지금의 통제 여부가 아니다. 가기 전에 국립공원공단의 공지를 확인한다")
+    "지난 통제 이력, 공지, 계획을 모은 자료이며 지금의 통제 여부가 아니다. 가기 전에 국립공원공단의 공지를 확인한다",
+    always_stored=True)
 VISIT_COURSES = Supplement((TRAILS, AREAS), match_visit_courses)
 TRAIL_SECTIONS = Supplement((TRAILS,), match_trails)
 CAMP_SHELTERS = Supplement((CAMPGROUNDS, SHELTERS), match_facilities)

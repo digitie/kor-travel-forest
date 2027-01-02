@@ -14,6 +14,8 @@ from collections.abc import AsyncIterator, Collection
 
 import httpx
 
+from app.services.collection_failures import SourceFileError
+
 logger = logging.getLogger(__name__)
 
 #: 판정에 필요한 만큼만 먼저 읽고 그만큼만 본다. 파일 전체를 메모리에 두지 않는다.
@@ -26,12 +28,16 @@ _HTML = re.compile(
 class _Rest(httpx.AsyncByteStream):
     """먼저 읽은 앞부분과 나머지를 이어 보낸다."""
 
-    def __init__(self, head: bytes, rest: AsyncIterator[bytes], response: httpx.Response) -> None:
-        self._head, self._rest, self._response = head, rest, response
+    def __init__(self, head: bytes, rest: AsyncIterator[bytes], response: httpx.Response, max_bytes: int | None) -> None:
+        self._head, self._rest, self._response, self._max_bytes = head, rest, response, max_bytes
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
+        received = len(self._head)
         yield self._head
         async for chunk in self._rest:
+            received += len(chunk)
+            if self._max_bytes is not None and received > self._max_bytes:
+                raise SourceFileError(f"받는 파일이 {self._max_bytes}바이트보다 큽니다")
             yield chunk
 
     async def aclose(self) -> None:
@@ -39,9 +45,11 @@ class _Rest(httpx.AsyncByteStream):
 
 
 class ProviderTransport(httpx.AsyncBaseTransport):
-    def __init__(self, inner: httpx.AsyncBaseTransport | None = None, *, html_urls: Collection[str] = ()) -> None:
+    def __init__(self, inner: httpx.AsyncBaseTransport | None = None, *, html_urls: Collection[str] = (),
+                 max_bytes: int | None = None) -> None:
         self._inner = inner or httpx.AsyncHTTPTransport()
         self._html_urls = frozenset(html_urls)
+        self._max_bytes = max_bytes
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         response = await self._inner.handle_async_request(request)
@@ -65,7 +73,7 @@ class ProviderTransport(httpx.AsyncBaseTransport):
         # 본문은 이미 압축을 풀었다. 포털은 `Content-Disposition`에 한글 파일 이름을 그대로 넣으므로 받은 바이트를 그대로 옮긴다.
         headers = [(name, value) for name, value in response.headers.raw
                    if name.lower() not in (b"content-encoding", b"content-length", b"transfer-encoding")]
-        return httpx.Response(200, headers=headers, stream=_Rest(bytes(head), chunks, response),
+        return httpx.Response(200, headers=headers, stream=_Rest(bytes(head), chunks, response, self._max_bytes),
                               extensions=response.extensions, request=request)
 
     async def aclose(self) -> None:

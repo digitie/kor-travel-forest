@@ -136,7 +136,7 @@ def test_scrape_source_and_secret_state(monkeypatch, tmp_path):
 
     from app.core import http_metrics
     from app.core.time_utils import now_utc
-    from app.models import ForestCollectionState, runtime_settings
+    from app.models import ForestCollectionState, SourceFeature, SourceFeatureSupplement, runtime_settings
     from app.service_exports import reference_stale_after
 
     app = application(f"sqlite+aiosqlite:///{tmp_path / 'metrics.sqlite3'}", prometheus_metrics_enabled=True,
@@ -147,7 +147,7 @@ def test_scrape_source_and_secret_state(monkeypatch, tmp_path):
         assert "forest_source_states 0" in initial
         assert "forest_source_last_success_age_seconds{" not in initial
         assert_counter_preinitialized(initial, "forest_metrics_errors_total",
-                                      {"operation": ["source_freshness"]})
+                                      {"operation": ["source_freshness", "source_links"]})
         for code in ("SECRET_KEY_MISSING", "SECRET_DECRYPT_FAILED", "PROVIDER_KEYS_NOT_LOADED"):
             assert f'forest_secret_unreadable{{code="{code}"}} 0' in initial
 
@@ -160,6 +160,13 @@ def test_scrape_source_and_secret_state(monkeypatch, tmp_path):
                 # 한 번도 성공하지 않은 원천과 등록하지 않은 원천은 나이가 없다.
                 session.add_all([ForestCollectionState(source="krmount_courses", updated_at=now),
                                  ForestCollectionState(source="unknown", last_success_at=now, updated_at=now)])
+                session.add_all([SourceFeature(
+                    id=number, source=source, source_entity_id=str(number), name="이름", attributes_json={}, raw_item_json={}, raw_payload_hash="x",
+                    content_hash="x", revision=1, first_seen_at=now, last_seen_at=now, changed_at=now) for number, source in (
+                        (1, "knps_trails"), (2, "knps_trail_controls"), (3, "knps_trail_controls"))])
+                await session.flush()
+                session.add_all([SourceFeatureSupplement(supplement_id=number, target_id=1, match=match, created_at=now)
+                                 for number, match in ((2, "name"), (3, "trail_unknown"))])
                 await session.execute(insert(runtime_settings).values(
                     key="data_go_kr_service_key", ciphertext="gAAAAAprivatedata", hint="HINT",
                     updated_by="private-actor", updated_at=now))
@@ -174,6 +181,8 @@ def test_scrape_source_and_secret_state(monkeypatch, tmp_path):
             assert 'route="/health"' in text
             assert_rules_metrics_exposed(root / "deploy/prometheus/alerts.yml", text)
         assert "forest_source_states 1" in text
+        assert 'forest_source_links{source="knps_trail_controls",match="name"} 1' in text
+        assert 'forest_source_links{source="knps_trail_controls",match="trail_unknown"} 1' in text
         assert f'forest_source_last_success_age_seconds{{source="{SOURCE}"}} 61200' in text
         assert f'forest_source_last_attempt_failed{{source="{SOURCE}"}} 1' in text
         limit = int(reference_stale_after(SOURCE).total_seconds())

@@ -6,8 +6,12 @@
 짝은 저장할 때마다 규칙(`Supplement.match`)으로 처음부터 다시 만든다. 보강 자료를 받았을 때와 붙일 곳의 자료를 받았을 때 모두 같은
 transaction 안에서 맞춘다. 그래서 어느 쪽이 먼저 수집되든 결과가 같다. 이름이 비슷하다고 붙이지 않는다. 붙이지 못한 수는 실행 기록에 남는다.
 
-짝이 직전보다 크게 줄면 원천이나 붙일 곳의 표기가 바뀐 것으로 본다. 보강 자료를 받은 것이면 수집을 거절하고, 붙일 곳의 자료를 받은 것이면 그 자료는
-저장하되 이전 짝을 그대로 둔다. 붙이는 자료 하나 때문에 장소 자료를 막지 않기 위해서다. 상한은 항목의 수와 같은 설정이다.
+짝이 직전보다 크게 줄면 원천이나 붙일 곳의 표기가 바뀐 것으로 본다. 상한은 항목의 수와 같은 설정이다.
+
+- 보강 자료를 받은 것이면 수집을 거절한다.
+- 붙일 곳의 자료를 받은 것이면 그 자료는 저장하고, 떨어질 짝을 `kept`로 남긴다. 붙이는 자료 하나 때문에 장소 자료를 막지 않기 위해서다. `kept`는 다음 비교의
+  기준이 아니며, 보강 자료를 다시 받으면 사라진다.
+- `always_stored`인 자료(탐방로 통제)는 거절하지도 남기지도 않는다. 새로 맞춘 짝을 저장하고 `lost_links`와 로그로 알린다.
 
 짝이나 붙인 내용이 달라진 장소는 개정 번호를 올린다. 장소를 보관하는 쪽(PinVi)이 다시 읽게 하기 위해서다.
 """
@@ -15,7 +19,7 @@ transaction 안에서 맞춘다. 그래서 어느 쪽이 먼저 수집되든 결
 from __future__ import annotations
 
 import logging
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterator, Mapping, Sequence
 from datetime import datetime
 from typing import Any
@@ -32,6 +36,8 @@ logger = logging.getLogger(__name__)
 _BATCH = 1000
 #: 붙을 곳을 찾지 못해 국립공원 전체에 붙인 근거. 이것으로 바뀐 짝은 줄어든 것으로 본다.
 PARK_WIDE = frozenset({"park", "trail_unknown"})
+#: 지금 규칙으로는 붙지 않지만 남겨 둔 이전의 짝.
+KEPT = "kept"
 
 
 def linked_to(key: str, datasets: Mapping[str, SourceDataset]) -> list[SourceDataset]:
@@ -57,13 +63,40 @@ async def _rows(session: AsyncSession, sources: Sequence[str]) -> list[LinkRow]:
     ).where(SourceFeature.source.in_(sources), SourceFeature.retired_at.is_(None)).order_by(SourceFeature.id))).all()]
 
 
-def _lost(before: Mapping[tuple[int, int], str], after: Mapping[tuple[int, int], str]) -> tuple[int, int]:
+type Links = Mapping[tuple[int, int], str]
+
+
+def _lost(before: Links, after: Links) -> tuple[int, int]:
     """직전 짝의 수와 줄어든 수. 다른 항목에 새로 생긴 짝으로 메우지 않는다. 항목 하나의 짝이 다른 장소로 옮겨 간 것은 줄어든 것이 아니다."""
     left, kept = Counter(supplement for supplement, _target in before), Counter(supplement for supplement, _target in after)
     return left.total(), (left - kept).total()
 
 
-def _exact(links: Mapping[tuple[int, int], str]) -> dict[tuple[int, int], str]:
+def _keep_lost(before: Links, wanted: Links) -> dict[tuple[int, int], str]:
+    """짝이 줄어든 항목의 이전 짝을 `kept`로 더한다. 정확한 곳에 붙어 있던 항목은 국립공원으로 내리지 않는다."""
+    had_by, now_by = _by_supplement(before), _by_supplement(wanted)
+    kept = dict(wanted)
+    for supplement, had in had_by.items():
+        now = now_by.get(supplement, {})
+        exact = _exact(had)
+        if len(exact) > len(_exact(now)):
+            had = exact
+            for pair in now.keys() - _exact(now).keys():
+                del kept[pair]
+        elif len(had) <= len(now):
+            continue
+        kept.update(dict.fromkeys(had.keys() - now.keys(), KEPT))
+    return kept
+
+
+def _by_supplement(links: Links) -> dict[int, dict[tuple[int, int], str]]:
+    found: dict[int, dict[tuple[int, int], str]] = defaultdict(dict)
+    for pair, match in links.items():
+        found[pair[0]][pair] = match
+    return found
+
+
+def _exact(links: Links) -> dict[tuple[int, int], str]:
     return {pair: match for pair, match in links.items() if match not in PARK_WIDE}
 
 
@@ -88,16 +121,20 @@ async def relink(
         # 항목이나 장소가 은퇴해 없어진 짝은 항목의 축소 검사가 이미 본 것이다.
         alive, places = {row.id for row in supplements}, {row.id for row in targets}
         held = {pair: match for pair, match in stored.items() if pair[0] in alive and pair[1] in places}
+        rated = {pair: match for pair, match in held.items() if match != KEPT}
         # 탐방로를 찾지 못한 것은 국립공원에라도 붙으므로, 탐방로에 붙어 있던 짝만으로도 잰다.
-        counted = [_lost(_exact(held), _exact(wanted)), _lost(held, wanted)]
+        counted = [_lost(_exact(rated), _exact(wanted)), _lost(rated, wanted)]
         had, lost = next((pair for pair in counted if pair[1] > allowed_losses(pair[0], max_lost_ratio)), (0, 0))
         if lost:
-            message = f"{dataset.key}: 붙어 있던 짝 {had}개 중 {lost}개가 사라집니다(상한 {max_lost_ratio:.0%})"
-            if dataset.key == key:
-                raise ShrunkSourceFeatureSetError(f"{message}. 직전 집합을 유지합니다")
-            logger.warning("source_feature_links_kept source=%s collected=%s links=%d lost=%d", dataset.key, key, had, lost)
-            attached_before = {supplement for supplement, _target in held}
-            wanted = {**held, **{pair: match for pair, match in wanted.items() if pair[0] not in attached_before}}
+            if dataset.key == key and not rule.always_stored:
+                raise ShrunkSourceFeatureSetError(
+                    f"{dataset.key}: 붙어 있던 짝 {had}개 중 {lost}개가 사라집니다(상한 {max_lost_ratio:.0%}). 직전 집합을 유지합니다")
+            logger.warning("source_feature_links_lost source=%s collected=%s links=%d lost=%d kept=%s",
+                           dataset.key, key, had, lost, not rule.always_stored)
+        if dataset.key != key and not rule.always_stored:
+            # 앞서 남긴 짝은 보강 자료를 다시 받을 때까지 남긴다.
+            earlier = {pair: match for pair, match in held.items() if match == KEPT}
+            wanted = _keep_lost({**earlier, **(rated if lost else {})}, wanted)
         gone = [pair for pair, match in stored.items() if wanted.get(pair) != match]
         added = [pair for pair, match in wanted.items() if stored.get(pair) != match]
         for pairs in _batches(gone):
@@ -113,5 +150,5 @@ async def relink(
         attached = {supplement for supplement, _target in wanted}
         report[dataset.key] = {"attached": len(attached), "unattached": len(supplements) - len(attached),
                                "places": len({target for _supplement, target in wanted}), "matches": dict(Counter(wanted.values())),
-                               **({"kept_links": lost} if lost else {})}
+                               **({"lost_links": lost} if lost else {})}
     return report

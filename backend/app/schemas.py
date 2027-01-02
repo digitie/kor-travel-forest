@@ -210,9 +210,11 @@ class ExportPlaceSupplement(BaseModel):
     title: str = Field(description="자료 이름")
     name: str
     match: str = Field(description="붙인 근거. `name` 이름이 같음, `section` 이 길의 일부 구간, `park` 이 국립공원 전체의 자료, "
-                       "`trail_unknown` 이 국립공원의 탐방로인데 어느 탐방로인지 확인 안 됨(`name`에 구간이 적혀 있다)")
-    timing: Literal["current", "planned", "past"] | None = Field(default=None, description="통제 자료에 적힌 날짜로 본 때. `current`는 적힌 기간에 "
-        "오늘이 들거나 올린 지 30일이 안 된 것이고, 날짜를 읽지 못한 공지도 여기에 둔다. 지금 통제하는지, 열렸는지를 뜻하지 않는다. 다른 자료는 null이다")
+                       "`trail_unknown` 이 국립공원의 탐방로인데 어느 탐방로인지 확인 안 됨(`name`에 구간이 적혀 있다), "
+                       "`kept` 장소의 이름이 바뀌어 지금 규칙으로는 붙지 않는 이전의 짝")
+    timing: Literal["current", "unknown", "planned", "past"] | None = Field(default=None, description="통제 자료에 적힌 날짜로 본 때. `current`는 적힌 기간에 "
+        "오늘이 들거나, 올린 지 30일이 안 됐거나, 끝을 적지 않았거나 읽지 못한 것이다. `unknown`은 날짜를 읽지 못한 것이다. 조회할 때 계산하므로 "
+        "이것이 바뀌어도 `revision`은 오르지 않는다. 지금 통제하는지, 열렸는지를 뜻하지 않는다. 다른 자료는 null이다")
     address: str | None = None
     phone_number: str | None = None
     homepage_url: str | None = None
@@ -226,9 +228,9 @@ class ExportPlaceSupplement(BaseModel):
 
 
 class ExportPlaceDetail(ExportPlace):
-    supplements: list[ExportPlaceSupplement] = Field(default=[], description="이 장소에 붙인 보강 자료. 통제는 지금 것, 계획, 최근 이력 순이다")
+    supplements: list[ExportPlaceSupplement] = Field(default=[], description="이 장소에 붙인 보강 자료. 통제는 지금 것, 때를 모르는 것, 계획, 최근 이력 순이다")
     supplements_total: int = Field(default=0, description="붙인 보강 자료의 전체 수. `supplements`의 수보다 크면 나머지를 잘랐다")
-    supplements_truncated: bool = Field(default=False, description="지난 통제 이력이 많아 오래된 것을 잘랐다. 지금 것과 계획, 다른 자료는 자르지 않는다")
+    supplements_truncated: bool = Field(default=False, description="지난 통제 이력이 많아 오래된 것을 잘랐다. 지난 것이 아닌 통제와 다른 자료는 자르지 않는다")
     aliases: list[UUID] = Field(description="같은 장소를 가리키는 다른 번호")
     geometry: ExportSourceGeometry | None = None
 

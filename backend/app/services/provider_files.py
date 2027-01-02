@@ -29,6 +29,8 @@ from app.services.source_feature_types import KST, FetchContext, Fetched
 from app.services.source_rows import Table, settle_repeats
 
 DOWNLOAD_TIMEOUT_SECONDS = 60
+#: 파일 하나의 상한. 표 파일은 라이브러리가 막고, 도형 ZIP은 부르는 쪽이 이 값을 준다.
+MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024
 #: 받은 파일을 읽지 못했거나 자료가 비었다는 라이브러리의 분류.
 _FILE_FAILURES = frozenset({"crs", "csv", "empty", "geometry", "no_data", "parse", "too_large", "zip", "zip_bomb"})
 logger = logging.getLogger(__name__)
@@ -50,13 +52,13 @@ async def _read(context: FetchContext, read: Callable[[], Awaitable[Sequence[Any
 
 async def fetch_krforest(
     context: FetchContext, call: Callable[[ForestClient], Awaitable[Sequence[Any]]],
-    *, api_key: str | None = None, transport: httpx.AsyncBaseTransport | None = None,
+    *, api_key: str | None = None, transport: httpx.AsyncBaseTransport | None = None, max_bytes: int | None = None,
 ) -> Fetched:
     """키를 주면 목록 API를, 주지 않으면 공개 파일을 읽는 클라이언트로 부른다."""
     async def read() -> Sequence[Any]:
         # 산림청은 파일을 주기 전에 안내 화면과 이력 등록을 거친다. 두 주소의 HTML은 정상 응답이다.
         borrowed = ProviderTransport(
-            transport, html_urls=(FOREST_GO_FILE_DOWNLOAD_POPUP_URL, FOREST_GO_FILE_DOWNLOAD_HISTORY_URL))
+            transport, html_urls=(FOREST_GO_FILE_DOWNLOAD_POPUP_URL, FOREST_GO_FILE_DOWNLOAD_HISTORY_URL), max_bytes=max_bytes)
         client = ForestClient(api_key=api_key, http_transport=borrowed, files_only=api_key is None, timeout=DOWNLOAD_TIMEOUT_SECONDS)
         try:
             return await call(client)
@@ -94,19 +96,24 @@ def service_key(context: FetchContext) -> str:
 class _WholeList:
     """목록 API의 쪽을 모두 이은 것이 한 벌인지 본다.
 
-    쪽을 넘기는 사이 순서가 밀리면 한 행이 겹치고 다른 행이 빠져도 건수는 맞는다. 그래서 번호가 겹치면 처음부터 다시 받는다. 다시 받아도
-    번호의 구성이 그대로면 원천이 정말로 번호를 겹쳐 쓰는 것이다. 이때는 저장하고 수를 실행 기록에 남긴다.
+    쪽을 넘기는 사이 순서가 밀리면 한 행이 겹치고 다른 행이 빠져도 건수는 맞는다. 그래서 번호가 겹치면 처음부터 다시 받는다. 이때는
+    쪽 크기를 바꾼다. 늘 같은 자리에서 밀린 것이면 겹치는 번호가 달라지고, 원천이 정말로 번호를 겹쳐 쓰는 것이면 그대로다. 그대로면 저장하고 수를 실행 기록에
+    남긴다.
     """
 
-    def __init__(self, source: str, key: str) -> None:
-        self.source, self.key = source, key
+    def __init__(self, source: str, key: str, page_size: int) -> None:
+        self.source, self.key, self.page_size = source, key, page_size
+        self._sizes = {page_size: max(1, page_size * 7 // 10), max(1, page_size * 7 // 10): page_size}
         self.seen: Counter[Any] | None = None
 
     def repeats_again(self, rows: Sequence[Mapping[str, Any]]) -> bool:
         """받은 것을 써도 되는가. 처음 겹친 것이면 거짓이다."""
         numbers = Counter(row[self.key] for row in rows if row.get(self.key))
         before, self.seen = self.seen, numbers
-        return max(numbers.values(), default=1) == 1 or numbers == before
+        if max(numbers.values(), default=1) == 1 or numbers == before:
+            return True
+        self.page_size = self._sizes[self.page_size]
+        return False
 
     def table(self, rows: Sequence[Mapping[str, Any]]) -> Fetched:
         settled, repeated = settle_repeats(rows, self.key)
@@ -119,10 +126,10 @@ async def fetch_knps_rows(
     context: FetchContext, name: str, *, page_size: int = 1000, transport: httpx.AsyncBaseTransport | None = None,
 ) -> Fetched:
     """국립공원공단 목록 API 하나의 모든 행. 건수가 맞지 않거나 쪽 사이가 밀렸으면 처음부터 다시 받는다."""
-    whole = _WholeList(context.source, open_api(name).identity)
+    whole = _WholeList(context.source, open_api(name).identity, page_size)
 
     async def read(client: KnpsClient) -> Sequence[Any]:
-        rows = await client.openapi.read_rows(name, page_size=page_size)
+        rows = await client.openapi.read_rows(name, page_size=whole.page_size)
         if not whole.repeats_again(rows):
             raise KnpsServerError(f"{name}: 번호가 겹치는 행이 있습니다", endpoint=name, failure_kind="page_mismatch")
         return rows
@@ -134,10 +141,10 @@ async def fetch_krforest_rows(
     context: FetchContext, name: str, key: str, *, page_size: int = 100, transport: httpx.AsyncBaseTransport | None = None,
 ) -> Fetched:
     """산림청 목록 API 하나의 모든 행. `key`는 번호 열이다. 나머지는 `fetch_knps_rows`와 같다."""
-    whole = _WholeList(context.source, key)
+    whole = _WholeList(context.source, key, page_size)
 
     async def read(client: ForestClient) -> Sequence[Any]:
-        rows = await client.read_rows(name, page_size=page_size)
+        rows = await client.read_rows(name, page_size=whole.page_size)
         if not whole.repeats_again(rows):
             raise ForestServerError(f"{name}: 번호가 겹치는 행이 있습니다", endpoint=name, failure_kind="page_mismatch")
         return rows

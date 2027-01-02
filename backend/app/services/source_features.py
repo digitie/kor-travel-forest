@@ -670,6 +670,8 @@ class SourceFeatureCollectionService:
         self, session: AsyncSession, loaded: dict[str | None, tuple[Selection, Fetched]], collected_at: datetime,
     ) -> dict[str | None, dict[str, Any]]:
         """받은 자료를 모두 바꾼다. 하나라도 거절되면 올리고, 부른 쪽이 transaction을 되돌린다."""
+        ratio = self.settings.source_feature_max_absent_ratio
+        always_stored = self.dataset.supplement is not None and self.dataset.supplement.always_stored
         results: dict[str | None, dict[str, Any]] = {}
         refused: dict[str | None, Exception] = {}
         if linked_to(self.dataset.key, DATASETS):
@@ -678,10 +680,13 @@ class SourceFeatureCollectionService:
             try:
                 counts = await replace_source_features(
                     session, self.dataset, selection, collected_at, subset=subset,
-                    max_absent_ratio=self.settings.source_feature_max_absent_ratio)
+                    max_absent_ratio=1 if always_stored else ratio)
             except (ShrunkSourceFeatureSetError, EmptySourceFeatureSetError, ChangedSourceFeatureSetError) as exc:
                 refused[subset] = exc
                 continue
+            lost = counts["retired"] - counts["retired_explained"]
+            if always_stored and lost > allowed_losses(counts["stored"] - counts["added"] + lost, ratio):
+                logger.warning("source_feature_items_lost source=%s stored=%d lost=%d", self.dataset.key, counts["stored"], lost)
             results[subset] = {**counts, "excluded": dict(selection.excluded), "cleared": dict(selection.cleared),
                                **fetched.provenance}
         self._raise_if_incomplete(refused)

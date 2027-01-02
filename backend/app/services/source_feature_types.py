@@ -125,6 +125,8 @@ class Supplement:
     match: Callable[[Sequence[LinkRow], Sequence[LinkRow]], Iterable[Link]]
     #: 값과 함께 보여 줄 주의. 없으면 비운다.
     caution: str | None = None
+    #: 참이면 짝이나 항목이 크게 줄어도 거절하지 않고 저장한다. 실행 기록, 지표, 로그로만 알린다. 사람이 풀 때까지 새 내용이 막히면 안 되는 자료에 쓴다.
+    always_stored: bool = False
 
 
 @dataclass(frozen=True)
