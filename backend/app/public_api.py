@@ -12,7 +12,7 @@ import asyncio
 import gzip
 import re
 from collections import Counter
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from datetime import date, datetime
 from hashlib import sha256
 from typing import Annotated, Any, Literal
@@ -329,8 +329,10 @@ def _public(place: Place | catalogs.Facility) -> dict[str, Any]:
             "latitude": None if place.latitude is None else round(place.latitude, 5)}
 
 
-def render_map(catalog: Catalog, bbox: tuple[float, float, float, float], kinds: list[Kind], zoom: float) -> PublicMap:
-    places = catalogs.in_view(catalog, bbox, kinds, zoom)
+def render_map(
+    catalog: Catalog, bbox: tuple[float, float, float, float], kinds: list[Kind], zoom: float, facilities: Sequence[catalogs.Facility] = (),
+) -> PublicMap:
+    places = [*catalogs.in_view(catalog, bbox, kinds, zoom), *facilities]
     truncated = len(places) > MAX_ITEMS
     clusters = catalogs.clusters_of(places, zoom, MAX_ITEMS if truncated else None)
     member = {index: number for number, cluster in enumerate(clusters) for index in cluster.members}
@@ -488,10 +490,8 @@ DEFAULT_KINDS: list[Kind] = [kind for kind in KINDS if kind != "restroom"]
 
 def build_public_router(
     get_db: Callable[..., AsyncIterator[AsyncSession]], get_sessions: Callable[..., async_sessionmaker[AsyncSession]],
-    catalog_store: PublicCatalog | None = None,
 ) -> APIRouter:
-    catalog_store = catalog_store or PublicCatalog()
-    reading, running = asyncio.Semaphore(MAX_READING), 0
+    catalog_store, reading, running = PublicCatalog(), asyncio.Semaphore(MAX_READING), 0
     #: 산길은 선을 읽고 줄이는 데 오래 걸려 만든 응답을 두고 쓴다. 다 합쳐 5MB쯤이다.
     trail_cache: dict[tuple[int, str], tuple[bytes, str]] = {}
 
@@ -520,11 +520,14 @@ def build_public_router(
         bounds: Annotated[Bounds, Depends(_bounds)],
         zoom: Annotated[float, Query(ge=4, le=20, description="타일 512px 기준 확대 단계")],
         kinds: Kinds = None,
-        catalog: Catalog = Depends(current),
+        catalog: Catalog = Depends(current), session: AsyncSession = Depends(get_db),
     ) -> Response:
         """화면 안의 장소와 묶음. 목록에 쓰는 수와 지도에 그리는 수가 언제나 같다."""
+        wanted = kinds or DEFAULT_KINDS
+        facilities = (await _read(reading, session, lambda: catalogs.facilities_in(session, bounds))
+                      if catalogs.shows_facilities(bounds, wanted, zoom) else [])
         return _respond(request, await to_thread.run_sync(
-            lambda: _packed(render_map(catalog, bounds, kinds or DEFAULT_KINDS, zoom))))
+            lambda: _packed(render_map(catalog, bounds, wanted, zoom, facilities))))
 
     @router.head("/search", include_in_schema=False)
     @router.get("/search", response_model=PublicSearchResult)

@@ -14,7 +14,7 @@ from app.models import AddressPosition, ForestCollectionState, PlaceId, SourceFe
 from app.services import public_catalog, public_details
 from app.services.source_geometry import encode_lines
 from conftest import MAP_HEADERS
-from test_public_api import course, feature, run
+from test_public_api import course, eventually, feature, run
 
 AREAS, TRAILS, CONTROLS = "knps_protected_areas", "knps_trails", "knps_trail_controls"
 GARDENS, KIDS, PEAKS, FACILITIES = "krforest_gardens", "krforest_kid_forests", "krmount_peaks", "krmount_trail_facilities"
@@ -138,6 +138,21 @@ def test_trail_facilities_come_out_only_up_close(client):
         {"label": "산길", "value": "북한산"}, {"label": "설명", "value": "안내판"}])
 
 
+def test_trail_facilities_need_a_small_area_and_their_own_turn(client, monkeypatch):
+    """넓은 범위는 읽지 않는다. 시설을 읽을 차례가 나지 않으면 시설이 나오는 지도만 503이다."""
+    def ask(bbox, zoom):
+        return client.get("/v1/public/map", params={"bbox": bbox, "zoom": zoom, "kinds": "restroom"})
+
+    wide = ask("126.5,37.3,127.5,37.9", 14).json()
+    assert [item["label"] for item in wide["hidden"]] == ["숲길 시설"] and wide["items"] == []
+
+    async def busy(_session, _bbox):
+        raise TimeoutError
+    monkeypatch.setattr(public_catalog, "facilities_in", busy)
+    assert ask("126.95,37.55,127.05,37.65", 14).status_code == 503
+    assert ask("126.95,37.55,127.05,37.65", 12).status_code == 200
+
+
 def test_hidden_facilities_and_areas_do_not_open_by_number(client):
     async def numbers(session):
         return list(await session.scalars(select(PlaceId.place_id).join(SourceFeature, SourceFeature.id == PlaceId.source_feature_id).where(
@@ -175,7 +190,7 @@ def test_a_new_position_is_picked_up(client, monkeypatch):
     find(client, "유아숲")
     run(client, action=move)
     # 주소가 바뀌면 옛 주소의 좌표를 쓰지 않는다.
-    assert detail(client, "새솔 유아숲체험원")["location_source"] is None
+    eventually(lambda: detail(client, "새솔 유아숲체험원")["location_source"], None)
 
 
 def test_the_park_opens_its_trails_courses_and_controls(client):
@@ -209,8 +224,9 @@ def test_controls_are_null_until_the_data_arrives(client, monkeypatch):
         (await state_of(session, CONTROLS)).last_success_at = None
 
     run(client, action=forget)
+    eventually(lambda: detail(client, "북한산 국립공원")["controls"], None)
     park = detail(client, "북한산 국립공원")
-    assert park["controls"] is None and {item["control_count"] for item in park["trails"]} == {None}
+    assert {item["control_count"] for item in park["trails"]} == {None}
 
 
 @pytest.mark.parametrize(("values", "line"), [

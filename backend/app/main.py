@@ -51,7 +51,6 @@ from app.schemas import (
     ReadyResponse,
     VersionResponse,
 )
-from app.services.public_catalog import PublicCatalog
 from app.services.startup_warmup import run_startup_warmup
 from app.services.provider_status import provider_status
 from app.services.backup_restore import (
@@ -169,8 +168,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     ops_live.ops_lifespan(ops_runtime), aclosing(ops_api), _app_lifespan(app)):
             yield
 
-    public_catalog = PublicCatalog()
-
     @asynccontextmanager
     async def _app_lifespan(app: FastAPI) -> AsyncIterator[None]:
         await init_database(engine)
@@ -188,7 +185,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if engine.dialect.name == "postgresql":
                 await external.start()
                 warmup_tasks.append(asyncio.create_task(run_startup_warmup(engine)))
-                warmup_tasks.append(asyncio.create_task(public_catalog.warm(session_factory)))
             if ops_api.enabled:
                 warmup_tasks.append(asyncio.create_task(ops_api.collections.warm()))
             yield
@@ -621,7 +617,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ), prefix="/v1")
     app.include_router(build_source_feature_router(get_db, require_admin_token), prefix="/v1")
     # 공개 지도. 로그인 없이 읽는다. 공개 gateway는 이 경로만 넘긴다.
-    app.include_router(build_public_router(get_db, get_session_factory, public_catalog), prefix="/v1",
+    app.include_router(build_public_router(get_db, get_session_factory), prefix="/v1",
                        dependencies=[Depends(verify_read)])
     app.include_router(build_key_router(external, get_db, require_admin_token))
     app.state.public_api_keys = external

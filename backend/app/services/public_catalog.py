@@ -85,10 +85,8 @@ TRAIL_SUBSETS = (TOP_100_SUBSET, "15108080", "15098179")
 RESTROOM_MIN_ZOOM = 11.0
 #: 수가 많아 이 단계부터 나오는 자료.
 MIN_ZOOMS = {"knps_restrooms": RESTROOM_MIN_ZOOM, SCENERY: 10.0, VIEWPOINTS: 10.0, PEAKS: 11.0, FACILITIES: 13.0}
-#: 숲길 시설을 내는 가장 넓은 범위(도). 확대 단계와 다르게 넓은 범위를 물으면 6만 곳을 모두 훑게 된다.
+#: 숲길 시설을 내는 가장 넓은 범위(도). 확대 단계와 다르게 넓은 범위를 물어도 많은 행을 읽지 않는다.
 MAX_FACILITY_SPAN = 0.5
-#: 숲길 시설을 나눠 두는 칸의 크기(도).
-FACILITY_CELL = 0.05
 #: 이름이 같은 국립공원과 산이 이보다 멀면 다른 산이다.
 SAME_MOUNTAIN_METERS = 20_000.0
 PARK_LABEL = "국립공원"
@@ -99,7 +97,7 @@ TRAIL_MIN_ZOOM = 9.0
 #: 지도를 가장 크게 확대한 단계. 웹의 MAX_ZOOM과 같다.
 MAX_ZOOM = 18.0
 #: 목록을 읽는 시간의 상한. 목록이 아직 없으면 요청이 이만큼 기다린다.
-CHECK_SECONDS, RETRY_SECONDS, LOAD_SECONDS = 60.0, 10.0, 30.0
+CHECK_SECONDS, RETRY_SECONDS, LOAD_SECONDS = 60.0, 10.0, 10.0
 #: 장소 번호만 바뀌면(Map 번호 이어받기) 성공 시각이 그대로다. 그때도 늦지 않게 다시 읽는다.
 MAX_AGE_SECONDS = 3600.0
 CLUSTER_PIXELS, MERGE_PIXELS = 64.0, 40.0
@@ -131,7 +129,7 @@ class Place:
 
 @dataclass(frozen=True, slots=True)
 class Facility:
-    """숲길 시설. 수가 많아 지도에 그릴 값만 둔다."""
+    """숲길 시설. 수가 많고 확대했을 때만 보여 목록에 두지 않고 물을 때 읽는다."""
 
     id: str
     name: str
@@ -153,9 +151,6 @@ class Attached:
     address: str | None
     attributes: dict[str, Any]
     match: str
-
-
-type Facilities = dict[tuple[int, int], tuple[Facility, ...]]
 
 
 @dataclass(frozen=True)
@@ -184,8 +179,6 @@ class Catalog:
     places: tuple[Place, ...] = ()
     #: 지도에 없고 검색과 상세에만 있는 곳.
     unmapped: tuple[Place, ...] = ()
-    #: 칸(`FACILITY_CELL`) → 숲길 시설.
-    facilities: Facilities = field(default_factory=dict)
     #: 붙일 곳의 `SourceFeature.id` → 보강 자료.
     attached: dict[int, tuple[Attached, ...]] = field(default_factory=dict)
     #: 국립공원 이름(`지리산`) → 장소와 그 공원의 탐방로.
@@ -371,26 +364,8 @@ def _without_repeated_peaks(places: Iterable[Place]) -> Iterator[Place]:
         yield place
 
 
-def group_facilities(rows: Iterable[Any]) -> Facilities:
-    """숲길 시설을 칸에 나눠 담는다. 둘째 줄의 글은 산마다 같아 하나를 함께 쓴다."""
-    cells: dict[tuple[int, int], list[Facility]] = defaultdict(list)
-    captions: dict[tuple[str | None, str | None], str] = {}
-    for row in rows:
-        key = row.code, row.trail_name
-        if key not in captions:
-            label = FACILITY_TYPES.get(row.code, PLACE_DATASETS[FACILITIES][2])
-            captions[key] = f"{label}, {row.trail_name}" if row.trail_name else label
-        cells[_cell(row.longitude, row.latitude)].append(
-            Facility(str(row.place_id), row.name, row.longitude, row.latitude, captions[key]))
-    return {cell: tuple(items) for cell, items in cells.items()}
-
-
-def _cell(longitude: float, latitude: float) -> tuple[int, int]:
-    return math.floor(longitude / FACILITY_CELL), math.floor(latitude / FACILITY_CELL)
-
-
 def build_catalog(
-    signature: tuple[Any, ...], rows: Sequence[Any], attached: Iterable[Any] = (), facilities: Facilities | None = None,
+    signature: tuple[Any, ...], rows: Sequence[Any], attached: Iterable[Any] = (),
 ) -> Catalog:
     found = [place for _row, place in _readable((row for row in rows if row.source in PLACE_DATASETS and is_public(row)), place_of)]
     places = list(_without_repeated_peaks(without_repeated_forests(found)))
@@ -407,7 +382,7 @@ def build_catalog(
             park_trails[park].append(place)
     return Catalog(
         signature=signature, places=shown, unmapped=tuple(unmapped), trails={trail.place.id: trail for trail in trails},
-        by_id={place.id: place for place in (*shown, *unmapped)}, facilities=facilities or {},
+        by_id={place.id: place for place in (*shown, *unmapped)},
         course_trails={course.place_id: trail.place.id for trail in trails for course in trail.courses},
         attached={target: tuple(items) for target, items in links.items()},
         parks={park_key(place.name): place for place in mapped if place.row.source == AREAS},
@@ -427,17 +402,17 @@ def hidden_datasets(kinds: Iterable[Kind], zoom: float, span: float = 0.0) -> li
         zoom < least or (key == FACILITIES and span > MAX_FACILITY_SPAN))]
 
 
-def in_view(catalog: Catalog, bbox: tuple[float, float, float, float], kinds: Iterable[Kind], zoom: float) -> list[Place | Facility]:
+def shows_facilities(bbox: tuple[float, float, float, float], kinds: Iterable[Kind], zoom: float) -> bool:
     west, south, east, north = bbox
-    wanted, hidden = set(kinds), {PLACE_DATASETS[key][1] for key in hidden_datasets(kinds, zoom, max(east - west, north - south))}
-    found: list[Place | Facility] = [
+    return PLACE_DATASETS[FACILITIES][0] in kinds and FACILITIES not in hidden_datasets(kinds, zoom, max(east - west, north - south))
+
+
+def in_view(catalog: Catalog, bbox: tuple[float, float, float, float], kinds: Iterable[Kind], zoom: float) -> list[Place]:
+    west, south, east, north = bbox
+    wanted, hidden = set(kinds), {PLACE_DATASETS[key][1] for key in hidden_datasets(kinds, zoom)}
+    return [
         place for place in catalog.places if place.kind in wanted and place.icon not in hidden
         and west <= place.longitude <= east and south <= place.latitude <= north]
-    if PLACE_DATASETS[FACILITIES][0] in wanted and PLACE_DATASETS[FACILITIES][1] not in hidden:
-        (left, bottom), (right, top) = _cell(west, south), _cell(east, north)
-        found += [item for x in range(left, right + 1) for y in range(bottom, top + 1) for item in catalog.facilities.get((x, y), ())
-                  if west <= item.longitude <= east and south <= item.latitude <= north]
-    return found
 
 
 def _pixel(longitude: float, latitude: float, scale: float) -> tuple[float, float]:
@@ -523,27 +498,32 @@ class CatalogUnavailableError(RuntimeError):
 
 
 class PublicCatalog:
-    """목록 하나를 나눠 쓴다. 다시 읽는 일은 한 번에 하나만 하고, 그동안 다른 요청은 갖고 있던 목록을 쓴다."""
+    """목록 하나를 나눠 쓴다. 다시 읽는 일은 한 번에 하나만 뒤에서 하고, 그동안 모든 요청은 갖고 있던 목록을 쓴다."""
 
     def __init__(self) -> None:
         self._catalog: Catalog | None = None
         self._loaded_at = 0.0
         self._check_at = 0.0
-        #: 숲길 시설과 그것을 읽은 때의 성공 시각.
-        self._facilities: tuple[Any, Facilities] = (None, {})
         self._lock = asyncio.Lock()
+        self._renewing: asyncio.Task[None] | None = None
 
     async def get(self, sessions: async_sessionmaker[AsyncSession]) -> Catalog:
-        waiting = monotonic() < self._check_at
-        if self._catalog is not None and (waiting or self._lock.locked()):
+        if self._catalog is not None:
+            if monotonic() >= self._check_at and (self._renewing is None or self._renewing.done()):
+                self._renewing = asyncio.create_task(self._renew(sessions))
             return self._catalog
-        if waiting:
+        # 아직 읽은 목록이 없을 때만 기다린다.
+        await self._renew(sessions)
+        if self._catalog is None:
             raise CatalogUnavailableError
+        return self._catalog
+
+    async def _renew(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+        if monotonic() < self._check_at:
+            return
         async with self._lock:
-            if monotonic() < self._check_at:
-                if self._catalog is None:  # 방금 실패했다. 줄 서 있던 요청이 차례로 다시 읽지 않는다.
-                    raise CatalogUnavailableError
-                return self._catalog
+            if monotonic() < self._check_at:  # 앞 요청이 방금 읽었거나 실패했다. 줄 서 있던 요청이 차례로 다시 읽지 않는다.
+                return
             try:
                 async with asyncio.timeout(LOAD_SECONDS):
                     await self._refresh(sessions)
@@ -551,17 +531,6 @@ class PublicCatalog:
             except Exception as exc:
                 self._check_at = monotonic() + RETRY_SECONDS
                 logger.warning("공개 목록을 읽지 못했습니다: %s", type(exc).__name__)
-                if self._catalog is None:
-                    raise CatalogUnavailableError from exc
-            return self._catalog
-
-    async def warm(self, sessions: async_sessionmaker[AsyncSession]) -> None:
-        """첫 요청이 기다리지 않게 띄울 때 미리 읽는다. 숲길 시설이 많아 몇 초가 걸린다. 실패하면 첫 요청이 다시 읽는다."""
-        try:
-            async with self._lock, asyncio.timeout(LOAD_SECONDS):
-                await self._refresh(sessions)
-        except Exception as exc:  # noqa: BLE001 — 미리 읽기가 실패해도 서버는 뜬다.
-            logger.warning("공개 목록을 미리 읽지 못했습니다: %s", type(exc).__name__)
 
     async def _refresh(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         async with sessions() as session:
@@ -589,27 +558,10 @@ class PublicCatalog:
                 SourceFeature.name, SourceFeature.address, SourceFeature.attributes_json,
             ).join(SourceFeature, SourceFeature.id == SourceFeatureSupplement.supplement_id).where(
                 SourceFeature.source.in_(ATTACHED), SourceFeature.retired_at.is_(None)).order_by(SourceFeature.id))).all()
-            facilities = await self._load_facilities(session, [state for state in states if state.source == FACILITIES])
-        catalog = await asyncio.to_thread(build_catalog, signature, rows, attached, facilities)
+        catalog = await asyncio.to_thread(build_catalog, signature, rows, attached)
         self._catalog = replace(catalog, last_success={state.source: state.last_success_at for state in states},
                                 version=self._catalog.version + 1 if self._catalog else 1)
         self._loaded_at = monotonic()
-
-    async def _load_facilities(self, session: AsyncSession, state: Sequence[Any]) -> Facilities:
-        """자기 자료가 바뀌었을 때만 읽는다. 행을 조금씩 받아 한꺼번에 메모리에 올리지 않는다."""
-        known = tuple(map(tuple, state))
-        if not known or known != self._facilities[0]:
-            attributes = SourceFeature.attributes_json
-            code = attributes["place_type_code"].as_string()
-            found = await session.stream(select(
-                PlaceId.place_id, SourceFeature.name, SourceFeature.longitude, SourceFeature.latitude, code.label("code"),
-                attributes["trail_name"].as_string().label("trail_name"),
-            ).join(PlaceId, PlaceId.source_feature_id == SourceFeature.id).where(
-                PlaceId.is_primary.is_(True), SourceFeature.source == FACILITIES, SourceFeature.retired_at.is_(None),
-                SourceFeature.latitude.is_not(None), or_(code.is_(None), code.not_in(HIDDEN_FACILITIES)),
-            ).order_by(SourceFeature.id).execution_options(yield_per=2000))
-            self._facilities = known, group_facilities([row async for row in found])
-        return self._facilities[1]
 
 
 def _places() -> Any:
@@ -623,6 +575,26 @@ def _places() -> Any:
     ).join(PlaceId, PlaceId.source_feature_id == SourceFeature.id).outerjoin(AddressPosition, and_(
         # 주소가 바뀌었는데 아직 다시 찾지 못했으면 옛 주소의 좌표를 쓰지 않는다.
         AddressPosition.source_feature_id == SourceFeature.id, AddressPosition.address == SourceFeature.address))
+
+
+async def facilities_in(session: AsyncSession, bbox: tuple[float, float, float, float]) -> list[Facility]:
+    """화면 안의 숲길 시설. 위치 인덱스로 그 범위의 행만 읽는다."""
+    west, south, east, north = bbox
+    attributes = SourceFeature.attributes_json
+    code = attributes["place_type_code"].as_string()
+    rows = await session.execute(select(
+        PlaceId.place_id, SourceFeature.name, SourceFeature.longitude, SourceFeature.latitude, code.label("code"),
+        attributes["trail_name"].as_string().label("trail_name"),
+    ).join(PlaceId, PlaceId.source_feature_id == SourceFeature.id).where(
+        PlaceId.is_primary.is_(True), SourceFeature.source == FACILITIES, SourceFeature.retired_at.is_(None),
+        SourceFeature.latitude.between(south, north), SourceFeature.longitude.between(west, east),
+        or_(code.is_(None), code.not_in(HIDDEN_FACILITIES)),
+    ).order_by(SourceFeature.id))
+    found = []
+    for row in rows:
+        label = FACILITY_TYPES.get(row.code, PLACE_DATASETS[FACILITIES][2])
+        found.append(Facility(str(row.place_id), row.name, row.longitude, row.latitude, f"{label}, {row.trail_name}" if row.trail_name else label))
+    return found
 
 
 async def find_stored(session: AsyncSession, place_id: UUID) -> Any | None:
