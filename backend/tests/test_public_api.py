@@ -164,7 +164,7 @@ def test_clusters_do_not_depend_on_small_moves():
 
 
 def test_mountains_keep_their_names_from_the_region_zoom():
-    places = [public_catalog.Place(str(i), kind, "", "", str(i), 127 + i * 0.001, 37, "") for i, kind in enumerate(("trail", "forest", "park", "trail"))]
+    places = [public_catalog.Place(str(i), kind, kind, "", str(i), 127 + i * 0.001, 37, "") for i, kind in enumerate(("trail", "forest", "park", "trail"))]
     nation, region = public_catalog.clusters_of(places, 8.9), public_catalog.clusters_of(places, public_catalog.TRAIL_MIN_ZOOM)
     assert [sorted(cluster.members) for cluster in nation] == [[0, 1, 2, 3]] and [sorted(cluster.members) for cluster in region] == [[1, 2]]
 

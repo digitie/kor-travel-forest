@@ -19,9 +19,12 @@ from app.core.time_utils import now_utc
 from app.db.session import create_sync_engine
 from app.models import RuntimeSettingAudit, runtime_settings
 
-DATA_GO_KR = "data_go_kr_service_key"
+DATA_GO_KR, VWORLD = "data_go_kr_service_key", "vworld_api_key"
 #: 화면 순서의 허용 목록.
-KEYS = (ProviderKey(DATA_GO_KR, "공공데이터포털 공통 서비스 키(숲길 지점, 산사태 예보)", "DATA_GO_KR_SERVICE_KEY"),)
+KEYS = (
+    ProviderKey(DATA_GO_KR, "공공데이터포털 공통 서비스 키(숲길 지점, 산사태 예보)", "DATA_GO_KR_SERVICE_KEY"),
+    ProviderKey(VWORLD, "VWorld 서버 키(주소로 위치 찾기)", "VWORLD_API_KEY"),
+)
 KEY_ENV = credential_key_env_name("FOREST_")
 
 

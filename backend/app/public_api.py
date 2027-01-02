@@ -27,12 +27,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.conditional import accepts_gzip
 from app.core.geo_query import Bounds, bounds_query
-from app.core.time_utils import serialize_utc
+from app.core.time_utils import now_utc, serialize_utc
 from app.service_exports import begin_snapshot, end_snapshot
-from app.services import public_catalog as catalogs
+from app.services import public_catalog as catalogs, public_details as details
 from app.services.public_catalog import KINDS, Catalog, CatalogUnavailableError, Kind, Place, PublicCatalog
 from app.services.same_forests import borrowed, other_name
 from app.services.source_feature_identity import haversine_meters
+from app.services.source_feature_types import KST
 from app.services.source_features import DATASETS
 from app.services.source_geometry import to_geojson
 
@@ -50,6 +51,8 @@ LINE_TOLERANCE = 0.00004
 READ_SECONDS = 10
 #: 지도가 우리나라보다 넓게 보여도 이 안만 찾는다.
 KOREA = (123.0, 32.0, 133.0, 39.5)
+#: 상세에서 선을 함께 보이는 장소.
+LINED = (catalogs.TRAILS, "krforest_barrier_free_trails")
 START_METERS, LOOP_METERS, FACILITY_MARGIN = 400.0, 300.0, 0.005
 
 
@@ -320,9 +323,10 @@ async def _read[T](slots: asyncio.Semaphore, session: AsyncSession, action: Call
         raise _unavailable() from exc
 
 
-def _public(place: Place) -> dict[str, Any]:
+def _public(place: Place | catalogs.Facility) -> dict[str, Any]:
     return {"id": place.id, "kind": place.kind, "icon": place.icon, "name": place.name, "caption": place.caption,
-            "longitude": round(place.longitude, 5), "latitude": round(place.latitude, 5)}
+            "longitude": None if place.longitude is None else round(place.longitude, 5),
+            "latitude": None if place.latitude is None else round(place.latitude, 5)}
 
 
 def render_map(catalog: Catalog, bbox: tuple[float, float, float, float], kinds: list[Kind], zoom: float) -> PublicMap:
@@ -337,7 +341,8 @@ def render_map(catalog: Catalog, bbox: tuple[float, float, float, float], kinds:
                if not (truncated and index in member)],
         clusters=[PublicCluster(longitude=round(cluster.longitude, 5), latitude=round(cluster.latitude, 5),
                                 count=len(cluster.members), same_spot=catalogs.stays_together([places[i] for i in cluster.members])) for cluster in clusters],
-        hidden=[])
+        hidden=[PublicHidden(kind=catalogs.PLACE_DATASETS[key][0], label=catalogs.PLACE_DATASETS[key][2], min_zoom=catalogs.MIN_ZOOMS[key])
+                for key in catalogs.hidden_datasets(kinds, zoom, max(bbox[2] - bbox[0], bbox[3] - bbox[1]))])
 
 
 def _source(row: Any) -> PublicSource:
@@ -346,17 +351,27 @@ def _source(row: Any) -> PublicSource:
     return PublicSource(**{**values, "reference_date": row.attributes_json.get("reference_date") or values["reference_date"]})
 
 
-def render_place(catalog: Catalog, row: Any, place: Place | None) -> PublicPlaceDetail:
+def render_place(
+    catalog: Catalog, row: Any, place: Place | None, geometry: bytes | None = None, tolerance: float = LINE_TOLERANCE, *, now: datetime | None = None,
+) -> PublicPlaceDetail:
+    """`now`는 시간대가 없는 한국 시각이다."""
+    now = now or now_utc().astimezone(KST).replace(tzinfo=None)
     if row.source == catalogs.COURSES:
         kind, icon, label = "trail", "trail", "산길"
     else:
         kind, icon, label = (place.kind, place.icon, place.label) if place else catalogs.PLACE_DATASETS[row.source]
     trail_id = catalog.course_trails.get(str(row.place_id))
-    near = catalogs.nearest_trails(place, catalog.trails.values(), 5, NEARBY_METERS) if place and not row.retired_at else []
+    park = details.place_park(catalog, row)
+    in_park = row.source in (catalogs.AREAS, catalogs.TRAILS)
+    # 국립공원은 넓고 공단 탐방로는 그 공원의 길이라 가까운 산길을 따로 보이지 않는다.
+    near = catalogs.nearest_trails(place, catalog.trails.values(), 5, NEARBY_METERS) if (
+        place and place.longitude is not None and not row.retired_at and not in_park) else []
+    attached = details.attached_to(catalog, row, place)
     sites = place.repeated if place else ()
     phone, phone_source = borrowed(row, sites, "phone_number")
     homepage, homepage_source = borrowed(row, sites, "homepage_url", _homepage)
-    facts = place_facts(row.source, row.attributes_json)
+    facts = [*place_facts(row.source, row.attributes_json),
+             *(PublicFact(**fact) for fact in details.facts_of(details.added_facts(row.source, row.attributes_json, attached)))]
     if name := other_name(row.name, sites):
         facts.append(PublicFact(label="다른 이름", value=name))
     # 같은 자료의 옛 기록은 출처가 이미 적혀 있다.
@@ -364,12 +379,34 @@ def render_place(catalog: Catalog, row: Any, place: Place | None) -> PublicPlace
     if used := dict.fromkeys(source for source in (*named, phone_source, homepage_source) if source and source != row.source):
         facts.append(PublicFact(label="함께 쓴 자료", value=", ".join(DATASETS[source].attribution for source in used)))
     return PublicPlaceDetail(
-        id=str(row.place_id), kind=kind, icon=icon, label=label, name=row.name, longitude=row.longitude, latitude=row.latitude,
+        id=str(row.place_id), kind=kind, icon=icon, label=label, name=row.name,
+        longitude=place.longitude if place else row.longitude, latitude=place.latitude if place else row.latitude,
         address=row.address, phone_number=phone, homepage_url=homepage,
         operating_status=row.operating_status, facts=facts, source=_source(row),
         trail_id=trail_id, retired_at=serialize_utc(row.retired_at) if row.retired_at else None,
         nearby_trails=[PublicNearby(**_public(other), distance_meters=round(meters)) for other, meters in near],
-        location_source=None if row.longitude is None else "source", sections=[], controls=None, park=None, trails=[], lines=[])
+        location_source=place.located if place else None if row.longitude is None else "source",
+        sections=details.place_sections(catalog, row, attached, now.date()),
+        controls=details.controls_of(catalog, row, park, now) if in_park else None, park=details.park_link(catalog, row),
+        trails=details.park_trails(catalog, place) if place and row.source == catalogs.AREAS else [],
+        lines=_lines(geometry, tolerance) if geometry else [])
+
+
+def _kinds(key: str) -> list[Kind]:
+    """자료를 쓰는 종류. 상세에 붙는 자료는 붙는 장소의 종류다."""
+    supplement = DATASETS[key].supplement
+    used = [catalogs.PLACE_DATASETS[item][0] if item in catalogs.PLACE_DATASETS else "trail" for item in (supplement.targets if supplement else (key,))]
+    return list(dict.fromkeys(used))
+
+
+def render_sources(catalog: Catalog) -> PublicSourceList:
+    keys = [*((key, None) for key in catalogs.PLACE_DATASETS), *((catalogs.COURSES, item) for item in catalogs.TRAIL_SUBSETS),
+            *((key, None) for key in catalogs.ATTACHED)]
+    items = [PublicSourceState(
+        **catalogs.dataset_source(key, subset), group=catalogs.agency(DATASETS[key].attribution), kinds=_kinds(key),
+        collected_at=serialize_utc(when) if (when := catalog.last_success.get(key)) else None) for key, subset in keys]
+    groups = list(dict.fromkeys(item.group for item in items))
+    return PublicSourceList(items=sorted(items, key=lambda item: groups.index(item.group)))
 
 
 def _lines(data: bytes, tolerance: float) -> list[list[tuple[float, float]]]:
@@ -406,14 +443,15 @@ def render_trail(catalog: Catalog, trail: catalogs.Trail, geometries: dict[int, 
             descent_meters=values.get("descent_meters"), highest_meters=None if highest is None else round(highest),
             lowest_meters=None if lowest is None else round(lowest), profile=values.get("elevation_profile"),
             is_loop=haversine_meters((start[1], start[0]), (end[1], end[0])) <= LOOP_METERS,
-            part_count=values["part_count"], lines=lines, sections=[]))
+            part_count=values["part_count"], lines=lines, sections=details.course_sections(catalog, course.feature_id)))
     margin = FACILITY_MARGIN
     around = [place for place in catalog.places if place.icon in {"information", "shelter"}
               and west - margin <= place.longitude <= east + margin and south - margin <= place.latitude <= north + margin]
     return PublicTrail(
         id=trail.place.id, name=trail.place.name, longitude=round(trail.place.longitude, 5), latitude=round(trail.place.latitude, 5),
         source=PublicSource(**catalogs.dataset_source(catalogs.COURSES, trail.subset)), courses=courses,
-        facilities=[PublicPlace(**_public(place)) for place in around], sections=[], park=None)
+        facilities=[PublicPlace(**_public(place)) for place in around],
+        sections=details.mountain_sections(catalog, trail), park=details.mountain_park_link(catalog, trail))
 
 
 def _packed(model: BaseModel) -> tuple[bytes, str]:
@@ -421,11 +459,11 @@ def _packed(model: BaseModel) -> tuple[bytes, str]:
     return gzip.compress(body, 6, mtime=0), f'W/"{sha256(body).hexdigest()[:32]}"'
 
 
-def _pack_trail(catalog: Catalog, trail: catalogs.Trail, geometries: dict[int, bytes]) -> tuple[bytes, str]:
-    """긴 둘레길은 상한에 맞을 때까지 선의 오차를 두 배씩 늘린다."""
+def _pack_lines(render: Callable[[float], BaseModel]) -> tuple[bytes, str]:
+    """긴 길은 상한에 맞을 때까지 선의 오차를 두 배씩 늘린다."""
     tolerance = LINE_TOLERANCE
     while True:
-        packed = _packed(render_trail(catalog, trail, geometries, tolerance))
+        packed = _packed(render(tolerance))
         if len(packed[0]) <= MAX_TRAIL_BYTES or tolerance > 0.001:
             return packed
         tolerance *= 2
@@ -450,8 +488,10 @@ DEFAULT_KINDS: list[Kind] = [kind for kind in KINDS if kind != "restroom"]
 
 def build_public_router(
     get_db: Callable[..., AsyncIterator[AsyncSession]], get_sessions: Callable[..., async_sessionmaker[AsyncSession]],
+    catalog_store: PublicCatalog | None = None,
 ) -> APIRouter:
-    catalog_store, reading, running = PublicCatalog(), asyncio.Semaphore(MAX_READING), 0
+    catalog_store = catalog_store or PublicCatalog()
+    reading, running = asyncio.Semaphore(MAX_READING), 0
     #: 산길은 선을 읽고 줄이는 데 오래 걸려 만든 응답을 두고 쓴다. 다 합쳐 5MB쯤이다.
     trail_cache: dict[tuple[int, str], tuple[bytes, str]] = {}
 
@@ -503,11 +543,8 @@ def build_public_router(
     @router.head("/sources", include_in_schema=False)
     @router.get("/sources", response_model=PublicSourceList)
     async def public_sources(request: Request, catalog: Catalog = Depends(current)) -> Response:
-        """지도에 쓴 자료의 출처, 기준일, 받은 시각."""
-        return _respond(request, _packed(PublicSourceList(items=[PublicSourceState(
-            **catalogs.dataset_source(key, subset), group=DATASETS[key].attribution.split()[0], kinds=["trail" if key == catalogs.COURSES else catalogs.PLACE_DATASETS[key][0]],
-            collected_at=serialize_utc(when) if (when := catalog.last_success.get(key)) else None)
-            for key, subset in [*((key, None) for key in catalogs.PLACE_DATASETS), *((catalogs.COURSES, item) for item in catalogs.TRAIL_SUBSETS)]])))
+        """지도에 쓴 자료의 출처, 기준일, 받은 시각. 같은 기관의 자료를 이어서 준다."""
+        return _respond(request, _packed(render_sources(catalog)))
 
     @router.head("/places/{place_id}", include_in_schema=False)
     @router.get("/places/{place_id}", response_model=PublicPlaceDetail, responses=NOT_FOUND)
@@ -522,7 +559,13 @@ def build_public_router(
             if row is None:
                 raise HTTPException(404, "없는 장소입니다.")
             place = catalog.by_id.get(str(row.place_id))
-        return _respond(request, _packed(render_place(catalog, row, place)))
+            if place is None and row.source == catalogs.FACILITIES and not row.retired_at:
+                place = catalogs.place_of(row)
+        if row.source not in LINED:
+            return _respond(request, _packed(render_place(catalog, row, place)))
+        geometry = (await _read(reading, session, lambda: catalogs.course_geometries(session, [row.id]))).get(row.id)
+        return _respond(request, await to_thread.run_sync(
+            _pack_lines, lambda tolerance: render_place(catalog, row, place, geometry, tolerance)))
 
     @router.head("/trails/{trail_id}", include_in_schema=False)
     @router.get("/trails/{trail_id}", response_model=PublicTrail, responses=NOT_FOUND)
@@ -537,7 +580,7 @@ def build_public_router(
         if (packed := trail_cache.get(key)) is None:
             geometries = await _read(reading, session, lambda: catalogs.course_geometries(
                 session, [course.feature_id for course in trail.courses]))
-            packed = await to_thread.run_sync(_pack_trail, catalog, trail, geometries)
+            packed = await to_thread.run_sync(_pack_lines, lambda tolerance: render_trail(catalog, trail, geometries, tolerance))
             for old in [old for old in trail_cache if old[0] != key[0]]:
                 del trail_cache[old]
             trail_cache[key] = packed

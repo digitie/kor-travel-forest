@@ -91,6 +91,7 @@ HOST_TARGETS: tuple[tuple[str, str], ...] = (
     ("api.data.go.kr", "data.go.kr"),
     ("api.odcloud.kr", "data.go.kr"),
     ("data.go.kr", "data.go.kr"),
+    ("vworld.kr", "vworld"),
     ("telegram.org", "telegram"),
 )
 
@@ -133,7 +134,7 @@ def _secret_variants(value: str) -> set[str]:
 
 def configured_secrets(settings: Any) -> tuple[str, ...]:
     names = (
-        "data_go_kr_service_key",
+        "data_go_kr_service_key", "vworld_api_key",
         "forest_admin_write_token", "forest_service_export_token", "forest_service_export_token_next",
     )
     raw = {str(getattr(settings, name, None) or "").strip() for name in names}

@@ -15576,7 +15576,7 @@
     },
     "/v1/public/sources": {
       "get": {
-        "description": "지도에 쓴 자료의 출처, 기준일, 받은 시각.",
+        "description": "지도에 쓴 자료의 출처, 기준일, 받은 시각. 같은 기관의 자료를 이어서 준다.",
         "operationId": "public_sources_v1_public_sources_get",
         "responses": {
           "200": {

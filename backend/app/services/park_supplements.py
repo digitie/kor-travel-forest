@@ -269,7 +269,7 @@ def _plain(name: str) -> str:
     return _COURSE_SUFFIX.sub("", "~".join(path_of(name)))
 
 
-def _park_name(name: str | None) -> str:
+def park_key(name: str | None) -> str:
     return re.sub(r"\s|국립공원$", "", name or "")
 
 
@@ -278,12 +278,12 @@ def _national_parks(places: Iterable[LinkRow]) -> dict[str, list[int]]:
     found: dict[str, list[int]] = defaultdict(list)
     for place in places:
         if place.source == AREAS and place.attributes.get("area_kind") == "national_park":
-            found[_park_name(place.name)].append(place.id)
+            found[park_key(place.name)].append(place.id)
     return found
 
 
 def _park_links(row: LinkRow, parks: Mapping[str, list[int]], match: str = "park") -> Iterator[Link]:
-    yield from (Link(row.id, place, match) for place in parks.get(_park_name(row.attributes.get("park_name")), ()))
+    yield from (Link(row.id, place, match) for place in parks.get(park_key(row.attributes.get("park_name")), ()))
 
 
 def _trails(places: Iterable[LinkRow]) -> dict[str, list[LinkRow]]:
@@ -308,7 +308,7 @@ def match_trails(rows: Sequence[LinkRow], places: Sequence[LinkRow]) -> Iterator
             continue
         path, found = path_of(row.name), False
         ways = (path, path[::-1])
-        for trail, name, sections in paths.get(_park_name(row.attributes.get("park_name")), ()) if len(path) >= 2 else ():
+        for trail, name, sections in paths.get(park_key(row.attributes.get("park_name")), ()) if len(path) >= 2 else ():
             match = "name" if name in ways else "section" if any(
                 _within(way, whole) for way in ways for whole in (name, *sections)) else None
             if match:
@@ -325,7 +325,7 @@ def match_visit_courses(rows: Sequence[LinkRow], places: Sequence[LinkRow]) -> I
         for trail in trails:
             names[park, _plain(trail.name)].append(trail.id)
     for row in rows:
-        found = names.get((_park_name(row.attributes.get("park_name")), _plain(row.name)), ())
+        found = names.get((park_key(row.attributes.get("park_name")), _plain(row.name)), ())
         if len(found) == 1:
             yield Link(row.id, found[0], "name")
         else:
@@ -341,10 +341,10 @@ def match_parks(rows: Sequence[LinkRow], places: Sequence[LinkRow]) -> Iterator[
 # 시설에 붙이기 -------------------------------------------------------------------------------------------------------
 
 
-def _facility_park(place: LinkRow) -> str | None:
-    """시설의 국립공원. 대피소 자료에는 코드 대신 `지리산경남` 같은 사무소 이름이 있다."""
-    office = place.attributes.get("park_office_name") or ""
-    return PARK_BY_OFFICE.get(str(place.attributes.get("park_office_code"))) or next(
+def office_park(attributes: Mapping[str, Any]) -> str | None:
+    """사무소로 안 국립공원. 대피소 자료에는 코드 대신 `지리산경남` 같은 사무소 이름이 있다."""
+    office = attributes.get("park_office_name") or ""
+    return PARK_BY_OFFICE.get(str(attributes.get("park_office_code"))) or next(
         (park for park in _PARKS if office.startswith(park)), None)
 
 
@@ -369,8 +369,8 @@ def match_facilities(rows: Sequence[LinkRow], places: Sequence[LinkRow]) -> Iter
                 names[park_of(item), _facility_kind(item), name].append(item.id)
         return found
 
-    theirs = index(places, _facility_park)
-    ours = index(rows, lambda row: _park_name(row.attributes.get("park_name")))
+    theirs = index(places, lambda place: office_park(place.attributes))
+    ours = index(rows, lambda row: park_key(row.attributes.get("park_name")))
     linked: set[int] = set()
     for mine, listed in zip(ours, theirs, strict=True):
         for key, found in mine.items():

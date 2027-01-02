@@ -48,7 +48,8 @@ from app.services.collection_failures import (
 )
 from app.services.upstream_errors import sanitize_upstream_error
 from app.services.schema_drift import SOURCE_SCHEMA_DRIFT, is_schema_drift_error, mentions_schema_drift
-from app.services.provider_keys import DATA_GO_KR, worker_keys
+from app.services.provider_keys import DATA_GO_KR, VWORLD, worker_keys
+from app.services.address_positions import ADDRESS_DATASETS, locate_addresses
 from app.services.source_features import ADDED_DATASETS, DATASETS, SourceFeatureCollectionService
 from app.services.source_feature_types import SourceDataset
 from app.services.field_completeness import (
@@ -134,7 +135,7 @@ _PASSTHROUGH_ERRORS = (KeyboardInterrupt, SystemExit, DagsterExecutionInterrupte
 def _secret_forms() -> list[str]:
     try:
         settings = get_settings()
-        secrets = [settings.data_go_kr_service_key, settings.forest_admin_write_token, settings.forest_service_export_token,
+        secrets = [settings.data_go_kr_service_key, settings.vworld_api_key, settings.forest_admin_write_token, settings.forest_service_export_token,
                    settings.forest_service_export_token_next]
         # 외부 API 키는 환경 설정의 값과 이 프로세스가 읽은 저장값을 모두 가린다.
         secrets.extend(worker_keys(settings).secret_values())
@@ -366,17 +367,26 @@ async def _run_with_session_body(
 def _settings(dataset: SourceDataset) -> Settings:
     """이 수집에 쓸 설정. 키가 필요한 수집만 저장소에서 키를 읽는다.
 
-    저장한 키를 읽지 못하면 비워 둔다. 수집은 `MissingServiceKeyError`로 실패하고 실행 기록에 남는다.
+    저장한 키를 읽지 못하면 비워 둔다. 공공데이터포털 키가 없으면 수집은 `MissingServiceKeyError`로 실패하고 실행 기록에 남는다.
+    VWorld 키가 없으면 주소로 위치를 찾지 않을 뿐 수집은 성공한다.
     """
     settings = get_settings()
-    if not dataset.needs_service_key:
-        return settings
-    try:
-        key = worker_keys(settings).get(DATA_GO_KR)
-    except ProviderKeyUnavailable as exc:
-        logging.getLogger(__name__).error("provider_key_unavailable source=%s code=%s", dataset.key, exc.code)
-        key = None
-    return settings.model_copy(update={DATA_GO_KR: key})
+    keys = {}
+    for name in ((DATA_GO_KR,) if dataset.needs_service_key else ()) + ((VWORLD,) if dataset.key in ADDRESS_DATASETS else ()):
+        try:
+            keys[name] = worker_keys(settings).get(name)
+        except ProviderKeyUnavailable as exc:
+            logging.getLogger(__name__).error("provider_key_unavailable source=%s code=%s", dataset.key, exc.code)
+            keys[name] = None
+    return settings.model_copy(update=keys) if keys else settings
+
+
+async def _collect(session: AsyncSession, settings: Settings, dataset: SourceDataset) -> dict[str, Any]:
+    """수집을 마친 뒤 좌표가 없는 곳의 위치를 찾는다. 수집의 성공은 이미 저장했다."""
+    result = await SourceFeatureCollectionService(settings, dataset).collect(session)
+    if dataset.key in ADDRESS_DATASETS:
+        result["positions"] = await locate_addresses(session, settings, dataset.key, run_id=result["run_id"])
+    return result
 
 
 #: 회수 keyset 위치. sensor cursor는 common 정체 시계가 소유하므로 code-server 프로세스에 둔다.
@@ -435,7 +445,7 @@ _stopped_schedule = schedule_factory(
 
 
 #: 진행 로그를 Dagster 실행 화면으로 넘기는 logger. 공용 실행 worker는 root 수준이 WARNING이라 그냥 두면 보이지 않는다.
-PROGRESS_LOGGERS = ("app.services.source_features", "app.services.trail_points", "app.services.provider_transport")
+PROGRESS_LOGGERS = ("app.services.address_positions", "app.services.source_features", "app.services.trail_points", "app.services.provider_transport")
 #: 자동 재실행을 예약한 실행의 tag. 값은 `다시 실행할 시각(epoch 초):예약한 실행 ID`다. Dagster 화면에서 다시 실행하면 tag가 새 실행에
 #: 물려지므로, 실행 ID가 자기 것일 때만 예약으로 본다.
 RERUN_AT_TAG = "kortravelforest/rerun_at"
@@ -476,18 +486,19 @@ def _source_feature_job(dataset: SourceDataset):
         with collection_owner(context.run_id, context.instance):
             try:
                 settings = _settings(dataset)
-                secrets = (settings.data_go_kr_service_key, *worker_keys(settings).secret_values())
+                secrets = (settings.data_go_kr_service_key, settings.vworld_api_key, *worker_keys(settings).secret_values())
                 install_request_log_redaction(secrets)
-                service = SourceFeatureCollectionService(settings, dataset)
                 with forward_logs(PROGRESS_LOGGERS, context.log.log, secrets):
                     result = _run_field_gated(lambda: asyncio.run(_run_with_session(
-                        settings, service.collect, max_runtime_seconds=_RUN_LIMITS.get(context.job_name, MAX_RUNTIME_SECONDS))))
+                        settings, _collect, settings, dataset, max_runtime_seconds=_RUN_LIMITS.get(context.job_name, MAX_RUNTIME_SECONDS))))
             except Exception as exc:
                 _plan_rerun(context, exc)
                 raise
             metadata = _apply_field_completeness(context, result, {
                 "status": result["status"], "collection_run_id": result["run_id"]})
             metadata.update({key: result[key] for key in ("received", "stored", "added", "changed", "retired")})
+            if positions := result.get("positions"):
+                metadata["주소로 위치 찾기"] = positions
             context.add_output_metadata(metadata)
             context.log.info("%s 수집: %s", dataset.title, result)
             return result

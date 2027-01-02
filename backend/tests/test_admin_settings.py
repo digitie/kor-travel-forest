@@ -96,14 +96,14 @@ def test_shared_key_contract(test_settings: Settings, store: type, case) -> None
 
 def test_saved_key_applies_to_the_api_and_is_audited_without_the_value(tmp_path: Path) -> None:
     with TestClient(create_app(_settings(tmp_path))) as client:
-        [before] = client.get("/v1/admin/settings", headers=HEADERS).json()["provider_keys"]
+        [before, _vworld] = client.get("/v1/admin/settings", headers=HEADERS).json()["provider_keys"]
         assert (before["key"], before["source"], before["env_var"]) == (DATA_GO_KR, "env", "DATA_GO_KR_SERVICE_KEY")
         saved = _save(client, SAVED_KEY)
         assert saved.status_code == 200 and SAVED_KEY not in saved.text
-        [item] = saved.json()["provider_keys"]
+        [item, _vworld] = saved.json()["provider_keys"]
         assert (item["source"], item["status"]["hint"], item["updated_by"]) == ("db", "9876", "ops-admin")
         assert client.app.state.provider_keys.peek(DATA_GO_KR) == SAVED_KEY
-        [cleared] = _save(client, None).json()["provider_keys"]
+        [cleared, _vworld] = _save(client, None).json()["provider_keys"]
         assert cleared["source"] == "env"
         assert _audits(client) == [
             ("ops-admin", "provider_key.set", {"key": DATA_GO_KR}),

@@ -212,6 +212,26 @@ class SourceFeatureSupplement(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class AddressPosition(Base):
+    """좌표가 없는 장소를 주소로 찾은 결과(`app/services/address_positions.py`). 원천 자료와 섞지 않는다. 지도에 못 올리면 이유를 적는다."""
+
+    __tablename__ = "address_positions"
+    __table_args__ = (
+        CheckConstraint("(result = 'found') = (latitude IS NOT NULL AND longitude IS NOT NULL)", name="ck_address_positions_found"),)
+
+    source_feature_id: Mapped[int] = mapped_column(ForeignKey("source_features.id", ondelete="CASCADE"), primary_key=True)
+    #: 찾을 때의 주소. 지금 주소와 다르면 쓰지 않고 다시 찾는다.
+    address: Mapped[str] = mapped_column(Text)
+    #: `road`(도로명), `parcel`(지번). 찾지 않았으면 비어 있다.
+    method: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    #: `found` 또는 지도에 올리지 않은 이유.
+    result: Mapped[str] = mapped_column(String(20))
+    matched_address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class PlaceId(Base):
     """밖에 알리는 장소 번호. 한 항목에 여럿일 수 있고 그중 하나가 대표다(ADR-023).
 
