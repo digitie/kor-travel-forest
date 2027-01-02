@@ -40,6 +40,7 @@ KEEP_EXACT = frozenset({
     "docs/openapi.json",  # export_openapi.py --check, test_lifespan
     "docs/current-state.md",  # test_docs_current_paths
     "docs/runbooks/deployment.md",  # test_docs_current_paths
+    "docs/design/2027-01-02-public-new-data-examples.json",  # test_public_api
     "docs/architecture/added-sources.md",  # test_added_sources
     "docs/architecture/shared-db-dagster.md",  # test_deploy_prod_remote_guard
     "packages/kor-travel-forest-web/package.json",  # test_required_checks
