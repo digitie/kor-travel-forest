@@ -199,6 +199,19 @@ class SourceFeature(Base):
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class SourceFeatureSupplement(Base):
+    """보강 자료의 항목을 어느 장소에 붙였는지. 수집할 때마다 규칙으로 다시 만든다(`app/services/supplements.py`)."""
+
+    __tablename__ = "source_feature_supplements"
+    __table_args__ = (Index("ix_source_feature_supplements_target", "target_id"),)
+
+    supplement_id: Mapped[int] = mapped_column(ForeignKey("source_features.id", ondelete="CASCADE"), primary_key=True)
+    target_id: Mapped[int] = mapped_column(ForeignKey("source_features.id", ondelete="CASCADE"), primary_key=True)
+    #: 붙인 근거(`name`, `section`, `park` 등).
+    match: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class PlaceId(Base):
     """밖에 알리는 장소 번호. 한 항목에 여럿일 수 있고 그중 하나가 대표다(ADR-023).
 

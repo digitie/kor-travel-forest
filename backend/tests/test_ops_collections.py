@@ -30,6 +30,7 @@ TOKEN = "v" * 40
 PG_URL = os.getenv("TEST_DATABASE_URL", "")
 needs_pg = pytest.mark.skipif(not PG_URL.startswith("postgres") or os.getenv("KOR_TRAVEL_FOREST_TEST_DATABASE") != "1",
                              reason="PostgreSQL 운영 콘솔 통합 시험")
+TRAIL_CONTROL = "trail_control_collection_job_schedule"
 SHELTER, LANDSLIDE = "shelter_collection_job_schedule", "landslide_forecast_collection_job_schedule"
 
 
@@ -49,6 +50,12 @@ def test_only_the_day_and_time_of_monthly_collections_can_change(spec) -> None:
         found = stored_cron_problem(spec, cron, default_cron=default)
         return found and found.code
 
+    if spec.schedule == TRAIL_CONTROL:
+        # 날마다 받는 자료는 시각만 바꾼다.
+        assert problem("30 2 * * *") is None
+        for cron in ("30 2 20 * *", "30 2,14 * * *", "30 2 * * 1"):
+            assert problem(cron) == "SCHEDULE_LOCKED", cron
+        return
     assert problem("30 2 20 * *") is None
     # 더 자주, 더 드물게, 2월에 빠지는 날은 모두 월 1회가 아니다.
     for cron in ("30 2 5,20 * *", "30 2 * * 1", "30 2 20 */2 *", "30 2 30 * *"):

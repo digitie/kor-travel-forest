@@ -111,7 +111,7 @@ class ExportSourceDataset(BaseModel):
     title: str
     provider: str
     entity_type: str
-    kind: Literal["place", "route", "area", "notice"]
+    kind: Literal["place", "route", "area", "notice", "supplement"] = Field(description="`supplement`는 다른 장소에 붙이는 자료다. 장소 번호가 없다")
     category: str = Field(description="kor-travel-map 분류 코드")
     attribution: str
     source_url: str
@@ -202,7 +202,28 @@ class ExportPlace(BaseModel):
     retired_at: datetime | None = Field(default=None, description="원천에서 사라진 것을 확인한 시각. 나머지 값은 마지막으로 받은 내용이다")
 
 
+class ExportPlaceSupplement(BaseModel):
+    """다른 자료가 이 장소에 대해 알려 주는 것. 그 자료의 출처와 주의를 함께 보여 준다."""
+
+    dataset: str
+    title: str = Field(description="자료 이름")
+    name: str
+    match: str = Field(description="붙인 근거. `name` 이름이 같음, `section` 이 길의 일부 구간, `park` 이 국립공원 전체의 자료")
+    address: str | None = None
+    phone_number: str | None = None
+    homepage_url: str | None = None
+    attributes: dict = Field(description="자료별 값. 값이 없으면 null이다")
+    attribution: str = Field(description="화면에 적을 출처")
+    source_url: str
+    reference_date: str | None = Field(default=None, description="자료가 말하는 날")
+    caution: str | None = Field(default=None, description="값과 함께 보여 줄 주의")
+    collected_at: datetime | None = Field(description="이 자료를 제공기관에서 마지막으로 받은 시각. 화면에 함께 보여 주어 오래된 값을 지금 값으로 읽지 않게 한다")
+    changed_at: datetime
+
+
 class ExportPlaceDetail(ExportPlace):
+    supplements: list[ExportPlaceSupplement] = Field(default=[], description="이 장소에 붙인 보강 자료. 해가 적힌 자료는 새로운 것이 앞이다")
+    supplements_truncated: bool = Field(default=False, description="보강 자료가 더 있는데 앞에서부터 잘랐다")
     aliases: list[UUID] = Field(description="같은 장소를 가리키는 다른 번호")
     geometry: ExportSourceGeometry | None = None
 

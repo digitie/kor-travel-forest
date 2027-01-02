@@ -1,4 +1,4 @@
-"""산림청·국립공원공단 파일 자료를 받는 공통 처리. 공개 파일이라 서비스키가 필요 없다.
+"""산림청·국립공원공단 자료를 받는 공통 처리. 파일은 공개라 서비스키가 필요 없고, 목록 API는 있어야 한다.
 
 두 라이브러리(`python-krforest-api`, `python-knps-api`)는 파일을 받아 읽는 일을 한 번에 한다. 읽지 못한 파일은 다시 받아도 같으므로
 원천 형식 오류(`SourceFileError`)로 바꾼다. 연결과 서버 오류는 그대로 올려 재시도 규칙이 판단하게 한다.
@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -14,13 +15,15 @@ from knps import KnpsClient
 from knps.exceptions import KnpsApiError
 from krforest import ForestClient
 from krforest.catalog import FOREST_GO_FILE_DOWNLOAD_HISTORY_URL, FOREST_GO_FILE_DOWNLOAD_POPUP_URL
-from krforest.exceptions import ForestApiError
+from krforest.exceptions import ForestApiError, ForestServerError
 
-from app.services.collection_failures import SourceFileError
+from app.core.time_utils import now_utc
+from app.services.collection_failures import MissingServiceKeyError, SourceFileError
 from app.services.provider_transport import ProviderTransport
 from app.services.schema_drift import is_schema_drift_error
 from app.services.source_feature_identity import current_sido_name, is_sido_name, normalize_korean_text
-from app.services.source_feature_types import FetchContext, Fetched
+from app.services.source_feature_types import KST, FetchContext, Fetched
+from app.services.source_rows import Table
 
 DOWNLOAD_TIMEOUT_SECONDS = 60
 #: 받은 파일을 읽지 못했거나 자료가 비었다는 라이브러리의 분류.
@@ -43,13 +46,14 @@ async def _read(context: FetchContext, read: Callable[[], Awaitable[Sequence[Any
 
 async def fetch_krforest(
     context: FetchContext, call: Callable[[ForestClient], Awaitable[Sequence[Any]]],
-    *, transport: httpx.AsyncBaseTransport | None = None,
+    *, api_key: str | None = None, transport: httpx.AsyncBaseTransport | None = None,
 ) -> Fetched:
+    """키를 주면 목록 API를, 주지 않으면 공개 파일을 읽는 클라이언트로 부른다."""
     async def read() -> Sequence[Any]:
         # 산림청은 파일을 주기 전에 안내 화면과 이력 등록을 거친다. 두 주소의 HTML은 정상 응답이다.
         borrowed = ProviderTransport(
             transport, html_urls=(FOREST_GO_FILE_DOWNLOAD_POPUP_URL, FOREST_GO_FILE_DOWNLOAD_HISTORY_URL))
-        client = ForestClient(http_transport=borrowed, files_only=True, timeout=DOWNLOAD_TIMEOUT_SECONDS)
+        client = ForestClient(api_key=api_key, http_transport=borrowed, files_only=api_key is None, timeout=DOWNLOAD_TIMEOUT_SECONDS)
         try:
             return await call(client)
         finally:
@@ -61,11 +65,11 @@ async def fetch_krforest(
 
 async def fetch_knps(
     context: FetchContext, call: Callable[[KnpsClient], Awaitable[Sequence[Any]]],
-    *, transport: httpx.AsyncBaseTransport | None = None,
+    *, api_key: str | None = None, transport: httpx.AsyncBaseTransport | None = None,
 ) -> Fetched:
     async def read() -> Sequence[Any]:
         borrowed = ProviderTransport(transport)
-        client = KnpsClient(http_transport=borrowed, timeout=DOWNLOAD_TIMEOUT_SECONDS)
+        client = KnpsClient(api_key=api_key, http_transport=borrowed, timeout=DOWNLOAD_TIMEOUT_SECONDS)
         try:
             return await call(client)
         finally:
@@ -73,6 +77,67 @@ async def fetch_knps(
             await borrowed.aclose()
 
     return await _read(context, read)
+
+
+def service_key(context: FetchContext) -> str:
+    """공공데이터포털 키. 없으면 부르지 않고 키 문제로 끝낸다."""
+    key = context.settings.data_go_kr_service_key
+    if not key:
+        raise MissingServiceKeyError(f"{context.source}: DATA_GO_KR_SERVICE_KEY를 쓸 수 없습니다(없거나 저장한 값을 읽지 못함)")
+    return key
+
+
+async def fetch_knps_rows(context: FetchContext, name: str, *, transport: httpx.AsyncBaseTransport | None = None) -> Fetched:
+    """국립공원공단 목록 API 하나의 모든 행. 건수가 맞지 않으면 처음부터 다시 받는다."""
+    fetched = await fetch_knps(context, lambda client: client.openapi.read_rows(name), api_key=service_key(context), transport=transport)
+    return Fetched(Table(tuple(fetched.items)), {"source_rows": len(fetched.items)})
+
+
+async def fetch_krforest_rows(
+    context: FetchContext, name: str, key: str, *, page_size: int = 100, transport: httpx.AsyncBaseTransport | None = None,
+) -> Fetched:
+    """산림청 목록 API 하나의 모든 행. 건수가 맞지 않으면 처음부터 다시 받는다.
+
+    쪽을 넘기는 사이 순서가 밀리면 한 행이 겹치고 다른 행이 빠져도 건수는 맞는다. 번호(`key`)가 겹치면 이때도 처음부터 다시 받는다.
+    """
+    async def read(client: ForestClient) -> Sequence[Any]:
+        rows = await client.read_rows(name, page_size=page_size)
+        numbers = [row[key] for row in rows if row.get(key)]
+        if len(set(numbers)) != len(numbers):
+            raise ForestServerError(f"{name}: 번호가 겹치는 행이 있습니다", endpoint=name, failure_kind="page_mismatch")
+        return rows
+
+    fetched = await fetch_krforest(context, read, api_key=service_key(context), transport=transport)
+    return Fetched(Table(tuple(fetched.items)), {"source_rows": len(fetched.items)})
+
+
+async def _table(context: FetchContext, fetch: Callable[..., Awaitable[Fetched]], key: str, **options: Any) -> tuple[Table, dict[str, Any]]:
+    files: list[Any] = []
+
+    async def read(client: Any) -> Sequence[Any]:
+        files[:] = [await client.files.current_file(key)]
+        return await client.files.read_table_rows(key, file=files[0])
+
+    rows = (await fetch(context, read, **options)).items
+    table = Table(tuple(rows), files[0].reference_date, today=now_utc().astimezone(KST).date())
+    return table, {"file_id": files[0].file_id, "file_title": files[0].title, "file_rows": len(rows)}
+
+
+async def fetch_knps_table(context: FetchContext, key: str, *, transport: httpx.AsyncBaseTransport | None = None) -> Fetched:
+    """국립공원공단의 표 파일 하나. 포털에 지금 올라온 파일을 묻고 그 파일을 받는다."""
+    return Fetched(*await _table(context, fetch_knps, key, transport=transport))
+
+
+async def fetch_krforest_table(
+    context: FetchContext, key: str, *others: str, transport: httpx.AsyncBaseTransport | None = None,
+) -> Fetched:
+    """산림 관련 표 파일 하나. `others`는 함께 읽어 값을 더할 파일이다."""
+    table, provenance = await _table(context, fetch_krforest, key, transport=transport)
+    if not others:
+        return Fetched(table, provenance)
+    found = [await _table(context, fetch_krforest, other, transport=transport) for other in others]
+    return Fetched(replace(table, others=tuple(part for part, _details in found)),
+                   {**provenance, "others": {other: details for other, (_part, details) in zip(others, found, strict=True)}})
 
 
 def sido_of(address: str | None) -> str | None:

@@ -1,0 +1,9 @@
+## 2027-01-02 — 숲·산 보강 자료 첫 묶음
+
+- 제공기관 자료 27건을 데이터셋 23종으로 더했다. 14종은 이미 있는 장소에 붙이고 9종은 새 장소다. 목록과 규칙은 [숲·산 보강 자료](architecture/added-sources.md)에 있다.
+- 호출과 해석은 python-knps-api [#31](https://github.com/digitie/python-knps-api/pull/31)·[#33](https://github.com/digitie/python-knps-api/pull/33), python-krforest-api [#22](https://github.com/digitie/python-krforest-api/pull/22), python-krmount-api [#5](https://github.com/digitie/python-krmount-api/pull/5)에서 했다.
+- 붙인 짝을 적는 표 `source_feature_supplements`(`0006`)를 더했다. 이름이 비슷하다고 붙이지 않고, 붙이지 못한 수를 실행 기록에 남긴다.
+- 탐방로 통제만 날마다 받고 나머지는 한 달에 한 번 받는다. 일정은 모두 정지 상태이고 재시도 센서는 두지 않았다.
+- 공개 파일과 API 표본을 시험 DB에 넣어 23종 가운데 20종의 저장과 짝을 확인했다. 붙은 수와 못 붙은 수는 위 문서의 `확인한 값`에 있다.
+- 둘레길 구간(15158968)과 100대 명산 봉우리(15097953)는 실제 응답을 확인하지 못했다.
+- 다음: 승인 난 자료부터 한 번씩 받아 붙인 수를 확인하고 일정을 켠다.

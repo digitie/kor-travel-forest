@@ -45,7 +45,7 @@ def forest_place_id(source: str, source_entity_id: str) -> UUID:
     return uuid5(PLACE_NAMESPACE, f"{source}|{source_entity_id}")
 
 
-async def _touch(session: AsyncSession, feature_ids: Iterable[int], now: datetime) -> None:
+async def touch(session: AsyncSession, feature_ids: Iterable[int], now: datetime) -> None:
     """번호나 번호에 붙은 것이 달라진 항목이다. 장소를 보관하는 쪽이 다시 읽게 한다."""
     ids = sorted(set(feature_ids))
     for start in range(0, len(ids), _BATCH):
@@ -67,7 +67,7 @@ async def assign_place_ids(session: AsyncSession, source: str, now: datetime) ->
         select(PlaceId.place_id, PlaceId.source_feature_id).where(PlaceId.place_id.in_(asked[start:start + _BATCH])))).all()}
     for number, holder in moved.items():
         if numbers[number].retired_at is None:
-            await _touch(session, [holder, numbers[number].id], now)
+            await touch(session, [holder, numbers[number].id], now)
             await session.execute(update(PlaceId).where(PlaceId.place_id == number).values(
                 source_feature_id=numbers[number].id, is_primary=True).execution_options(synchronize_session=False))
     rows = [row for number, row in numbers.items() if number not in moved]
@@ -135,7 +135,7 @@ async def move_place_ids(session: AsyncSession, old_id: UUID, new_id: UUID) -> i
     moved = await session.execute(update(PlaceId).where(PlaceId.source_feature_id == old.id).values(
         source_feature_id=new.id, is_primary=False).execution_options(synchronize_session=False))
     # 번호에 붙은 추천 명단과 사진도 함께 옮겨 온다.
-    await _touch(session, [old.id, new.id], now_utc())
+    await touch(session, [old.id, new.id], now_utc())
     return moved.rowcount
 
 
@@ -290,7 +290,7 @@ async def import_map_places(
                           "is_primary": False, "created_at": now})
             if match.place.active and match.feature_id not in inherited:
                 chosen.setdefault(match.feature_id, match.place)
-        await _touch(session, (row["source_feature_id"] for row in added), now)
+        await touch(session, (row["source_feature_id"] for row in added), now)
         session.add_all(row for _place_id, row in kept)
         await session.flush()
         added += [{"place_id": place_id, "source_feature_id": row.id, "origin": "map", "is_primary": True, "created_at": now}

@@ -18,6 +18,7 @@ from app.services.source_feature_types import SourceDataset
 #: 공공데이터포털이 파일마다 적는 갱신 주기.
 _ONCE = "수시(1회성)"
 _FREE = "이용허락범위 제한 없음"
+_AFTER_TRAILS = "월 1회만 받는다(소유자 결정). 숲길과 등산로를 받은 뒤여야 붙일 곳을 찾는다."
 _MONTHLY = "월 1회만 받는다(소유자 결정). 다른 수집과 겹치지 않는 시각이다."
 
 
@@ -52,6 +53,35 @@ _ABOUT = {
         "산사태 주의보와 경보. 끝난 지 7일까지 둔다", "실시간(포털 표시)",
         apply_url="https://www.data.go.kr/data/15074798/openapi.do",
         reason="산사태가 잦은 5~10월에는 한 시간, 나머지 달에는 네 시간마다 받는다."),
+    "knps_trail_controls": _About(
+        "국립공원 탐방로의 지난 통제 이력, 공지, 계획. 지금의 통제 여부가 아니다",
+        reason="통제는 산불 기간과 날씨에 따라 바뀐다. 날마다 받아 한 번 실패해도 다음 날 메운다.", apply_url="https://www.data.go.kr/data/15179686/openapi.do"),
+    "knps_visit_courses": _About("국립공원 탐방코스의 난이도, 거리, 걸리는 시간", apply_url="https://www.data.go.kr/data/15179682/openapi.do"),
+    "knps_trail_sections": _About("국립공원 탐방로 구간의 길이와 폭", apply_url="https://www.data.go.kr/data/15179646/openapi.do"),
+    "knps_camp_shelters": _About("국립공원 야영장과 대피소의 수용 규모", apply_url="https://www.data.go.kr/data/15179676/openapi.do"),
+    "knps_visitor_offices": _About("국립공원 탐방안내소와 탐방지원센터의 주소와 사무소", apply_url="https://www.data.go.kr/data/15179680/openapi.do"),
+    "knps_park_overviews": _About("국립공원의 지정일, 면적, 탐방객 수, 시설 수", apply_url="https://www.data.go.kr/data/15179630/openapi.do"),
+    "knps_reservation_units": _About("국립공원 야영장의 자리 유형, 요금, 이용 조건. 빈자리는 없다", "연간"),
+    "knps_scenic_resources": _About("국립공원의 봉우리, 폭포, 기암 같은 명소", terms="공공누리 제1유형. 출처를 적는다"),
+    "knps_viewpoints": _About("국립공원 조망점의 위치와 방향", _ONCE),
+    "krforest_recreation_details": _About("국립자연휴양림의 소개, 객실과 야영데크, 예약 정책", "연간"),
+    "krforest_arboretum_details": _About("수목원의 요금, 쉬는 날, 계절별 식물(2022년)"),
+    "krforest_healing_forests": _About("치유의숲의 주소, 전화번호, 참여 방법(2022년)"),
+    "krforest_barrier_free_trails": _About("휠체어와 유모차로 갈 수 있는 숲길의 선"),
+    "krforest_gardens": _About("국가·지방·민간 정원의 주소, 운영시간, 요금"),
+    "krforest_kid_forests": _About("유아숲체험원의 주소, 운영 기간, 참여 방법", "연간"),
+    "krforest_renowned_forests": _About("산림청이 고른 국유림 명품숲의 주소와 수종", "연간"),
+    "krforest_ecotour_places": _About("생태관광지의 위치", _ONCE),
+    "krforest_top_mountains": _About("100대 명산의 소개, 고른 이유, 산행 정보", reason=_AFTER_TRAILS),
+    "krforest_trail_grades": _About("국가숲길 노선의 경사, 폭, 이용등급(2022년)", reason=_AFTER_TRAILS),
+    "krforest_mountain_infos": _About("산의 높이, 소재지, 소개, 교통편", "실시간(포털 표시)", reason=_AFTER_TRAILS,
+                                      apply_url="https://www.data.go.kr/data/15158978/openapi.do"),
+    "krforest_dulle_sections": _About("지리산둘레길 구간의 소개와 걸리는 시간", "실시간(포털 표시)", reason=_AFTER_TRAILS,
+                                      apply_url="https://www.data.go.kr/data/15158968/openapi.do"),
+    "krmount_trail_facilities": _About("숲길의 화장실, 쉼터, 샘터, 들머리, 안내판", "실시간(포털 표시)", reason=_AFTER_TRAILS,
+                                       apply_url="https://www.data.go.kr/data/15125108/openapi.do"),
+    "krmount_peaks": _About("100대 명산 봉우리의 위치", "실시간(포털 표시)", reason=_AFTER_TRAILS,
+                            apply_url="https://www.data.go.kr/data/15097953/openapi.do"),
 }
 
 
@@ -60,15 +90,15 @@ def schedule_name(dataset: SourceDataset) -> str:
 
 
 def _spec(dataset: SourceDataset) -> CollectionSpec:
-    about, monthly = _ABOUT[dataset.key], dataset.busy_interval is None
+    about, fixed = _ABOUT[dataset.key], dataset.busy_interval is not None
     return CollectionSpec(
-        schedule=schedule_name(dataset), label=dataset.title, kind="place" if monthly else "forecast",
+        schedule=schedule_name(dataset), label=dataset.title, kind="forecast" if fixed else "place",
         provides=about.provides, source=dataset.attribution, source_update=about.source_update, terms=about.terms,
         quota=Quota(daily_limit=TO_CONFIRM if dataset.needs_service_key else NOT_REQUIRED),
         apply_url=about.apply_url, docs_url=dataset.source_url,
-        recommended=Recommendation(cron=dataset.cron, reason=about.reason, decided_by_owner=not monthly),
-        # 월 1회라는 간격은 소유자가 정했다. 날짜와 시각만 바꾼다.
-        edit=EditRule(editable=frozenset({"time", "switch"})) if monthly else EditRule(),
+        recommended=Recommendation(cron=dataset.cron, reason=about.reason, decided_by_owner=fixed),
+        # 월 1회나 하루 1회라는 간격은 바꾸지 않는다. 날짜와 시각만 바꾼다.
+        edit=EditRule() if fixed else EditRule(editable=frozenset({"time", "switch"})),
     )
 
 
@@ -77,8 +107,12 @@ CATALOG = CollectionCatalog(
     schedules={schedule_name(dataset): dataset.cron for dataset in DATASETS.values()},
     to_confirm=frozenset({
         *((schedule_name(DATASETS[key]), "source_update") for key in (
-            "krforest_arboretums", "krmount_courses", "krmount_points", "krforest_mountain_trails", "krforest_dulle_trails")),
+            "krforest_arboretums", "krmount_courses", "krmount_points", "krforest_mountain_trails", "krforest_dulle_trails",
+            "knps_trail_controls", "knps_visit_courses", "knps_trail_sections", "knps_camp_shelters",
+            "knps_visitor_offices", "knps_park_overviews", "knps_scenic_resources", "krforest_arboretum_details",
+            "krforest_healing_forests", "krforest_barrier_free_trails", "krforest_gardens", "krforest_top_mountains",
+            "krforest_trail_grades")),
         *((schedule_name(DATASETS[key]), "terms") for key in ("krforest_mountain_trails", "krforest_dulle_trails")),
-        *((schedule_name(DATASETS[key]), "quota") for key in ("krmount_points", "krforest_landslide_forecast_issues")),
+        *((schedule_name(dataset), "quota") for dataset in DATASETS.values() if dataset.needs_service_key),
     }),
 )

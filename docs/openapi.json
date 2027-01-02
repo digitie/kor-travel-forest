@@ -995,6 +995,21 @@
               }
             ],
             "title": "Subset"
+          },
+          "supplements": {
+            "default": [],
+            "description": "이 장소에 붙인 보강 자료. 해가 적힌 자료는 새로운 것이 앞이다",
+            "items": {
+              "$ref": "#/components/schemas/ExportPlaceSupplement"
+            },
+            "title": "Supplements",
+            "type": "array"
+          },
+          "supplements_truncated": {
+            "default": false,
+            "description": "보강 자료가 더 있는데 앞에서부터 잘랐다",
+            "title": "Supplements Truncated",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1179,6 +1194,132 @@
         "title": "ExportPlacePhoto",
         "type": "object"
       },
+      "ExportPlaceSupplement": {
+        "description": "다른 자료가 이 장소에 대해 알려 주는 것. 그 자료의 출처와 주의를 함께 보여 준다.",
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "attributes": {
+            "additionalProperties": true,
+            "description": "자료별 값. 값이 없으면 null이다",
+            "title": "Attributes",
+            "type": "object"
+          },
+          "attribution": {
+            "description": "화면에 적을 출처",
+            "title": "Attribution",
+            "type": "string"
+          },
+          "caution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "값과 함께 보여 줄 주의",
+            "title": "Caution"
+          },
+          "changed_at": {
+            "format": "date-time",
+            "title": "Changed At",
+            "type": "string"
+          },
+          "collected_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "이 자료를 제공기관에서 마지막으로 받은 시각. 화면에 함께 보여 주어 오래된 값을 지금 값으로 읽지 않게 한다",
+            "title": "Collected At"
+          },
+          "dataset": {
+            "title": "Dataset",
+            "type": "string"
+          },
+          "homepage_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Homepage Url"
+          },
+          "match": {
+            "description": "붙인 근거. `name` 이름이 같음, `section` 이 길의 일부 구간, `park` 이 국립공원 전체의 자료",
+            "title": "Match",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "phone_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Number"
+          },
+          "reference_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "자료가 말하는 날",
+            "title": "Reference Date"
+          },
+          "source_url": {
+            "title": "Source Url",
+            "type": "string"
+          },
+          "title": {
+            "description": "자료 이름",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset",
+          "title",
+          "name",
+          "match",
+          "attributes",
+          "attribution",
+          "source_url",
+          "collected_at",
+          "changed_at"
+        ],
+        "title": "ExportPlaceSupplement",
+        "type": "object"
+      },
       "ExportSourceDataset": {
         "description": "원천 데이터셋의 고정 정보. `provider`·`dataset`·`entity_type`은 kor-travel-map이 쓰는 값과 같다.",
         "properties": {
@@ -1200,11 +1341,13 @@
             "type": "string"
           },
           "kind": {
+            "description": "`supplement`는 다른 장소에 붙이는 자료다. 장소 번호가 없다",
             "enum": [
               "place",
               "route",
               "area",
-              "notice"
+              "notice",
+              "supplement"
             ],
             "title": "Kind",
             "type": "string"

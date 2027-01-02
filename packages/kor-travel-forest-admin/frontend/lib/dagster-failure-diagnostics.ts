@@ -35,6 +35,14 @@ const STEPS: Record<string, string> = {
   collect_shelter: "국립공원 대피소 수집", collect_campground: "국립공원 야영장 수집", collect_restroom: "국립공원 화장실 수집",
   collect_geosite: "지질명소 수집", collect_park_trail: "국립공원 탐방로 수집", collect_protected_area: "국립공원·보호지역 경계 수집",
   collect_mountain_trail: "등산로 수집", collect_dulle_trail: "지리산 둘레길 수집", collect_landslide_forecast: "산사태 예보 수집",
+  collect_trail_control: "국립공원 탐방로 통제 이력·공지 수집", collect_visit_course: "국립공원 탐방코스 수집", collect_trail_section: "국립공원 탐방로 구간 수집",
+  collect_camp_shelter: "국립공원 야영장·대피소 현황 수집", collect_visitor_office: "국립공원 탐방안내소 현황 수집", collect_park_overview: "국립공원 개요 수집",
+  collect_reservation_unit: "국립공원 예약시설 수집", collect_scenic_resource: "국립공원 경관자원 수집", collect_viewpoint: "국립공원 조망점 수집",
+  collect_recreation_detail: "국립자연휴양림 시설·예약 정책 수집", collect_arboretum_detail: "수목원 관람정보 수집", collect_healing_forest: "치유의숲 수집",
+  collect_barrier_free_trail: "무장애나눔길 수집", collect_garden: "정원 수집", collect_kid_forest: "유아숲체험원 수집", collect_renowned_forest: "국유림 명품숲 수집",
+  collect_ecotour_place: "생태관광지 수집", collect_top_mountain: "100대 명산 소개 수집", collect_trail_grade: "국가숲길 이용등급 수집",
+  collect_mountain_info: "산 정보 수집", collect_dulle_section: "둘레길 구간 소개 수집", collect_trail_facility: "숲길 편의·안내시설 수집",
+  collect_mountain_peak: "100대 명산 봉우리 수집",
 };
 const COUNTS: Record<string, string> = { received: "수신", stored: "저장", added: "추가", changed: "변경", retired: "사라짐" };
 const countFormat = new Intl.NumberFormat("ko-KR");

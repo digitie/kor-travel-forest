@@ -18,7 +18,7 @@
 | `krforest_dulle_trails` | 지리산 둘레길 | 산림청 파일 PBD0000031 | `dulle_trail_collection_job` | 매월 17일 04:15, 기본 정지 |
 | `krforest_landslide_forecast_issues` | 산사태 예보(끝난 지 7일까지) | 산림청 OpenAPI [15074798](https://www.data.go.kr/data/15074798/openapi.do), `DATA_GO_KR_SERVICE_KEY` | `landslide_forecast_collection_job` | 5~10월은 매시 20분, 나머지 달은 01:20부터 4시간마다, 기본 정지 |
 
-키가 필요한 것은 숲길 지점과 산사태 예보뿐이다. 일정은 정지 상태로 등록하고, 그 작업을 한 번 끝까지 받은 것을 확인한 뒤 운영자가 켠다. 휴양림, 숲길 코스, 숲길 지점은 셋을 센서 `forest_collection_rerun`과 함께 켠다([켜는 방법](../runbooks/deployment.md#수집-일정-켜기)).
+2027년에 더한 23종은 [숲·산 보강 자료](added-sources.md)에 있다. 이 표에서 키가 필요한 것은 숲길 지점과 산사태 예보뿐이다. 일정은 정지 상태로 등록하고, 그 작업을 한 번 끝까지 받은 것을 확인한 뒤 운영자가 켠다. 휴양림, 숲길 코스, 숲길 지점은 셋을 센서 `forest_collection_rerun`과 함께 켠다([켜는 방법](../runbooks/deployment.md#수집-일정-켜기)).
 자연휴양림은 Map이 전환할 때까지 같은 시각에 같은 파일을 따로 받는다. 한 달에 요청 세 번이라 그대로 둔다.
 
 ## 수집 한 번의 순서

@@ -11,7 +11,9 @@ from collections.abc import Mapping
 from contextvars import ContextVar
 from datetime import timedelta
 
+from knps.exceptions import KnpsApiError
 from kortravelcommon.provider_errors import ProviderErrorPolicy, Verdict, pg_verdict, retry_after
+from krforest.exceptions import ForestApiError
 from krmount import MountError, PageMismatchError
 
 from app.services.schema_drift import SOURCE_SCHEMA_DRIFT, is_schema_drift_error
@@ -102,10 +104,17 @@ def _mount_error(exc: BaseException) -> MountError | None:
     return None
 
 
+def _failure_kind(exc: BaseException) -> str | None:
+    """`python-krforest-api`와 `python-knps-api`가 HTTP 200 본문의 오류까지 나눈 분류. 상태 코드가 없을 때 이것으로 가른다."""
+    return exc.failure_kind if isinstance(exc, (ForestApiError, KnpsApiError)) else None
+
+
 def is_transient(exc: BaseException) -> bool:
     """잠시 뒤 같은 요청이 성공할 수 있는가. 한도 초과와 형식 변경은 아니다."""
     mount = _mount_error(exc)
     if mount is not None and mount.result_code in _TRANSIENT_RESULT_CODES:
+        return True
+    if _failure_kind(exc) in ("server", "page_mismatch") and getattr(exc, "status_code", None) is None:
         return True
     return PROVIDER_ERRORS.is_transient(exc)
 
@@ -131,12 +140,13 @@ def failure_code(exc: BaseException) -> str:
         return SOURCE_SCHEMA_DRIFT
     mount = _mount_error(exc)
     status = getattr(mount or exc, "status_code", None)
-    if isinstance(mount, PageMismatchError):
+    kind = _failure_kind(exc)
+    if isinstance(mount, PageMismatchError) or kind == "page_mismatch":
         return PROVIDER_PAGE_MISMATCH
-    if isinstance(exc, MissingServiceKeyError) or status in (401, 403) or (
+    if isinstance(exc, MissingServiceKeyError) or status in (401, 403) or kind == "auth" or (
             mount is not None and mount.result_code in _AUTH_RESULT_CODES):
         return PROVIDER_AUTH
-    if status == 429 or PROVIDER_ERRORS.classify(exc) is Verdict.QUOTA:
+    if status == 429 or kind == "rate_limit" or PROVIDER_ERRORS.classify(exc) is Verdict.QUOTA:
         return PROVIDER_RATE_LIMIT
     if pg_verdict(exc) is Verdict.TRANSIENT:
         return DATABASE_RETRYABLE

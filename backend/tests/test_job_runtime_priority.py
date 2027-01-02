@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from app.core.config import Settings
 from app.dagster import definitions as defs
 from app.dagster.recovery import OWNER_LEASE, OwnerLease
+from app.services.source_features import ADDED_DATASETS
 
 def test_every_collection_job_keeps_the_four_hour_cap_and_no_negative_priority() -> None:
     jobs = {job.name: job.tags for job in defs.definitions.jobs}
@@ -21,7 +22,8 @@ def test_every_collection_job_keeps_the_four_hour_cap_and_no_negative_priority()
 def test_infrastructure_retry_runs_get_the_same_runtime_as_the_job() -> None:
     """common 재시도 sensor는 새 run의 태그를 정책으로 덮는다(정책이 4시간이면 재시도 run만 다시 4시간이 된다)."""
     retry_sensors = [sensor for sensor in defs.definitions.sensors if sensor.name.startswith("forest_infra_retry_")]
-    assert {sensor.name.removeprefix("forest_infra_retry_") for sensor in retry_sensors} == set(defs.IDEMPOTENT_JOBS)
+    assert {sensor.name.removeprefix("forest_infra_retry_") for sensor in retry_sensors} == set(defs.IDEMPOTENT_JOBS) - {
+        dataset.job_name for dataset in ADDED_DATASETS}
     for name in defs.IDEMPOTENT_JOBS:
         assert defs._recovery_policy(name).max_runtime_seconds == defs.MAX_RUNTIME_SECONDS
 

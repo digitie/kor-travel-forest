@@ -49,7 +49,7 @@ from app.services.collection_failures import (
 from app.services.upstream_errors import sanitize_upstream_error
 from app.services.schema_drift import SOURCE_SCHEMA_DRIFT, is_schema_drift_error, mentions_schema_drift
 from app.services.provider_keys import DATA_GO_KR, worker_keys
-from app.services.source_features import DATASETS, SourceFeatureCollectionService
+from app.services.source_features import ADDED_DATASETS, DATASETS, SourceFeatureCollectionService
 from app.services.source_feature_types import SourceDataset
 from app.services.field_completeness import (
     BLOCKED_ERROR_CODE, DEGRADED_ERROR_CODE, DEGRADED_EVENT, FieldCompletenessDegradedError,
@@ -554,6 +554,9 @@ def collection_rerun(context):
         yield SkipReason("다시 실행할 수집이 없습니다.")
 
 
+#: 프로세스가 죽은 실행을 센서가 한 번 다시 띄우는 작업. 2027년에 더한 자료는 월 1회 받는 보강 자료라 센서를 두지 않는다. 죽은 실행은 운영자가 다시 실행한다.
+_INFRA_RETRY_JOBS = [job for key, job in SOURCE_FEATURE_JOBS.items() if key not in {dataset.key for dataset in ADDED_DATASETS}]
+
 definitions = Definitions(
     sensors=[worker_recovery, collection_rerun, *[
         infrastructure_retry_sensor(
@@ -562,7 +565,7 @@ definitions = Definitions(
             # 재시도 run의 태그는 이 정책이 덮는다(common `infrastructure_retry_sensor`). job과 같은 상한을 쓴다.
             policy=_recovery_policy(retry_job.name),
         )
-        for retry_job in SOURCE_FEATURE_JOBS.values()
+        for retry_job in _INFRA_RETRY_JOBS
     ]],
     jobs=list(SOURCE_FEATURE_JOBS.values()),
     schedules=list(_regular_schedules.values()),

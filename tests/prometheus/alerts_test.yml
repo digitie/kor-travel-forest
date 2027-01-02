@@ -246,6 +246,30 @@ tests:
         alertname: KorTravelForestSourceStateUnknown
         exp_alerts: []
 
+  # 탐방로 통제는 50시간을 넘긴 채 한 시간 이어지면 알린다. 한 번도 받지 않은 자료는 지표가 없어 알리지 않는다.
+  - interval: 1m
+    input_series:
+      - series: forest_source_last_success_age_seconds{job="kor-travel-forest-backend",source="knps_trail_controls"}
+        values: 180000+60x70
+      - series: forest_source_last_success_age_seconds{job="kor-travel-forest-backend",source="krmount_points"}
+        values: 0+60x70
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: KorTravelForestTrailControlStale
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: KorTravelForestTrailControlStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: knps_trail_controls
+            exp_annotations:
+              summary: National park trail controls are out of date
+              description: "Trail controls last succeeded 2d 3h 1m 0s ago; they are collected daily. Check that the schedule is on, then the last run of trail_control_collection_job. Exports stop at 3 days."
+      - eval_time: 61m
+        alertname: KorTravelForestSourceStale
+        exp_alerts: []
+
   # 산사태 예보는 한 달 기준을 쓰지 않는다. 시험은 1970년 1월 1일(4시간마다 받는 달)에 시작한다.
   - interval: 1m
     input_series:

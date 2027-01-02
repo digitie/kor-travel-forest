@@ -259,9 +259,30 @@ q restore --state <절대 경로>                                          # 적
   `--turn-on`이나 `--leave-off`에 적는다. `restore`의 6은 이름이나 상태가 예상과 다르다는 뜻이니 적힌 이름을 본다.
 - 오래 걸리는 일정만 먼저 멈추는 `pause --long-first`가 있지만, 산사태 예보(한 시간이나 네 시간마다) 말고는 모두 한 달에 한 번이라 쓸 일이 없다.
 
+### 보강 자료 켜기
+
+[숲·산 보강 자료](../architecture/added-sources.md)는 기존 자료를 모두 받은 뒤에 켠다.
+
+1. 키가 필요한 자료는 공공데이터포털에서 활용 승인이 났는지 먼저 본다. 승인 전에 실행하면 키 오류로 실패한다.
+2. 작업을 하나씩 한 번 실행한다. 순서는 아래 이름 목록과 같다.
+3. 실행 기록의 `supplements`에서 `attached`와 `unattached`를 본다. 모두 `unattached`이면 켜지 말고 이름 규칙을 고친다.
+4. 성공한 작업의 일정은 **그날 바로** 켠다. 한 번 받은 자료는 일정이 꺼져 있어도 오래되면 경보가 온다. 탐방로 통제는 이틀, 나머지는 45일이다.
+
+둘레길 구간(15158968)과 봉우리(15097953)는 실제 응답을 본 적이 없다. 첫 실행이 `source_schema_drift`로 실패하면 라이브러리를 고친다.
+
 ### 일정과 센서가 늘어나는 배포
 
-데이터셋을 더하면 일정 하나와 센서 `forest_infra_retry_…` 하나가 함께 늘어난다. 이런 배포는 `apply-core-candidate`만으로 할 수 없다. 교체한 뒤 이름 목록이
+보강 자료를 더하는 배포는 일정 23개(정지)와 `0006_source_feature_supplements`를 더한다. 센서는 늘지 않는다. 늘어나는 이름은 다음 작업의 `<작업>_schedule`이다.
+
+`trail_control_collection_job`, `visit_course_collection_job`, `trail_section_collection_job`, `camp_shelter_collection_job`,
+`visitor_office_collection_job`, `park_overview_collection_job`, `reservation_unit_collection_job`,
+`scenic_resource_collection_job`, `viewpoint_collection_job`, `recreation_detail_collection_job`,
+`arboretum_detail_collection_job`, `healing_forest_collection_job`, `barrier_free_trail_collection_job`, `garden_collection_job`,
+`kid_forest_collection_job`, `renowned_forest_collection_job`, `ecotour_place_collection_job`, `top_mountain_collection_job`,
+`trail_grade_collection_job`, `mountain_info_collection_job`, `dulle_section_collection_job`, `trail_facility_collection_job`,
+`mountain_peak_collection_job`
+
+재시도 센서를 두는 데이터셋을 더하면 일정 하나와 센서 `forest_infra_retry_…` 하나가 함께 늘어난다. 이런 배포는 `apply-core-candidate`만으로 할 수 없다. 교체한 뒤 이름 목록이
 전과 다르다고 거절한다. 아래 순서로 한다.
 
 숲·산 이전 PR은 일정을 3개에서 15개로, 센서를 5개에서 17개로 늘리고 `0002_place_ids`를 더한다. 늘어나는 이름은 다음 12개 작업의 `<작업>_schedule`(정지)과
