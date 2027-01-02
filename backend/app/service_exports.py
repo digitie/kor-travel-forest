@@ -56,7 +56,7 @@ from app.schemas import (
     SourceFeatureExportPage,
 )
 from app.core.conditional import accepts_gzip
-from app.services.source_features import DATASETS
+from app.services.source_features import ADDED_DATASETS, DATASETS
 from app.services.source_feature_types import SourceDataset
 from app.services.source_geometry import to_geojson
 
@@ -146,7 +146,10 @@ def build_service_export_router(
             raise HTTPException(status_code=404, detail="Not Found")
         await begin_snapshot(session)
         state = await _state(session, dataset)
-        collection = _require_current(_reference_collection(dataset, state), state)
+        collection = _reference_collection(dataset, state)
+        # 켜기 전의 보강 자료는 비어 있는 것이 정상이라 서버 오류 경보에서 뺀다. 원래 있던 자료는 빈 DB에 잘못 붙은 것일 수 있어 그대로 센다.
+        request.state.not_collected = collection.last_applied_at is None and spec in ADDED_DATASETS
+        _require_current(collection, state)
         listed = (await session.execute(
             select(SourceFeature.id, func.length(SourceFeature.geometry_wkb))
             .where(SourceFeature.source == dataset, SourceFeature.retired_at.is_(None),

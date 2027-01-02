@@ -124,6 +124,13 @@ def test_scrape_token_is_redacted():
 
 
 SOURCE = "krforest_recreation_forests"
+EXPORT_TOKEN = "only-for-exports-" * 3
+EXPORT_ROUTE = "/v1/service/exports/source-features/{dataset}"
+EXPORTS = {"forest_service_export_token": EXPORT_TOKEN, "trusted_hosts_csv": "testserver"}
+
+
+def export(client, dataset):
+    return client.get(EXPORT_ROUTE.format(dataset=dataset), headers={"x-kor-travel-forest-service-token": EXPORT_TOKEN})
 
 
 def test_scrape_source_and_secret_state(monkeypatch, tmp_path):
@@ -140,9 +147,9 @@ def test_scrape_source_and_secret_state(monkeypatch, tmp_path):
     from app.service_exports import reference_stale_after
 
     app = application(f"sqlite+aiosqlite:///{tmp_path / 'metrics.sqlite3'}", prometheus_metrics_enabled=True,
-                      forest_metrics_token=SCRAPE_TOKEN)
+                      forest_metrics_token=SCRAPE_TOKEN, **EXPORTS)
     now = now_utc()
-    with TestClient(app) as client:
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
         initial = client.get(PATH, headers=BEARER).text
         assert "forest_source_states 0" in initial
         assert "forest_source_last_success_age_seconds{" not in initial
@@ -174,6 +181,8 @@ def test_scrape_source_and_secret_state(monkeypatch, tmp_path):
 
         client.portal.call(seed)
         client.get("/health")
+        # 경보가 고르는 `code` 레이블은 아직 받지 않은 보강 자료를 부른 뒤에 생긴다.
+        assert export(client, "krforest_gardens").status_code == 503
         monkeypatch.setattr(http_metrics, "now_utc", lambda: now)
         text = client.get(PATH, headers=BEARER).text
         root = Path(__file__).resolve().parents[2]
@@ -191,6 +200,37 @@ def test_scrape_source_and_secret_state(monkeypatch, tmp_path):
         assert not any(v in text for v in ("private", "HINT", "data_go_kr_service_key", SCRAPE_TOKEN))
         monkeypatch.setattr(http_metrics, "now_utc", lambda: now + timedelta(seconds=60))
         assert f'forest_source_last_success_age_seconds{{source="{SOURCE}"}} 61260' in client.get(PATH, headers=BEARER).text
+
+
+def test_only_added_datasets_not_collected_yet_are_told_apart(tmp_path):
+    """켜기 전의 보강 자료를 부른 503만 `code`가 붙는다. 원래 있던 자료가 비었으면 빈 DB일 수 있어 서버 오류로 남는다."""
+    from app.core.time_utils import now_utc
+    from app.models import ForestCollectionState
+
+    app = application(f"sqlite+aiosqlite:///{tmp_path / 'metrics.sqlite3'}", prometheus_metrics_enabled=True,
+                      forest_metrics_token=SCRAPE_TOKEN, **EXPORTS)
+
+    def count(text, status, extra=""):
+        found = [line.rsplit(" ", 1)[1] for line in text.splitlines()
+                 if line.startswith(f'forest_http_requests_total{{method="GET",route="{EXPORT_ROUTE}",status="{status}"{extra}}} ')]
+        return int(found[0]) if found else 0
+
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+        added, known = export(client, "knps_trail_controls"), export(client, SOURCE)
+        assert added.status_code == known.status_code == 503
+        assert added.json()["code"] == known.json()["code"] == "EXPORT_NO_HISTORY"
+        text = client.get(PATH, headers=BEARER).text
+        assert count(text, 503, ',code="EXPORT_NO_HISTORY"') == 1 and count(text, 503) == 1
+
+        async def old_success():
+            async with app.state.session_factory.begin() as session:
+                session.add(ForestCollectionState(source="knps_trail_controls", last_success_at=now_utc().replace(year=2020), updated_at=now_utc()))
+
+        # 한 번 받은 뒤 낡은 것은 고장이므로 보강 자료라도 서버 오류로 센다.
+        client.portal.call(old_success)
+        assert export(client, "knps_trail_controls").json()["code"] == "EXPORT_SOURCE_NOT_CURRENT"
+        text = client.get(PATH, headers=BEARER).text
+        assert count(text, 503, ',code="EXPORT_NO_HISTORY"') == 1 and count(text, 503) == 2
 
 
 def test_independent_scrape_errors_and_recovery(monkeypatch):
@@ -292,7 +332,7 @@ def test_metric_route_is_escaped_once_for_counter_and_summary():
     from app.core.http_metrics import HttpMetrics
 
     metrics = HttpMetrics()
-    metrics._samples[("GET", '/quote"/slash\\line\nother', 200)] = (1, 0.25)
+    metrics._samples[("GET", '/quote"/slash\\line\nother', 200, "")] = (1, 0.25)
     body = metrics.render()
     assert body.count(r'route="/quote\"/slash\\line\nother"') == 3
     assert "\nother" not in body
