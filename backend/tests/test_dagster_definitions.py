@@ -123,7 +123,8 @@ def test_collection_lifecycle_stays_in_one_event_loop(monkeypatch) -> None:
         assert session is None
         return {"status": "success", "run_id": 7, "received": 5, "stored": 4, "added": 1, "changed": 2, "retired": 3}
 
-    async def run_with_session(_settings, action, *args, **kwargs):
+    async def run_with_session(_settings, action, *args, max_runtime_seconds, **kwargs):
+        assert max_runtime_seconds == dagster_definitions.MAX_RUNTIME_SECONDS
         calls.append(id(asyncio.get_running_loop()))
         return await action(None, *args, **kwargs)
 
