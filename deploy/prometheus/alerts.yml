@@ -12,16 +12,17 @@ groups:
           summary: "Forest backend metrics scrape target is down"
           description: "{{ $labels.job }} on {{ $labels.host }} has not been scraped for 5 minutes (backend down, LAN or firewall, or metrics token mismatch)."
 
+      # 켜기 전의 보강 자료를 부른 503(`code="EXPORT_NO_HISTORY"`)은 서버 오류가 아니라 뺀다. 원래 있던 자료에는 이 레이블이 붙지 않아 그대로 센다.
       - alert: KorTravelForestApi5xxRatio
         expr: |
           (
-            sum(rate(forest_http_requests_total{job="kor-travel-forest-backend",route!~"/v1/ops/live|/health|/readyz|/v1/ops/metrics",status=~"5.."}[5m]))
+            sum(rate(forest_http_requests_total{job="kor-travel-forest-backend",route!~"/v1/ops/live|/health|/readyz|/v1/ops/metrics",status=~"5..",code!="EXPORT_NO_HISTORY"}[5m]))
             / sum(rate(forest_http_requests_total{job="kor-travel-forest-backend",route!~"/v1/ops/live|/health|/readyz|/v1/ops/metrics"}[5m]))
           ) > 0.05
           and on()
           sum(rate(forest_http_requests_total{job="kor-travel-forest-backend",route!~"/v1/ops/live|/health|/readyz|/v1/ops/metrics"}[5m])) > 0.05
           and on()
-          sum(increase(forest_http_requests_total{job="kor-travel-forest-backend",route!~"/v1/ops/live|/health|/readyz|/v1/ops/metrics",status=~"5.."}[10m])) >= 5
+          sum(increase(forest_http_requests_total{job="kor-travel-forest-backend",route!~"/v1/ops/live|/health|/readyz|/v1/ops/metrics",status=~"5..",code!="EXPORT_NO_HISTORY"}[10m])) >= 5
         for: 10m
         labels:
           severity: critical
@@ -31,7 +32,7 @@ groups:
 
       - alert: KorTravelForestApi5xxPresent
         expr: |
-          sum(rate(forest_http_requests_total{job="kor-travel-forest-backend",route!~"/v1/ops/live|/health|/readyz|/v1/ops/metrics",status=~"5.."}[5m])) > 0
+          sum(rate(forest_http_requests_total{job="kor-travel-forest-backend",route!~"/v1/ops/live|/health|/readyz|/v1/ops/metrics",status=~"5..",code!="EXPORT_NO_HISTORY"}[5m])) > 0
         for: 10m
         labels:
           severity: warning

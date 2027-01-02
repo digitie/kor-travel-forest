@@ -128,6 +128,21 @@ tests:
               summary: Forest backend is returning many server errors
               description: More than 5% of non-health requests ended 5xx over 5 minutes, with at least 5 errors in 10 minutes.
 
+  # 아직 받지 않은 보강 자료의 503은 얼마나 많아도 서버 오류로 세지 않는다.
+  - interval: 1m
+    input_series:
+      - series: forest_http_requests_total{job="kor-travel-forest-backend",route="/exports",status="503",code="EXPORT_NO_HISTORY"}
+        values: 0+9x20
+      - series: forest_http_requests_total{job="kor-travel-forest-backend",route="/api",status="200"}
+        values: 0+1x20
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: KorTravelForestApi5xxRatio
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: KorTravelForestApi5xxPresent
+        exp_alerts: []
+
   - interval: 1m
     input_series:
       - series: forest_http_requests_total{job="kor-travel-forest-backend",route="/api",status="503"}

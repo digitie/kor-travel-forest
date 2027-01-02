@@ -22,6 +22,7 @@ from sqlalchemy import func, select
 from app.core import ops_live
 from app.core.admin_headers import ROLES_HEADER, SECRET_HEADER
 from app.core.config import Settings
+from app.core.problems import ProblemCode
 from app.core.time_utils import now_utc, serialize_utc
 from app.models import ForestCollectionState, SourceFeature, SourceFeatureSupplement
 from app.service_exports import reference_stale_after
@@ -73,7 +74,7 @@ class HttpMetrics:
     def __init__(self) -> None:
         self._lock = Lock()
         self._errors = dict.fromkeys(_READS, 0)
-        self._samples: dict[tuple[str, str, int], tuple[int, float]] = {}
+        self._samples: dict[tuple[str, str, int, str], tuple[int, float]] = {}
 
     async def collect(self, request: Request, settings: Settings) -> str:
         async def read_group(operation: str) -> list[str]:
@@ -104,7 +105,9 @@ class HttpMetrics:
 
         def observe(sample: HttpObservation, _response: Response | None) -> None:
             # 라우팅이 끝난 뒤 템플릿만 읽는다. 경로 값·쿼리·예외 문구는 레이블에 넣지 않는다.
-            key = (sample.method, metric_route(request.scope), sample.status_code)
+            # 아직 받지 않은 보강 자료의 503만 `code`를 더해 경보가 서버 오류와 가른다(`app.service_exports`).
+            code = ProblemCode.EXPORT_NO_HISTORY.value if getattr(request.state, "not_collected", False) else ""
+            key = (sample.method, metric_route(request.scope), sample.status_code, code)
             with self._lock:
                 count, seconds = self._samples.get(key, (0, 0.0))
                 self._samples[key] = count + 1, seconds + sample.duration_seconds
@@ -116,9 +119,10 @@ class HttpMetrics:
             snapshot = self._samples.copy()
         counts = [f"# TYPE {_REQUESTS} counter"]
         durations = [f"# TYPE {_DURATION} summary"]
-        for (method, route, status), (count, seconds) in sorted(snapshot.items()):
+        for (method, route, status, code), (count, seconds) in sorted(snapshot.items()):
             route = escape_label_value(route)
-            labels = f'{{method="{method}",route="{route}",status="{status}"}}'
+            extra = f',code="{code}"' if code else ""
+            labels = f'{{method="{method}",route="{route}",status="{status}"{extra}}}'
             counts.append(f"{_REQUESTS}{labels} {count}")
             durations.append(f"{_DURATION}_count{labels} {count}")
             durations.append(f"{_DURATION}_sum{labels} {seconds}")
